@@ -310,3 +310,27 @@ line for the live E13 process and corroborated process creation time with
 the kernel. The second diagnostic tested the maintained DMTF conversion
 with its own PowerShell process. The read-only checks left the disposable
 lab, archive and Windows process configuration untouched.
+
+## Prospective capacity run after E13
+
+Risk L. Continue on `feature/server-pt-goal-foundations` from clean
+`2609e5347163c6a5d5fc0ae39fc1bed52a51c84a`. Give the causal correction a
+new campaign identity and attempt derived from its charter and both sealed
+predecessor records. Reuse the maintained capacity fixture, budget,
+qualification, and owned graceful-close checks for the new identity.
+Leave the E13 opening, failed qualification and refusal immutable.
+
+| Requirement | Acceptance evidence |
+| --- | --- |
+| Independent prospective ownership | Validate E12 and E13 local seals and exact charter before reserving one new episode. Cross-using E13's campaign, attempt, charter or ledger refuses. |
+| Same protected native contract | Reuse the same 36/13/5 stage and allowances, source and activation constraints, normal-only retirement, lifecycle bounds and final product evidence. Missing parent evidence and wrong grant, profile, source or scope refuse before transport. |
+| Demonstrate the correction on the native host | Prove the fixed process query in the actual launcher with the controlled fixture. Retain all observations and hashes privately. Publish the bounded report and code. |
+
+The offline protected-path probe completed both fixture sizes with 11 and 54
+simulated starts. It counted 631 and 1,961 operations, respectively. The
+capacity probe used 259 setup, 1,542 product, 28 terminal and 130 cleanup
+operations. Weighting its calls by the observed E12 wall time for the same
+phase and call type projects about 3,659 ordinary seconds before any added
+native latency. The 6,000-operation and 10,800-second grant retains 131
+protected operations and 5,400 protected seconds. The probe informs the
+allocation. E14 must establish the actual cost and result.

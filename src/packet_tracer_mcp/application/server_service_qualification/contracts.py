@@ -28,6 +28,7 @@ from ...domain.enterprise.models.service_qualification import (
     SP2_STAGES,
     DiagnosticLifecycleObservation,
     ExecutionMode,
+    QualificationAuthorization,
     QualificationOutcome,
     QualificationRecord,
     QualificationRefusal,
@@ -56,11 +57,11 @@ from ..use_cases.apply_enterprise_services import (
 from ..use_cases.apply_services import ServiceRuntime
 from ..use_cases.deploy_enterprise_topology import PhysicalTopologyRuntime
 from ..use_cases.server_pt_campaign import (
+    CAMPAIGNS,
     DHCP_AUTONOMY_CAMPAIGN,
     DHCP_FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
-    SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
 )
 from .ledgered_transport import LedgeredTransport
 
@@ -237,7 +238,7 @@ def campaign_admits_stage(campaign_id: str, definition: StageDefinition) -> bool
     """Assign maintained qualification stages to exactly their campaign."""
     if definition.stage is QualificationStage.SP2_CAPACITY_PRODUCT:
         return (
-            campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+            campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
             and capacity_successor.is_capacity_profile(definition)
         )
     return definition.stage in {
@@ -273,6 +274,7 @@ class CampaignQualificationAuthority:
     tree: str
     process_incarnation: str
     capacity_parent_manifest_sha256: str | None = None
+    capacity_stopped_parent_manifest_sha256: str | None = None
 
     def permits(
         self, request: QualificationRequest, repository: RepositoryIdentity
@@ -285,30 +287,8 @@ class CampaignQualificationAuthority:
             and definition is not None
             and campaign_admits_stage(self.campaign_id, definition)
             and (
-                self.campaign_id != capacity_successor.SUCCESSOR_CAMPAIGN_ID
-                or (
-                    self.episode == 1
-                    and self.attempt_id
-                    == capacity_successor.attempt_id_for(
-                        SP2_CAPACITY_SUCCESSOR_CAMPAIGN.charter_sha256
-                    )
-                    and self.authorization_id
-                    == SP2_CAPACITY_SUCCESSOR_CAMPAIGN.authorization_prefix
-                    + self.attempt_id
-                    and self.capacity_parent_manifest_sha256 is not None
-                    and self.capacity_parent_manifest_sha256
-                    == capacity_successor.PARENT_MANIFEST_SHA256
-                    and capacity_successor.request_scope_matches(
-                        build=request.packet_tracer_build, channel=request.channel
-                    )
-                    and (authorization.profile_id, authorization.profile_version)
-                    == (definition.profile_id, definition.profile_version)
-                    and (authorization.max_operations, authorization.max_seconds)
-                    == (
-                        capacity_successor.STAGE_OPERATIONS,
-                        capacity_successor.STAGE_SECONDS,
-                    )
-                )
+                self.campaign_id not in capacity_successor.CAPACITY_CAMPAIGN_IDS
+                or self._matches_capacity_work_order(request, definition, authorization)
             )
             and self.episode >= 1
             and self.admission_record
@@ -327,6 +307,38 @@ class CampaignQualificationAuthority:
                 authorization.tree,
             )
             and (repository.head, repository.tree) == (self.sha, self.tree)
+        )
+
+    def _matches_capacity_work_order(
+        self,
+        request: QualificationRequest,
+        definition: StageDefinition,
+        authorization: QualificationAuthorization,
+    ) -> bool:
+        campaign = CAMPAIGNS[self.campaign_id]
+        stopped_parent = (
+            capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
+            if self.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID
+            else None
+        )
+        return (
+            self.episode == 1
+            and self.attempt_id
+            == capacity_successor.attempt_id_for(
+                campaign.charter_sha256, campaign_id=self.campaign_id
+            )
+            and self.authorization_id == campaign.authorization_prefix + self.attempt_id
+            and self.capacity_parent_manifest_sha256 is not None
+            and self.capacity_parent_manifest_sha256
+            == capacity_successor.PARENT_MANIFEST_SHA256
+            and self.capacity_stopped_parent_manifest_sha256 == stopped_parent
+            and capacity_successor.request_scope_matches(
+                build=request.packet_tracer_build, channel=request.channel
+            )
+            and (authorization.profile_id, authorization.profile_version)
+            == (definition.profile_id, definition.profile_version)
+            and (authorization.max_operations, authorization.max_seconds)
+            == (capacity_successor.STAGE_OPERATIONS, capacity_successor.STAGE_SECONDS)
         )
 
 

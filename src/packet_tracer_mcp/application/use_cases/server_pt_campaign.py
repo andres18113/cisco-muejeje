@@ -18,7 +18,7 @@ from enum import Enum, StrEnum
 from typing import Protocol
 
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
-from .sp2_capacity_successor import SUCCESSOR_CAMPAIGN_ID
+from .sp2_capacity_successor import RECOVERY_CAMPAIGN_ID, SUCCESSOR_CAMPAIGN_ID
 
 
 class ExecutionPurpose(StrEnum):
@@ -144,6 +144,16 @@ SP2_CAPACITY_SUCCESSOR_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
 )
+SP2_CAPACITY_RECOVERY_CAMPAIGN = ServerPtCampaign(
+    campaign_id=RECOVERY_CAMPAIGN_ID,
+    charter_sha256="b603a6a4ff9ab493f3b2094d803cc5a1fceb4d32c867088516a4de5514fb7e5d",
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-capacity-recovery-",
+    authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+)
 #: Campaigns whose laboratory is delegated to the implementer: they share the
 #: owned save-prompt handling and bounded retirement of the DHCP autonomy one.
 AUTONOMOUS_CAMPAIGN_IDS = frozenset(
@@ -152,6 +162,7 @@ AUTONOMOUS_CAMPAIGN_IDS = frozenset(
         SP1_ROUTED_CAMPAIGN.campaign_id,
         SP2_CAMPAIGN.campaign_id,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id,
+        SP2_CAPACITY_RECOVERY_CAMPAIGN.campaign_id,
     }
 )
 CAMPAIGNS = {
@@ -164,6 +175,7 @@ CAMPAIGNS = {
         SP1_ROUTED_CAMPAIGN,
         SP2_CAMPAIGN,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+        SP2_CAPACITY_RECOVERY_CAMPAIGN,
     )
 }
 

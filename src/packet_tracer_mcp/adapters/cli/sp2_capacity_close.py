@@ -93,7 +93,9 @@ def _qualification(
     attempt: str,
     charter_sha256: str,
 ) -> Mapping[str, Any]:
-    opening = successor.bound_opening(records, attempt, charter_sha256)
+    opening = successor.bound_opening(
+        records, attempt, charter_sha256, campaign_id=store.campaign_id
+    )
     admission_name = phase_record_name(1, attempt, "qualification", "admission")
     result_name = phase_record_name(1, attempt, "qualification", "result")
     if (

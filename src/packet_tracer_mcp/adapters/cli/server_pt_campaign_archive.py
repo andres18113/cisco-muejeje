@@ -80,14 +80,14 @@ def ledger_admit(
     The ceilings are the campaign's own charter, never another campaign's.
     """
     if not campaign.experimental:
-        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+        if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
             return ("capacity_successor_grant_out_of_scope",)
         return ()
     try:
         now = datetime.now(UTC)
         records = store.ledger_records()
         lifecycle = {}
-        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+        if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
             reason, before = capacity_successor.grant_observation(
                 records,
                 episode=episode,
@@ -97,6 +97,7 @@ def ledger_admit(
                 seconds=seconds,
                 now=now,
                 charter_sha256=campaign.charter_sha256,
+                campaign_id=campaign.campaign_id,
             )
             if reason:
                 return (reason,)

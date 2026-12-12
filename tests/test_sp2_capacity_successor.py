@@ -16,6 +16,7 @@ from packet_tracer_mcp.adapters.cli import (
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
 )
 from packet_tracer_mcp.application.use_cases.server_pt_campaign_ledger import (
@@ -69,20 +70,22 @@ def _opening():
     }
 
 
-@pytest.fixture
-def private_close(tmp_path, monkeypatch):
+@pytest.fixture(params=[False, True], ids=["successor", "recovery"])
+def private_close(tmp_path, monkeypatch, request):
     """Assemble indexed CLI results and an independent final census offline."""
+    recovery = request.param
+    alias = successor.RECOVERY_ALIAS if recovery else successor.SUCCESSOR_ALIAS
     charter = tmp_path / "charter.txt"
     charter.write_bytes(b"test-only private close")
     campaign = replace(
-        SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+        SP2_CAPACITY_RECOVERY_CAMPAIGN if recovery else SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
         charter_sha256=hashlib.sha256(charter.read_bytes()).hexdigest(),
     )
-    monkeypatch.setitem(
-        server_pt_commissioning._CAMPAIGNS, successor.SUCCESSOR_ALIAS, campaign
-    )
+    monkeypatch.setitem(server_pt_commissioning._CAMPAIGNS, alias, campaign)
     monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _TEST_PIN)
-    attempt = successor.attempt_id_for(campaign.charter_sha256)
+    attempt = successor.attempt_id_for(
+        campaign.charter_sha256, campaign_id=campaign.campaign_id
+    )
     source = {"source_sha": _SOURCE.head, "source_tree": _SOURCE.tree}
     identity = {
         "campaign_id": campaign.campaign_id,
@@ -91,9 +94,12 @@ def private_close(tmp_path, monkeypatch):
         **source,
     }
     store = ServerPtCommissioningStore(tmp_path, campaign.campaign_id)
-    store.save_ledger_record(
-        "episode-0001-opening", _opening() | identity | {"attempt_ids": [attempt]}
-    )
+    opening = _opening() | identity | {"attempt_ids": [attempt]}
+    if recovery:
+        opening["stopped_parent_manifest_sha256"] = (
+            successor.STOPPED_PARENT_MANIFEST_SHA256
+        )
+    store.save_ledger_record("episode-0001-opening", opening)
     admission = _NOW + timedelta(seconds=100)
     result = _NOW + timedelta(seconds=210)
     exit_at = _NOW + timedelta(seconds=220)
@@ -214,7 +220,7 @@ def private_close(tmp_path, monkeypatch):
     monkeypatch.setattr(server_pt_commissioning, "datetime", Clock)
     args = [
         "--campaign",
-        successor.SUCCESSOR_ALIAS,
+        alias,
         "--charter",
         str(charter),
         "--close-episode",
@@ -502,9 +508,9 @@ def test_scope_denies_manual_authority_and_checks_the_exact_profile(monkeypatch)
     monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _TEST_PIN)
     assert not authority.permits(request, _SOURCE)
     assert successor.attempt_id_for(_TEST_CHARTER) == _ATTEMPT
-    monkeypatch.setattr(
-        contracts,
-        "SP2_CAPACITY_SUCCESSOR_CAMPAIGN",
+    monkeypatch.setitem(
+        contracts.CAMPAIGNS,
+        successor.SUCCESSOR_CAMPAIGN_ID,
         replace(SP2_CAPACITY_SUCCESSOR_CAMPAIGN, charter_sha256=_TEST_CHARTER),
     )
     assert authority.permits(request, _SOURCE)
@@ -585,14 +591,31 @@ def test_derived_attempt_reservation_is_shared_across_checkouts(tmp_path, monkey
         second.claim(attempt_id=attempt)
 
 
-def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("recovery", [False, True], ids=["successor", "recovery"])
+def test_successor_cli_freezes_one_separate_episode(
+    tmp_path, monkeypatch, capsys, recovery
+):
     """The opening consumes only its own ledger and rejects a second envelope."""
+    alias = successor.RECOVERY_ALIAS if recovery else successor.SUCCESSOR_ALIAS
+    campaign = (
+        SP2_CAPACITY_RECOVERY_CAMPAIGN if recovery else SP2_CAPACITY_SUCCESSOR_CAMPAIGN
+    )
     charter = tmp_path / "test-charter.txt"
     charter.write_bytes(b"synthetic charter for offline tests")
     digest = hashlib.sha256(charter.read_bytes()).hexdigest()
     monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _TEST_PIN)
     monkeypatch.setattr(
         server_pt_commissioning, "capacity_parent_refusal", lambda _: ""
+    )
+    stopped_parent_findings = ["stopped_parent_unverified"]
+
+    def read_stopped_parent(root, seal):
+        assert root == tmp_path
+        assert seal == successor.STOPPED_PARENT_MANIFEST_SHA256
+        return stopped_parent_findings[0]
+
+    monkeypatch.setattr(
+        server_pt_commissioning, "stopped_capacity_parent_refusal", read_stopped_parent
     )
     monkeypatch.setattr(
         server_pt_commissioning,
@@ -601,8 +624,8 @@ def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsy
     )
     monkeypatch.setitem(
         server_pt_commissioning._CAMPAIGNS,
-        successor.SUCCESSOR_ALIAS,
-        replace(SP2_CAPACITY_SUCCESSOR_CAMPAIGN, charter_sha256=digest),
+        alias,
+        replace(campaign, charter_sha256=digest),
     )
     parent = ServerPtCommissioningStore(
         tmp_path, "SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01"
@@ -618,8 +641,11 @@ def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsy
     before = closed.read_bytes()
     plan = tmp_path / "plan.json"
     plan_contents = _opening() | {
-        "attempt_ids": [successor.attempt_id_for(digest)],
+        "attempt_ids": [
+            successor.attempt_id_for(digest, campaign_id=campaign.campaign_id)
+        ],
         "parent_manifest_sha256": "caller value",
+        "stopped_parent_manifest_sha256": "caller value",
         "profile_version": "caller value",
         "question": "Check the complete private capacity fixture",
         "stop_rule": "Stop when required evidence is absent",
@@ -629,13 +655,26 @@ def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsy
     argv = [
         "--open-episode",
         "--campaign",
-        successor.SUCCESSOR_ALIAS,
+        alias,
         "--charter",
         str(charter),
         "--episode-plan",
         str(plan),
     ]
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
+    if recovery:
+        assert server_pt_commissioning.main(argv, environ=env) == 2
+        assert "stopped_parent_unverified" in capsys.readouterr().out
+        stopped_parent_findings[0] = ""
+
+        plan.write_text(
+            json.dumps(
+                plan_contents | {"attempt_ids": [successor.attempt_id_for(digest)]}
+            ),
+            encoding="utf-8",
+        )
+        assert server_pt_commissioning.main(argv, environ=env) == 2
+        assert "capacity_successor_episode_out_of_scope" in capsys.readouterr().out
     plan.write_text(
         json.dumps(plan_contents | {"allocated_seconds": 11_999}), encoding="utf-8"
     )
@@ -644,12 +683,25 @@ def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsy
 
     plan.write_text(json.dumps(plan_contents), encoding="utf-8")
     assert server_pt_commissioning.main(argv, environ=env) == 0
-    store = ServerPtCommissioningStore(tmp_path, successor.SUCCESSOR_CAMPAIGN_ID)
+    store = ServerPtCommissioningStore(tmp_path, campaign.campaign_id)
     opening = store.ledger_records()["episode-0001-opening"]
     assert (opening["profile_version"], opening["parent_manifest_sha256"]) == (
         "2",
         _TEST_PIN,
     )
+    attempt = opening["attempt_ids"][0]
+    assert (
+        successor.bound_opening(
+            store.ledger_records(), attempt, digest, campaign_id=campaign.campaign_id
+        )
+        == opening
+    )
+    if recovery:
+        stopped_manifest = opening["stopped_parent_manifest_sha256"]
+        assert stopped_manifest == successor.STOPPED_PARENT_MANIFEST_SHA256
+        assert successor.bound_opening(store.ledger_records(), attempt, digest) is None
+    else:
+        assert "stopped_parent_manifest_sha256" not in opening
     capsys.readouterr()
     assert server_pt_commissioning.main(argv, environ=env) == 2
     assert "capacity_successor_episode_out_of_scope" in capsys.readouterr().out

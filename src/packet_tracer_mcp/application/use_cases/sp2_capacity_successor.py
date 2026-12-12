@@ -17,6 +17,9 @@ from ...domain.enterprise.models.service_qualification import (
 
 SUCCESSOR_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-SUCCESSOR-01"
 SUCCESSOR_ALIAS = "sp2-capacity-successor"
+RECOVERY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
+RECOVERY_ALIAS = "sp2-capacity-recovery"
+CAPACITY_CAMPAIGN_IDS = frozenset({SUCCESSOR_CAMPAIGN_ID, RECOVERY_CAMPAIGN_ID})
 PARENT_EPISODE = 12
 BUILD = "9.0.1.0858"
 PROFILE_ID = QualificationStage.SP2_CAPACITY_PRODUCT.value
@@ -25,6 +28,10 @@ CHANNEL = "file"
 # Seal of the successful private mixed run retained in the operator's archive.
 PARENT_MANIFEST_SHA256: str | None = (
     "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc"
+)
+# E13 stopped before DHCP. Its settled failure and operator exit precede recovery.
+STOPPED_PARENT_MANIFEST_SHA256 = (
+    "a92ad4be999248fd4d6cf26247663c45c35145c43bfeff527b0df1a49737567e"
 )
 STAGE_OPERATIONS = 6_000
 STAGE_SECONDS = 10_800
@@ -51,20 +58,31 @@ def is_capacity_profile(definition: StageDefinition) -> bool:
     )
 
 
-def attempt_id_for(charter_sha256: str) -> str | None:
+def attempt_id_for(
+    charter_sha256: str, *, campaign_id: str = SUCCESSOR_CAMPAIGN_ID
+) -> str | None:
     """Derive a single attempt identity for the shared mailbox's reservation."""
     parent = PARENT_MANIFEST_SHA256
-    if parent is None or not all(
-        _DIGEST.fullmatch(item) for item in (charter_sha256, parent)
+    if (
+        campaign_id not in CAPACITY_CAMPAIGN_IDS
+        or parent is None
+        or not all(_DIGEST.fullmatch(item) for item in (charter_sha256, parent))
     ):
         return None
-    identity = f"{SUCCESSOR_CAMPAIGN_ID}:{charter_sha256}:{parent}"
+    identity = f"{campaign_id}:{charter_sha256}:{parent}"
+    if campaign_id == RECOVERY_CAMPAIGN_ID:
+        identity += f":{STOPPED_PARENT_MANIFEST_SHA256}"
     return hashlib.sha256(identity.encode("ascii")).hexdigest()[:32]
 
 
-def opening_scope_matches(opening: Mapping[str, object], charter_sha256: str) -> bool:
+def opening_scope_matches(
+    opening: Mapping[str, object],
+    charter_sha256: str,
+    *,
+    campaign_id: str = SUCCESSOR_CAMPAIGN_ID,
+) -> bool:
     """Check the exact allocation and single subject of a successor opening."""
-    attempt = attempt_id_for(charter_sha256)
+    attempt = attempt_id_for(charter_sha256, campaign_id=campaign_id)
     definition = stage_definition(PROFILE_ID)
     return (
         attempt is not None
@@ -78,7 +96,11 @@ def opening_scope_matches(opening: Mapping[str, object], charter_sha256: str) ->
 
 
 def bound_opening(
-    records: Mapping[str, Mapping[str, object]], attempt_id: str, charter_sha256: str
+    records: Mapping[str, Mapping[str, object]],
+    attempt_id: str,
+    charter_sha256: str,
+    *,
+    campaign_id: str = SUCCESSOR_CAMPAIGN_ID,
 ) -> Mapping[str, object] | None:
     """Return the one active opening only for its source-pinned parent and attempt."""
     opening = records.get("episode-0001-opening")
@@ -86,16 +108,22 @@ def bound_opening(
         PARENT_MANIFEST_SHA256 is None
         or opening is None
         or "episode-0001-closing" in records
-        or opening.get("campaign_id") != SUCCESSOR_CAMPAIGN_ID
+        or opening.get("campaign_id") != campaign_id
         or opening.get("charter_sha256") != charter_sha256
         or opening.get("parent_manifest_sha256") != PARENT_MANIFEST_SHA256
+        or opening.get("stopped_parent_manifest_sha256")
+        != (
+            STOPPED_PARENT_MANIFEST_SHA256
+            if campaign_id == RECOVERY_CAMPAIGN_ID
+            else None
+        )
         or (opening.get("profile_id"), opening.get("profile_version"))
         != (PROFILE_ID, PROFILE_VERSION)
         or not request_scope_matches(
             build=opening.get("build"), channel=opening.get("channel")
         )
         or opening.get("attempt_ids") != [attempt_id]
-        or not opening_scope_matches(opening, charter_sha256)
+        or not opening_scope_matches(opening, charter_sha256, campaign_id=campaign_id)
     ):
         return None
     return opening
@@ -111,6 +139,7 @@ def grant_observation(
     seconds: float,
     now: datetime,
     charter_sha256: str,
+    campaign_id: str = SUCCESSOR_CAMPAIGN_ID,
 ) -> tuple[str, float | None]:
     """Return any pre-grant refusal and the observed elapsed lifecycle time."""
     if (episode, phase, operations, seconds) != (
@@ -120,7 +149,9 @@ def grant_observation(
         STAGE_SECONDS,
     ):
         return "capacity_successor_grant_out_of_scope", None
-    opening = bound_opening(records, attempt_id, charter_sha256)
+    opening = bound_opening(
+        records, attempt_id, charter_sha256, campaign_id=campaign_id
+    )
     if opening is None:
         return "capacity_successor_grant_out_of_scope", None
     elapsed = _elapsed(opening.get("opened_at_utc"), now)

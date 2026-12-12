@@ -73,6 +73,7 @@ from ...application.use_cases.server_pt_campaign import (
     DHCP_FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     source_authority_findings,
 )
@@ -197,6 +198,9 @@ from ...infrastructure.persistence.service_run_record_store import (
     ServiceRunRecordStore,
 )
 from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
+from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
+    stopped_capacity_parent_refusal,
+)
 from ..mcp import service_tools
 from .server_pt_campaign_archive import archive_or_stop, ledger_admit, ledger_result
 from .sp1_routed_qualification import sp1_routed_product_contract
@@ -1540,6 +1544,7 @@ def _parser() -> argparse.ArgumentParser:
             "sp1",
             "sp2",
             capacity_successor.SUCCESSOR_ALIAS,
+            capacity_successor.RECOVERY_ALIAS,
         ),
         default="",
     )
@@ -1793,16 +1798,24 @@ def _campaign_main(
     elif args.campaign == capacity_successor.SUCCESSOR_ALIAS:
         campaign = SP2_CAPACITY_SUCCESSOR_CAMPAIGN
         charter_sha256 = campaign.charter_sha256
+    elif args.campaign == capacity_successor.RECOVERY_ALIAS:
+        campaign = SP2_CAPACITY_RECOVERY_CAMPAIGN
+        charter_sha256 = campaign.charter_sha256
     elif args.campaign == "sp2":
         campaign = SP2_CAMPAIGN
         charter_sha256 = SP2_CHARTER_SHA256
     else:
         campaign = DHCP_FASTLOOP_CAMPAIGN
         charter_sha256 = DHCP_FASTLOOP_CHARTER_SHA256
-    successor = campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
-    if successor:
+    capacity = campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
+    stopped_parent = None
+    if capacity:
         if reason := capacity_parent_refusal(governed_root):
             return _campaign_refused(reason)
+        if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID:
+            stopped_parent = capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
+            if reason := stopped_capacity_parent_refusal(governed_root, stopped_parent):
+                return _campaign_refused(reason)
     try:
         charter = Path(args.charter).read_bytes() if args.charter else b""
     except OSError:
@@ -1825,9 +1838,12 @@ def _campaign_main(
         or args.episode < 1
     ):
         return _campaign_refused("campaign_attempt_or_episode_invalid")
-    if successor and (
+    if capacity and (
         args.episode != 1
-        or authorization.attempt_id != capacity_successor.attempt_id_for(charter_sha256)
+        or authorization.attempt_id
+        != capacity_successor.attempt_id_for(
+            charter_sha256, campaign_id=campaign.campaign_id
+        )
         or authorization.authorization_id
         != campaign.authorization_prefix + authorization.attempt_id
         or not capacity_successor.is_capacity_profile(definition)
@@ -1855,7 +1871,7 @@ def _campaign_main(
         or launch.get("process_path") != authorization.process_path
         or not launch.get("process_incarnation")
         or (
-            successor
+            capacity
             and (
                 launch.get("charter_sha256") != charter_sha256
                 or launch.get("observed_product_version") != request.packet_tracer_build
@@ -1895,8 +1911,9 @@ def _campaign_main(
         tree=source.tree,
         process_incarnation=str(launch["process_incarnation"]),
         capacity_parent_manifest_sha256=(
-            capacity_successor.PARENT_MANIFEST_SHA256 if successor else None
+            capacity_successor.PARENT_MANIFEST_SHA256 if capacity else None
         ),
+        capacity_stopped_parent_manifest_sha256=stopped_parent,
     )
     boundaries = replace(
         boundaries_factory(governed_root), campaign_source_authority=authority

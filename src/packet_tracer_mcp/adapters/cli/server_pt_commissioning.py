@@ -55,6 +55,7 @@ from ...application.use_cases.server_pt_campaign import (
     FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     ServerPtCampaign,
     source_authority_findings,
@@ -159,6 +160,9 @@ from ...infrastructure.persistence.server_pt_commissioning_store import (
 )
 from ...infrastructure.persistence.server_pt_raw_archive import build_raw_answer_index
 from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
+from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
+    stopped_capacity_parent_refusal,
+)
 from . import cold_http_acceptance as acceptance_cli
 from .server_pt_campaign_archive import (
     archive_or_stop as _archive_or_stop,
@@ -189,6 +193,7 @@ _CAMPAIGNS = {
     "sp1": SP1_ROUTED_CAMPAIGN,
     "sp2": SP2_CAMPAIGN,
     capacity_successor.SUCCESSOR_ALIAS: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    capacity_successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
 }
 #: The charter digest each campaign's LIVE modes require. Read at call time,
 #: per campaign, so the C31 digest remains this module's one charter seam.
@@ -259,7 +264,7 @@ def _charter_digest(campaign: ServerPtCampaign) -> str:
         return SP2_CHARTER_SHA256
     if campaign.campaign_id == DHCP_FASTLOOP_CAMPAIGN.campaign_id:
         return DHCP_FASTLOOP_CHARTER_SHA256
-    if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+    if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
         return campaign.charter_sha256
     return FASTLOOP_CHARTER_SHA256 if campaign.experimental else CHARTER_SHA256
 
@@ -278,7 +283,7 @@ def _dhcp_campaign_mode_refusal(campaign: ServerPtCampaign, args) -> str:
         DHCP_AUTONOMY_CAMPAIGN.campaign_id,
         SP1_ROUTED_CAMPAIGN.campaign_id,
         SP2_CAMPAIGN.campaign_id,
-        capacity_successor.SUCCESSOR_CAMPAIGN_ID,
+        *capacity_successor.CAPACITY_CAMPAIGN_IDS,
     }:
         return ""
     chosen = [
@@ -360,13 +365,25 @@ def main(
     if refusal:
         _print({"outcome": "refused", "reason": refusal})
         return 2
-    if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID and (
+    if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS and (
         args.open_episode or args.record_launch or args.ledger_status
     ):
         if reason := capacity_parent_refusal(root):
             _print({"outcome": "refused", "reason": reason})
             return 2
-        if capacity_successor.attempt_id_for(campaign.charter_sha256) is None:
+        if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID and (
+            reason := stopped_capacity_parent_refusal(
+                root, capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
+            )
+        ):
+            _print({"outcome": "refused", "reason": reason})
+            return 2
+        if (
+            capacity_successor.attempt_id_for(
+                campaign.charter_sha256, campaign_id=campaign.campaign_id
+            )
+            is None
+        ):
             _print(
                 {"outcome": "refused", "reason": "capacity_successor_charter_unpinned"}
             )
@@ -577,9 +594,11 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 "source_upstream_head": source.upstream_head,
                 "opened_at_utc": now.isoformat(),
             }
-            if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+            if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
                 if records or not capacity_successor.opening_scope_matches(
-                    opening, campaign.charter_sha256
+                    opening,
+                    campaign.charter_sha256,
+                    campaign_id=campaign.campaign_id,
                 ):
                     _print(
                         {
@@ -599,6 +618,12 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                         "after_seconds": capacity_successor.LIFECYCLE_SECONDS_PER_SIDE,
                     },
                 )
+                if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID:
+                    opening["stopped_parent_manifest_sha256"] = (
+                        capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
+                    )
+                else:
+                    opening.pop("stopped_parent_manifest_sha256", None)
             findings = opening_findings(
                 records, opening, allowance_for(campaign.campaign_id), now
             )
@@ -609,7 +634,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             path = store.save_ledger_record(name, opening)
         else:
             is_capacity = (
-                campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+                campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
             )
             evidence_findings = []
             try:
@@ -869,10 +894,13 @@ def _record_launch(
 ) -> int:
     """Pin a campaign-created disposable PT process before qualification."""
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
-    if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+    if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
         try:
             opening = capacity_successor.bound_opening(
-                store.ledger_records(), attempt_id, campaign.charter_sha256
+                store.ledger_records(),
+                attempt_id,
+                campaign.charter_sha256,
+                campaign_id=campaign.campaign_id,
             )
             source = repository_identity(root)
             if (
