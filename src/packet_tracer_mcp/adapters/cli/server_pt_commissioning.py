@@ -88,6 +88,7 @@ from ...application.use_cases.server_pt_phase_grant import (
 )
 from ...application.use_cases.server_pt_process_evidence import (
     RetirementProcessCensus,
+    empty_retirement_mailbox,
     exit_evidence_findings,
     exit_was_forced,
     force_window_findings,
@@ -173,6 +174,7 @@ from .server_pt_campaign_archive import (
 )
 from .server_pt_live_phase import FEATURE_BRANCH, bind_live_phase, phase_preflight
 from .service_qualification import repository_identity
+from .sp2_capacity_close import capacity_close_evidence
 
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
 _RECOVERY_FIRST_ATTEMPT = "979b4636d50290d199e8ea0f95eddab3"
@@ -606,7 +608,17 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             name = episode_name(int(opening["episode"])) + "-opening"
             path = store.save_ledger_record(name, opening)
         else:
-            closing_input = _read_ledger_input(args.episode_closing)
+            is_capacity = (
+                campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+            )
+            evidence_findings = []
+            try:
+                closing_input = _read_ledger_input(args.episode_closing)
+            except (OSError, ValueError):
+                if not is_capacity:
+                    raise
+                closing_input = {}
+                evidence_findings.append("closing_input_unreadable")
             findings = closing_findings(records, args.episode, now)
             if findings:
                 _print({"outcome": "refused", "reasons": list(findings)})
@@ -618,19 +630,32 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 "unsettled_phases": list(unsettled_phases(records, args.episode)),
                 "closed_at_utc": now.isoformat(),
             }
-            if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+            if is_capacity:
+                proof, close_findings = capacity_close_evidence(
+                    store, records, closing, campaign.charter_sha256, now
+                )
+                evidence_findings.extend(close_findings)
+                mailbox = _mailbox_state()
+                if not empty_retirement_mailbox(mailbox):
+                    evidence_findings.append("closing_mailbox_unverified")
+                checked_at = datetime.now(UTC)
+                if checked_at < now:
+                    evidence_findings.append("closing_clock_regressed")
+                now = max(now, checked_at)
                 lifecycle = capacity_successor.lifecycle_report(records, now)
-                attempt_id = records["episode-0001-opening"]["attempt_ids"][0]
-                if (
-                    closing.get("cleanup_state") != "verified_clean"
-                    or type(closing.get("retirement_exit")) is not int
-                    or closing["retirement_exit"] != 0
-                    or not _capacity_retirement_proven(store, attempt_id, now)
-                ):
-                    lifecycle["findings"].append("retirement_unverified")
+                lifecycle["findings"].extend(evidence_findings)
                 if lifecycle["findings"]:
                     outcome = "stopped"
+                for key in (
+                    "process_exit_path",
+                    "process_exit_sha256",
+                    "exit_census_raw",
+                ):
+                    closing.pop(key, None)
                 closing.update(
+                    proof,
+                    closed_at_utc=now.isoformat(),
+                    mailbox_at_close=mailbox,
                     lifecycle=lifecycle,
                     qualification_outcome=lifecycle["qualification_outcome"],
                     outcome="completed" if outcome == "recorded" else outcome,
@@ -661,26 +686,6 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         }
     )
     return 1 if outcome == "stopped" else 0
-
-
-def _capacity_retirement_proven(
-    store: ServerPtCommissioningStore, attempt_id: str, closed_at: datetime
-) -> bool:
-    """Check the archived owned-exit evidence without contacting the laboratory."""
-    try:
-        launch = store.load_process_launch(attempt_id)
-        exit_record = store.load_process_exit(attempt_id)
-        return (
-            exit_record["disposition"] == "exited"
-            and exit_record["ownership_basis"] == "owned_qualification_restored"
-            and exit_record["campaign_id"] == store.campaign_id
-            and datetime.fromisoformat(exit_record["observed_at_utc"]) <= closed_at
-            and not exit_evidence_findings(
-                launch, exit_record, process_count=exit_record.get("process_count")
-            )
-        )
-    except (OSError, KeyError, ValueError, TypeError):
-        return False
 
 
 def _adopt_ledger_residue(
@@ -1393,16 +1398,11 @@ def _mailbox_state() -> dict[str, object]:
     """Count pending mailbox requests and responses without contacting PT."""
     try:
         directory = Path(_MAILBOX_DIR())
-        pending = (
-            sum(
-                1
-                for pattern in ("req_*", "res_*")
-                for path in directory.glob(pattern)
-                if path.is_file()
-            )
-            if directory.exists()
-            else 0
+        pending = sum(
+            path.name.startswith(("req_", "res_")) for path in directory.iterdir()
         )
+    except FileNotFoundError:
+        pending = 0
     except OSError as exc:
         return {
             "pending_count": None,

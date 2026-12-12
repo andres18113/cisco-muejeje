@@ -214,3 +214,48 @@ private 54-client measurement as a single bounded attempt. The missing-pin
 controls explicitly remove the configured pin while exercising refusal.
 The prospective release still needs exact-SHA verification and a normal
 native close before claiming capacity.
+
+## Independent review correction at f65f821
+
+Risk L. Start on clean `f65f8216da64737ddd14bf29d9985059aba25986` in
+`feature/sp2-capacity-successor` in the same isolated checkout. Close
+two evidence gaps before activation. Keep the two authority pins empty,
+the cohort at 54, the parent archives read-only, and catalog activation
+outside the private qualification and episode close.
+
+| Requirement | Verification |
+| --- | --- |
+| A verified row must prove its own check | Join the durable checks to their client and service. Use native observed HTTP owner, URL, marker and correlated content trace, the observed DNS address and hostname, typed gateway and resolver values, and distinct exact lease readings with at least two stable samples. Derive expected values from the maintained fixture and qualification run. Keep DNS subject binding through the check association when the persisted DNS observation contains no device field. Reproduce false positives with altered rows, check a simulated control, and verify the actual E12 bytes in place. |
+| A private successor close completes only with coherent evidence | Require a zero qualification exit and sealed status, matching indexed admission/result and external references; an indexed, normal owned exit with a successful matching retirement and empty observed mailbox; and the existing clean exit census bound by path and SHA-256. Preserve the exact verified census bytes and the indexed exit citation in the write-once close. Reproduce successful old closes with failed qualification exit, missing census and unreadable mailbox. Verify a complete offline control and reject incoherent indexed status, exit and census variants. |
+| Timing and charges survive invalid evidence and delay | Retain the opening-to-admission and qualification-result-to-close intervals. Qualifying evidence, the ready exit and checksum-verified census must reach the close inside those bounds. Record invalid evidence or exceeded bounds as stopped with real ledger charge. Keep retirement and retry of safe observation available under existing ownership controls. Verify expiry on both sides and retained charge for unsettled work. |
+
+The launcher passes `exit_census_sha256` and the exact checkout-relative
+POSIX `exit_census_path` of
+`data/services/sp2-governed/<attempt>/exit-census.json` to the existing
+`--episode-closing` document. The private capacity census uses the four
+existing absence fields `campaign_lock_present`, `error`, `pending` and
+`processes` plus `attempt_id`, `source_sha` and the launcher's observed
+`observed_at_utc` normalized to UTC (`Z` or `+00:00`). The verifier requires the attempt and
+source from the opening and orders the census between the archived exit
+observation and close. A digest-valid census for another attempt or outside
+that window still stops the close. The store derives the process-exit
+locator from the admitted attempt. The CLI checks one contained read, then
+embeds its exact UTF-8 text in the indexed close. The legacy E12 parent
+keeps its existing minimal census and seal. Reproduce failures before code
+changes, then run the focused and affected tests, read-only E12 proof and
+the clean local quality gate.
+
+The independent failure cases reproduced against the prior verifier and close.
+The amended close verifies the qualification admission seal and both indexed
+source references, joins the exit to the indexed retirement status and the
+successful claim release, and records a fresh mailbox observation. The
+closure clock is taken after these checks. A missing result keeps its full
+grant charge. A damaged predecessor index still refuses mutation and leaves
+the existing reservation in place. The owned retirement route retains its
+existing authority and effect checks even when the episode closes stopped.
+
+The focused suites passed 69 tests. The actual E12 archive and all 221 native
+index members passed in place. Altering only the actual product observations
+in memory reproduced refusals for a foreign HTTP owner, absent trace marker,
+wrong DNS answer and zero stable samples. The stored E11 and E12 manifests
+and activation pins stayed unchanged.

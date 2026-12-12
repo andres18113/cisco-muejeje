@@ -723,6 +723,27 @@ def _retirement_census_proven(
     return True
 
 
+def empty_exit_census(census: Mapping[str, object]) -> bool:
+    """Recognize the launcher's minimal, fully observed post-exit census."""
+    return (
+        census.keys() == {"campaign_lock_present", "error", "pending", "processes"}
+        and census["campaign_lock_present"] is False
+        and census["error"] == ""
+        and census["pending"] == []
+        and census["processes"] == []
+    )
+
+
+def empty_retirement_mailbox(observation: object) -> bool:
+    """Require a successful mailbox observation with an integer zero count."""
+    return (
+        isinstance(observation, Mapping)
+        and observation.get("error") == ""
+        and type(observation.get("pending_count")) is int
+        and observation["pending_count"] == 0
+    )
+
+
 def exit_evidence_findings(
     launch: Mapping[str, object],
     close: Mapping[str, object],

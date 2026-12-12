@@ -544,6 +544,14 @@ class ServerPtCommissioningStore:
             attempt_id, f"retirement-claim-release-{holder}", document
         )
 
+    def load_retirement_claim_release(
+        self, attempt_id: str, holder: str
+    ) -> dict[str, object]:
+        """Reload the byte-bound release of one exact retirement claim."""
+        if not isinstance(holder, str) or not re.fullmatch(r"[0-9a-f]{32}", holder):
+            raise ValueError("retirement claim holder is malformed")
+        return self._load_mapping(attempt_id, f"retirement-claim-release-{holder}")
+
     def load_process_exit(self, attempt_id: str) -> dict[str, object]:
         """Reload the indexed observed exit of the campaign-owned process."""
         return self._load_mapping(attempt_id, "process-exit")
@@ -670,6 +678,14 @@ class ServerPtCommissioningStore:
         return resolve_within(
             self._attempt_dir(attempt_id), "source-ref-" + label + ".json"
         ).exists()
+
+    def load_external_source_reference(
+        self, attempt_id: str, label: str
+    ) -> dict[str, object]:
+        """Reload a byte-bound locator for one recorded external artifact."""
+        if not label or safe_name_component(label, "") != label:
+            raise ValueError("external evidence label is unsafe")
+        return self._load_mapping(attempt_id, "source-ref-" + label)
 
     def update_current_status(self, document: Mapping[str, object]) -> Path:
         """Replace only the campaign's current projection, atomically."""
@@ -823,7 +839,7 @@ class ServerPtCommissioningStore:
                 continue
             attempt_id = path.parent.name
             label = path.stem.removeprefix("source-ref-")
-            reference = self._load_mapping(attempt_id, "source-ref-" + label)
+            reference = self.load_external_source_reference(attempt_id, label)
             relative = reference.get("path")
             if not isinstance(relative, str):
                 raise ValueError("external source reference is malformed")

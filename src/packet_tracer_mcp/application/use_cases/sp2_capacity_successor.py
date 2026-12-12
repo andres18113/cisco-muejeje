@@ -183,12 +183,18 @@ def lifecycle_report(
         findings.append("qualification_duration_unobserved")
     elif max(stage, active) > STAGE_SECONDS:
         findings.append("qualification_time_exceeded")
+    operations = result.get("used_operations")
+    if type(operations) is not int or operations <= 0:
+        findings.append("qualification_operations_unobserved")
+    elif operations > STAGE_OPERATIONS:
+        findings.append("qualification_operations_exceeded")
     if result.get("outcome") != "completed":
         findings.append("qualification_not_completed")
     return {
         "before_qualification_seconds": before,
         "waiting_without_admission_seconds": waiting,
         "qualification_outcome": result.get("outcome") or "unobserved",
+        "qualification_operations": operations,
         "qualification_wall_seconds": stage,
         "after_qualification_seconds": after,
         "episode_elapsed_seconds": elapsed,

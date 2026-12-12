@@ -11,6 +11,7 @@ from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as su
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_MIXED_CLIENT_KINDS,
     SP2_MIXED_CLIENTS,
+    sp2_mixed_run_parameters,
 )
 from packet_tracer_mcp.infrastructure.persistence import sp2_capacity_history as history
 from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_parent import (
@@ -76,6 +77,9 @@ def _checks_fixture():
     clients = []
     facts = {}
     server_states = {}
+    parameters = sp2_mixed_run_parameters(_RUN)
+    resolver = "10.80.1.10"
+    gateways = {"HQ": "10.80.1.1", "BR1": "10.80.16.1", "BR2": "10.80.33.65"}
     for site, (segment, pool) in pools.items():
         sid = f"dhcp/{site}"
         eid = f"{sid}/server"
@@ -95,6 +99,19 @@ def _checks_fixture():
                 "service_id": sid,
                 "status": "verified",
                 "evidence_kind": "direct_state",
+                "evidence_method": "dhcp_server_configuration_readback",
+                "fresh_evidence": True,
+                "observation": "observed",
+                "claim_level": "stored_dhcp_configuration",
+                "observed": {
+                    "interface": "FastEthernet0",
+                    "effective_pool_name": pool,
+                    "pool_name": pool,
+                    "requested_pool_name": pool,
+                    "observed_enabled": True,
+                    "expected_enabled": True,
+                    "physical_pool_count": 3,
+                },
             }
         )
         server_states[eid] = "verified"
@@ -139,16 +156,100 @@ def _checks_fixture():
                 authorities[sid]["client_device_ids"].append(name)
             for check in required:
                 eid = f"{sid}/{name}/{check}"
-                row = {"expectation_id": eid, "status": "verified"}
+                row = {
+                    "expectation_id": eid,
+                    "status": "verified",
+                    "observation": "observed",
+                    "fresh_evidence": True,
+                    "claim_level": "independent_client_observation",
+                }
+                trace = []
                 if check == "dhcp_lease":
                     row.update(claims)
+                    method = "native_dhcp_group_state"
+                    observed = attribution | {
+                        "stable_samples": 2,
+                        "samples": 2,
+                        "client_readings_json": json.dumps(
+                            [
+                                {
+                                    "sample": sample,
+                                    "join": "exact",
+                                    "reading": "assigned",
+                                    "mode": True,
+                                    "ipv4": attribution["client_ipv4"],
+                                    "mac": attribution["client_mac"],
+                                }
+                                for sample in (1, 2)
+                            ]
+                        ),
+                    }
+                elif check == "client_gateway":
+                    method = "typed_client_getter:HostIpProcess.getDefaultGateway"
+                    row["claim_level"] = "client_configuration_readback"
+                    observed = {"gateway": gateways[site]}
+                elif check == "client_dns_server":
+                    method = "typed_client_getter:DnsClient.getServerIp"
+                    row["claim_level"] = "client_configuration_readback"
+                    observed = {"server_address": resolver}
+                elif check == "dns_resolution":
+                    method = "typed_pc_ping_hostname_fresh_output"
+                    observed = {"address": resolver, "hostname": parameters.hostname}
+                elif check == "dns_negative_control":
+                    method = "typed_pc_ping_hostname_negative_control"
+                    observed = {
+                        "hostname": f"missing-{_sha(sid.encode())[:8]}.example.local",
+                        "resolved": False,
+                    }
+                else:
+                    method = "http_client_fresh_content"
+                    target = resolver if check == "http_fetch" else parameters.hostname
+                    observed = {
+                        "target": target,
+                        "selected_url": f"http://{target}/",
+                        "selected_path": "/",
+                        "selected_url_is_input": True,
+                        "scheme": "http",
+                        "owner_device": name,
+                        "owner_read": True,
+                        "client_mode_type": "boolean",
+                        "client_mode": "http",
+                        "go_result_type": "boolean",
+                        "go_result": True,
+                        "request_started": True,
+                        "marker": parameters.marker,
+                        "released": "released",
+                    }
+                    trace = [
+                        {
+                            "index": 0,
+                            "label": "start",
+                            "dispatch": "accepted",
+                            "result": "correlated",
+                            "outcome": "request_started",
+                        },
+                        {
+                            "index": 1,
+                            "label": "inspect",
+                            "dispatch": "accepted",
+                            "result": "correlated",
+                            "outcome": "content_read",
+                            "content_length": len(parameters.marker),
+                            "content_changed": True,
+                            "marker_present": True,
+                        },
+                    ]
                 group["checks"].append(row | {"kind": check})
                 verification.append(
                     row
                     | {
                         "service_id": sid,
-                        "evidence_kind": "direct_state",
-                        "observed": attribution if check == "dhcp_lease" else {},
+                        "evidence_kind": "composed_behavioral"
+                        if check == "http_by_hostname"
+                        else "behavioral",
+                        "evidence_method": method,
+                        "observed": observed,
+                        "trace": trace,
                     }
                 )
                 if kind == "dhcp":
@@ -560,6 +661,48 @@ def test_positive_summary_needs_durable_checks(tmp_path, parent):
     file = root / f"product/{_RUN}-product.json"
     product = json.loads(file.read_bytes())
     product["clients"][0]["results"] = {}
+    file.write_bytes(_bytes(product))
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        ("http_fetch", "foreign_owner"),
+        ("http_by_hostname", "missing_marker"),
+        ("dns_resolution", "wrong_address"),
+        ("dhcp_lease", "zero_samples"),
+    ],
+)
+def test_parent_rejects_contradictory_durable_observations(
+    tmp_path, parent, kind, change
+):
+    """Alter the observed value while retaining the successful check and summary."""
+    root, reseal = parent
+    file = root / f"product/{_RUN}-product.json"
+    product = json.loads(file.read_bytes())
+    client = product["clients"][0]
+    identifier = next(
+        check["expectation_id"]
+        for group in client["results"].values()
+        for check in group["checks"]
+        if check["kind"] == kind
+    )
+    row = next(
+        row
+        for row in product["service_result"]["verification_results"]
+        if row["expectation_id"] == identifier
+    )
+    if change == "foreign_owner":
+        row["observed"]["owner_device"] = product["clients"][1]["deployed_name"]
+    elif change == "missing_marker":
+        for step in row["trace"]:
+            step["marker_present"] = False
+    elif change == "wrong_address":
+        row["observed"]["address"] = "192.0.2.1"
+    else:
+        row["observed"]["stable_samples"] = 0
     file.write_bytes(_bytes(product))
     reseal()
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"

@@ -18,7 +18,11 @@ from ...application.use_cases.server_pt_campaign_ledger import (
     phase_record_name,
     unsettled_phases,
 )
-from ...application.use_cases.server_pt_process_evidence import exit_evidence_findings
+from ...application.use_cases.server_pt_process_evidence import (
+    empty_exit_census,
+    empty_retirement_mailbox,
+    exit_evidence_findings,
+)
 from ...domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
     ServiceRunStatus,
@@ -330,11 +334,10 @@ def _exit_census_matches(
         return False
     if census.keys() == {"campaign_lock_present", "error", "pending", "processes"}:
         return (
-            census["error"] == ""
-            and census["pending"] == []
+            empty_exit_census(census)
             and (closing["attempt_id"], closing["stage"], closing["exit_disposition"])
             == (attempt, _PARENT_STAGE.value, exit_record["disposition"])
-            and exit_record["mailbox_after_exit"] == {"error": "", "pending_count": 0}
+            and empty_retirement_mailbox(exit_record["mailbox_after_exit"])
         )
     return (
         (census["attempt_id"], census["episode"], census["stage"])

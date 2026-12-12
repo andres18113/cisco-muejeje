@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -36,6 +37,9 @@ from packet_tracer_mcp.infrastructure.persistence.campaign_coordination import (
 from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
+from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_history import (
+    PUBLIC_HISTORY,
+)
 
 _NOW = datetime(2026, 12, 12, 15, tzinfo=UTC)
 _ATTEMPT = "915df2672db5ab218bc1a621cd34b13f"
@@ -63,6 +67,329 @@ def _opening():
         "attempt_ids": [_ATTEMPT],
         "targets": list(stage_definition("SP2-CAPACITY-PRODUCT").fixture_names),
     }
+
+
+@pytest.fixture
+def private_close(tmp_path, monkeypatch):
+    """Assemble indexed CLI results and an independent final census offline."""
+    charter = tmp_path / "charter.txt"
+    charter.write_bytes(b"test-only private close")
+    campaign = replace(
+        SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+        charter_sha256=hashlib.sha256(charter.read_bytes()).hexdigest(),
+    )
+    monkeypatch.setitem(
+        server_pt_commissioning._CAMPAIGNS, successor.SUCCESSOR_ALIAS, campaign
+    )
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _TEST_PIN)
+    attempt = successor.attempt_id_for(campaign.charter_sha256)
+    source = {"source_sha": _SOURCE.head, "source_tree": _SOURCE.tree}
+    identity = {
+        "campaign_id": campaign.campaign_id,
+        "charter_sha256": campaign.charter_sha256,
+        "execution_purpose": campaign.purpose.value,
+        **source,
+    }
+    store = ServerPtCommissioningStore(tmp_path, campaign.campaign_id)
+    store.save_ledger_record(
+        "episode-0001-opening", _opening() | identity | {"attempt_ids": [attempt]}
+    )
+    admission = _NOW + timedelta(seconds=100)
+    result = _NOW + timedelta(seconds=210)
+    exit_at = _NOW + timedelta(seconds=220)
+    closed = _NOW + timedelta(seconds=225)
+    phase = {"episode": 1, "attempt_id": attempt, "phase": "qualification"}
+    base = f"episode-0001-{attempt}-qualification"
+    store.save_ledger_record(
+        base + "-admission",
+        phase
+        | source
+        | {
+            "kind": "phase_admission",
+            "admitted_at_utc": admission.isoformat(),
+            "granted_operations": 6000,
+            "granted_seconds": 10800,
+            "draws_protected": False,
+            "before_qualification_seconds": 100,
+            "before_limit_seconds": 600,
+        },
+    )
+    store.save_ledger_record(
+        base + "-result",
+        phase
+        | {
+            "kind": "phase_result",
+            "recorded_at_utc": result.isoformat(),
+            "used_operations": 300,
+            "active_seconds": 105,
+            "outcome": "completed",
+        },
+    )
+    artifacts = tmp_path / "data/services/synthetic"
+    artifacts.mkdir(parents=True)
+    qualification = artifacts / "qualification.json"
+    for label, path in (
+        ("qualification-record", qualification),
+        ("product-record", artifacts / "product.json"),
+    ):
+        path.write_bytes(b'{"fixture":true}')
+        store.register_external_source(attempt, label, path)
+    status = phase | {
+        "campaign_id": campaign.campaign_id,
+        "outcome": "completed",
+        "ledger_result": "recorded",
+        "stage": successor.PROFILE_ID,
+        "run_id": "synthetic-capacity",
+        "record_path": str(qualification),
+        "operations_used": 300,
+        "active_seconds": 105,
+        "restoration_proven": True,
+        "workspace_baseline_observed": True,
+        "workspace_baseline_empty": True,
+        "effects_dispatched": True,
+    }
+    store.save_phase_status(attempt, "qualification", status)
+    store.save_archive_admission(attempt, "qualification")
+    prior = Path.cwd() / PUBLIC_HISTORY / "e10/store/cc423f961af6c86f4917687541af4133"
+    launch = json.loads((prior / "process-launch.json").read_bytes()) | identity
+    exit_record = (
+        json.loads((prior / "process-exit.json").read_bytes())
+        | identity
+        | {
+            "observed_at_utc": exit_at.isoformat(),
+        }
+    )
+    claim = exit_record["retirement_claim"] | {"attempt_id": attempt}
+    exit_record["retirement_claim"] = claim
+    store.save_process_launch(attempt, launch)
+    store.save_retirement_claim_release(
+        attempt,
+        claim["holder"],
+        {
+            "campaign_id": campaign.campaign_id,
+            "attempt_id": attempt,
+            "claim_holder": claim["holder"],
+            "released": True,
+            "release_findings": [],
+            "retirement_result_before_release": 0,
+            "observed_at_utc": (_NOW + timedelta(seconds=221)).isoformat(),
+        },
+    )
+    census = tmp_path / "data/services/sp2-governed" / attempt / "exit-census.json"
+    census.parent.mkdir(parents=True)
+    census.write_bytes(
+        json.dumps(
+            {
+                "campaign_lock_present": False,
+                "error": "",
+                "pending": [],
+                "processes": [],
+                "attempt_id": attempt,
+                "source_sha": _SOURCE.head,
+                "observed_at_utc": (_NOW + timedelta(seconds=222)).isoformat(),
+            }
+        ).encode()
+        + b"\r\n"
+    )
+    closing = {
+        **source,
+        "attempt_id": attempt,
+        "stage": successor.PROFILE_ID,
+        "cleanup_state": "verified_clean",
+        "qualification_exit": 0,
+        "retirement_exit": 0,
+        "exit_disposition": "exited",
+        "exit_census_path": census.relative_to(tmp_path).as_posix(),
+        "exit_census_sha256": hashlib.sha256(census.read_bytes()).hexdigest(),
+    }
+    mailbox = tmp_path / "mailbox"
+    mailbox.mkdir()
+    monkeypatch.setattr(server_pt_commissioning, "_MAILBOX_DIR", lambda: mailbox)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return closed
+
+    monkeypatch.setattr(server_pt_commissioning, "datetime", Clock)
+    args = [
+        "--campaign",
+        successor.SUCCESSOR_ALIAS,
+        "--charter",
+        str(charter),
+        "--close-episode",
+        "--episode",
+        "1",
+        "--episode-closing",
+        str(tmp_path / "closing.json"),
+    ]
+    return store, attempt, exit_record, closing, census, args
+
+
+@pytest.mark.parametrize(
+    "bad_evidence",
+    [
+        "",
+        "qualification_exit",
+        "missing_census",
+        "exit_mailbox",
+        "census_sha",
+        "phase_status",
+        "phase_seal_missing",
+        "current_mailbox",
+        "pending_census",
+        "foreign_path",
+        "foreign_attempt",
+        "foreign_source",
+        "before_exit",
+        "after_close",
+        "late_close_check",
+        "late_admission",
+        "unsettled_qualification",
+    ],
+)
+def test_successor_close_requires_consistent_evidence(
+    tmp_path, private_close, capsys, monkeypatch, bad_evidence
+):
+    """Seal a complete close or record a stopped close with its actual charge."""
+    store, attempt, exit_record, closing, census, args = private_close
+    if bad_evidence == "qualification_exit":
+        closing["qualification_exit"] = 1
+    elif bad_evidence == "missing_census":
+        del closing["exit_census_sha256"]
+    elif bad_evidence == "exit_mailbox":
+        exit_record["mailbox_after_exit"] = {
+            "pending_count": None,
+            "error": "unreadable",
+        }
+    elif bad_evidence == "census_sha":
+        closing["exit_census_sha256"] = "f" * 64
+    elif bad_evidence in {
+        "pending_census",
+        "foreign_attempt",
+        "foreign_source",
+        "before_exit",
+        "after_close",
+    }:
+        census_fields = {
+            "pending_census": {"pending": ["req_1"]},
+            "foreign_attempt": {"attempt_id": "f" * 32},
+            "foreign_source": {"source_sha": "f" * 40},
+            "before_exit": {
+                "observed_at_utc": (_NOW + timedelta(seconds=219)).isoformat()
+            },
+            "after_close": {
+                "observed_at_utc": (_NOW + timedelta(seconds=226)).isoformat()
+            },
+        }
+        census.write_bytes(
+            json.dumps(
+                json.loads(census.read_bytes()) | census_fields[bad_evidence]
+            ).encode()
+        )
+        closing["exit_census_sha256"] = hashlib.sha256(census.read_bytes()).hexdigest()
+    elif bad_evidence == "foreign_path":
+        alternative = tmp_path / "wrong-census.json"
+        alternative.write_bytes(
+            b'{"campaign_lock_present":false,"error":"","pending":[],"processes":[]}'
+        )
+        closing["exit_census_path"] = alternative.name
+        closing["exit_census_sha256"] = hashlib.sha256(
+            alternative.read_bytes()
+        ).hexdigest()
+    elif bad_evidence == "current_mailbox":
+        mailbox = tmp_path / "mailbox"
+        mailbox.rmdir()
+        mailbox.write_bytes(b"not a directory")
+    elif bad_evidence == "phase_status":
+        path = store.record_path_for(attempt, "qualification-status")
+        altered = json.loads(path.read_bytes()) | {"operations_used": 301}
+        for record in (
+            path,
+            store.record_path_for(attempt, "qualification-archive-admission"),
+        ):
+            record.unlink()
+            record.with_suffix(".sha256").unlink()
+        store.save_phase_status(attempt, "qualification", altered)
+        store.save_archive_admission(attempt, "qualification")
+    elif bad_evidence == "phase_seal_missing":
+        seal = store.record_path_for(attempt, "qualification-archive-admission")
+        seal.unlink()
+        seal.with_suffix(".sha256").unlink()
+    elif bad_evidence == "late_close_check":
+        times = iter((_NOW + timedelta(seconds=810), _NOW + timedelta(seconds=811)))
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return next(times)
+
+        monkeypatch.setattr(server_pt_commissioning, "datetime", Clock)
+    elif bad_evidence == "late_admission":
+        opening = store.ledger_path_for("episode-0001-opening")
+        earlier = (_NOW - timedelta(seconds=501)).isoformat()
+        opening.write_bytes(
+            json.dumps(
+                json.loads(opening.read_bytes()) | {"opened_at_utc": earlier}
+            ).encode()
+        )
+        admission = store.ledger_path_for(
+            f"episode-0001-{attempt}-qualification-admission"
+        )
+        admission.write_bytes(
+            json.dumps(
+                json.loads(admission.read_bytes())
+                | {"before_qualification_seconds": 601}
+            ).encode()
+        )
+    elif bad_evidence == "unsettled_qualification":
+        store.ledger_path_for(f"episode-0001-{attempt}-qualification-result").unlink()
+    path = store.save_process_exit(attempt, exit_record)
+    store.update_current_status(
+        {
+            "phase": "retirement",
+            "outcome": "exited",
+            "attempt_id": attempt,
+            "process_id": exit_record["pid"],
+            "ownership_basis": exit_record["ownership_basis"],
+            "exit_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+    )
+    store.refresh_index()
+    (tmp_path / "closing.json").write_bytes(json.dumps(closing).encode())
+    result = server_pt_commissioning.main(
+        args, environ={"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
+    )
+    report = json.loads(capsys.readouterr().out)
+    recorded = store.ledger_records()["episode-0001-closing"]
+    assert result == (1 if bad_evidence else 0)
+    assert recorded["outcome"] == ("stopped" if bad_evidence else "completed")
+    assert report["ledger"]["committed_operations"] == (
+        6000 if bad_evidence == "unsettled_qualification" else 300
+    )
+    assert report["ledger"]["committed_seconds"] == {
+        "late_close_check": 811,
+        "late_admission": 726,
+    }.get(bad_evidence, 225)
+    assert store.verify_index() == ()
+    expected_finding = {
+        "qualification_exit": "qualification_exit_unverified",
+        "phase_status": "qualification_archive_unverified",
+        "phase_seal_missing": "qualification_archive_unverified",
+        "exit_mailbox": "retirement_unverified",
+        "current_mailbox": "closing_mailbox_unverified",
+        "late_close_check": "post_lifecycle_exceeded",
+        "late_admission": "pre_lifecycle_exceeded",
+        "unsettled_qualification": "qualification_not_completed",
+    }.get(bad_evidence, "exit_census_unverified")
+    if bad_evidence:
+        assert expected_finding in recorded["lifecycle"]["findings"]
+    if not bad_evidence:
+        assert recorded["exit_census_raw"].encode() == census.read_bytes()
+        assert (
+            recorded["process_exit_sha256"]
+            == hashlib.sha256(path.read_bytes()).hexdigest()
+        )
 
 
 def test_capacity_profile_and_campaign_resources_are_independently_bounded():
@@ -508,6 +835,7 @@ def test_lifecycle_reports_both_exact_boundaries_and_a_missing_result():
             "recorded_at_utc": settled.isoformat(),
             "outcome": "completed",
             "active_seconds": 10800,
+            "used_operations": 6000,
         },
     }
     observed = successor.lifecycle_report(records, closed)
