@@ -10,6 +10,7 @@ each gets its own test.
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -697,6 +698,29 @@ def test_transient_windows_replace_refusal_reuses_the_record_candidate(
         store.load(_DEPLOYMENT, "run-1").persisted_stage is ServiceStage.SERVICE_APPLY
     )
     assert not list(target.parent.glob("*.tmp"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file sharing semantics")
+def test_open_windows_reader_can_release_the_write_ahead_record_for_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Exercise Windows' real atomic replacement while a reader holds the file."""
+    store = ServiceRunRecordStore(tmp_path)
+    target = Path(store.begin(_record(stage=ServiceStage.CONFIGURATION_APPLY)))
+    waits = []
+    with target.open("rb") as reader:
+
+        def release_reader(delay: float) -> None:
+            waits.append(delay)
+            reader.close()
+
+        monkeypatch.setattr(service_run_record_store, "sleep", release_reader)
+        store.advance(_record(stage=ServiceStage.SERVICE_APPLY))
+
+    assert len(waits) == 1
+    assert (
+        store.load(_DEPLOYMENT, "run-1").persisted_stage is ServiceStage.SERVICE_APPLY
+    )
 
 
 @pytest.mark.parametrize("changed", [False, True])
