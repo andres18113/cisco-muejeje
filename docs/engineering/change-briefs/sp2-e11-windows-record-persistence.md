@@ -47,3 +47,18 @@ The original code failed the transient replacement, retry exhaustion and
 terminal persistence-error regressions. The corrected affected suite passes
 227 tests. The native reproducer verified the operating-system mechanism
 without Packet Tracer. Native verification of this code remains pending.
+
+BR1 had also lost its fresh routed observation during recovery. One counted
+read with a 3 s allowance returned after 205.429 s. Windows recorded entry into
+Modern Standby from its idle timer at 16:40:45 UTC and a return at 16:44:32 UTC
+on 2026-12-12. The 60 s routed window refused the late result. Keep that
+deadline and require fresh evidence in the next run. Use a temporary Win32
+system-required request on the dedicated launcher thread, and clear it as the
+launcher exits. A scratch invocation on AC power verified that Windows
+accepted and cleared the request. [Microsoft Win32 sleep criteria](https://learn.microsoft.com/en-us/windows/win32/power/system-sleep-criteria)
+
+After E11, the ordinary campaign balance was 15,306 operations and
+10,756.949988 seconds, without an open episode. This admits a bounded
+mixed successor. It falls below the current capacity profile's 10,800 s
+stage grant even before separate lifecycle time. Preserve the ledger and its
+cleanup reserve when commissioning a capacity run.
