@@ -21,6 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from .windows_process_queries import (
+    PACKET_TRACER_WMI_QUERY,
+    WMI_CREATION_TIME_UTC,
+    WMI_PROCESS_QUERY,
+)
+
 #: One local helper call; it contacts no Packet Tracer mailbox.
 PROCESS_CONTROL_TIMEOUT_SECONDS = 15.0
 #: The most top-level windows one owned process may show in a complete
@@ -734,16 +740,21 @@ class PowerShellOwnedProcessControl:
         """Read image, creation time, command line and title of one PID."""
         pid = _pid(pid)
         command = (
+            "$ErrorActionPreference = 'Stop'; "
             f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; "
             "if (-not $p) { '{\"present\":false}' } else { "
-            f"$c = Get-CimInstance Win32_Process -Filter 'ProcessId={pid}'; "
+            f"$item = {WMI_PROCESS_QUERY} -Filter 'ProcessId={pid}'; "
+            "if (-not $item) { throw 'Process missing from WMI' }; "
+            f"$created = {WMI_CREATION_TIME_UTC}; "
+            "if ([Math]::Abs($created.Ticks - $p.StartTime.ToUniversalTime().Ticks) -ge 10) { "
+            "throw 'Process changed during inspection' }; "
             "[PSCustomObject]@{ present=$true; path=$p.MainModule.FileName; "
             "incarnation=$p.StartTime.ToString('o'); "
-            "command_line=[string]$c.CommandLine; "
+            "command_line=[string]$item.CommandLine; "
             "title=[string]$p.MainWindowTitle } | ConvertTo-Json -Compress }"
         )
         try:
-            value = json.loads(self._run(command) or "null")
+            value = json.loads(self._run(command, strict=True) or "null")
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             return OwnedProcessObservation(
                 pid, error=f"process_unobservable:{type(exc).__name__}"
@@ -774,14 +785,14 @@ class PowerShellOwnedProcessControl:
         """
         command = (
             "$ErrorActionPreference = 'Stop'; "
-            "$rows = @(Get-CimInstance Win32_Process -ErrorAction Stop | "
-            "Where-Object { $_.Name -like 'PacketTracer*' } | ForEach-Object { "
-            "[PSCustomObject]@{ pid=[int64]$_.ProcessId; "
-            "parent=[int64]$_.ParentProcessId; "
-            "ticks=$(if ($_.CreationDate) { "
-            "[int64]$_.CreationDate.ToUniversalTime().Ticks } else { [int64]0 }); "
-            "path=[string]$_.ExecutablePath; "
-            "command_line=[string]$_.CommandLine } }); "
+            f"$rows = @({PACKET_TRACER_WMI_QUERY} | ForEach-Object {{ "
+            "$item=$_; [PSCustomObject]@{ pid=[int64]$item.ProcessId; "
+            "parent=[int64]$item.ParentProcessId; "
+            "ticks=$(if ($item.CreationDate) { "
+            f"[int64]({WMI_CREATION_TIME_UTC}).Ticks "
+            "} else { [int64]0 }); "
+            "path=[string]$item.ExecutablePath; "
+            "command_line=[string]$item.CommandLine } }); "
             "ConvertTo-Json -InputObject $rows -Compress"
         )
         try:

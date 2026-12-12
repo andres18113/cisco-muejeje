@@ -26,6 +26,7 @@ from .import_isolation_preflight import (
     ImportIsolationPreflight,
 )
 from .source_preflight import GitOutput, GitSourceReader
+from .windows_process_queries import PACKET_TRACER_WMI_QUERY, WMI_CREATION_TIME_UTC
 
 CommandRunner = Callable[..., Any]
 
@@ -109,9 +110,12 @@ class PowerShellPacketTracerProcessReader:
 
     _HELPER_ARGUMENT = re.compile(r"(?:^|\s)--progress-bar-server(?:\s|$)")
     _COMMAND = (
-        "Get-CimInstance Win32_Process | "
-        "Where-Object { $_.Name -like 'PacketTracer*' } | ForEach-Object { "
+        "$ErrorActionPreference = 'Stop'; "
+        f"{PACKET_TRACER_WMI_QUERY} | ForEach-Object {{ "
         "$item=$_; $process=Get-Process -Id $item.ProcessId -ErrorAction Stop; "
+        f"$created = {WMI_CREATION_TIME_UTC}; "
+        "if ([Math]::Abs($created.Ticks - $process.StartTime.ToUniversalTime().Ticks) -ge 10) { "
+        "throw 'Process changed during inspection' }; "
         "[PSCustomObject]@{ ProcessName=$process.ProcessName; Id=$process.Id; "
         "ParentProcessId=$item.ParentProcessId; CommandLine=$item.CommandLine; "
         "MainWindowHandle=$process.MainWindowHandle; "
@@ -157,6 +161,8 @@ class PowerShellPacketTracerProcessReader:
                 text=True,
                 **extra,
             )
+            if str(getattr(completed, "stderr", "") or "").strip():
+                raise ValueError("Windows process query reported an error.")
             raw = completed.stdout.strip()
             if not raw:
                 return CPScaleProcessObservation()

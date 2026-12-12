@@ -259,3 +259,54 @@ index members passed in place. Altering only the actual product observations
 in memory reproduced refusals for a foreign HTTP owner, absent trace marker,
 wrong DNS answer and zero stable samples. The stored E11 and E12 manifests
 and activation pins stayed unchanged.
+
+## E13 stop and Windows observation correction
+
+Risk L. Checkout `/home/andres18123/cisco-mcp/cisco-muejeje`, branch
+`feature/server-pt-goal-foundations`, clean starting SHA
+`af8ef0c7b04ff2fe32b69a01b2919d3d91a9aa29`. E13 stopped during topology
+creation, after 80 counted operations and before any DHCP measurements.
+The local Windows CIM command began returning HRESULT `0x80070534`. The
+retirement command refused when it could no longer confirm the owned process
+command line. The operator closed the disposable document without saving.
+
+| Requirement | Verification |
+| --- | --- |
+| Observe the exact local process on the installed Windows PowerShell | Use its classic WMI process query for the same PID, parent, image, build and command line. Compare the fresh readings to the E13 launch while available and exercise the actual query after closure. |
+| Preserve fail-closed observation | Stderr, a provider error, a missing row for a present PID, malformed evidence or a bad time refuses. An empty successful census remains distinguishable. Convert WMI DMTF creation timestamps to UTC ticks through the Windows management API. |
+| Preserve previous evidence | Retain the failed qualification, attempted retirement and operator exit observations independently. Leave the E13 authorization, identity and original records unchanged. Require a new prospective attempt to measure DHCP-03. |
+
+The correction affects the shared Windows process readers for admission,
+continuity and retirement. Existing comparison, ownership, effect, budget
+and transport rules apply. Focused checks cover the two query paths, a
+reported error despite exit zero, empty complete inventory, the timestamp
+conversion and retirement identity. Native effects await independent review,
+the next exact delivery verification and bounded authority.
+
+### E13 archived result
+
+E13 used build `9.0.1.0858`, channel `file`, and the simultaneous 36/13/5
+fixture. All six jobs passed on the executed source.
+[Exact-source CI](https://github.com/andres18113/cisco-muejeje/actions/runs/49011534859)
+
+Qualification exited 1 and the ledger recorded the stopped qualification at
+80 operations. The retirement CLI exited 2 before sending a close request.
+After the operator closed the owned disposable document, two fresh native
+observations found no Packet Tracer processes, pending mailbox files or
+campaign lock. The old episode still has its original opening and failed
+result. The closure observation establishes a free laboratory for a new
+attempt while E13's workspace restoration and native capacity stay unproven.
+
+| Local original or seal | SHA-256 |
+| --- | --- |
+| E13 archived manifest, 45 files | `a92ad4be999248fd4d6cf26247663c45c35145c43bfeff527b0df1a49737567e` |
+| Qualification record | `9c0b9c987f9caf411b588cff9e284bd6bca7bc93f839747c9736cc951bb64a02` |
+| Retirement refusal | `fcebe9518c3cc63f8dc8cebc568212bf2181a3b0af783ecdd0992a761c25880e` |
+| Operator exit census | `86c1cd860c367e482e541f464c6a56df0407de334e8e709c134d5b4f54ce2b7e` |
+| WMI identity diagnostic | `46c799310217ba81e5064a65129462030d73e41c8679c9100d6108af04f72efe` |
+
+The actual Windows PowerShell diagnostic verified the WMI path and command
+line for the live E13 process and corroborated process creation time with
+the kernel. The second diagnostic tested the maintained DMTF conversion
+with its own PowerShell process. The read-only checks left the disposable
+lab, archive and Windows process configuration untouched.

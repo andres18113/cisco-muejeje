@@ -37,6 +37,9 @@ from packet_tracer_mcp.application.use_cases.server_pt_process_evidence import (
     window_signature_for_launch,
     window_signature_record,
 )
+from packet_tracer_mcp.infrastructure.execution.cp_scale_live_preflight import (
+    PowerShellPacketTracerProcessReader,
+)
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
@@ -997,7 +1000,7 @@ def test_the_identity_census_names_no_external_text_and_fails_closed():
     assert census.processes[0].parent_process_id == PID
     argv = runner.calls[-1]
     assert argv[:3] == ["powershell.exe", "-NoProfile", "-Command"]
-    assert "PacketTracer*" in argv[3] and str(PID) not in argv[3]
+    assert "Name LIKE 'PacketTracer%'" in argv[3] and str(PID) not in argv[3]
     for stdout in (
         "",
         "{}",
@@ -1039,14 +1042,15 @@ class _AnsweringRunner:
 
 def test_a_census_that_reports_an_error_is_not_an_empty_census():
     """Access denied on stderr with `[]` and exit 0 is unknown, not 'none'."""
-    denied = _AnsweringRunner("[]", "Get-CimInstance : Access denied")
+    denied = _AnsweringRunner("[]", "Get-WmiObject : Access denied")
     census = PowerShellOwnedProcessControl(run_command=denied).packet_tracer_processes()
 
     assert census.processes == ()
     assert census.error.startswith("process_census_unobservable")
     command = denied.calls[-1][3]
     assert command.startswith("$ErrorActionPreference = 'Stop'; ")
-    assert "Get-CimInstance Win32_Process -ErrorAction Stop" in command
+    assert "Get-WmiObject -Class Win32_Process -ErrorAction Stop" in command
+    assert "::ToDateTime($item.CreationDate).ToUniversalTime()" in command
     failed = _AnsweringRunner("[]", "terminating error", code=1)
     assert (
         PowerShellOwnedProcessControl(run_command=failed)
@@ -1058,6 +1062,30 @@ def test_a_census_that_reports_an_error_is_not_an_empty_census():
         PowerShellOwnedProcessControl(run_command=clean).packet_tracer_processes()
         == PacketTracerProcessCensus()
     )
+
+
+def test_an_owned_process_observation_requires_a_coherent_wmi_row():
+    """Unreadable command-line evidence must not become an absent process."""
+    denied = _AnsweringRunner('{"present":false}', "Get-WmiObject : Access denied")
+    result = PowerShellOwnedProcessControl(run_command=denied).observe(PID)
+
+    assert result.error.startswith("process_unobservable")
+    command = denied.calls[-1][3]
+    assert f"-Filter 'ProcessId={PID}'" in command
+    assert "Process missing from WMI" in command
+    assert "Process changed during inspection" in command
+
+
+def test_receiver_census_refuses_provider_stderr_even_with_a_success_exit():
+    """An empty pipeline with a provider failure proves no receiver census."""
+    runner = _AnsweringRunner("", "The local process provider did not answer.")
+    result = PowerShellPacketTracerProcessReader(run_command=runner).read()
+
+    assert result.processes == ()
+    assert "process query reported an error" in result.error
+    command = runner.calls[-1][3]
+    assert "Get-WmiObject -Class Win32_Process -ErrorAction Stop" in command
+    assert "Process changed during inspection" in command
 
 
 def test_an_unknown_census_after_the_exit_never_archives_it(
