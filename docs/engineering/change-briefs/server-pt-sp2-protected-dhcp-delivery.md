@@ -140,3 +140,42 @@ The second review requires sticky identity checks in all later recovery and
 verification samples. Treat asynchronous lease appearance after a known start
 as pending only for the pinned MAC, intended physical pool and exact port.
 Record an observed claim and an unknown possible claim as distinct outcomes.
+
+## E12 mixed native result
+
+E12 completed the private `SP2-MIXED-PRODUCT@2` qualification on
+`57129cbb201181756eeb72c728705f2d75233c0c`, tree
+`35294fc8070b1952b3985a364267362871c47bec`, build `9.0.1.0858`,
+and channel `file`. The clean delivery gate passed, Linux ran 8,923
+passing tests, and 226 affected tests passed in the native Windows checkout.
+All six exact-source CI jobs passed. [CI run](https://github.com/andres18113/cisco-muejeje/actions/runs/49003161562)
+
+| Segment | Clients | Physical pool | Outcome |
+| --- | ---: | --- | --- |
+| HQ | 5 | `serverPool` | All client checks verified |
+| BR1 | 3 | `BR1_DATA` | All client checks verified |
+| BR2 | 3 | `BR2_DATA` | All client checks verified |
+
+All 11 protected starts returned a correlated dispatch outcome. The
+product verified 93 checks. It established 11 distinct addresses and MACs,
+physical-pool attribution and at least two stable samples for each lease.
+Every client verified its gateway and resolver, DNS resolution and its
+negative DNS control, and HTTP by address and by name. Both routed groups
+were admitted before acquisition, during recovery and for service requests.
+The terminal inventory measurement completed with all selected clients
+present. The existing promotion gate accepted the native qualification
+record for consideration as private candidate evidence.
+
+The qualification was settled at 757 operations. The episode restored the
+owned workspace, recorded normal retirement, and closed with an empty
+Packet Tracer process census, mailbox and campaign lock. The original
+campaign now has 14,549 ordinary operations and 9,284.143238 seconds
+remaining. Capacity v2 requires a separate prospective allocation. E12
+qualifies the private mixed candidate. It grants no authority to the
+registered MCP handler or default catalogs.
+
+| E12 artifact | SHA-256 |
+| --- | --- |
+| Qualification record | `ab13dcc709e2918439e3c00fd1680010a9eb74cbf55ea01032a91bab54bcdaf3` |
+| Product record | `a713ba4969a2f383f2114e52b1d30dc90f355365a0e31aee22869db91a719636` |
+| Episode closing | `cba14ce1f93eb33f6e45a2da62feff755e2e31a516c504cf26540bd51e1da674` |
