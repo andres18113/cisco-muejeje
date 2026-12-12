@@ -12,6 +12,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_MIXED_CLIENT_KINDS,
     SP2_MIXED_CLIENTS,
 )
+from packet_tracer_mcp.infrastructure.persistence import sp2_capacity_history as history
 from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_parent import (
     PARENT_ARCHIVE,
     capacity_parent_refusal,
@@ -41,17 +42,149 @@ def _bytes(document):
     return json.dumps(document, sort_keys=True).encode("utf-8")
 
 
+def _indexed(path, file):
+    raw = file.read_bytes()
+    return {"path": path, "sha256": _sha(raw), "bytes": len(raw)}
+
+
+def _seal(root):
+    manifest = root / "MANIFEST.sha256"
+    manifest.write_text(
+        "".join(
+            f"{_sha(p.read_bytes())}  {p.relative_to(root).as_posix()}\n"
+            for p in sorted(root.rglob("*"))
+            if p.is_file() and p != manifest
+        ),
+        encoding="utf-8",
+    )
+    return _sha(manifest.read_bytes())
+
+
+def _checks_fixture():
+    """Build a compact record with the actual mixed grouping and repeated DNS check."""
+    dhcp_checks = ("dhcp_lease", "client_gateway", "client_dns_server")
+    dns_checks = ("client_dns_server", "dns_resolution", "dns_negative_control")
+    http_checks = ("http_fetch", "http_by_hostname")
+    pools = {
+        "HQ": ("hq-data", "serverPool"),
+        "BR1": ("br1-data", "BR1_DATA"),
+        "BR2": ("br2-data", "BR2_DATA"),
+    }
+    authorities = {}
+    services = {}
+    verification = []
+    clients = []
+    facts = {}
+    server_states = {}
+    for site, (segment, pool) in pools.items():
+        sid = f"dhcp/{site}"
+        eid = f"{sid}/server"
+        authorities[sid] = {
+            "service_id": sid,
+            "segment_id": segment,
+            "interface": "FastEthernet0",
+            "server_device_id": "server",
+            "pool_name": pool,
+            "effective_pool_name": pool,
+            "client_device_ids": [],
+            "expectation_ids": [eid],
+        }
+        verification.append(
+            {
+                "expectation_id": eid,
+                "service_id": sid,
+                "status": "verified",
+                "evidence_kind": "direct_state",
+            }
+        )
+        server_states[eid] = "verified"
+    for index, name in enumerate(SP2_MIXED_CLIENTS, start=1):
+        site = name.split("-")[0]
+        segment, pool = pools[site]
+        attribution = {
+            "client_mac": f"0000.0000.{index:04x}",
+            "client_ipv4": f"10.0.1.{index}",
+            "client_netmask": "255.255.255.0",
+            "effective_pool_name": pool,
+        }
+        claims = {"claim_level": "attributed_to_effective_server_pool", "cause": ""}
+        facts[name] = {
+            "segment": segment,
+            "intended_pool": pool,
+            "lease": attribution | claims,
+            "checks": {kind.value: "verified" for kind in SP2_MIXED_CLIENT_KINDS},
+        }
+        groups = {}
+        for sid, kind, required in (
+            (f"dhcp/{site}", "dhcp", dhcp_checks),
+            ("dns", "dns", dns_checks),
+            ("web", "http", http_checks),
+        ):
+            services.setdefault(
+                sid,
+                {
+                    "service_id": sid,
+                    "service_type": kind,
+                    "usability_status": "verified",
+                    "selected_clients": [],
+                },
+            )["selected_clients"].append(name)
+            group = groups[sid] = {
+                "service_id": sid,
+                "service_type": kind,
+                "status": "verified",
+                "checks": [],
+            }
+            if kind == "dhcp":
+                authorities[sid]["client_device_ids"].append(name)
+            for check in required:
+                eid = f"{sid}/{name}/{check}"
+                row = {"expectation_id": eid, "status": "verified"}
+                if check == "dhcp_lease":
+                    row.update(claims)
+                group["checks"].append(row | {"kind": check})
+                verification.append(
+                    row
+                    | {
+                        "service_id": sid,
+                        "evidence_kind": "direct_state",
+                        "observed": attribution if check == "dhcp_lease" else {},
+                    }
+                )
+                if kind == "dhcp":
+                    authorities[sid]["expectation_ids"].append(eid)
+        clients.append(
+            {"client_device_id": name, "deployed_name": name, "results": groups}
+        )
+    return {
+        "clients": clients,
+        "services": list(services.values()),
+        "dhcp_authorities": list(authorities.values()),
+        "service_result": {
+            "service_plan_id": "fixture",
+            "service_semantic_hash": "fixture",
+            "source_topology_hash": "fixture",
+            "source_configuration_hash": "fixture",
+            "status": "verified",
+            "verification_results": verification,
+        },
+    }, {"clients": facts, "server_states": server_states}
+
+
 @pytest.fixture
 def parent(tmp_path, monkeypatch):
     """Retain real history in a temp copy and append explicitly synthetic E11/E12."""
     root = tmp_path / PARENT_ARCHIVE
-    copytree(_HISTORY / "ledger", root / "store/ledger")
+    e10 = root.with_name("e10")
+    e11 = root.with_name("e11")
+    copytree(_HISTORY.parent, e10)
+    product_evidence, measurement_facts = _checks_fixture()
     parent_charter = json.loads(
         (_HISTORY / "ledger/episode-0010-opening.json").read_bytes()
     )["charter_sha256"]
 
-    def write(name, document):
-        file = root / name
+    def write(name, document, directory=root):
+        file = directory / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(_bytes(document))
 
@@ -116,6 +249,30 @@ def parent(tmp_path, monkeypatch):
                 "outcome": "completed" if success else "stopped",
             },
         )
+    (e11 / "store/ledger").mkdir(parents=True)
+    for file in (root / "store/ledger").glob("episode-0011-*.json"):
+        file.rename(e11 / "store/ledger" / file.name)
+    prior_index = json.loads((e10 / "store/index.json").read_bytes())["files"]
+    e11_attempt = "d" * 32
+    prefix = f"data/commissioning/{_CAMPAIGN}/"
+    inherited = [
+        item for item in prior_index if item["path"] != prefix + "current-status.json"
+    ]
+    for kind, folder in (
+        ("qualification-record", "record"),
+        ("product-record", "product"),
+    ):
+        path = f"data/services/{folder}/synthetic-e11-{kind}.json"
+        name = f"{folder}/{Path(path).name}"
+        write(name, {"outcome": "stopped", "fixture": True}, e11)
+        ref = _indexed(path, e11 / name)
+        write(f"store/{e11_attempt}/source-ref-{kind}.json", ref, e11)
+        inherited.append(ref)
+    for path in (e11 / "store").rglob("*.json"):
+        inherited.append(
+            _indexed(prefix + path.relative_to(e11 / "store").as_posix(), path)
+        )
+    monkeypatch.setattr(history, "E11_MANIFEST_SHA256", _seal(e11))
     store = f"store/{_ATTEMPT}"
     prior = _HISTORY / "cc423f961af6c86f4917687541af4133"
     launch = json.loads((prior / "process-launch.json").read_bytes())
@@ -184,15 +341,7 @@ def parent(tmp_path, monkeypatch):
                         "product_record_path": "/original/" + _PRODUCT,
                         "product_summary": {"status": "verified"},
                         "entry_surface": "private_candidate",
-                        "clients": {
-                            name: {
-                                "checks": {
-                                    kind.value: "verified"
-                                    for kind in SP2_MIXED_CLIENT_KINDS
-                                }
-                            }
-                            for name in SP2_MIXED_CLIENTS
-                        },
+                        **measurement_facts,
                     },
                 },
                 {
@@ -224,10 +373,7 @@ def parent(tmp_path, monkeypatch):
                 "tree": _IDENTITY["source_tree"],
                 "dirty": False,
             },
-            "clients": [
-                {"client_device_id": name, "deployed_name": name}
-                for name in SP2_MIXED_CLIENTS
-            ],
+            **product_evidence,
         },
     )
     for name in ("process-launch", "process-exit"):
@@ -274,16 +420,12 @@ def parent(tmp_path, monkeypatch):
         },
     )
 
-    def reseal():
-        def indexed(path, file):
-            raw = file.read_bytes()
-            return {"path": path, "sha256": _sha(raw), "bytes": len(raw)}
-
+    def reseal(omit_history="", change_history=""):
         for kind, source, file in (
             ("qualification-record", _QUALIFICATION, root / f"record/{_RUN}.json"),
             ("product-record", _PRODUCT, root / f"product/{_RUN}-product.json"),
         ):
-            write(f"{store}/source-ref-{kind}.json", indexed(source, file))
+            write(f"{store}/source-ref-{kind}.json", _indexed(source, file))
         write(
             f"{store}/qualification-archive-admission.json",
             {
@@ -300,7 +442,7 @@ def parent(tmp_path, monkeypatch):
             {
                 "campaign_id": _CAMPAIGN,
                 "files": [
-                    indexed(
+                    _indexed(
                         f"data/commissioning/{_CAMPAIGN}/{p.relative_to(root / 'store').as_posix()}",
                         p,
                     )
@@ -308,23 +450,22 @@ def parent(tmp_path, monkeypatch):
                     if p.is_file() and p != index
                 ]
                 + [
-                    indexed(_QUALIFICATION, root / f"record/{_RUN}.json"),
-                    indexed(_PRODUCT, root / f"product/{_RUN}-product.json"),
+                    _indexed(_QUALIFICATION, root / f"record/{_RUN}.json"),
+                    _indexed(_PRODUCT, root / f"product/{_RUN}-product.json"),
+                ]
+                + [
+                    item
+                    | (
+                        {"sha256": "0" * 64}
+                        if change_history and change_history in item["path"]
+                        else {}
+                    )
+                    for item in inherited
+                    if not omit_history or omit_history not in item["path"]
                 ],
             },
         )
-        manifest = root / "MANIFEST.sha256"
-        manifest.write_text(
-            "".join(
-                f"{_sha(p.read_bytes())}  {p.relative_to(root).as_posix()}\n"
-                for p in sorted(root.rglob("*"))
-                if p.is_file() and p != manifest
-            ),
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(
-            successor, "PARENT_MANIFEST_SHA256", _sha(manifest.read_bytes())
-        )
+        monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
 
     reseal()
     return root, reseal
@@ -334,7 +475,8 @@ def test_parent_requires_reviewed_seal_and_keeps_historical_bytes(tmp_path, pare
     """Verify a sealed offline control and reject any mutation of historical bytes."""
     root, _reseal = parent
     assert capacity_parent_refusal(tmp_path) == ""
-    older = root / "store/ledger/episode-0010-closing.json"
+    assert not (root / "store/ledger/episode-0010-closing.json").exists()
+    older = root.with_name("e10") / "store/ledger/episode-0010-closing.json"
     assert older.read_bytes() == (_HISTORY / "ledger" / older.name).read_bytes()
     older.write_bytes(older.read_bytes() + b"\n")
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
@@ -370,7 +512,115 @@ def test_valid_hashes_do_not_grant_wrong_or_unsuccessful_parent(
 
 def test_resealed_archive_cannot_omit_closed_history(tmp_path, parent):
     """Refuse a parent archive with a missing historical episode close."""
+    _root, reseal = parent
+    reseal(omit_history="episode-0011-closing.json")
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_resealed_snapshot_cannot_drop_a_historical_result(tmp_path, parent):
+    """A fresh E12 seal cannot make the E10 charge disappear."""
     root, reseal = parent
-    (root / "store/ledger/episode-0011-closing.json").unlink()
+    old = next(
+        (root.with_name("e10") / "store/ledger").glob(
+            "episode-0010-*-qualification-result.json"
+        )
+    )
+    reseal(omit_history=old.name)
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_positive_summary_needs_durable_checks(tmp_path, parent):
+    """A verified aggregate and matching client names cannot substitute for checks."""
+    root, reseal = parent
+    file = root / f"product/{_RUN}-product.json"
+    product = json.loads(file.read_bytes())
+    product["clients"][0]["results"] = {}
+    file.write_bytes(_bytes(product))
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_resealed_snapshot_cannot_change_or_copy_inherited_member(tmp_path, parent):
+    """Inherited content has one sealed location and its original digest."""
+    root, reseal = parent
+    name = "episode-0010-closing.json"
+    reseal(change_history=name)
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+    inherited = root.with_name("e10") / "store/ledger" / name
+    (root / "store/ledger" / name).write_bytes(inherited.read_bytes())
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_e11_archive_is_required_and_keeps_its_failed_result(tmp_path, parent):
+    """The seal does not turn later observed absence into admitted retirement."""
+    root, reseal = parent
+    e11 = root.with_name("e11")
+    result = next((e11 / "store/ledger").glob("*qualification-result.json"))
+    assert json.loads(result.read_bytes())["outcome"] == "stopped"
+    assert not list((e11 / "store").glob("*/process-exit.json"))
+    reseal(omit_history=result.name)
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+    reseal()
+    e11.rename(root.with_name("missing-e11"))
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+@pytest.mark.parametrize(
+    "change", ("lease_mac", "server_state", "required_check", "authority")
+)
+def test_qualification_cannot_cover_a_contradictory_durable_row(
+    tmp_path, parent, change
+):
+    """Even a newly sealed product must corroborate every required fact."""
+    root, reseal = parent
+    file = root / f"product/{_RUN}-product.json"
+    product = json.loads(file.read_bytes())
+    rows = product["service_result"]["verification_results"]
+    if change == "lease_mac":
+        row = next(
+            row
+            for row in rows
+            if row.get("claim_level") == "attributed_to_effective_server_pool"
+        )
+        row["observed"]["client_mac"] = "0000.0000.00ff"
+    elif change == "server_state":
+        rows[0]["status"] = "failed"
+    elif change == "required_check":
+        product["clients"][0]["results"]["dns"]["checks"][0]["required"] = False
+    else:
+        product["dhcp_authorities"][0]["effective_pool_name"] = "FOREIGN_POOL"
+    file.write_bytes(_bytes(product))
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_resealed_index_refuses_escaping_locator(tmp_path, parent, monkeypatch):
+    """An inherited digest does not authorize a traversal path."""
+    root, _reseal = parent
+    index = root / "store/index.json"
+    rows = json.loads(index.read_bytes())
+    original = next(
+        item
+        for item in rows["files"]
+        if item["path"].endswith("episode-0010-closing.json")
+    )
+    rows["files"].append(
+        original | {"path": original["path"].replace("/ledger/", "/ledger/../")}
+    )
+    index.write_bytes(_bytes(rows))
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_e12_cannot_add_a_retirement_record_to_the_e11_attempt(tmp_path, parent):
+    """A previous retirement refusal stays in its original episode."""
+    root, reseal = parent
+    prior = next(
+        (root.with_name("e11") / "store").glob("*/source-ref-product-record.json")
+    )
+    false_exit = root / "store" / prior.parent.name / "process-exit.json"
+    false_exit.parent.mkdir()
+    false_exit.write_bytes(_bytes({"disposition": "exited"}))
     reseal()
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"

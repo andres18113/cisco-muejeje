@@ -43,6 +43,7 @@ from uuid import uuid4
 from mcp.server.fastmcp import FastMCP
 
 from ...application.ports.service_qualification import OpenedTransport
+from ...application.server_service_qualification.contracts import campaign_admits_stage
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -1785,23 +1786,18 @@ def _campaign_main(
     """
     if args.campaign == "dhcp-autonomy":
         campaign = DHCP_AUTONOMY_CAMPAIGN
-        stages = Q3_NATIVE_STAGES
         charter_sha256 = DHCP_AUTONOMY_CHARTER_SHA256
     elif args.campaign == "sp1":
         campaign = SP1_ROUTED_CAMPAIGN
-        stages = SP1_ROUTED_STAGES
         charter_sha256 = SP1_ROUTED_CHARTER_SHA256
     elif args.campaign == capacity_successor.SUCCESSOR_ALIAS:
         campaign = SP2_CAPACITY_SUCCESSOR_CAMPAIGN
-        stages = (QualificationStage.SP2_CAPACITY_PRODUCT,)
         charter_sha256 = campaign.charter_sha256
     elif args.campaign == "sp2":
         campaign = SP2_CAMPAIGN
-        stages = SP2_STAGES
         charter_sha256 = SP2_CHARTER_SHA256
     else:
         campaign = DHCP_FASTLOOP_CAMPAIGN
-        stages = Q3_FL_STAGES
         charter_sha256 = DHCP_FASTLOOP_CHARTER_SHA256
     successor = campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
     if successor:
@@ -1818,7 +1814,9 @@ def _campaign_main(
     ):
         return _campaign_refused("charter_digest_mismatch")
     definition = stage_definition(request.stage)
-    if definition is None or definition.stage not in stages:
+    if definition is None or not campaign_admits_stage(
+        campaign.campaign_id, definition
+    ):
         return _campaign_refused("stage_not_part_of_the_dhcp_campaign")
     authorization = request.authorization
     if (

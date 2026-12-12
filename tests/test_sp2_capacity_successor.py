@@ -214,7 +214,7 @@ def test_one_grant_is_write_ahead_and_keeps_campaign_reserve(tmp_path, monkeypat
     assert admit(episode=2) == ("capacity_successor_grant_out_of_scope",)
     assert admit(attempt="b" * 32) == ("capacity_successor_grant_out_of_scope",)
     Clock.now_at += timedelta(microseconds=1)
-    assert admit() == ("capacity_successor_grant_out_of_scope",)
+    assert admit() == ("capacity_successor_pre_lifecycle_exceeded",)
     assert len(store.ledger_records()) == 1
     Clock.now_at -= timedelta(microseconds=1)
     assert admit() == ()
@@ -222,6 +222,7 @@ def test_one_grant_is_write_ahead_and_keeps_campaign_reserve(tmp_path, monkeypat
     records = store.ledger_records()
     grant = records[f"episode-0001-{_ATTEMPT}-qualification-admission"]
     assert grant["draws_protected"] is False
+    assert grant["before_qualification_seconds"] == grant["before_limit_seconds"] == 600
     assert (
         ledger_totals(
             records, allowance_for(campaign.campaign_id), Clock.now_at
@@ -321,3 +322,199 @@ def test_successor_cli_freezes_one_separate_episode(tmp_path, monkeypatch, capsy
     assert "capacity_successor_episode_out_of_scope" in capsys.readouterr().out
     assert closed.read_bytes() == before
     assert not parent.index_exists()
+
+
+def test_original_sp2_cannot_reach_capacity_store(tmp_path, capsys):
+    """Refuse capacity with the genuine parent charter before looking for a store."""
+    charter = (
+        "docs/reference/server-pt/assignments/Prompt_SP2_Generalized_DHCP_Relay.md"
+    )
+    args = [
+        "--execute",
+        "--campaign",
+        "sp2",
+        "--charter",
+        charter,
+        "--stage",
+        "SP2-CAPACITY-PRODUCT",
+        "--episode",
+        "1",
+        "--attempt-id",
+        _ATTEMPT,
+    ]
+    env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
+    assert service_qualification.main(args, environ=env) == 2
+    assert (
+        json.loads(capsys.readouterr().out)["reason"]
+        == "stage_not_part_of_the_dhcp_campaign"
+    )
+    assert not (tmp_path / "data").exists()
+
+
+def test_original_authority_cannot_permit_capacity():
+    """An assembled legacy authority cannot bypass the CLI exclusion."""
+    stage = "SP2-CAPACITY-PRODUCT"
+    authorization = QualificationAuthorization(
+        "parent-auth",
+        stage,
+        _SOURCE.head,
+        (),
+        "file",
+        successor.BUILD,
+        6000,
+        10800,
+        profile_id=stage,
+        profile_version="2",
+        tree=_SOURCE.tree,
+        attempt_id=_ATTEMPT,
+    )
+    request = QualificationRequest(
+        True,
+        stage,
+        _SOURCE.head,
+        (),
+        "file",
+        successor.BUILD,
+        authorization,
+    )
+    authority = contracts.CampaignQualificationAuthority(
+        "SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01",
+        1,
+        f"episode-0001-{_ATTEMPT}-qualification-admission",
+        _ATTEMPT,
+        authorization.authorization_id,
+        _SOURCE.head,
+        _SOURCE.tree,
+        "test-process",
+    )
+    assert not authority.permits(request, _SOURCE)
+    assert authority.permits(replace(request, stage="SP2-MIXED-PRODUCT"), _SOURCE)
+
+
+def test_late_successor_close_retains_charge_and_stops(tmp_path, monkeypatch, capsys):
+    """A completed stage can miss its exit window and must still settle the ledger."""
+    charter = tmp_path / "test-charter"
+    charter.write_bytes(b"offline lifecycle test")
+    campaign = replace(
+        SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+        charter_sha256=hashlib.sha256(charter.read_bytes()).hexdigest(),
+    )
+    monkeypatch.setitem(
+        server_pt_commissioning._CAMPAIGNS, successor.SUCCESSOR_ALIAS, campaign
+    )
+    store = ServerPtCommissioningStore(tmp_path, campaign.campaign_id)
+    store.save_ledger_record("episode-0001-opening", _opening())
+    admission = _NOW + timedelta(seconds=599)
+    result = admission + timedelta(seconds=100)
+    closed = result + timedelta(seconds=601)
+    base = f"episode-0001-{_ATTEMPT}-qualification"
+    phase = {"episode": 1, "attempt_id": _ATTEMPT, "phase": "qualification"}
+    store.save_ledger_record(
+        base + "-admission",
+        {
+            **phase,
+            "kind": "phase_admission",
+            "admitted_at_utc": admission.isoformat(),
+            "granted_operations": 6000,
+            "granted_seconds": 10800,
+        },
+    )
+    store.save_ledger_record(
+        base + "-result",
+        {
+            **phase,
+            "kind": "phase_result",
+            "recorded_at_utc": result.isoformat(),
+            "used_operations": 300,
+            "active_seconds": 100,
+            "outcome": "completed",
+        },
+    )
+    store.refresh_index()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return closed
+
+    monkeypatch.setattr(server_pt_commissioning, "datetime", Clock)
+    retirement_calls = []
+    monkeypatch.setattr(
+        server_pt_commissioning,
+        "_retire",
+        lambda *args: retirement_calls.append(args) or 0,
+    )
+    env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
+    cli = ["--campaign", successor.SUCCESSOR_ALIAS, "--charter", str(charter)]
+    assert (
+        server_pt_commissioning.main(
+            [*cli, "--retire", "--attempt", _ATTEMPT], environ=env
+        )
+        == 0
+    )
+    assert len(retirement_calls) == 1
+
+    close_input = tmp_path / "close.json"
+    close_input.write_text(
+        json.dumps(
+            {
+                "outcome": "accepted",
+                "cleanup_state": "verified_clean",
+                "retirement_exit": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert (
+        server_pt_commissioning.main(
+            [
+                *cli,
+                "--close-episode",
+                "--episode",
+                "1",
+                "--episode-closing",
+                str(close_input),
+            ],
+            environ=env,
+        )
+        == 1
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report["outcome"] == "stopped"
+    assert report["ledger"]["committed_seconds"] == 1300
+    persisted = store.ledger_records()["episode-0001-closing"]
+    assert persisted["outcome"] == "stopped"
+    assert persisted["qualification_outcome"] == "completed"
+    assert persisted["lifecycle"]["after_qualification_seconds"] == 601
+    assert persisted["cleanup_state"] == "verified_clean"
+
+
+def test_lifecycle_reports_both_exact_boundaries_and_a_missing_result():
+    """Use observed times rather than a closing author's success flag."""
+    phase = f"episode-0001-{_ATTEMPT}-qualification"
+    admitted = _NOW + timedelta(seconds=600)
+    settled = admitted + timedelta(seconds=10800)
+    closed = settled + timedelta(seconds=600)
+    records = {
+        "episode-0001-opening": _opening(),
+        phase + "-admission": {"admitted_at_utc": admitted.isoformat()},
+        phase + "-result": {
+            "recorded_at_utc": settled.isoformat(),
+            "outcome": "completed",
+            "active_seconds": 10800,
+        },
+    }
+    observed = successor.lifecycle_report(records, closed)
+    assert observed["findings"] == []
+    assert (
+        observed["before_qualification_seconds"]
+        == observed["after_qualification_seconds"]
+        == 600
+    )
+    assert observed["episode_elapsed_seconds"] == 12000
+
+    records.pop(phase + "-result")
+    missing = successor.lifecycle_report(records, closed)
+    assert missing["after_qualification_seconds"] is None
+    assert missing["qualification_outcome"] == "unobserved"
+    assert "post_lifecycle_unobserved" in missing["findings"]

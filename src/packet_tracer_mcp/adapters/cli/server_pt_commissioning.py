@@ -539,6 +539,8 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         _print({"outcome": "refused", "reason": refusal or "charter_required"})
         return 2
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
+    lifecycle = None
+    outcome = "recorded"
     try:
         if _adopt_ledger_residue(store, campaign):
             raise ValueError("campaign archive is unverified")
@@ -590,6 +592,10 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                     profile_version=capacity_successor.PROFILE_VERSION,
                     build=capacity_successor.BUILD,
                     channel=capacity_successor.CHANNEL,
+                    lifecycle_limits={
+                        "before_seconds": capacity_successor.LIFECYCLE_SECONDS_PER_SIDE,
+                        "after_seconds": capacity_successor.LIFECYCLE_SECONDS_PER_SIDE,
+                    },
                 )
             findings = opening_findings(
                 records, opening, allowance_for(campaign.campaign_id), now
@@ -612,6 +618,23 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 "unsettled_phases": list(unsettled_phases(records, args.episode)),
                 "closed_at_utc": now.isoformat(),
             }
+            if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+                lifecycle = capacity_successor.lifecycle_report(records, now)
+                attempt_id = records["episode-0001-opening"]["attempt_ids"][0]
+                if (
+                    closing.get("cleanup_state") != "verified_clean"
+                    or type(closing.get("retirement_exit")) is not int
+                    or closing["retirement_exit"] != 0
+                    or not _capacity_retirement_proven(store, attempt_id, now)
+                ):
+                    lifecycle["findings"].append("retirement_unverified")
+                if lifecycle["findings"]:
+                    outcome = "stopped"
+                closing.update(
+                    lifecycle=lifecycle,
+                    qualification_outcome=lifecycle["qualification_outcome"],
+                    outcome="completed" if outcome == "recorded" else outcome,
+                )
             path = store.save_ledger_record(
                 episode_name(args.episode) + "-closing", closing
             )
@@ -626,13 +649,38 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         return 2
     _print(
         {
-            "outcome": "recorded",
+            "outcome": outcome,
+            **(
+                {"lifecycle": lifecycle, "recorded": True}
+                if lifecycle is not None
+                else {}
+            ),
             "record_path": str(path),
             "record_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "ledger": asdict(totals),
         }
     )
-    return 0
+    return 1 if outcome == "stopped" else 0
+
+
+def _capacity_retirement_proven(
+    store: ServerPtCommissioningStore, attempt_id: str, closed_at: datetime
+) -> bool:
+    """Check the archived owned-exit evidence without contacting the laboratory."""
+    try:
+        launch = store.load_process_launch(attempt_id)
+        exit_record = store.load_process_exit(attempt_id)
+        return (
+            exit_record["disposition"] == "exited"
+            and exit_record["ownership_basis"] == "owned_qualification_restored"
+            and exit_record["campaign_id"] == store.campaign_id
+            and datetime.fromisoformat(exit_record["observed_at_utc"]) <= closed_at
+            and not exit_evidence_findings(
+                launch, exit_record, process_count=exit_record.get("process_count")
+            )
+        )
+    except (OSError, KeyError, ValueError, TypeError):
+        return False
 
 
 def _adopt_ledger_residue(

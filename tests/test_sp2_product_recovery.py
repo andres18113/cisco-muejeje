@@ -20,6 +20,9 @@ from packet_tracer_mcp.infrastructure.persistence.service_run_record_store impor
     RunRecordPersistenceError,
     ServiceRunRecordStore,
 )
+from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_product_evidence import (
+    verify_product_checks,
+)
 from tests.test_sp2_mixed_acquisition_stage import E8_STATE
 from tests.test_sp2_mixed_product_stage import _run
 
@@ -47,6 +50,8 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
     record = ServiceRunRecord.model_validate_json(
         Path(product.facts["product_record_path"]).read_bytes()
     )
+    if stage == "MIXED":
+        verify_product_checks(record, product.facts)
     events = [
         row
         for row in record.operational_readiness

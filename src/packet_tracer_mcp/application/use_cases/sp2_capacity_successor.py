@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Mapping
 from datetime import datetime
@@ -98,7 +99,7 @@ def bound_opening(
     return opening
 
 
-def grant_matches(
+def grant_observation(
     records: Mapping[str, Mapping[str, object]],
     *,
     episode: int,
@@ -108,23 +109,91 @@ def grant_matches(
     seconds: float,
     now: datetime,
     charter_sha256: str,
-) -> bool:
-    """Admit only the fixed stage inside its independently bounded start window."""
+) -> tuple[str, float | None]:
+    """Return any pre-grant refusal and the observed elapsed lifecycle time."""
     if (episode, phase, operations, seconds) != (
         1,
         "qualification",
         STAGE_OPERATIONS,
         STAGE_SECONDS,
     ):
-        return False
+        return "capacity_successor_grant_out_of_scope", None
     opening = bound_opening(records, attempt_id, charter_sha256)
     if opening is None:
-        return False
+        return "capacity_successor_grant_out_of_scope", None
+    elapsed = _elapsed(opening.get("opened_at_utc"), now)
+    if elapsed is None:
+        return "capacity_successor_pre_lifecycle_unobserved", None
+    if elapsed > LIFECYCLE_SECONDS_PER_SIDE:
+        return "capacity_successor_pre_lifecycle_exceeded", elapsed
+    return "", elapsed
+
+
+def _elapsed(start: object, end: object) -> float | None:
+    """Measure two ordered, timezone-aware ledger observations."""
     try:
-        opened = datetime.fromisoformat(str(opening["opened_at_utc"]))
-        return 0 <= (now - opened).total_seconds() <= LIFECYCLE_SECONDS_PER_SIDE
-    except (KeyError, TypeError, ValueError):
-        return False
+        before = datetime.fromisoformat(str(start))
+        after = datetime.fromisoformat(str(end))
+        if (
+            before.utcoffset() is not None
+            and after.utcoffset() is not None
+            and after >= before
+        ):
+            return (after - before).total_seconds()
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def lifecycle_report(
+    records: Mapping[str, Mapping[str, object]], closed_at: datetime
+) -> dict[str, object]:
+    """Derive an observed closing verdict without reducing the ledger's charge."""
+    opening = records["episode-0001-opening"]
+    attempt = opening["attempt_ids"][0]
+    phase = f"episode-0001-{attempt}-qualification"
+    admission = records.get(phase + "-admission", {})
+    result = records.get(phase + "-result", {})
+    admitted_at = admission.get("admitted_at_utc")
+    settled_at = result.get("recorded_at_utc")
+    before = _elapsed(opening.get("opened_at_utc"), admitted_at)
+    stage = _elapsed(admitted_at, settled_at)
+    after = _elapsed(settled_at, closed_at)
+    elapsed = _elapsed(opening.get("opened_at_utc"), closed_at)
+    findings = []
+    waiting = elapsed if not admission else None
+    for name, duration in (
+        ("pre", before if admission else waiting),
+        ("post", after),
+    ):
+        if duration is None:
+            findings.append(f"{name}_lifecycle_unobserved")
+        elif duration > LIFECYCLE_SECONDS_PER_SIDE:
+            findings.append(f"{name}_lifecycle_exceeded")
+    active = result.get("active_seconds")
+    if (
+        stage is None
+        or not isinstance(active, (int, float))
+        or isinstance(active, bool)
+        or not math.isfinite(active)
+        or active < 0
+    ):
+        findings.append("qualification_duration_unobserved")
+    elif max(stage, active) > STAGE_SECONDS:
+        findings.append("qualification_time_exceeded")
+    if result.get("outcome") != "completed":
+        findings.append("qualification_not_completed")
+    return {
+        "before_qualification_seconds": before,
+        "waiting_without_admission_seconds": waiting,
+        "qualification_outcome": result.get("outcome") or "unobserved",
+        "qualification_wall_seconds": stage,
+        "after_qualification_seconds": after,
+        "episode_elapsed_seconds": elapsed,
+        "before_limit_seconds": LIFECYCLE_SECONDS_PER_SIDE,
+        "after_limit_seconds": LIFECYCLE_SECONDS_PER_SIDE,
+        "findings": findings,
+    }
 
 
 def request_scope_matches(*, build: object, channel: object) -> bool:

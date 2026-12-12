@@ -86,8 +86,9 @@ def ledger_admit(
     try:
         now = datetime.now(UTC)
         records = store.ledger_records()
-        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID and not (
-            capacity_successor.grant_matches(
+        lifecycle = {}
+        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+            reason, before = capacity_successor.grant_observation(
                 records,
                 episode=episode,
                 attempt_id=attempt_id,
@@ -97,8 +98,12 @@ def ledger_admit(
                 now=now,
                 charter_sha256=campaign.charter_sha256,
             )
-        ):
-            return ("capacity_successor_grant_out_of_scope",)
+            if reason:
+                return (reason,)
+            lifecycle = {
+                "before_qualification_seconds": before,
+                "before_limit_seconds": capacity_successor.LIFECYCLE_SECONDS_PER_SIDE,
+            }
         findings, protected = phase_admission_findings(
             records,
             episode=episode,
@@ -126,6 +131,7 @@ def ledger_admit(
                 "source_sha": source.head,
                 "source_tree": source.tree,
                 "admitted_at_utc": now.isoformat(),
+                **lifecycle,
             },
         )
         store.refresh_index()

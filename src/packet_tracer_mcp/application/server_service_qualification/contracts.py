@@ -32,6 +32,7 @@ from ...domain.enterprise.models.service_qualification import (
     QualificationRecord,
     QualificationRefusal,
     QualificationRequest,
+    QualificationStage,
     ReleaseRecord,
     RepositoryIdentity,
     StageDefinition,
@@ -232,6 +233,21 @@ class QualificationBoundaries:
     campaign_source_authority: CampaignQualificationAuthority | None = None
 
 
+def campaign_admits_stage(campaign_id: str, definition: StageDefinition) -> bool:
+    """Assign maintained qualification stages to exactly their campaign."""
+    if definition.stage is QualificationStage.SP2_CAPACITY_PRODUCT:
+        return (
+            campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+            and capacity_successor.is_capacity_profile(definition)
+        )
+    return definition.stage in {
+        DHCP_FASTLOOP_CAMPAIGN.campaign_id: Q3_FL_STAGES,
+        DHCP_AUTONOMY_CAMPAIGN.campaign_id: Q3_NATIVE_STAGES,
+        SP1_ROUTED_CAMPAIGN.campaign_id: SP1_ROUTED_STAGES,
+        SP2_CAMPAIGN.campaign_id: SP2_STAGES,
+    }.get(campaign_id, ())
+
+
 @dataclass(frozen=True)
 class CampaignQualificationAuthority:
     """Validated campaign permission for one qualification attempt.
@@ -267,26 +283,11 @@ class CampaignQualificationAuthority:
         return bool(
             authorization is not None
             and definition is not None
+            and campaign_admits_stage(self.campaign_id, definition)
             and (
-                (
-                    definition.stage in Q3_FL_STAGES
-                    and self.campaign_id == DHCP_FASTLOOP_CAMPAIGN.campaign_id
-                )
+                self.campaign_id != capacity_successor.SUCCESSOR_CAMPAIGN_ID
                 or (
-                    definition.stage in Q3_NATIVE_STAGES
-                    and self.campaign_id == DHCP_AUTONOMY_CAMPAIGN.campaign_id
-                )
-                or (
-                    definition.stage in SP1_ROUTED_STAGES
-                    and self.campaign_id == SP1_ROUTED_CAMPAIGN.campaign_id
-                )
-                or (
-                    definition.stage in SP2_STAGES
-                    and self.campaign_id == SP2_CAMPAIGN.campaign_id
-                )
-                or (
-                    self.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
-                    and self.episode == 1
+                    self.episode == 1
                     and self.attempt_id
                     == capacity_successor.attempt_id_for(
                         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.charter_sha256
@@ -297,7 +298,6 @@ class CampaignQualificationAuthority:
                     and self.capacity_parent_manifest_sha256 is not None
                     and self.capacity_parent_manifest_sha256
                     == capacity_successor.PARENT_MANIFEST_SHA256
-                    and capacity_successor.is_capacity_profile(definition)
                     and capacity_successor.request_scope_matches(
                         build=request.packet_tracer_build, channel=request.channel
                     )
