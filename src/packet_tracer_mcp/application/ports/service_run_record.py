@@ -26,6 +26,10 @@ class RunRecordPersistenceError(RuntimeError):
     """
 
 
+class RunRecordConflictError(RunRecordPersistenceError):
+    """The invocation no longer has a usable write-ahead record identity."""
+
+
 class DeploymentManifestPort(Protocol):
     """Read access to the manifests the physical deployment path produced."""
 

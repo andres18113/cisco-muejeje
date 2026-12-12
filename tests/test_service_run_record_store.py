@@ -700,6 +700,32 @@ def test_transient_windows_replace_refusal_reuses_the_record_candidate(
     assert not list(target.parent.glob("*.tmp"))
 
 
+def test_another_store_cannot_publish_inside_the_replacement_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Hold the record's writer claim through the guarded atomic replacement."""
+    store = ServiceRunRecordStore(tmp_path)
+    peer = ServiceRunRecordStore(tmp_path)
+    store.begin(_record(stage=ServiceStage.CONFIGURATION_APPLY))
+    original_replace = service_run_record_store.os.replace
+    reentered = False
+
+    def replace(source, destination):
+        nonlocal reentered
+        if not reentered:
+            reentered = True
+            with pytest.raises(RunRecordPersistenceError, match="writer"):
+                peer.advance(_record(run_label="competing writer"))
+        original_replace(source, destination)
+
+    monkeypatch.setattr(service_run_record_store.os, "replace", replace)
+    store.advance(_record(stage=ServiceStage.SERVICE_APPLY))
+
+    assert reentered
+    assert store.load(_DEPLOYMENT, "run-1").run_label == ""
+    assert store.deployment_history(_DEPLOYMENT) == ("run-1.json",)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows file sharing semantics")
 def test_open_windows_reader_can_release_the_write_ahead_record_for_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

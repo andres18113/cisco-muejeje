@@ -270,6 +270,22 @@ def test_an_unwritable_record_store_refuses_the_run(tmp_path: Path):
     assert harness.mutating_calls == []
 
 
+def test_an_admission_record_collision_preserves_the_first_run(tmp_path: Path):
+    """A refusal after a colliding begin cannot seal over the first run."""
+    harness = _harness(tmp_path)
+    first = harness.run(run_id="shared-record", run_label="first")
+    path = Path(first.record_path)
+    original = path.read_bytes()
+    effect_count = len(harness.mutating_calls)
+
+    second = harness.run(run_id="shared-record", run_label="collision")
+
+    assert second.refusal_code is ServiceEntryRefusal.RECORD_STORE_UNWRITABLE
+    assert second.record_path == ""
+    assert path.read_bytes() == original
+    assert len(harness.mutating_calls) == effect_count
+
+
 def test_a_changed_environment_fingerprint_refuses_before_any_effect(
     tmp_path: Path,
 ):

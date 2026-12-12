@@ -19,13 +19,18 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
 from time import sleep
 from uuid import uuid4
 
-from ...application.ports.service_run_record import RunRecordPersistenceError
+from ...application.ports.service_run_record import (
+    RunRecordConflictError,
+    RunRecordPersistenceError,
+)
 from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationFailureCode,
 )
@@ -268,36 +273,43 @@ class ServiceRunRecordStore:
         payload = record.model_dump_json(indent=2) + "\n"
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            existed = target.exists()
-            previous_payload = None
-            if create_only and existed:
-                raise RunRecordPersistenceError(
-                    "A service run record with this identity already exists."
-                )
-            if require_existing and not existed:
-                raise RunRecordPersistenceError(
-                    "The service run record cannot advance before begin."
-                )
-            if existed:
-                current, previous_payload = self._read_record(target)
-                self._require_identity(
-                    current,
-                    deployment_id=record.deployment_id,
-                    run_id=record.run_id,
-                    expected_path=target,
-                )
-            with temporary.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            if previous_payload is not None:
-                # Atomic update: a failure leaves the previous valid file.
-                self._replace_existing(temporary, target, previous_payload)
-            else:
-                # Atomic no-overwrite create. A colliding run cannot replace
-                # the record that won the identity race.
-                os.link(temporary, target)
-                temporary.unlink()
+            with self._writer_claim(target):
+                existed = target.exists()
+                previous_payload = None
+                if create_only and existed:
+                    raise RunRecordConflictError(
+                        "A service run record with this identity already exists."
+                    )
+                if require_existing and not existed:
+                    raise RunRecordConflictError(
+                        "The service run record cannot advance before begin."
+                    )
+                if existed:
+                    try:
+                        current, previous_payload = self._read_record(target)
+                        self._require_identity(
+                            current,
+                            deployment_id=record.deployment_id,
+                            run_id=record.run_id,
+                            expected_path=target,
+                        )
+                    except RunRecordPersistenceError as exc:
+                        raise RunRecordConflictError(str(exc)) from exc
+                with temporary.open("x", encoding="utf-8", newline="\n") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if previous_payload is not None:
+                    self._replace_existing(temporary, target, previous_payload)
+                else:
+                    # Exclusive publication also covers a competing non-store
+                    # create after the guarded existence check.
+                    try:
+                        os.link(temporary, target)
+                    except FileExistsError as exc:
+                        raise RunRecordConflictError(
+                            "A service run record with this identity already exists."
+                        ) from exc
         except RunRecordPersistenceError:
             raise
         except OSError as exc:
@@ -310,6 +322,27 @@ class ServiceRunRecordStore:
             except OSError:
                 pass
         return str(target)
+
+    @staticmethod
+    @contextmanager
+    def _writer_claim(target: Path) -> Iterator[None]:
+        """Serialize cooperating publishers for the complete replacement window."""
+        marker = target.with_name(f".{target.name}.writer")
+        try:
+            marker.touch(exist_ok=False)
+        except FileExistsError as exc:
+            raise RunRecordConflictError(
+                "The service run record already has a writer."
+            ) from exc
+        try:
+            yield
+        finally:
+            try:
+                marker.unlink()
+            except OSError as exc:
+                raise RunRecordConflictError(
+                    "The service run record writer claim could not be released."
+                ) from exc
 
     def _load(self, path: Path) -> ServiceRunRecord:
         return self._read_record(path)[0]
@@ -346,8 +379,14 @@ class ServiceRunRecordStore:
                 ):
                     raise
                 sleep(delay)
-                if target.read_bytes() != previous:
-                    raise RunRecordPersistenceError(
+                try:
+                    observed = target.read_bytes()
+                except OSError as read_error:
+                    raise RunRecordConflictError(
+                        "The service run record could not be observed during replacement."
+                    ) from read_error
+                if observed != previous:
+                    raise RunRecordConflictError(
                         "The service run record changed during replacement."
                     ) from exc
 

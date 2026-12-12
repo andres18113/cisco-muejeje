@@ -62,3 +62,29 @@ After E11, the ordinary campaign balance was 15,306 operations and
 mixed successor. It falls below the current capacity profile's 10,800 s
 stage grant even before separate lifecycle time. Preserve the ledger and its
 cleanup reserve when commissioning a capacity run.
+
+Independent review of `035a6af` reproduced record replacement by another
+writer both between attempts and between a byte check and a retried replace.
+It also reproduced a terminal write that overwrote bytes after the store had
+reported a conflict. The follow-up starts at that clean SHA in the maintainer
+checkout on `feature/server-pt-goal-foundations`. It remains risk L.
+
+Serialize cooperating publishers at the contained record path from initial
+read through retries and atomic publication. A second publisher must refuse
+before reading a replacement base. Record conflicts are sticky in the owning
+invocation. Subsequent stages and finalization keep observations in memory,
+withhold a record citation, and cannot overwrite the conflicting path. The
+operational contract covers publishers using the service store. External
+processes that edit its files directly are outside the writer protocol.
+
+A focused test forces a second independent publisher into the replacement
+window. A product-path test changes the bytes during the first denied replace
+and verifies that the acquisition and terminal overwrite are both withheld.
+Retain the transient reader recovery and permanent-failure tests. The
+superseded candidate's verification does not authorize a native attempt.
+
+Both targeted regressions failed on the superseded code. After the
+correction, 164 affected tests passed with the real Windows file-sharing
+test skipped on Linux. A separate admission check also verified that a
+second invocation with the same record identity cannot complete over the
+first invocation's bytes.

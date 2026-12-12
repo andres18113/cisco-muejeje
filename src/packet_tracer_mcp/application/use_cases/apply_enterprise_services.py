@@ -146,6 +146,7 @@ from ..ports.secret_resolver import SecretResolver
 from ..ports.service_run_record import (
     DeploymentManifestPort,
     EndpointDriftObserver,
+    RunRecordConflictError,
     RunRecordPersistenceError,
     ServiceRunRecordPort,
 )
@@ -390,6 +391,7 @@ class _Run:
     persisted_stage: ServiceStage | None = None
     record_path: str = ""
     persist_error: str = ""
+    record_conflicted: bool = False
     limitations: list[str] = field(default_factory=list)
 
     def read(self, step: str, subject: str, outcome: str = "") -> None:
@@ -403,6 +405,25 @@ class _Run:
         self.trace.refusals.append(
             AdmissionRefusal(step=step, code=code, detail=detail)
         )
+
+    def abandon_conflicted_record(self, error: RunRecordConflictError) -> None:
+        """Keep the conflict and withdraw this invocation's record citation."""
+        self.record_conflicted = True
+        self.persist_error = self.persist_error or str(error)
+        self.record.persist_error = self.persist_error
+        self.record_path = ""
+        self.persisted_stage = None
+        self.record.persisted_stage = None
+
+    def complete_record(self) -> str:
+        """Seal the run only while its previously established identity holds."""
+        if self.record_conflicted:
+            raise RunRecordConflictError(self.persist_error)
+        try:
+            return self.record_store.complete(self.record)
+        except RunRecordConflictError as error:
+            self.abandon_conflicted_record(error)
+            raise
 
     def transition(self, stage: ServiceStage, outcome: str = "") -> None:
         """Write the stage boundary before the next effectful stage begins.
@@ -418,6 +439,8 @@ class _Run:
                 stage=stage, started_at=moment, ended_at=moment, outcome=outcome
             )
         )
+        if self.record_conflicted:
+            return
         self.record.persisted_stage = stage
         try:
             self.record_path = self.record_store.advance(self.record)
@@ -429,6 +452,8 @@ class _Run:
                 f"The run record could not advance past "
                 f"{self.persisted_stage.value if self.persisted_stage else 'admission'}."
             )
+            if isinstance(exc, RunRecordConflictError):
+                self.abandon_conflicted_record(exc)
             self.limitations.append(f"persist_error:{stage.value}")
             return
         self.persisted_stage = stage
@@ -459,7 +484,7 @@ def _refused(
     # fact worth keeping; if the store cannot take it the response says
     # so rather than pretending it was written.
     try:
-        run.record_path = run.record_store.complete(run.record)
+        run.record_path = run.complete_record()
     except RunRecordPersistenceError as exc:
         run.persist_error = _external_cause(exc)
         run.record_path = ""
@@ -1568,6 +1593,8 @@ def apply_enterprise_services(
         run.persisted_stage = ServiceStage.ADMISSION
     except RunRecordPersistenceError as exc:
         run.record.bound = False
+        if isinstance(exc, RunRecordConflictError):
+            run.abandon_conflicted_record(exc)
         return refuse(
             "A6",
             ServiceEntryRefusal.RECORD_STORE_UNWRITABLE,
@@ -2430,7 +2457,7 @@ def _finish(
     )
     run.record.persisted_stage = stage
     try:
-        run.record_path = run.record_store.complete(run.record)
+        run.record_path = run.complete_record()
         run.persisted_stage = stage
     except RunRecordPersistenceError as exc:
         run.persist_error = str(exc)
@@ -2513,7 +2540,7 @@ def _halted(
     run.record.services = services
     run.record.limitations = limitations
     try:
-        run.record_path = run.record_store.complete(run.record)
+        run.record_path = run.complete_record()
     except RunRecordPersistenceError as exc:
         run.persist_error = run.persist_error or str(exc)
     return ServiceStageResult(

@@ -15,6 +15,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
 from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
     ServiceRunRecord,
 )
+from packet_tracer_mcp.infrastructure.persistence import service_run_record_store
 from packet_tracer_mcp.infrastructure.persistence.service_run_record_store import (
     RunRecordPersistenceError,
     ServiceRunRecordStore,
@@ -145,6 +146,51 @@ def test_unknown_preceding_e6_effect_withholds_recovery(tmp_path):
     assert dropped
     assert not run.snapshot["dhcp_runs"]
     assert run.measurement("M-SP2-MIXED-PRODUCT").outcome_unknown
+
+
+def test_recovery_record_conflict_blocks_all_future_writes(tmp_path, monkeypatch):
+    """A conflicted intent blocks DHCP and leaves the other bytes intact."""
+    original_replace = service_run_record_store.os.replace
+    changed_path = None
+    competing_bytes = None
+    scripts: list[str] = []
+
+    def replace(source, destination):
+        nonlocal changed_path, competing_bytes
+        target = Path(destination)
+        if changed_path is None and target.name.endswith("-product.json"):
+            candidate = ServiceRunRecord.model_validate_json(Path(source).read_bytes())
+            if candidate.stages[-1].outcome == "dhcp_recovery":
+                competing = ServiceRunRecord.model_validate_json(target.read_bytes())
+                competing.run_label = "competing writer"
+                competing_bytes = competing.model_dump_json().encode()
+                target.write_bytes(competing_bytes)
+                changed_path = target
+                denied = PermissionError("Windows access denied during replacement")
+                denied.winerror = 5
+                raise denied
+        original_replace(source, destination)
+
+    monkeypatch.setattr(service_run_record_store.os, "replace", replace)
+    run = _run(
+        tmp_path,
+        engine_config=E8_STATE,
+        before_call=lambda _index, script: scripts.append(script),
+    )
+    product = run.measurement("M-SP2-MIXED-PRODUCT")
+
+    assert changed_path is not None
+    assert changed_path.read_bytes() == competing_bytes
+    assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    assert not product.facts["product_record_path"]
+    assert (
+        "changed during replacement"
+        in product.facts["product_summary"]["persist_error"]
+    )
+    assert not any(
+        "p.dhcpRun(__if)" in script or "m.createClient()" in script
+        for script in scripts
+    )
 
 
 def test_grouped_readback_cannot_verify_a_mac_other_than_the_census(tmp_path):
