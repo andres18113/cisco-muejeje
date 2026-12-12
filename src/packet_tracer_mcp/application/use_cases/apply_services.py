@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from ipaddress import IPv4Address, ip_address
 from time import monotonic
 from typing import Protocol
@@ -806,6 +806,8 @@ class ServiceApplicator:
                     for identifier in results
                     if self._effect_established(identifier, decisions, results)
                 }
+                if not any(decision.sticky for decision in decisions.values())
+                else set()
             )
             if recover_dhcp is not None
             else DhcpRecoveryResult()
@@ -828,6 +830,7 @@ class ServiceApplicator:
             deployed_names,
             decisions,
             retained_results=staged_verification,
+            dhcp_recovery_macs=dhcp_recovery.expected_macs,
         )
         limitations.extend(recovery_limitations)
         limitations = list(dict.fromkeys(limitations))
@@ -973,6 +976,7 @@ class ServiceApplicator:
         *,
         retained_results: dict[str, ServiceVerificationResult] | None = None,
         only_ids: set[str] | None = None,
+        dhcp_recovery_macs: Mapping[str, str] | None = None,
     ):
         """Observe every expectation the frontier and the capabilities admit.
 
@@ -1319,6 +1323,22 @@ class ServiceApplicator:
                         ),
                     ),
                 )
+                expected_mac = (dhcp_recovery_macs or {}).get(expectation.id)
+                if (
+                    expected_mac is not None
+                    and row.status is ActionExecutionStatus.VERIFIED
+                    and normalized_mac(str(row.observed.get("client_mac", "")))
+                    != normalized_mac(expected_mac)
+                ):
+                    row = row.model_copy(
+                        update={
+                            "status": ActionExecutionStatus.FAILED,
+                            "observation": ObservationFact.CONTRADICTED,
+                            "failure_code": ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED,
+                            "cause": "dhcp_recovery_lease_identity_changed",
+                            "claim_level": "",
+                        }
+                    )
                 if recovery:
                     recovery_limitations.append(recovery)
                     row = row.model_copy(

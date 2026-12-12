@@ -114,3 +114,24 @@ Python 3.13, its own `.venv` and an editable installation, and portable Git
 with no machine-wide PATH change. Its source must be synchronized to the
 exact candidate before use. The pre-existing Packet Tracer sessions remain
 outside the ownership of this increment.
+
+Independent review of `a5fbdd6` withheld native execution after reproducing
+an incomplete A11 closure, starts after an uncertain preceding action,
+divergent client identity across evidence stages, and missing claim residue.
+The correction binds capability and the complete possible start set before
+A11, withholds recovery after an uncertain E6 outcome, requires lease readback
+to retain the pinned MAC, and records the claim until process retirement.
+The follow-up checks also require agreement on the terminal address, mask,
+MAC and physical port, and distinguish a ledger refusal from an uncertain
+dispatch. The affected suite passed 700 offline tests. The initial candidate's
+8,894-test local run applies only to `a5fbdd6`. Native candidate execution
+awaits the corrected delivery source and its own exact-commit verification.
+
+The Windows ledger was restored from 181 indexed sources, with their exact
+content verified. It records 3,192 committed operations and 9,018.09912
+seconds, leaving 15,808 ordinary operations and 11,981.90088 seconds. The
+mixed and capacity qualification ceilings total 14,400 seconds before
+lifecycle costs. Admit a mixed episode first and recheck the actual charge
+before planning the capacity episode. The blank Windows preparation session
+demonstrated a fresh file heartbeat and an empty command mailbox. It was
+closed without opening a qualification episode.

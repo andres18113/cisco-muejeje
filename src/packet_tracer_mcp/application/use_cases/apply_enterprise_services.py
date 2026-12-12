@@ -1315,6 +1315,7 @@ def apply_enterprise_services(
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     device_capability_catalog: Any = None,
     dhcp_recovery_reader: DhcpCensusReader | None = None,
+    effect_admission: Callable[[ServiceEffectClosure], str] | None = None,
 ) -> ServiceStageResult:
     """Apply and verify the requested services against an existing deployment.
 
@@ -1489,7 +1490,6 @@ def apply_enterprise_services(
             device_capability_catalog = binding.device_capability_catalog
     else:
         inventory_reader = None
-        effect_admission = None
 
     if (
         runtimes is None
@@ -1925,6 +1925,41 @@ def apply_enterprise_services(
         ),
     )
 
+    recovery = None
+    if dhcp_recovery_reader is not None:
+        if effect_admission is None:
+            return refuse(
+                "A11",
+                ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+                "DHCP recovery requires explicit admission for the full effect closure.",
+            )
+        try:
+            recovery = ProductDhcpRecovery.bind(
+                selected_plan,
+                [
+                    item
+                    for item in configuration_plan.actions
+                    if isinstance(item, SetEndpointDhcp)
+                ],
+                deployed_names,
+                dhcp_recovery_reader,
+            )
+            if len(recovery.clients) != sum(
+                item.kind is ServiceVerificationKind.DHCP_LEASE
+                for item in service_plan.verification_expectations
+            ):
+                raise ValueError("Recovery cannot use a narrowed DHCP cohort.")
+            if any(
+                not resolve_action_capability(capabilities, item.action).is_supported
+                for item in recovery.clients.values()
+            ):
+                raise ValueError(
+                    "The cohort has no admitted client acquisition capability."
+                )
+            run.limitations.append("dhcp_recovery:private_candidate")
+        except ValueError as exc:
+            return refuse("A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc))
+
     # -- A11: a governing caller's admission of the exact closure ---------
     # Everything the run will dispatch is fixed by now and nothing has been
     # dispatched. A caller that bound an admission sees the closure on the
@@ -1946,6 +1981,7 @@ def apply_enterprise_services(
             source_tree=source_tree,
             limitations=run.limitations,
             routed_paths=routed_paths,
+            recovery=recovery,
         )
         try:
             refusal_detail = str(effect_admission(closure) or "")
@@ -1962,27 +1998,6 @@ def apply_enterprise_services(
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
-    recovery = None
-    if dhcp_recovery_reader is not None:
-        try:
-            recovery = ProductDhcpRecovery.bind(
-                selected_plan,
-                [
-                    item
-                    for item in configuration_plan.actions
-                    if isinstance(item, SetEndpointDhcp)
-                ],
-                deployed_names,
-                dhcp_recovery_reader,
-            )
-            if len(recovery.clients) != sum(
-                item.kind is ServiceVerificationKind.DHCP_LEASE
-                for item in service_plan.verification_expectations
-            ):
-                raise ValueError("Recovery cannot use a narrowed DHCP cohort.")
-            run.limitations.append("dhcp_recovery:private_candidate")
-        except ValueError as exc:
-            return refuse("A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc))
     return _execute(
         run,
         runtimes=runtimes,
@@ -2851,6 +2866,7 @@ def _effect_closure(
     source_tree: SourceTreeIdentity,
     limitations: Sequence[str],
     routed_paths: Mapping[tuple[str, str], RoutedPath] | None = None,
+    recovery: ProductDhcpRecovery | None = None,
 ) -> ServiceEffectClosure:
     """Describe what this admitted invocation will do, and on which targets."""
     actions = {item.id: item for item in configuration_plan.actions}
@@ -2890,7 +2906,14 @@ def _effect_closure(
                 model=models.get(action.host_device_id, ""),
                 parameters=_closure_parameters(action),
             )
-            for action in selected_plan.actions
+            for action in (
+                *selected_plan.actions,
+                *(
+                    tuple(item.action for item in recovery.clients.values())
+                    if recovery
+                    else ()
+                ),
+            )
         ],
         checks=[
             EffectClosureCheck(

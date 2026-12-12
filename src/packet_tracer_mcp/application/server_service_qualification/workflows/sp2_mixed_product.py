@@ -32,6 +32,7 @@ from ....domain.enterprise.models.configuration_runtime import ActionExecutionSt
 from ....domain.enterprise.models.deployment import deployment_manifest_semantic_hash
 from ....domain.enterprise.models.execution import DispatchFact, ResultFact
 from ....domain.enterprise.models.service_entry import (
+    ServiceEffectClosure,
     ServiceEntryRefusal,
     ServiceRunStatus,
     ServiceStage,
@@ -589,6 +590,13 @@ def run_sp2_mixed_product(execution: Execution) -> None:
             return
         product_runtimes = product_stage_runtimes(execution, contract, routed=True)
         recovery_censuses: list[dict[str, Any]] = []
+        authorized = replace(
+            contract,
+            service_capabilities=_explicit_start_capabilities(
+                contract.service_capabilities,
+                profile_id=execution.definition.profile_id,
+            ),
+        )
 
         def observe_recovery(
             target: DhcpRecoveryCensusTarget, index: int
@@ -602,24 +610,92 @@ def run_sp2_mixed_product(execution: Execution) -> None:
         ):
             product = apply_private_product(
                 execution,
-                contract,
+                authorized,
                 product_runtimes,
                 run_label=f"{SP2_CANDIDATE_LABEL} {execution.definition.stage.value}",
                 bind_device_catalog=True,
                 dhcp_recovery_reader=observe_recovery,
+                recovery_admission=lambda closure: _recovery_effect_refusal(
+                    contract, run, closure
+                ),
             )
         assessment = _sp2_mixed_product_assessment(
-            execution, contract, run, product, build.version
+            execution, authorized, run, product, build.version
         )
+        intents = {}
+        for row in product.operational_readiness:
+            if row.get("phase") != "dhcp_recovery":
+                continue
+            identifier = row.get("expectation_id")
+            if row.get("event") == "start_intent":
+                intents[identifier] = row["action"]
+            if row.get("event") == "start_outcome" and row.get("outcome") != "refused":
+                action = intents[identifier]
+                name = f"claim:{action['host_device_name']}:{action['interface']}"
+                execution.record.releases.append(
+                    ReleaseRecord(
+                        resource=name,
+                        kind="claim",
+                        outcome="retained_until_process_retirement",
+                        detail="Recovery claims remain in the receiver until owned retirement.",
+                    )
+                )
+                execution.record.engine_residue.append(name + ":retained_or_unobserved")
         assessment = replace(
             assessment,
             facts={**assessment.facts, "recovery_censuses": recovery_censuses},
+            outcome_unknown=product.e5_effect_uncertain
+            or bool(
+                product.service_result
+                and product.service_result.execution_journal
+                and product.service_result.execution_journal.transport_unknown
+            ),
         )
         accepted = assessment.conclusion is MeasurementConclusion.SUPPORTED_IN_SAMPLE
         execution.conclude(run.product_id, assessment)
     execution.finish(run.product_procedure)
     if not accepted:
         execution.stop("sp2_mixed_product_not_verified")
+
+
+def _recovery_effect_refusal(
+    contract: Q3ProductContract, run: _MixedRun, closure: ServiceEffectClosure
+) -> str:
+    """Require every possible start to match the private fixture's planned client and pool."""
+    leases = {
+        item.client_device_name: item
+        for item in contract.service_plan.verification_expectations
+        if item.kind is ServiceVerificationKind.DHCP_LEASE
+    }
+    actions = [
+        item
+        for item in closure.service_actions
+        if item.action_type == ServiceActionType.ACQUIRE_DHCP_LEASE.value
+    ]
+    expected = {
+        (
+            name,
+            "dhcp-recovery/" + leases[name].id,
+            leases[name].expected["interface"],
+            run.census_target.client_pools[name].effective_pool_name,
+        )
+        for name in run.clients
+    }
+    actual = {
+        (
+            item.device_name,
+            item.action_id,
+            item.parameters.get("interface"),
+            item.parameters.get("pool_name"),
+        )
+        for item in actions
+        if item.model == "PC-PT"
+        and item.parameters.get("required_address_state") == "link_local"
+        and item.parameters.get("server_device_name") == run.census_target.server
+    }
+    if len(actions) != len(expected) or actual != expected:
+        return "sp2_private_recovery_effect_scope_mismatch"
+    return ""
 
 
 def _sp2_mixed_run(execution: Execution, contract: Q3ProductContract) -> _MixedRun:
@@ -743,6 +819,43 @@ def _sp2_mixed_final(
                 routers, bindings, readings, server, scans, clients, pools
             )
         )
+        if acceptance and complete:
+            complete = all(
+                tuple(
+                    row.port
+                    for row in scans[
+                        client_pools[name].effective_pool_name
+                    ].rows_with_ip(readings[name].ipv4)
+                )
+                == (interface,)
+                for name, interface in run.census_target.clients
+            )
+        product_measurement = next(
+            (
+                item
+                for item in execution.record.measurements
+                if item.experiment_id == run.product_id
+            ),
+            None,
+        )
+        if (
+            acceptance
+            and complete
+            and product_measurement
+            and product_measurement.conclusion
+            is MeasurementConclusion.SUPPORTED_IN_SAMPLE
+        ):
+            product_clients = product_measurement.facts["clients"]
+            complete = all(
+                (reading.ipv4, reading.netmask, normalized_mac(reading.mac))
+                == (
+                    lease["client_ipv4"],
+                    lease["client_netmask"],
+                    normalized_mac(lease["client_mac"]),
+                )
+                for name, reading in readings.items()
+                for lease in [product_clients[name]["lease"]]
+            )
         execution.conclude(
             run.final_id,
             Assessment(

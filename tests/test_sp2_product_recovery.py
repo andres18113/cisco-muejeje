@@ -1,9 +1,12 @@
 """Private SP-2 product candidates recover before dependent service traffic."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from packet_tracer_mcp.domain.enterprise.models.execution import ResultFact
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_CAPACITY_CLIENTS,
     SP2_MIXED_CLIENTS,
@@ -53,6 +56,9 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
     )
     assert len({row["action"]["nonce"] for row in events[::2]}) == len(clients)
     assert all(row["outcome"] == "dispatched" for row in events[1::2])
+    assert len(
+        [item for item in run.record.engine_residue if item.startswith("claim:")]
+    ) == len(clients)
     assert all(
         set(item["checks"].values()) == {"verified"}
         for item in product.facts["clients"].values()
@@ -70,6 +76,7 @@ def test_unknown_recovery_stops_starts_and_dependent_requests(tmp_path):
 
     product = run.measurement("M-SP2-MIXED-PRODUCT")
     assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    assert product.outcome_unknown
     assert len(product.facts["recovery_censuses"]) == 1
     assert len(run.snapshot["dhcp_runs"]) == 0
     assert sum("p.dhcpRun(__if)" in script for script in scripts) == 1
@@ -110,4 +117,110 @@ def test_unpersisted_recovery_intent_stops_before_dispatch(tmp_path):
     assert not any(
         "p.dhcpRun(__if)" in script or "m.createClient()" in script
         for script in scripts
+    )
+
+
+def test_unknown_preceding_e6_effect_withholds_recovery(tmp_path):
+    """Losing an earlier mutation result cannot authorize a new start."""
+    dropped = False
+
+    def lose_http_enable(script, outcome):
+        nonlocal dropped
+        if '"HttpServer"' in script and "p.setEnable(true)" in script:
+            dropped = True
+            return replace(outcome, result=ResultFact.LOST, body=None)
+        return outcome
+
+    run = _run(tmp_path, engine_config=E8_STATE, rewrite=lose_http_enable)
+
+    assert dropped
+    assert not run.snapshot["dhcp_runs"]
+    assert run.measurement("M-SP2-MIXED-PRODUCT").outcome_unknown
+
+
+def test_grouped_readback_cannot_verify_a_mac_other_than_the_census(tmp_path):
+    """Two internally stable observations on a different MAC fail the lease."""
+    name = "BR1-DEFAULT-PC-01"
+
+    def replace_group_mac(script, outcome):
+        if "var group=" not in script or not outcome.body:
+            return outcome
+        payload = json.loads(outcome.body)
+        for client in payload.get("clients", ()):
+            if client.get("device_name") != name:
+                continue
+            mac = client["mac"]
+            client["mac"] = "0011.2233.4455"
+            for entry in payload.get("entries", ()):
+                row = entry.get("row") or {}
+                if row.get("macAddress") == mac:
+                    row["macAddress"] = client["mac"]
+        return replace(outcome, body=json.dumps(payload))
+
+    run = _run(tmp_path, engine_config=E8_STATE, rewrite=replace_group_mac)
+
+    product = run.measurement("M-SP2-MIXED-PRODUCT")
+    client = product.facts["clients"][name]
+    assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    assert client["lease"]["cause"] == "dhcp_recovery_lease_identity_changed"
+    assert client["checks"]["http_fetch"] != "verified"
+
+
+def test_recovery_starts_are_in_the_effect_closure_before_e5(tmp_path, monkeypatch):
+    """A governing rejection sees each proposed start and blocks the product."""
+    from packet_tracer_mcp.application.server_service_qualification.workflows import (
+        sp2_mixed_product,
+    )
+
+    observed = []
+
+    def refuse(_contract, _run, closure):
+        observed.extend(
+            item
+            for item in closure.service_actions
+            if item.action_type == "acquire_dhcp_lease"
+        )
+        return "test_recovery_scope_not_authorized"
+
+    monkeypatch.setattr(sp2_mixed_product, "_recovery_effect_refusal", refuse)
+    run = _run(tmp_path, engine_config=E8_STATE)
+    product = run.measurement("M-SP2-MIXED-PRODUCT")
+
+    assert {item.device_name for item in observed} == set(SP2_MIXED_CLIENTS)
+    assert (
+        product.facts["product_summary"]["refusal_code"] == "effect_scope_not_admitted"
+    )
+    assert run.switching.engine_product_calls == 0
+    assert not run.snapshot["dhcp_runs"]
+
+
+def test_terminal_pool_row_must_keep_the_planned_client_port(tmp_path):
+    """Keep matching IP and MAC from hiding a contradictory physical port."""
+    scans = 0
+
+    def replace_terminal_port(script, outcome):
+        nonlocal scans
+        if "var __req=" not in script or not outcome.body:
+            return outcome
+        scans += 1
+        if scans != 2:
+            return outcome
+        payload = json.loads(outcome.body)
+        pool = next(
+            item for item in payload["pools"] if item["requested"] == "BR1_DATA"
+        )
+        row = next(item["row"] for item in pool["entries"] if item.get("row"))
+        row["port"] = "FastEthernet1"
+        return replace(outcome, body=json.dumps(payload))
+
+    run = _run(tmp_path, rewrite=replace_terminal_port)
+
+    assert scans == 2
+    assert (
+        run.measurement("M-SP2-MIXED-PRODUCT").conclusion
+        is MeasurementConclusion.SUPPORTED_IN_SAMPLE
+    )
+    assert (
+        run.measurement("M-SP2-MIXED-FINAL").conclusion
+        is MeasurementConclusion.INCONCLUSIVE
     )

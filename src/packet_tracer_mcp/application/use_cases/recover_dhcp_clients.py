@@ -40,6 +40,7 @@ class DhcpRecoveryResult:
 
     blocked: Mapping[str, str] = field(default_factory=dict)
     outcome_unknown: bool = False
+    expected_macs: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,7 @@ class DhcpRecoveryClient:
     """One client bound to its product lease expectation and E5 action."""
 
     lease: ServiceVerificationExpectation
-    mode: SetEndpointDhcp
+    action: AcquireDhcpLease
 
 
 @dataclass(frozen=True)
@@ -99,10 +100,44 @@ class ProductDhcpRecovery:
                 raise ValueError(
                     "Recovery requires exact state-only PC-PT mode and pool bindings."
                 )
-            clients[name] = DhcpRecoveryClient(lease, mode)
+            clients[name] = DhcpRecoveryClient(
+                lease, _recovery_action(target, name, lease, mode)
+            )
         return cls(
             target, clients, frozenset(item.id for item in server_actions), read_census
         )
+
+
+def _recovery_action(
+    target: DhcpRecoveryCensusTarget,
+    name: str,
+    expectation: ServiceVerificationExpectation,
+    mode: SetEndpointDhcp,
+) -> AcquireDhcpLease:
+    """Build the stable admission template before any effect."""
+    pool = target.client_pools[name]
+    claim = f"dhcp-recovery/{expectation.id}"
+    return AcquireDhcpLease(
+        id=claim,
+        phase=ServicePhase.ACQUISITION,
+        service_id=pool.service_id,
+        service_type=ServiceType.DHCP,
+        host_device_id=mode.device_id,
+        host_device_name=name,
+        host_model=expectation.client_model,
+        site_id=mode.site_id,
+        required_capability="client_dhcp_acquisition",
+        interface=mode.interface,
+        segment_id=pool.segment_id,
+        server_device_id=pool.host_device_id,
+        server_device_name=target.server,
+        pool_name=pool.effective_pool_name,
+        network=pool.network,
+        prefix=pool.prefix,
+        netmask=pool.netmask,
+        claim_ref=claim,
+        required_address_state="link_local",
+    )
 
 
 def recover_dhcp_clients(
@@ -118,6 +153,8 @@ def recover_dhcp_clients(
     """Resolve or start each member once, with write-ahead and no blind retry."""
     blocked: dict[str, str] = {}
     pending = dict(clients)
+    expected_macs: dict[str, str] = {}
+    started: set[str] = set()
     lease_ids = tuple(client.lease.id for client in clients.values())
     index = 0
     while True:
@@ -130,12 +167,20 @@ def recover_dhcp_clients(
                 dict.fromkeys(lease_ids, "dhcp_recovery_census_unobserved")
             )
         cohort = classify_recovery_clients(target.client_pools, sample, server)
-        if cohort.causes:
+        pending_lease_rows = {
+            f"client_row_present:{name}:{pool}"
+            for name in started
+            for pool, _ in target.pool_windows
+        }
+        causes = tuple(
+            cause for cause in cohort.causes if cause not in pending_lease_rows
+        )
+        if causes:
             persist(
                 {
                     "event": "shared_refusal",
                     "sample": sample.index,
-                    "causes": cohort.causes,
+                    "causes": causes,
                 }
             )
             return DhcpRecoveryResult(
@@ -150,7 +195,9 @@ def recover_dhcp_clients(
                 continue
             client = pending.pop(name)
             state = cohort.observations[name]
-            if state != "assigned_observer":
+            if state == "assigned_observer":
+                expected_macs[client.lease.id] = sample.readings[name].mac
+            else:
                 blocked[client.lease.id] = "dhcp_recovery:" + state
         if not pending:
             break
@@ -160,31 +207,10 @@ def recover_dhcp_clients(
         if not forwarding_ready(expectation.id):
             blocked[expectation.id] = "dhcp_recovery_forwarding_unverified"
             continue
-        pool = target.client_pools[name]
-        claim = f"dhcp-recovery/{expectation.id}"
         observed_mac = sample.readings[name].mac
-        action = AcquireDhcpLease(
-            id=claim,
-            phase=ServicePhase.ACQUISITION,
-            service_id=pool.service_id,
-            service_type=ServiceType.DHCP,
-            host_device_id=client.mode.device_id,
-            host_device_name=name,
-            host_model=expectation.client_model,
-            site_id=client.mode.site_id,
-            required_capability="client_dhcp_acquisition",
-            interface=client.mode.interface,
-            segment_id=pool.segment_id,
-            server_device_id=pool.host_device_id,
-            server_device_name=target.server,
-            pool_name=pool.effective_pool_name,
-            network=pool.network,
-            prefix=pool.prefix,
-            netmask=pool.netmask,
-            claim_ref=claim,
-            nonce=nonce(),
-            required_address_state="link_local",
-            observed_client_mac=observed_mac,
+        expected_macs[expectation.id] = observed_mac
+        action = client.action.model_copy(
+            update={"nonce": nonce(), "observed_client_mac": observed_mac}
         )
         if not action.nonce or not persist(
             {
@@ -241,10 +267,20 @@ def recover_dhcp_clients(
                 ),
                 outcome_unknown=True,
             )
+        if outcome == "dispatched":
+            started.add(name)
+        if (
+            outcome == "refused"
+            and row is not None
+            and row.cause.startswith("qualification_dispatch_refused:")
+        ):
+            return DhcpRecoveryResult(
+                dict.fromkeys(lease_ids, "dhcp_recovery_dispatch_not_admitted")
+            )
         if (
             outcome == "refused"
             and row is not None
             and row.cause != "dhcp_client_not_link_local"
         ):
             blocked[expectation.id] = "dhcp_recovery_start_refused"
-    return DhcpRecoveryResult(blocked)
+    return DhcpRecoveryResult(blocked, expected_macs=expected_macs)

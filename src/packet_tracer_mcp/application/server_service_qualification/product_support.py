@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,9 +29,19 @@ from ...domain.enterprise.models.configuration_runtime import (
     decide_mutation,
 )
 from ...domain.enterprise.models.deployment import DeploymentManifest
-from ...domain.enterprise.models.execution import DispatchFact, ResultFact
-from ...domain.enterprise.models.service_entry import ServiceStageResult
+from ...domain.enterprise.models.execution import (
+    DispatchFact,
+    FootprintFact,
+    PostconditionFact,
+    ResultFact,
+    TransitionFact,
+)
+from ...domain.enterprise.models.service_entry import (
+    ServiceEffectClosure,
+    ServiceStageResult,
+)
 from ...domain.enterprise.models.service_plan import (
+    AcquireDhcpLease,
     ConfigureServerDhcpPool,
     EnableServerDhcp,
     ServicePlan,
@@ -58,6 +68,7 @@ from ..use_cases.recover_dhcp_clients import DhcpCensusReader
 from ..use_cases.service_access_readiness_gate import ReadinessNotRequired
 from .contracts import Q3ProductContract, bounded
 from .execution import Execution
+from .operation_budget import OperationRefused
 
 #: Why the qualification stages run no product readiness gate. They take their
 #: own exact-port/VLAN forwarding evidence, keep it in their immutable records
@@ -112,7 +123,25 @@ class ExactInventoryServiceRuntime:
 
     def apply_actions(self, actions) -> list[RuntimeActionMutation]:
         """Apply through the inner product runtime."""
-        return self.inner.apply_actions(actions)
+        try:
+            return self.inner.apply_actions(actions)
+        except OperationRefused as exc:
+            if len(actions) != 1 or not isinstance(actions[0], AcquireDhcpLease):
+                raise
+            action = actions[0]
+            return [
+                RuntimeActionMutation(
+                    action_id=action.id,
+                    operation=action.operation,
+                    applied=False,
+                    dispatch=DispatchFact.NOT_SUBMITTED,
+                    result=ResultFact.NOT_APPLICABLE,
+                    postcondition=PostconditionFact.NOT_APPLICABLE,
+                    transition=TransitionFact.NOT_APPLICABLE,
+                    footprint=FootprintFact.NOT_APPLICABLE,
+                    cause="qualification_dispatch_refused:" + bounded(exc.reason),
+                )
+            ]
 
     def verify(self, expectation) -> RuntimeServiceVerification:
         """Verify through the inner product runtime."""
@@ -449,6 +478,7 @@ def apply_private_product(
     run_label: str,
     bind_device_catalog: bool = False,
     dhcp_recovery_reader: DhcpCensusReader | None = None,
+    recovery_admission: Callable[[ServiceEffectClosure], str] | None = None,
 ) -> ServiceStageResult:
     """Run the private-candidate product path on this contract's exact inputs.
 
@@ -483,6 +513,7 @@ def apply_private_product(
         run_label=run_label,
         run_id=execution.record.run_id + "-product",
         dhcp_recovery_reader=dhcp_recovery_reader,
+        effect_admission=recovery_admission,
         **catalog,
     )
 
