@@ -18,11 +18,11 @@ what a partially completed run had already done.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
 from ...application.ports.service_run_record import RunRecordPersistenceError
@@ -44,6 +44,8 @@ from ...shared.utils import resolve_within, safe_name_component
 #: guessed deployment id would invent the identity the refusal says is absent.
 UNBOUND_DIRECTORY = "_admission"
 MAX_RETENTION_RECORDS = 256
+_WINDOWS_REPLACE_REFUSALS = frozenset({5, 32, 33})
+_WINDOWS_REPLACE_RETRY_DELAYS = (0.025, 0.075, 0.2)
 
 
 def generate_run_id(now: datetime | None = None) -> str:
@@ -109,13 +111,7 @@ class ServiceRunRecordStore:
         cites the record by hash cites what it actually interpreted.
         """
         path = self.path_for(deployment_id, run_id)
-        try:
-            raw = path.read_bytes()
-            record = ServiceRunRecord.model_validate_json(raw.decode("utf-8"))
-        except (OSError, ValueError) as exc:
-            raise RunRecordPersistenceError(
-                f"Stored service run record is unreadable: {path}"
-            ) from exc
+        record, raw = self._read_record(path)
         self._require_identity(
             record, deployment_id=deployment_id, run_id=run_id, expected_path=path
         )
@@ -273,6 +269,7 @@ class ServiceRunRecordStore:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             existed = target.exists()
+            previous_payload = None
             if create_only and existed:
                 raise RunRecordPersistenceError(
                     "A service run record with this identity already exists."
@@ -282,7 +279,7 @@ class ServiceRunRecordStore:
                     "The service run record cannot advance before begin."
                 )
             if existed:
-                current = self._load(target)
+                current, previous_payload = self._read_record(target)
                 self._require_identity(
                     current,
                     deployment_id=record.deployment_id,
@@ -293,9 +290,9 @@ class ServiceRunRecordStore:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
-            if existed:
+            if previous_payload is not None:
                 # Atomic update: a failure leaves the previous valid file.
-                os.replace(temporary, target)
+                self._replace_existing(temporary, target, previous_payload)
             else:
                 # Atomic no-overwrite create. A colliding run cannot replace
                 # the record that won the identity race.
@@ -315,21 +312,44 @@ class ServiceRunRecordStore:
         return str(target)
 
     def _load(self, path: Path) -> ServiceRunRecord:
+        return self._read_record(path)[0]
+
+    def _read_record(self, path: Path) -> tuple[ServiceRunRecord, bytes]:
         try:
             resolved = Path(path).resolve()
             if not resolved.is_relative_to(self.base_dir):
                 raise RunRecordPersistenceError(
                     f"Run record path escaped the configured store: {resolved}"
                 )
-            return ServiceRunRecord.model_validate_json(
-                resolved.read_text(encoding="utf-8")
-            )
+            raw = resolved.read_bytes()
+            return ServiceRunRecord.model_validate_json(raw), raw
         except RunRecordPersistenceError:
             raise
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RunRecordPersistenceError(
-                f"Stored service run record is unreadable: {resolved}"
+                f"Stored service run record is unreadable: {path}"
             ) from exc
+
+    @staticmethod
+    def _replace_existing(temporary: Path, target: Path, previous: bytes) -> None:
+        """Retry the same fsynced file when Windows briefly denies replacement."""
+        retry_delays = iter(_WINDOWS_REPLACE_RETRY_DELAYS)
+        while True:
+            try:
+                os.replace(temporary, target)
+                return
+            except PermissionError as exc:
+                delay = next(retry_delays, None)
+                if (
+                    delay is None
+                    or getattr(exc, "winerror", None) not in _WINDOWS_REPLACE_REFUSALS
+                ):
+                    raise
+                sleep(delay)
+                if target.read_bytes() != previous:
+                    raise RunRecordPersistenceError(
+                        "The service run record changed during replacement."
+                    ) from exc
 
     def _require_identity(
         self,

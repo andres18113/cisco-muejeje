@@ -423,7 +423,8 @@ class _Run:
             self.record_path = self.record_store.advance(self.record)
         except RunRecordPersistenceError as exc:
             self.record.persisted_stage = self.persisted_stage
-            self.persist_error = str(exc)
+            self.persist_error = self.persist_error or str(exc)
+            self.record.persist_error = self.persist_error
             self.gate.close(
                 f"The run record could not advance past "
                 f"{self.persisted_stage.value if self.persisted_stage else 'admission'}."

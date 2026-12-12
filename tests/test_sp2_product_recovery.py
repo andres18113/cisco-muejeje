@@ -118,6 +118,10 @@ def test_unpersisted_recovery_intent_stops_before_dispatch(tmp_path):
 
     product = run.measurement("M-SP2-MIXED-PRODUCT")
     assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    record = ServiceRunRecord.model_validate_json(
+        Path(product.facts["product_record_path"]).read_bytes()
+    )
+    assert record.persist_error == "recovery write failed"
     assert len(product.facts["recovery_censuses"]) == 1
     assert not any(
         "p.dhcpRun(__if)" in script or "m.createClient()" in script

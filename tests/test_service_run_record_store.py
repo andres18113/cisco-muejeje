@@ -357,14 +357,14 @@ def test_a_real_record_read_failure_is_typed(
     """An OS read failure is not mistaken for a missing reusable record."""
     store = ServiceRunRecordStore(tmp_path)
     path = Path(store.begin(_record()))
-    real_read_text = Path.read_text
+    real_read_bytes = Path.read_bytes
 
     def fail_read(target: Path, *args, **kwargs):
         if target == path:
             raise OSError("read failed")
-        return real_read_text(target, *args, **kwargs)
+        return real_read_bytes(target, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", fail_read)
+    monkeypatch.setattr(Path, "read_bytes", fail_read)
 
     with pytest.raises(RunRecordPersistenceError, match="unreadable"):
         store.load(_DEPLOYMENT, "run-1")
@@ -664,6 +664,66 @@ def test_a_failed_replacement_leaves_the_last_valid_record_in_place(
     surviving = store.load(_DEPLOYMENT, "run-1")
     assert surviving.persisted_stage is ServiceStage.CONFIGURATION_APPLY
     assert not list(Path(tmp_path, _DEPLOYMENT).glob("*.tmp"))
+
+
+def _windows_replace_denied() -> PermissionError:
+    denied = PermissionError("Windows access denied during replacement")
+    denied.winerror = 5
+    return denied
+
+
+def test_transient_windows_replace_refusal_reuses_the_record_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Retry the same intact candidate after the temporary reader releases it."""
+    store = ServiceRunRecordStore(tmp_path)
+    target = Path(store.begin(_record(stage=ServiceStage.CONFIGURATION_APPLY)))
+    previous = target.read_bytes()
+    original_replace = service_run_record_store.os.replace
+    attempts = []
+
+    def replace(source, destination):
+        assert Path(destination).read_bytes() == previous
+        attempts.append((source, Path(source).read_bytes()))
+        if len(attempts) == 1:
+            raise _windows_replace_denied()
+        original_replace(source, destination)
+
+    monkeypatch.setattr(service_run_record_store.os, "replace", replace)
+    store.advance(_record(stage=ServiceStage.SERVICE_APPLY))
+
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert (
+        store.load(_DEPLOYMENT, "run-1").persisted_stage is ServiceStage.SERVICE_APPLY
+    )
+    assert not list(target.parent.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_windows_replace_refusal_is_bounded_and_preserves_current_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: bool
+):
+    """Preserve the last writer's bytes on repeated denial or concurrent change."""
+    store = ServiceRunRecordStore(tmp_path)
+    target = Path(store.begin(_record(stage=ServiceStage.CONFIGURATION_APPLY)))
+    previous = target.read_bytes()
+    newer = _record(run_label="other writer").model_dump_json().encode()
+    calls = 0
+
+    def replace(source, destination):
+        nonlocal calls
+        calls += 1
+        if changed:
+            target.write_bytes(newer)
+        raise _windows_replace_denied()
+
+    monkeypatch.setattr(service_run_record_store.os, "replace", replace)
+    with pytest.raises(RunRecordPersistenceError):
+        store.advance(_record(stage=ServiceStage.SERVICE_APPLY))
+
+    assert calls == (1 if changed else 4)
+    assert target.read_bytes() == (newer if changed else previous)
+    assert not list(target.parent.glob("*.tmp"))
 
 
 # -- any-status deployment history --------------------------------------------
