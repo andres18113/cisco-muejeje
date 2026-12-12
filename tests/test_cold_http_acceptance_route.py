@@ -46,6 +46,7 @@ from service_product_simulation import simulated_spanning_tree_output
 from packet_tracer_mcp.adapters.mcp import service_tools
 from packet_tracer_mcp.application.ports.service_qualification import OpenedTransport
 from packet_tracer_mcp.application.ports.service_run_record import (
+    RunRecordConflictError,
     RunRecordPersistenceError,
 )
 from packet_tracer_mcp.application.use_cases import service_access_readiness_gate
@@ -922,6 +923,34 @@ def test_a_product_persistence_failure_is_classified_apart(
         item.startswith("product_record:") for item in envelope.persistence_failures
     )
     assert envelope.http_accepted is False
+
+
+def test_a_withdrawn_product_record_is_never_cited_by_run_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A conflicting record does not become a citation for the refused product."""
+    harness = build_harness(tmp_path)
+    original = ServiceRunRecordStore.load_evidence
+    reloaded = []
+
+    def conflicting(self, record):
+        raise RunRecordConflictError("run record changed")
+
+    def observe_reload(self, deployment_id, run_id):
+        reloaded.append(run_id)
+        return original(self, deployment_id, run_id)
+
+    monkeypatch.setattr(ServiceRunRecordStore, "complete", conflicting)
+    monkeypatch.setattr(ServiceRunRecordStore, "load_evidence", observe_reload)
+
+    result = harness.run()
+    envelope = harness.envelope_store.load(ATTEMPT)
+
+    assert result.envelope.http_accepted is False
+    assert envelope.product["record_path"] == ""
+    assert "record_sha256" not in envelope.product
+    assert "reloaded_record_path" not in envelope.product
+    assert reloaded == []
 
 
 def test_an_envelope_that_cannot_be_completed_withdraws_acceptance(

@@ -1538,6 +1538,12 @@ def _collect_evidence(
         envelope.persistence_failures.append(
             f"product_record:{_bounded(result.persist_error)}"
         )
+    if not result.record_path:
+        problem = "record_reload_unadmitted:no_product_citation"
+        record_problems.append(problem)
+        envelope.persistence_failures.append(problem)
+        temporal.cross("record_reload")
+        return record, record_path, record_problems
     try:
         record, record_path, digest = boundaries.record_store.load_evidence(
             grant.deployment_id, result.run_id

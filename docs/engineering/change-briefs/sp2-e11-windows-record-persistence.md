@@ -88,3 +88,11 @@ correction, 164 affected tests passed with the real Windows file-sharing
 test skipped on Linux. A separate admission check also verified that a
 second invocation with the same record identity cannot complete over the
 first invocation's bytes.
+
+The follow-up audit found an evidence consumer outside the direct response.
+The cold HTTP acceptance envelope could reload an uncited product record by
+run ID and attribute another writer's bytes to the rejected invocation.
+In the increment starting at `9d22567507cbed268e59bdeae435a107adcd5e15`,
+require the product's own record citation before reloading. Verify that
+the durable envelope retains the refusal and contains no reloaded digest
+when a record conflict withdraws that citation.
