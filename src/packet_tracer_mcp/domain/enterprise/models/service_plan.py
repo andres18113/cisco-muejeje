@@ -530,6 +530,7 @@ class AcquireDhcpLease(BaseServiceAction):
     claim_ref: str
     nonce: str = ""
     required_address_state: Literal["dhcp_mode", "link_local"] = "dhcp_mode"
+    observed_client_mac: str = Field(default="", exclude=True)
 
 
 ServiceAction = Annotated[

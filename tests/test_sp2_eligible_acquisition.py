@@ -93,6 +93,42 @@ def test_an_unobserved_competing_pool_authorizes_no_cohort():
     assert any("pool_unscanned:BR2_DATA" in cause for cause in cohort.causes)
 
 
+def test_product_recovery_classifies_every_client_without_experimental_arms():
+    """Keep assigned, eligible and unread clients distinct in one census."""
+    missing = "BR2-DEFAULT-PC-01"
+    sample = _sample(1, {OBSERVER})
+    readings = dict(sample.readings)
+    readings[missing] = replace(readings[missing], observed=False)
+
+    census = _rules().classify_recovery_clients(
+        CLIENT_POOLS, replace(sample, readings=readings), SERVER
+    )
+
+    assert census.holds, census.causes
+    assert set(census.eligible) == set(CLIENT_POOLS) - {missing, OBSERVER}
+    assert census.observations[missing] == "unobserved"
+    assert census.observations[OBSERVER] == "assigned_observer"
+
+
+def test_assigned_observer_requires_the_exact_physical_lease_port():
+    """Do not preserve an address attributed to a different lease port."""
+    sample = _sample(1, {OBSERVER})
+    readings = dict(sample.readings)
+    readings[OBSERVER] = replace(readings[OBSERVER], interface="FastEthernet0")
+    scans = dict(sample.scans)
+    pool = CLIENT_POOLS[OBSERVER].effective_pool_name
+    assigned = scans[pool].rows[0]
+    scans[pool] = _scan(pool, replace(assigned, port="FastEthernet1"))
+
+    census = _rules().classify_recovery_clients(
+        CLIENT_POOLS, replace(sample, readings=readings, scans=scans), SERVER
+    )
+
+    assert not census.holds
+    assert f"intended_pool_identity_conflict:{OBSERVER}" in census.causes
+    assert census.observations[OBSERVER] != "assigned_observer"
+
+
 def test_an_excluded_observers_duplicate_mac_is_still_a_shared_contradiction():
     """An excluded observers duplicate mac is still a shared contradiction."""
     sample = _sample(1, {OBSERVER})

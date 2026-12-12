@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from ipaddress import IPv4Address, ip_address
 from time import monotonic
 from typing import Protocol
@@ -82,6 +82,7 @@ from ...domain.enterprise.services.service_request_order import (
     LATER_TRAFFIC_PHASE,
     request_phases,
 )
+from .recover_dhcp_clients import DhcpRecoveryResult
 from .service_access_readiness_gate import (
     ReadinessNotRequired,
     ServiceAccessReadinessGate,
@@ -327,6 +328,7 @@ class ServiceApplicator:
         deployment_manifest: DeploymentManifest | None = None,
         operational_readiness: _ReadinessDecision | None = None,
         retained_action_results: Sequence[ActionApplicationResult] = (),
+        recover_dhcp: Callable[[set[str]], DhcpRecoveryResult] | None = None,
     ) -> ServiceApplicationResult:
         """Apply one ServicePlan and return its full typed outcome.
 
@@ -797,6 +799,28 @@ class ServiceApplicator:
             if decision.residue is MutationResidue.UNKNOWN
         ]
         limitations.extend(staged_recovery_limitations)
+        dhcp_recovery = (
+            recover_dhcp(
+                {
+                    identifier
+                    for identifier in results
+                    if self._effect_established(identifier, decisions, results)
+                }
+            )
+            if recover_dhcp is not None
+            else DhcpRecoveryResult()
+        )
+        for item in plan.verification_expectations:
+            if item.id in dhcp_recovery.blocked:
+                staged_verification[item.id] = ServiceVerificationResult(
+                    expectation_id=item.id,
+                    service_id=item.service_id,
+                    status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                    failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                    evidence_kind=item.evidence_kind,
+                    observation=ObservationFact.NOT_ATTEMPTED,
+                    cause=dhcp_recovery.blocked[item.id],
+                )
         verification, recovery_limitations = self._verify(
             plan,
             results,
@@ -825,10 +849,12 @@ class ServiceApplicator:
             journal.mark_transport_unknown(
                 "transport_unknown: " + ", ".join(sticky),
             )
+        if dhcp_recovery.outcome_unknown:
+            journal.mark_transport_unknown("dhcp_recovery_outcome_unknown")
         status, failure_code = self._overall(
             action_results,
             outcomes,
-            transport_unknown=bool(sticky),
+            transport_unknown=bool(sticky) or dhcp_recovery.outcome_unknown,
         )
         if sticky:
             limitations.extend(

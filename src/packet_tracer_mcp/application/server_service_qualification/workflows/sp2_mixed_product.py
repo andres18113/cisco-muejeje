@@ -38,6 +38,7 @@ from ....domain.enterprise.models.service_entry import (
     ServiceStageResult,
 )
 from ....domain.enterprise.models.service_plan import (
+    AcquireDhcpLease,
     ConfigureServerDhcpPool,
     EnableServerDhcp,
     ServiceActionType,
@@ -51,6 +52,7 @@ from ....domain.enterprise.models.service_qualification import (
     SP2_CANDIDATE_LABEL,
     SP2_CAPACITY_SITE_CLIENTS,
     SP2_ELIGIBLE_ACQUISITION_ARMS,
+    SP2_MIXED_CLIENT_KINDS,
     SP2_MIXED_PRODUCT_OPERATIONS,
     SP2_MIXED_SERVER,
     SP2_MIXED_SITE_CLIENTS,
@@ -82,12 +84,16 @@ from ....domain.enterprise.services.service_diagnostic_profiles import (
     sp2_acquisition_reassert_plan,
     sp2_acquisition_start_plan,
 )
-from ....domain.enterprise.services.service_qualification_evidence import Assessment
+from ....domain.enterprise.services.service_qualification_evidence import (
+    Assessment,
+    ProbeReading,
+)
 from ....domain.enterprise.services.sp2_acquisition_discriminator import (
     ARM_EXPLICIT_START,
     ARM_REASSERT,
     INTERVENTION_DISPATCHED,
     AcquisitionSample,
+    acquisition_client_state,
     acquisition_precondition,
     assess_acquisition_arms,
 )
@@ -99,6 +105,7 @@ from ....domain.enterprise.services.sp2_eligible_acquisition import (
 from ....domain.enterprise.services.topology_identity import compute_topology_hashes
 from ...use_cases.apply_configuration import ConfigurationApplicator
 from ...use_cases.apply_services import ServiceApplicator
+from ...use_cases.dhcp_recovery_census import DhcpRecoveryCensusTarget
 from ..contracts import Q3ProductContract
 from ..execution import Execution
 from ..fixtures import diagnostic_start
@@ -159,16 +166,6 @@ SP2_MIXED_HELPERS = {
     ("BR1-EDGE-RTR-01", "GigabitEthernet0/2", "br1-data"),
     ("BR2-EDGE-RTR-01", "GigabitEthernet0/1", "br2-data"),
 }
-#: The client checks every selected client must verify.
-SP2_MIXED_CLIENT_KINDS = (
-    ServiceVerificationKind.DHCP_LEASE,
-    ServiceVerificationKind.CLIENT_GATEWAY,
-    ServiceVerificationKind.CLIENT_DNS_SERVER,
-    ServiceVerificationKind.HTTP_FETCH,
-    ServiceVerificationKind.DNS_RESOLUTION,
-    ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
-    ServiceVerificationKind.HTTP_BY_HOSTNAME,
-)
 #: The routed pairs every product phase must admit: each branch segment to
 #: the server's segment, before the lease and again for the services.
 SP2_MIXED_ROUTED_PAIRS = {("br1-data", "hq-data"), ("br2-data", "hq-data")}
@@ -536,10 +533,7 @@ class _MixedRun:
     clients: tuple[str, ...]
     #: Every physical pool the strategy assigns, sorted.
     pools: tuple[str, ...]
-    #: The explicit index window of each pool's final scan.
-    windows: dict[str, int]
-    #: Each selected client's planned pool action, by client name.
-    client_pools: dict[str, ConfigureServerDhcpPool]
+    census_target: DhcpRecoveryCensusTarget
 
 
 def run_sp2_mixed_product(execution: Execution) -> None:
@@ -594,6 +588,15 @@ def run_sp2_mixed_product(execution: Execution) -> None:
             execution.stop("persistence:sp2_mixed_product_not_announced")
             return
         product_runtimes = product_stage_runtimes(execution, contract, routed=True)
+        recovery_censuses: list[dict[str, Any]] = []
+
+        def observe_recovery(
+            target: DhcpRecoveryCensusTarget, index: int
+        ) -> tuple[AcquisitionSample, object]:
+            return _read_product_recovery_census(
+                execution, target, index, recovery_censuses
+            )
+
         with execution.ledger.effect_of(
             f"sp2:{run.label.lower()}:apply-enterprise-services"
         ):
@@ -603,9 +606,14 @@ def run_sp2_mixed_product(execution: Execution) -> None:
                 product_runtimes,
                 run_label=f"{SP2_CANDIDATE_LABEL} {execution.definition.stage.value}",
                 bind_device_catalog=True,
+                dhcp_recovery_reader=observe_recovery,
             )
         assessment = _sp2_mixed_product_assessment(
             execution, contract, run, product, build.version
+        )
+        assessment = replace(
+            assessment,
+            facts={**assessment.facts, "recovery_censuses": recovery_censuses},
         )
         accepted = assessment.conclusion is MeasurementConclusion.SUPPORTED_IN_SAMPLE
         execution.conclude(run.product_id, assessment)
@@ -618,11 +626,18 @@ def _sp2_mixed_run(execution: Execution, contract: Q3ProductContract) -> _MixedR
     """Name this run's measurements and bind each client to its planned pool."""
     capacity = execution.definition.stage is QualificationStage.SP2_CAPACITY_PRODUCT
     label = "CAPACITY" if capacity else "MIXED"
-    pool_actions = {
-        item.segment_id: item
+    names = {
+        item.semantic_device_id: item.deployed_name
+        for item in contract.manifest.bindings
+    }
+    server_id = next(
+        item.host_device_id
         for item in contract.service_plan.actions
         if isinstance(item, ConfigureServerDhcpPool)
-    }
+    )
+    census_target = DhcpRecoveryCensusTarget.from_plan(
+        contract.service_plan, server_id, names
+    )
     return _MixedRun(
         label=label,
         product_id=f"M-SP2-{label}-PRODUCT",
@@ -630,16 +645,8 @@ def _sp2_mixed_run(execution: Execution, contract: Q3ProductContract) -> _MixedR
         product_procedure=f"SP2_{label}_PRODUCT",
         final_procedure=f"SP2_{label}_FINAL",
         clients=execution.definition.selected_clients,
-        pools=tuple(sorted(set(SP2_MIXED_PHYSICAL_POOLS.values()))),
-        windows={
-            item.effective_pool_name: item.max_users + 2
-            for item in pool_actions.values()
-        },
-        client_pools={
-            name: pool_actions[segment]
-            for name, segment in _sp2_mixed_segments(contract).items()
-            if segment in pool_actions
-        },
+        pools=tuple(name for name, _window in census_target.pool_windows),
+        census_target=census_target,
     )
 
 
@@ -664,7 +671,7 @@ def _sp2_mixed_final(
     label = run.label.lower()
     clients = run.clients
     pools = run.pools
-    client_pools = run.client_pools
+    client_pools = run.census_target.client_pools
     with execution.procedure(ids):
         routers, capture_available = capture_terminal_routers(
             execution, contract, SP2_MIXED_ROUTERS, f"sp2:{label}:final:routers"
@@ -693,7 +700,7 @@ def _sp2_mixed_final(
             lease_read = execution.probes.read_dhcp_lease_calibration(
                 SP2_MIXED_SERVER,
                 "FastEthernet0",
-                tuple((name, run.windows.get(name, 1)) for name in pools),
+                run.census_target.pool_windows,
             )
         scans = (
             scans_by_pool(lease_read.payload, pools)
@@ -851,7 +858,7 @@ def _sp2_mixed_product_assessment(
     services = [
         (row.get("client_segment_id"), row.get("host_segment_id"))
         for row in routed
-        if row.get("phase") != "dhcp_prelease"
+        if row.get("phase", "") == ""
     ]
     injected = "device_capability_catalog:injected" in product.limitations
     accepted = (
@@ -1085,7 +1092,7 @@ def _precondition_assessment(
         lease_read = execution.probes.read_dhcp_lease_calibration(
             SP2_MIXED_SERVER,
             "FastEthernet0",
-            tuple((name, run.windows.get(name, 1)) for name in run.pools),
+            run.census_target.pool_windows,
         )
     readings = (
         client_readings(client_read.payload, clients)
@@ -1377,12 +1384,15 @@ def _arms_effects_and_window(
         ):
             execution.stop("persistence:sp2_acquisition_start_not_announced")
             return
-        if held.cohort is not None and not _eligible_before_effect(
-            execution, run, held, name, arms, interventions, facts
-        ):
-            if execution.stopped:
-                return
-            continue
+        observed_mac = ""
+        if held.cohort is not None:
+            observed_mac = _eligible_before_effect(
+                execution, run, name, arms, interventions, facts
+            )
+            if not observed_mac:
+                if execution.stopped:
+                    return
+                continue
         start_plan = sp2_acquisition_start_plan(
             contract.service_plan,
             contract.configuration_plan,
@@ -1392,6 +1402,9 @@ def _arms_effects_and_window(
             if held.cohort is not None
             else "dhcp_mode",
         )
+        for action in start_plan.actions:
+            if isinstance(action, AcquireDhcpLease):
+                action.observed_client_mac = observed_mac
         server_ids = {
             item.id
             for item in start_plan.actions
@@ -1436,9 +1449,7 @@ def _arms_effects_and_window(
             and interventions[name].startswith("not_dispatched:")
             and "dhcp_client_not_link_local" in interventions[name]
         ):
-            _eligible_before_effect(
-                execution, run, held, name, arms, interventions, facts
-            )
+            _eligible_before_effect(execution, run, name, arms, interventions, facts)
         if interventions[name] == INTERVENTION_DISPATCHED:
             execution.record.releases.append(
                 ReleaseRecord(
@@ -1473,7 +1484,7 @@ def _arms_effects_and_window(
     assessment = (
         assess_eligible_arms(
             arms,
-            run.client_pools,
+            run.census_target.client_pools,
             interventions,
             samples,
             progress.get("servers", ()),
@@ -1482,7 +1493,7 @@ def _arms_effects_and_window(
         if held.cohort is not None
         else assess_acquisition_arms(
             arms,
-            {name: run.client_pools[name] for name in arms},
+            {name: run.census_target.client_pools[name] for name in arms},
             interventions,
             samples,
         )
@@ -1554,7 +1565,7 @@ def _window(
             lease_read = execution.probes.read_dhcp_lease_calibration(
                 SP2_MIXED_SERVER,
                 "FastEthernet0",
-                tuple((name, run.windows.get(name, 1)) for name in run.pools),
+                run.census_target.pool_windows,
             )
         reads["leases"] = _read_facts(lease_read)
         causes = tuple(
@@ -1612,6 +1623,50 @@ def _cohort_facts(cohort: EligibleCohort) -> dict[str, Any]:
 def _eligible_census(
     execution: Execution, run: _MixedRun, index: int, frames: list[dict[str, Any]]
 ) -> tuple[AcquisitionSample, object]:
+    """Capture one diagnostic sample for the fixed qualification cohort."""
+    return _read_recovery_census(execution, run.census_target, index, frames)
+
+
+def _read_product_recovery_census(
+    execution: Execution,
+    target: DhcpRecoveryCensusTarget,
+    index: int,
+    frames: list[dict[str, Any]],
+) -> tuple[AcquisitionSample, object]:
+    """Let DHCP-on clients settle before the first possible start."""
+    sample, server = _read_recovery_census(execution, target, len(frames) + 1, frames)
+    if index != 1:
+        return sample, server
+    for _ in range(SP2_ACQUISITION_SAMPLES - 1):
+        if (
+            sample.read_causes
+            or execution.stopped
+            or not any(
+                acquisition_client_state(reading) == "no_address"
+                for reading in sample.readings.values()
+            )
+        ):
+            break
+        waited = execution.ledger.wait(
+            SP2_ACQUISITION_WAIT_SECONDS, execution.run.boundaries.sleep
+        )
+        if waited < SP2_ACQUISITION_WAIT_SECONDS:
+            return replace(
+                sample, read_causes=("dhcp_recovery_passive_window_budget",)
+            ), server
+        sample, server = _read_recovery_census(
+            execution, target, len(frames) + 1, frames
+        )
+        frames[-1]["wait_seconds"] = waited
+    return sample, server
+
+
+def _read_recovery_census(
+    execution: Execution,
+    target: DhcpRecoveryCensusTarget,
+    index: int,
+    frames: list[dict[str, Any]],
+) -> tuple[AcquisitionSample, object]:
     """Read each shared dependency once and retain real read clock boundaries."""
     frame: dict[str, Any] = {
         "index": index,
@@ -1622,27 +1677,30 @@ def _eligible_census(
     calls = (
         (
             "clients",
-            lambda: execution.probes.read_dhcp_clients(
-                tuple((name, "FastEthernet0") for name in run.clients)
+            lambda: execution.probes.read_dhcp_clients(target.clients),
+        ),
+        (
+            "bindings",
+            lambda: execution.probes.read_client_bindings(
+                tuple(name for name, _port in target.clients)
             ),
         ),
-        ("bindings", lambda: execution.probes.read_client_bindings(run.clients)),
         (
             "server",
             lambda: execution.probes.read_dhcp_server_policy(
-                SP2_MIXED_SERVER, "FastEthernet0"
+                target.server, target.interface
             ),
         ),
         (
             "leases",
             lambda: execution.probes.read_dhcp_lease_calibration(
-                SP2_MIXED_SERVER,
-                "FastEthernet0",
-                tuple((name, run.windows.get(name, 1)) for name in run.pools),
+                target.server,
+                target.interface,
+                target.pool_windows,
             ),
         ),
     )
-    readings = {}
+    readings: dict[str, ProbeReading] = {}
     try:
         for name, read in calls:
             entry = {
@@ -1659,26 +1717,7 @@ def _eligible_census(
                 entry["finished_seconds"] = execution.ledger.elapsed()
     finally:
         frame["finished_seconds"] = execution.ledger.elapsed()
-    clients, bindings, server, leases = (
-        readings[name] for name in ("clients", "bindings", "server", "leases")
-    )
-    return AcquisitionSample(
-        index=index,
-        readings=client_readings(clients.payload, run.clients)
-        if clients.observed and isinstance(clients.payload, Mapping)
-        else {},
-        bindings=bindings.payload.get("clients")
-        if bindings.observed and isinstance(bindings.payload, Mapping)
-        else None,
-        scans=scans_by_pool(leases.payload, run.pools)
-        if leases.observed and isinstance(leases.payload, Mapping)
-        else unobserved_scans(run.pools, leases.cause),
-        read_causes=tuple(
-            f"{name}:{reading.cause}"
-            for name, reading in readings.items()
-            if not reading.observed
-        ),
-    ), server.payload if server.observed else None
+    return target.assemble(index, readings)
 
 
 def _eligible_precondition_assessment(
@@ -1690,7 +1729,7 @@ def _eligible_precondition_assessment(
     sample, server = _eligible_census(execution, run, 0, frames)
     held.readings = dict(sample.readings)
     held.cohort = eligible_cohort(
-        SP2_ELIGIBLE_ACQUISITION_ARMS, run.client_pools, sample, server
+        SP2_ELIGIBLE_ACQUISITION_ARMS, run.census_target.client_pools, sample, server
     )
     causes = list(held.cohort.causes)
     effects = _product_effects_known(held.product)
@@ -1727,18 +1766,18 @@ def _eligible_precondition_assessment(
 def _eligible_before_effect(
     execution: Execution,
     run: _MixedRun,
-    held: _Held,
     name: str,
     arms: Mapping[str, str],
     interventions: dict[str, str],
     facts: dict[str, Any],
-) -> bool:
-    """Remove eligibility after passive acquisition; never alter the fixed arms."""
+) -> str:
+    """Read the eligible client's MAC to bind into the effect guard."""
     frames = facts.setdefault("pre_effect_censuses", [])
     sample, server = _eligible_census(execution, run, len(frames) + 1, frames)
+    client_pools = run.census_target.client_pools
     cohort = eligible_cohort(
         SP2_ELIGIBLE_ACQUISITION_ARMS,
-        run.client_pools,
+        client_pools,
         sample,
         server,
         require_comparisons=False,
@@ -1747,24 +1786,24 @@ def _eligible_before_effect(
     frames[-1]["cohort"] = _cohort_facts(cohort)
     if cohort.causes:
         execution.stop("sp2_eligible_shared_precondition_changed")
-        return False
+        return ""
     if name not in cohort.eligible:
         interventions[name] = (
             "observed_before_intervention"
             if cohort.observations[name] == "assigned_observer"
             else "not_dispatched:eligibility_lost"
         )
-        return False
-    pool = run.client_pools[name].effective_pool_name
+        return ""
+    pool = client_pools[name].effective_pool_name
     controls = [
         client
         for client, arm in arms.items()
-        if arm == "control" and run.client_pools[client].effective_pool_name == pool
+        if arm == "control" and client_pools[client].effective_pool_name == pool
     ]
     if not controls or any(client not in cohort.eligible for client in controls):
         interventions[name] = "not_dispatched:control_eligibility_lost"
-        return False
-    return True
+        return ""
+    return sample.readings[name].mac
 
 
 def _eligible_window(

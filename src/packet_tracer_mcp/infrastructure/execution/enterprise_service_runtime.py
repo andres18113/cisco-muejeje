@@ -518,6 +518,8 @@ _SKIP_POOL_CONFLICT = "pool_conflict"
 _SKIP_NATIVE_CLIENT_PRECONDITION = "native_client_precondition"
 _SKIP_DHCP_CLIENT_NOT_LINK_LOCAL = "dhcp_client_not_link_local"
 _SKIP_DHCP_CLIENT_STATE_UNOBSERVED = "dhcp_client_state_unobserved"
+_SKIP_DHCP_IDENTITY_CHANGED = "dhcp_client_identity_changed"
+_SKIP_DHCP_IDENTITY_UNOBSERVED = "dhcp_client_identity_unobserved"
 _SKIP_DHCP_MODE_NOT_ENABLED = "dhcp_mode_not_enabled"
 _SKIP_DHCP_MODE_INVALID = "dhcp_mode_invalid"
 _SKIP_DHCP_MODE_GETTER_ERROR = "dhcp_mode_getter_error"
@@ -533,6 +535,8 @@ _REFUSALS = frozenset(
         _SKIP_NATIVE_CLIENT_PRECONDITION,
         _SKIP_DHCP_CLIENT_NOT_LINK_LOCAL,
         _SKIP_DHCP_CLIENT_STATE_UNOBSERVED,
+        _SKIP_DHCP_IDENTITY_CHANGED,
+        _SKIP_DHCP_IDENTITY_UNOBSERVED,
         _SKIP_DHCP_MODE_NOT_ENABLED,
         _SKIP_DHCP_MODE_INVALID,
         _SKIP_DHCP_MODE_GETTER_ERROR,
@@ -1229,6 +1233,18 @@ class PacketTracerEnterpriseServiceRuntime:
                     action, "acquisition_nonce_unbound"
                 )
                 continue
+            if (
+                isinstance(action, AcquireDhcpLease)
+                and action.observed_client_mac
+                and (
+                    action.required_address_state != "link_local"
+                    or not normalized_mac(action.observed_client_mac)
+                )
+            ):
+                refused[action.id] = self._not_submitted(
+                    action, "acquisition_identity_binding_invalid"
+                )
+                continue
             if not isinstance(action, SECRET_BEARING_ACTIONS):
                 continue
             try:
@@ -1688,6 +1704,8 @@ class PacketTracerEnterpriseServiceRuntime:
                     _SKIP_SUBJECT_CLAIM_UNREADABLE,
                     _SKIP_DHCP_CLIENT_NOT_LINK_LOCAL,
                     _SKIP_DHCP_CLIENT_STATE_UNOBSERVED,
+                    _SKIP_DHCP_IDENTITY_CHANGED,
+                    _SKIP_DHCP_IDENTITY_UNOBSERVED,
                     _SKIP_DHCP_MODE_NOT_ENABLED,
                     _SKIP_DHCP_MODE_INVALID,
                     _SKIP_DHCP_MODE_GETTER_ERROR,
@@ -1779,6 +1797,8 @@ class PacketTracerEnterpriseServiceRuntime:
             _SKIP_POOL_CONFLICT,
             _SKIP_NATIVE_CLIENT_PRECONDITION,
             _SKIP_DHCP_CLIENT_NOT_LINK_LOCAL,
+            _SKIP_DHCP_IDENTITY_CHANGED,
+            _SKIP_DHCP_IDENTITY_UNOBSERVED,
             _SKIP_DHCP_MODE_NOT_ENABLED,
         }:
             # Unlike the other refusals, this one IS a completed pre-read: it
@@ -2527,6 +2547,7 @@ class PacketTracerEnterpriseServiceRuntime:
             f"{_DHCP_CLAIM_PREFIX}{action.host_device_id}:{action.interface}"
         )
         address_guard: list[str] = []
+        identity_guard: list[str] = []
         if action.required_address_state == "link_local":
             address_guard = [
                 "var __eligible=false;try{if(port&&typeof port.getIpAddress==='function'&&"
@@ -2541,6 +2562,18 @@ class PacketTracerEnterpriseServiceRuntime:
                 "else{r.skip_reason='dhcp_client_state_unobserved';}}"
                 "else{r.skip_reason='dhcp_client_state_unobserved';}}"
                 "catch(e){r.skip_reason='dhcp_client_state_unobserved';}if(__eligible){"
+            ]
+        if action.observed_client_mac:
+            expected_mac = json.dumps(normalized_mac(action.observed_client_mac))
+            mac_pattern = json.dumps(_MAC_TEXT.pattern)
+            identity_guard = [
+                "var __matched=false;try{var __mac=port.getMacAddress();"
+                f"if(typeof __mac==='string'&&new RegExp({mac_pattern}).test(__mac)){{"
+                f"__matched=__mac.toLowerCase().replace(/[.:-]/g,'')==={expected_mac};"
+                f"if(!__matched){{r.skip_reason='{_SKIP_DHCP_IDENTITY_CHANGED}';}}}}"
+                f"else{{r.skip_reason='{_SKIP_DHCP_IDENTITY_UNOBSERVED}';}}}}"
+                f"catch(e){{r.skip_reason='{_SKIP_DHCP_IDENTITY_UNOBSERVED}';}}"
+                "if(__matched){"
             ]
         return [
             row,
@@ -2565,11 +2598,12 @@ class PacketTracerEnterpriseServiceRuntime:
             f'else if(mode_state==="error"){{r.skip_reason="{_SKIP_DHCP_MODE_GETTER_ERROR}";}}'
             f'else if(mode!==true||!p){{r.skip_reason="{_SKIP_PRECONDITION_UNOBSERVED}";}}else{{',
             *address_guard,
+            *identity_guard,
             "r.pre_read=true;r.pre=__dg(mode);"
             "__c[__key]={state:'in_progress',op_id:__aid,interface:__if,nonce:__nonce};",
             f"try{{r.attempted=true;p.dhcpRun(__if);__c[__key].state='completed';}}"
             f"catch(e){{__c[__key].state='unknown';r.call_error={reader}(e);}}",
-            *(["}"] if address_guard else []),
+            "}" * (bool(identity_guard) + bool(address_guard)),
             "}}results.push(r);",
         ]
 

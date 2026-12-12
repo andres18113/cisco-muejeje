@@ -22,6 +22,7 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from ..models.service_plan import ConfigureServerDhcpPool
@@ -34,6 +35,7 @@ from .dhcp_lease_evidence import (
     ROW_UNOBSERVED,
     ROW_WITHOUT_PORT_ADDRESS,
     ROW_WRONG_MAC,
+    ROW_WRONG_PORT,
     TERMINATION_NULL,
     TERMINATION_THROW,
     AddressRange,
@@ -68,6 +70,7 @@ _COMPETING_ROWS = (
     ROW_REPRESENTATION,
     ROW_REPEATED,
     ROW_WRONG_MAC,
+    ROW_WRONG_PORT,
     ROW_MAC_ELSEWHERE,
     ROW_WITHOUT_PORT_ADDRESS,
 )
@@ -146,19 +149,7 @@ def acquisition_precondition(
     causes: list[str] = []
     states: dict[str, str] = {}
     for name in clients:
-        reading = readings.get(name)
-        if reading is None or not reading.observed:
-            states[name] = "unobserved"
-        elif reading.mode is not True:
-            states[name] = "dhcp_mode_not_on"
-        elif not _link_local(reading.ipv4) or reading.netmask != LINK_LOCAL_MASK:
-            states[name] = (
-                "no_address" if reading.ipv4 in ("", "0.0.0.0") else "not_link_local"
-            )
-        elif not normalized_mac(reading.mac):
-            states[name] = "mac_unusable"
-        else:
-            states[name] = "link_local"
+        states[name] = acquisition_client_state(readings.get(name))
         if states[name] != "link_local":
             causes.append(f"client_not_link_local:{name}:{states[name]}")
     if not sp2_mixed_server_complete(server, pools):
@@ -180,6 +171,19 @@ def acquisition_precondition(
     return AcquisitionPrecondition(not causes, tuple(causes), states)
 
 
+def acquisition_client_state(reading: ClientReading | None) -> str:
+    """Classify this client's pre-effect address and mode observation."""
+    if reading is None or not reading.observed:
+        return "unobserved"
+    if reading.mode is not True:
+        return "dhcp_mode_not_on"
+    if not _link_local(reading.ipv4) or reading.netmask != LINK_LOCAL_MASK:
+        return "no_address" if reading.ipv4 in ("", "0.0.0.0") else "not_link_local"
+    if not normalized_mac(reading.mac):
+        return "mac_unusable"
+    return "link_local"
+
+
 @dataclass(frozen=True)
 class AcquisitionSample:
     """One shared window sample: every client, every binding, every pool."""
@@ -191,9 +195,30 @@ class AcquisitionSample:
     read_causes: tuple[str, ...] = ()
     wait_seconds: float = 0.0
 
+    @cached_property
+    def complete_pools(self) -> frozenset[str]:
+        """Index the bounded scan verdicts once for every subject of this sample."""
+        return frozenset(name for name, scan in self.scans.items() if _scanned(scan))
+
+    @cached_property
+    def bindings_by_client(self) -> Mapping[str, Mapping[str, Any]]:
+        """Index only unique observed binding rows by device identity."""
+        unique: dict[str, Mapping[str, Any]] = {}
+        duplicates: set[str] = set()
+        for row in self.bindings if isinstance(self.bindings, list) else ():
+            if not isinstance(row, Mapping) or not isinstance(row.get("device"), str):
+                continue
+            name = row["device"]
+            if name in unique:
+                duplicates.add(name)
+            unique[name] = row
+        return {name: row for name, row in unique.items() if name not in duplicates}
+
 
 @dataclass(frozen=True)
-class _ClientSample:
+class ClientAcquisitionSample:
+    """One client's observed address, binding, and attributed lease state."""
+
     addressing: str
     intended_row: str
     competing: tuple[str, ...]
@@ -203,6 +228,7 @@ class _ClientSample:
 
     @property
     def usable(self) -> bool:
+        """Whether this sample establishes one usable attributed binding."""
         return (
             self.complete
             and self.identity is not None
@@ -213,6 +239,7 @@ class _ClientSample:
         )
 
     def as_facts(self) -> dict[str, Any]:
+        """Return the per-sample facts retained in qualification evidence."""
         return {
             "addressing": self.addressing,
             "intended_row": self.intended_row,
@@ -220,15 +247,6 @@ class _ClientSample:
             "binding_usable": self.binding_usable,
             "usable": self.usable,
         }
-
-
-def _binding_row(bindings: object, client: str) -> Mapping[str, Any] | None:
-    rows = [
-        row
-        for row in (bindings if isinstance(bindings, list) else ())
-        if isinstance(row, Mapping) and row.get("device") == client
-    ]
-    return rows[0] if len(rows) == 1 else None
 
 
 def _binding_observed(row: Mapping[str, Any] | None) -> bool:
@@ -258,12 +276,12 @@ def _binding_observed(row: Mapping[str, Any] | None) -> bool:
     )
 
 
-def _client_sample(
+def observe_client_acquisition(
     client: str,
     pool: ConfigureServerDhcpPool,
     sample: AcquisitionSample,
     planned_pools: frozenset[str],
-) -> _ClientSample:
+) -> ClientAcquisitionSample:
     """Classify one client in one sample, against every planned pool.
 
     A sample counts only when it is complete: the client reading, an
@@ -294,7 +312,7 @@ def _client_sample(
             and (status := row_status(scan, reading, None)) in _COMPETING_ROWS
         )
     )
-    row = _binding_row(sample.bindings, client)
+    row = sample.bindings_by_client.get(client)
     agrees = (
         row is not None
         and reading.observed
@@ -309,12 +327,12 @@ def _client_sample(
     complete = (
         identity is not None
         and agrees
-        and _scanned(intended)
-        and planned_pools <= set(sample.scans)
-        and all(_scanned(scan) for scan in sample.scans.values())
+        and pool.effective_pool_name in sample.complete_pools
+        and planned_pools <= sample.complete_pools
+        and len(sample.complete_pools) == len(sample.scans)
         and _binding_observed(row)
     )
-    return _ClientSample(
+    return ClientAcquisitionSample(
         addressing, intended_row, competing, binding_usable, identity, complete
     )
 
@@ -371,7 +389,9 @@ def client_outcome(
     acquired is undecided, not a negative.
     """
     planned = planned_pools or frozenset({pool.effective_pool_name})
-    states = [_client_sample(client, pool, item, planned) for item in samples]
+    states = [
+        observe_client_acquisition(client, pool, item, planned) for item in samples
+    ]
     first: int | None = None
     stable: tuple[str, str] | None = None
     for position, state in enumerate(states):

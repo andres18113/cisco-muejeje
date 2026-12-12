@@ -153,7 +153,7 @@ def test_capacity_stage_has_its_own_pinned_fixture_and_protected_finalization():
     assert definition.executable
     assert (definition.profile_id, definition.profile_version) == (
         "SP2-CAPACITY-PRODUCT",
-        "1",
+        "2",
     )
     assert definition.allowed_channels == ("file",)
     assert len(definition.selected_clients) == 54

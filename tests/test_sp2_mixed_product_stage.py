@@ -877,9 +877,16 @@ def test_an_unwritable_product_record_refuses_before_any_product_effect(tmp_path
 
 def test_a_failed_client_binding_read_keeps_the_terminal_inconclusive(tmp_path):
     """A row for every client is not an observation of every client."""
+    binding_reads = 0
 
     def fail_one_port(script, outcome):
+        nonlocal binding_reads
         if "gateway_reads:__gws" not in script or not outcome.body:
+            return outcome
+        binding_reads += 1
+        # The first read is the product's new recovery census. Only corrupt
+        # the independent terminal reading this test is about.
+        if binding_reads == 1:
             return outcome
         payload = json.loads(outcome.body)
         row = next(
@@ -890,6 +897,7 @@ def test_a_failed_client_binding_read_keeps_the_terminal_inconclusive(tmp_path):
 
     run = _run(tmp_path, rewrite=fail_one_port)
 
+    assert binding_reads == 2
     assert (
         run.measurement("M-SP2-MIXED-PRODUCT").conclusion
         is MeasurementConclusion.SUPPORTED_IN_SAMPLE

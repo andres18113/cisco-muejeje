@@ -79,6 +79,7 @@ STATE_OVER_CAPACITY = "over_capacity"
 ROW_EXACT = "exact_ip_mac_row"
 ROW_REPEATED = "repeated_ip_mac_row"
 ROW_WRONG_MAC = "same_ip_other_mac"
+ROW_WRONG_PORT = "same_ip_mac_other_port"
 ROW_MAC_ELSEWHERE = "mac_on_another_address"
 ROW_WITHOUT_PORT_ADDRESS = "mac_row_while_port_reports_no_address"
 ROW_REPRESENTATION = "mac_matches_only_after_normalization"
@@ -541,10 +542,14 @@ class ClientReading:
     lease_time: str = ""
     cause: str = ""
     raw_rows: tuple[Mapping[str, Any], ...] = ()
+    interface: str = ""
 
 
 def client_readings(
-    payload: object, clients: Sequence[str]
+    payload: object,
+    clients: Sequence[str],
+    *,
+    interfaces: Mapping[str, str] | None = None,
 ) -> dict[str, ClientReading]:
     """Index one `dhcp_clients` reading by client, typing every field."""
     rows = payload.get("clients") if isinstance(payload, Mapping) else None
@@ -567,6 +572,10 @@ def client_readings(
             )
             continue
         [item] = matches
+        port = interfaces.get(name, "") if interfaces is not None else ""
+        if interfaces is not None and (not port or item.get("interface") != port):
+            result[name] = ClientReading(name, False, cause="client_interface_mismatch")
+            continue
         if item.get("error"):
             result[name] = ClientReading(name, False, cause="client_read_error")
             continue
@@ -582,7 +591,7 @@ def client_readings(
         ):
             result[name] = ClientReading(name, False, cause="client_reading_malformed")
             continue
-        result[name] = ClientReading(name, True, mode, *texts)  # type: ignore[arg-type]
+        result[name] = ClientReading(name, True, mode, *texts, interface=port)  # type: ignore[arg-type]
     return result
 
 
@@ -651,6 +660,8 @@ def row_status(
         return ROW_WRONG_MAC
     if len(same_ip) > 1:
         return ROW_REPEATED
+    if same_ip and reading.interface and same_ip[0].port != reading.interface:
+        return ROW_WRONG_PORT
     if any(row.mac == reading.mac for row in same_ip):
         return ROW_EXACT
     if same_ip:

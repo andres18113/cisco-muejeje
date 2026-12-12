@@ -18,6 +18,7 @@ from .dhcp_lease_evidence import (
     ROW_MAC_ELSEWHERE,
     ROW_REPEATED,
     ROW_WRONG_MAC,
+    ROW_WRONG_PORT,
     normalized_mac,
 )
 from .service_qualification_evidence import Assessment
@@ -25,15 +26,17 @@ from .sp2_acquisition_discriminator import (
     ARM_CONTROL,
     ARM_EXPLICIT_START,
     AcquisitionSample,
+    acquisition_client_state,
     acquisition_precondition,
     assess_acquisition_arms,
     client_outcome,
+    observe_client_acquisition,
 )
 
 
 @dataclass(frozen=True)
 class EligibleCohort:
-    """Observed dispositions and reasons a fixed comparison may not proceed."""
+    """Observed client dispositions and shared reasons to withhold effects."""
 
     eligible: tuple[str, ...]
     observations: Mapping[str, str]
@@ -41,7 +44,7 @@ class EligibleCohort:
 
     @property
     def holds(self) -> bool:
-        """Whether an observed eligible comparison has no shared refusal."""
+        """Whether the census contains eligible clients and no shared refusal."""
         return bool(self.eligible) and not self.causes
 
 
@@ -133,13 +136,40 @@ def eligible_cohort(
         }
     ):
         return EligibleCohort((), {}, ("eligible_arm_binding_invalid",))
+    cohort = classify_recovery_clients(pools, sample, server)
+    if not require_comparisons or any(
+        state == "not_evaluated:shared_policy" for state in cohort.observations.values()
+    ):
+        return cohort
+    comparison_causes = _comparison_causes(
+        {name: arms[name] for name in cohort.eligible}, pools
+    )
+    return replace(
+        cohort, causes=tuple(sorted(set(cohort.causes + tuple(comparison_causes))))
+    )
+
+
+def classify_recovery_clients(
+    pools: Mapping[str, ConfigureServerDhcpPool],
+    sample: AcquisitionSample,
+    server: object,
+) -> EligibleCohort:
+    """Classify intended clients from the plan and a complete server census.
+
+    The result records observed usable clients, candidates with no lease, and
+    clients whose state cannot authorize a start. A shared refusal precludes
+    every start irrespective of individual observations.
+    """
+    if not pools:
+        return EligibleCohort((), {}, ("recovery_client_binding_absent",))
     names = tuple(sorted({pool.effective_pool_name for pool in pools.values()}))
     causes = _policy_causes(server, pools)
     if causes:
         return EligibleCohort(
-            (), {name: "not_evaluated:shared_policy" for name in arms}, tuple(causes)
+            (), {name: "not_evaluated:shared_policy" for name in pools}, tuple(causes)
         )
-    causes.extend(acquisition_precondition((), {}, server, sample.scans, names).causes)
+    shared = acquisition_precondition((), {}, server, sample.scans, names)
+    causes.extend(shared.causes)
     causes.extend(sample.read_causes)
     macs = Counter(
         normalized_mac(row.mac)
@@ -159,39 +189,39 @@ def eligible_cohort(
     )
     eligible = []
     observations: dict[str, str] = {}
-    for name in sorted(arms):
+    planned_pools = frozenset(names)
+    for name in sorted(pools):
         reading = sample.readings.get(name)
         if reading is None or not reading.observed:
             observations[name] = "unobserved"
             continue
-        outcome = client_outcome(
-            name, ARM_CONTROL, "none", pools[name], [sample], frozenset(names)
-        )
-        state = outcome.samples[0]
-        if state["competing"]:
+        state = observe_client_acquisition(name, pools[name], sample, planned_pools)
+        if state.competing:
             causes.append(f"competing_identity:{name}")
-        if state["intended_row"] in (ROW_WRONG_MAC, ROW_REPEATED, ROW_MAC_ELSEWHERE):
+        if state.intended_row in (
+            ROW_WRONG_MAC,
+            ROW_WRONG_PORT,
+            ROW_REPEATED,
+            ROW_MAC_ELSEWHERE,
+        ):
             causes.append(f"intended_pool_identity_conflict:{name}")
-        precondition = acquisition_precondition(
-            [name], sample.readings, server, sample.scans, names
-        )
-        if precondition.holds and outcome.complete:
+        if state.usable:
+            observations[name] = "assigned_observer"
+            continue
+        precondition = acquisition_client_state(reading)
+        observations[name] = "ineligible:" + precondition
+        if precondition != "link_local":
+            continue
+        existing_leases = [
+            pool
+            for pool in names
+            if pool in sample.complete_pools
+            and sample.scans[pool].rows_with_normalized_mac(reading.mac)
+        ]
+        causes.extend(f"client_row_present:{name}:{pool}" for pool in existing_leases)
+        if shared.holds and state.complete and not existing_leases:
             eligible.append(name)
             observations[name] = "eligible"
-        elif state["usable"]:
-            observations[name] = "assigned_observer"
-        else:
-            observations[name] = "ineligible:" + precondition.clients[name]
-            causes.extend(
-                cause
-                for cause in precondition.causes
-                if cause.startswith("client_row_present:")
-                and precondition.clients[name] == "link_local"
-            )
-    if require_comparisons:
-        causes.extend(
-            _comparison_causes({name: arms[name] for name in eligible}, pools)
-        )
     return EligibleCohort(tuple(eligible), observations, tuple(sorted(set(causes))))
 
 

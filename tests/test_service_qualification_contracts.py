@@ -50,12 +50,15 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
 )
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     Q3_OBSERVED_NATIVE_DEFAULT_POOL,
+    SP2_MIXED_CLIENT_KINDS,
     STAGE_CEILINGS,
     STAGE_DEFINITIONS,
     BudgetRecord,
     EnvironmentIdentity,
     ExecutionMode,
     MeasurementConclusion,
+    MeasurementRecord,
+    MeasurementStatus,
     QualificationAuthorization,
     QualificationOutcome,
     QualificationRecord,
@@ -1496,6 +1499,59 @@ def test_only_a_completed_live_record_at_the_exact_sha_can_be_evidence():
         assert promotion_evidence_refusal(record, **arguments)
     later_sha = dict(arguments, executed_sha="e" * 40)
     assert "never relabeled" in promotion_evidence_refusal(_record(), **later_sha)
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [QualificationStage.SP2_MIXED_PRODUCT, QualificationStage.SP2_CAPACITY_PRODUCT],
+)
+def test_sp2_promotion_requires_the_exact_full_candidate_measurements(stage):
+    """The successful lifecycle alone cannot qualify a cohort or its relay."""
+    definition = STAGE_DEFINITIONS[stage]
+    tree = "c" * 40
+    args = {"stage": stage, "executed_sha": SHA, "build": BUILD, "channel": "file"}
+    record = _record(
+        stage=stage,
+        authorization={
+            "profile_id": definition.profile_id,
+            "profile_version": definition.profile_version,
+            "tree": tree,
+            "sha": SHA,
+        },
+        source=SourceIdentity(executed_sha=SHA, executed_tree=tree, clean=True),
+    )
+    assert "product and terminal" in promotion_evidence_refusal(record, **args)
+    checks = {kind.value: "verified" for kind in SP2_MIXED_CLIENT_KINDS}
+    product_facts = {
+        "product_record_path": "product.json",
+        "product_summary": {"status": "verified"},
+        "clients": {
+            name: {"checks": dict(checks)} for name in definition.selected_clients
+        },
+    }
+    record.measurements = [
+        MeasurementRecord(
+            experiment_id=item.id,
+            hypothesis=item.hypothesis,
+            required=True,
+            status=MeasurementStatus.RAN,
+            conclusion=MeasurementConclusion.SUPPORTED_IN_SAMPLE,
+            facts={"complete": True} if item.terminal_observation else product_facts,
+        )
+        for item in definition.experiments
+    ]
+    assert promotion_evidence_refusal(record, **args) == ""
+    narrower = record.model_copy(deep=True)
+    narrower.measurements[0].facts["clients"].pop(definition.selected_clients[-1])
+    assert "complete cohort" in promotion_evidence_refusal(narrower, **args)
+    failed = record.model_copy(deep=True)
+    failed.measurements[0].facts["clients"][definition.selected_clients[-1]]["checks"][
+        "http_by_hostname"
+    ] = "failed"
+    assert "dependent service check" in promotion_evidence_refusal(failed, **args)
+    old_profile = record.model_copy(deep=True)
+    old_profile.authorization["profile_version"] = "1"
+    assert "authorized profile" in promotion_evidence_refusal(old_profile, **args)
 
 
 def test_a_diagnostic_record_needs_a_proven_pairing_at_both_ends():

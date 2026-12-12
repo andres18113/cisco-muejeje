@@ -54,6 +54,7 @@ from ..use_cases.apply_enterprise_services import (
 )
 from ..use_cases.apply_services import ServiceRuntime
 from ..use_cases.foundational_evidence import derive_service_foundational_statuses
+from ..use_cases.recover_dhcp_clients import DhcpCensusReader
 from ..use_cases.service_access_readiness_gate import ReadinessNotRequired
 from .contracts import Q3ProductContract, bounded
 from .execution import Execution
@@ -447,6 +448,7 @@ def apply_private_product(
     *,
     run_label: str,
     bind_device_catalog: bool = False,
+    dhcp_recovery_reader: DhcpCensusReader | None = None,
 ) -> ServiceStageResult:
     """Run the private-candidate product path on this contract's exact inputs.
 
@@ -480,6 +482,7 @@ def apply_private_product(
         source_tree=source_tree_identity(execution),
         run_label=run_label,
         run_id=execution.record.run_id + "-product",
+        dhcp_recovery_reader=dhcp_recovery_reader,
         **catalog,
     )
 

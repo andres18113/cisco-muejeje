@@ -35,7 +35,20 @@ based on the official
 [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md)
 and [Claude Code memory guide](https://docs.anthropic.com/en/docs/claude-code/memory).
 
-## Incremental V-Model and risk
+## Outcome-driven development and risk
+
+Start each increment with an observable outcome, its acceptance evidence and
+the failure conditions that would invalidate it. Keep the requirement-to-test
+pairing of the incremental V-Model as the verification structure. Use short
+outcome-driven development (ODD) loops to move an outcome from an observed
+gap to reproducible evidence, adjusting the design when results warrant it.
+
+For work in progress, record the base SHA, whether the tree is dirty, the
+focused checks and their results. Local iteration can use an uncommitted tree.
+Run the affected checks when closing an increment and reserve the complete
+delivery gate, suite, exact-commit CI and independent audit for the delivery
+candidate. LIVE authorization, identity, evidence, and cleanup controls apply
+to each native attempt as defined by its contract.
 
 Classify the change from its credible impact, never from diff size:
 
@@ -125,6 +138,9 @@ growing exclusions, or broad suppressions.
 - Avoid speculative abstractions, semantic duplication, and size-only
   refactors. A large cohesive module is preferable to arbitrary fragmentation;
   a small module may still violate boundaries.
+- Treat file growth as a review signal. Extract a cohesive responsibility when
+  tracing decisions or testing their invariants becomes difficult. Keep I/O at
+  explicit ports and shared observations bounded by the workload.
 - Organize tests around cohesive behavior. Avoid monolithic test files and do
   not copy production algorithms into tests as the oracle.
 

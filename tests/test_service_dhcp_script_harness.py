@@ -971,6 +971,32 @@ def test_acquisition_claim_precedes_one_void_dhcp_run_and_replay_sends_nothing(e
     assert second.cause == "own_claim_replayed"
 
 
+@pytest.mark.parametrize("same_identity", [True, False])
+def test_protected_dhcp_start_pins_the_observed_port_mac(engine, same_identity):
+    """Recheck the selected physical identity before writing a claim."""
+    item = engine()
+    item.state["client"]["port"].update(
+        mode=True, ip="169.254.162.213", mask="255.255.0.0"
+    )
+    item.sync()
+    action = _acquire().model_copy(
+        update={
+            "required_address_state": "link_local",
+            "observed_client_mac": (
+                "00:11:22:33:44:55" if same_identity else "00:11:22:33:44:66"
+            ),
+        }
+    )
+
+    [mutation] = _runtime(item).apply_actions([action])
+
+    assert mutation.attempted is same_identity
+    assert item.state["client"]["runs"] == int(same_identity)
+    assert (CLAIM_KEY in item.state["claims"]) is same_identity
+    if not same_identity:
+        assert mutation.cause == "dhcp_client_identity_changed"
+
+
 @pytest.mark.parametrize(
     "native_value",
     [0, 1, "", "false", None],

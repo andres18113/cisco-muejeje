@@ -36,6 +36,7 @@ from .service_plan import (
     CapabilityProvenance,
     ClientOperationCapability,
     NativeDhcpPolicyScope,
+    ServiceVerificationKind,
 )
 
 #: The exact four-component build form. It is the same bounded rule the product
@@ -2499,6 +2500,16 @@ SP2_CAPACITY_SITE_CLIENTS: dict[str, tuple[str, ...]] = {
 SP2_CAPACITY_CLIENTS = tuple(
     name for names in SP2_CAPACITY_SITE_CLIENTS.values() for name in names
 )
+#: The required behavioral results for every SP-2 product client.
+SP2_MIXED_CLIENT_KINDS = (
+    ServiceVerificationKind.DHCP_LEASE,
+    ServiceVerificationKind.CLIENT_GATEWAY,
+    ServiceVerificationKind.CLIENT_DNS_SERVER,
+    ServiceVerificationKind.HTTP_FETCH,
+    ServiceVerificationKind.DNS_RESOLUTION,
+    ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
+    ServiceVerificationKind.HTTP_BY_HOSTNAME,
+)
 #: Fixture choices, not recovered Final-Muejeje facts. The three pools differ
 #: in prefix length, lease window and placement.
 SP2_MIXED_HQ_SUBNET = "10.80.1.0/24"
@@ -3405,7 +3416,7 @@ def _sp2_mixed_product(*, capacity: bool = False) -> StageDefinition:
         executable=True,
         purpose=(
             "Apply local native and relayed named DHCP pools on one Server-PT "
-            "through the product and verify each client's attributed lease, "
+            "through the product, recover eligible clients, and verify attributed leases, "
             "cold HTTP by address, DNS and HTTP by name."
         ),
         fixtures=fixtures,
@@ -3471,7 +3482,7 @@ def _sp2_mixed_product(*, capacity: bool = False) -> StageDefinition:
         ),
         allowed_channels=("file",),
         profile_id=f"SP2-{label}-PRODUCT",
-        profile_version="1",
+        profile_version="2",
         steps=(
             DiagnosticStageStep(
                 id=f"SP2-{label.lower()}",
@@ -4729,4 +4740,62 @@ def promotion_evidence_refusal(
     if record.coordination_residue:
         unfinished = "; ".join(record.coordination_residue[:4])
         return f"The run could not finalize its shared coordination scope: {unfinished}"
+    if stage in (
+        QualificationStage.SP2_MIXED_PRODUCT,
+        QualificationStage.SP2_CAPACITY_PRODUCT,
+    ):
+        return _sp2_promotion_record_refusal(record)
+    return ""
+
+
+def _sp2_promotion_record_refusal(record: QualificationRecord) -> str:
+    """Check the candidate record before its sealed evidence can be considered."""
+    definition = STAGE_DEFINITIONS[record.stage]
+    if (
+        record.authorization.get("profile_id") != definition.profile_id
+        or record.authorization.get("profile_version") != definition.profile_version
+        or not is_full_sha(record.source.executed_tree)
+        or record.authorization.get("tree") != record.source.executed_tree
+        or record.authorization.get("sha") != record.source.executed_sha
+    ):
+        return (
+            "The SP-2 candidate does not hold the exact authorized profile and source."
+        )
+    measurements = {item.experiment_id: item for item in record.measurements}
+    if (
+        len(measurements) != len(record.measurements)
+        or set(measurements) != {item.id for item in definition.experiments}
+        or any(
+            item.status is not MeasurementStatus.RAN
+            or item.conclusion is not MeasurementConclusion.SUPPORTED_IN_SAMPLE
+            or item.outcome_unknown
+            for item in measurements.values()
+        )
+    ):
+        return "SP-2 requires successful product and terminal measurements."
+    product = measurements[definition.experiments[0].id].facts
+    terminal = measurements[definition.experiments[1].id].facts
+    clients = product.get("clients")
+    summary = product.get("product_summary")
+    citation = product.get("product_record_path")
+    if (
+        not isinstance(citation, str)
+        or not citation.strip()
+        or not isinstance(summary, dict)
+        or summary.get("status") != "verified"
+        or not isinstance(clients, dict)
+        or set(clients) != set(definition.selected_clients)
+        or terminal.get("complete") is not True
+    ):
+        return "SP-2 requires verified results for the complete cohort and its product record citation."
+    if any(
+        not isinstance(client, Mapping)
+        or not isinstance(client.get("checks"), Mapping)
+        or any(
+            client["checks"].get(kind.value) != "verified"
+            for kind in SP2_MIXED_CLIENT_KINDS
+        )
+        for client in clients.values()
+    ):
+        return "SP-2 requires every client lease and dependent service check to verify."
     return ""

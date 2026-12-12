@@ -154,6 +154,12 @@ from .apply_services import ServiceApplicator, ServiceRuntime
 from .compose_enterprise_reference import compose_enterprise_reference
 from .execute_enterprise_reference import configuration_application_contradiction
 from .foundational_evidence import derive_service_foundational_statuses
+from .recover_dhcp_clients import (
+    DhcpCensusReader,
+    DhcpRecoveryResult,
+    ProductDhcpRecovery,
+    recover_dhcp_clients,
+)
 from .service_access_readiness_gate import (
     AccessForwardingObserver,
     ServiceAccessReadinessGate,
@@ -1308,6 +1314,7 @@ def apply_enterprise_services(
     secret_resolver: SecretResolver | None = None,
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     device_capability_catalog: Any = None,
+    dhcp_recovery_reader: DhcpCensusReader | None = None,
 ) -> ServiceStageResult:
     """Apply and verify the requested services against an existing deployment.
 
@@ -1955,6 +1962,27 @@ def apply_enterprise_services(
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
+    recovery = None
+    if dhcp_recovery_reader is not None:
+        try:
+            recovery = ProductDhcpRecovery.bind(
+                selected_plan,
+                [
+                    item
+                    for item in configuration_plan.actions
+                    if isinstance(item, SetEndpointDhcp)
+                ],
+                deployed_names,
+                dhcp_recovery_reader,
+            )
+            if len(recovery.clients) != sum(
+                item.kind is ServiceVerificationKind.DHCP_LEASE
+                for item in service_plan.verification_expectations
+            ):
+                raise ValueError("Recovery cannot use a narrowed DHCP cohort.")
+            run.limitations.append("dhcp_recovery:private_candidate")
+        except ValueError as exc:
+            return refuse("A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc))
     return _execute(
         run,
         runtimes=runtimes,
@@ -1978,6 +2006,7 @@ def apply_enterprise_services(
         deployment_id=deployment_id,
         message_nonce_factory=message_nonce_factory,
         routed_paths=routed_paths,
+        recovery=recovery,
     )
 
 
@@ -2005,6 +2034,7 @@ def _execute(
     deployment_id: str,
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     routed_paths: Mapping[tuple[str, str], RoutedPath] | None = None,
+    recovery: ProductDhcpRecovery | None = None,
 ) -> ServiceStageResult:
     """Run the effect stages, in order, behind the mutation gate.
 
@@ -2028,8 +2058,9 @@ def _execute(
     }
     prelease_gate: ServiceAccessReadinessGate | None = None
     pre_dhcp_readiness = None
-    if dhcp_lease_ids:
-        prelease_gate = ServiceAccessReadinessGate(
+
+    def make_prelease_gate() -> ServiceAccessReadinessGate:
+        return ServiceAccessReadinessGate(
             derive_access_readiness_plan(
                 configuration_actions=configuration_plan.actions,
                 verification_expectations=selected_plan.verification_expectations,
@@ -2044,6 +2075,9 @@ def _execute(
             continuity_observer=_trunk_continuity_observer(configuration_runtime),
             routed_observer=_routed_forwarding_observer(configuration_runtime),
         )
+
+    if dhcp_lease_ids:
+        prelease_gate = make_prelease_gate()
         prelease_gate.begin_invocation()
 
         def pre_dhcp_readiness(actions: Sequence[SetEndpointDhcp]) -> dict[str, bool]:
@@ -2218,6 +2252,37 @@ def _execute(
     run.transition(ServiceStage.SERVICE_APPLY, outcome="started")
     service_result: ServiceApplicationResult | None = None
     halted_detail = ""
+    recovery_gate = make_prelease_gate() if recovery is not None else None
+
+    def recover(established: set[str]) -> DhcpRecoveryResult:
+        assert recovery is not None and recovery_gate is not None
+        if not recovery.server_actions <= established:
+            return DhcpRecoveryResult(
+                dict.fromkeys(
+                    (item.lease.id for item in recovery.clients.values()),
+                    "dhcp_recovery_server_effect_unverified",
+                )
+            )
+        recovery_gate.begin_invocation()
+
+        def persist(event: dict) -> bool:
+            run.record.operational_readiness.append({"phase": "dhcp_recovery", **event})
+            if run.gate.open:
+                run.transition(ServiceStage.SERVICE_APPLY, outcome="dhcp_recovery")
+            return run.gate.open
+
+        return recover_dhcp_clients(
+            recovery.target,
+            recovery.clients,
+            read_census=recovery.read_census,
+            forwarding_ready=lambda identifier: bool(
+                (verdict := recovery_gate.decide(identifier)) and verdict.admitted
+            ),
+            persist=persist,
+            apply_actions=service_runtime.apply_actions,
+            nonce=message_nonce_factory,
+        )
+
     try:
         service_result = ServiceApplicator(service_runtime).apply(
             eligible_plan,
@@ -2228,6 +2293,7 @@ def _execute(
             runtime_context=context,
             deployment_manifest=manifest,
             operational_readiness=readiness_gate,
+            recover_dhcp=recover if recovery is not None else None,
         )
     except ServiceEffectHalted as exc:
         halted_detail = str(exc)
@@ -2235,7 +2301,16 @@ def _execute(
     # whatever readiness it reached, and hiding that would make the record
     # say the question was never asked.
     run.record.operational_readiness = [
-        *prelease_rows,
+        *run.record.operational_readiness,
+        *(
+            [
+                {"phase": "dhcp_recovery_forwarding", **row}
+                for row in recovery_gate.rows()
+                if row.get("status") != "not_observed"
+            ]
+            if recovery_gate is not None
+            else []
+        ),
         *readiness_gate.rows(),
     ]
     run.record.service_result = service_result
