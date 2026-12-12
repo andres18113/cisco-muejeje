@@ -85,15 +85,14 @@ from ...application.use_cases.server_pt_phase_grant import (
     derive_server_pt_phase_grant,
 )
 from ...application.use_cases.server_pt_process_evidence import (
+    RetirementProcessCensus,
     exit_evidence_findings,
     exit_was_forced,
     force_window_findings,
     incarnation_ticks,
     launch_evidence_findings,
     launched_blank,
-    lingering_process_findings,
     observed_process_findings,
-    packet_tracer_process_role,
     recoverable_save_prompt_close,
     select_document_window,
     select_owned_save_prompt,
@@ -1222,16 +1221,24 @@ def _await_no_packet_tracer(
     Returns the last count (`None` if unreadable) and the findings.
     """
     deadline = time.monotonic() + seconds
+    cohort = RetirementProcessCensus(launch, start_ticks)
     while True:
         started, started_monotonic = _instant()
         census = control.packet_tracer_processes()
         answered, answered_monotonic = _instant()
         count = None if census.error else len(census.processes)
-        findings = (
-            ()
-            if census.error
-            else lingering_process_findings(launch, start_ticks, census.processes)
-        )
+        rows = [
+            {
+                "process_id": row.process_id,
+                "parent_process_id": row.parent_process_id,
+                "start_ticks": row.start_ticks,
+                "executable_path": row.executable_path,
+                "command_line": row.command_line,
+            }
+            for row in (() if census.error else census.processes)
+        ]
+        roles = cohort.observe(rows)
+        findings = ("foreign_packet_tracer_process",) if "foreign" in roles else ()
         readings.append(
             {
                 "started_at_utc": started,
@@ -1241,15 +1248,7 @@ def _await_no_packet_tracer(
                 "count": count,
                 "error": census.error,
                 "processes": [
-                    {
-                        "process_id": row.process_id,
-                        "parent_process_id": row.parent_process_id,
-                        "start_ticks": row.start_ticks,
-                        "executable_path": row.executable_path,
-                        "command_line": row.command_line,
-                        "role": packet_tracer_process_role(launch, start_ticks, row),
-                    }
-                    for row in census.processes
+                    {**row, "role": role} for row, role in zip(rows, roles, strict=True)
                 ],
                 "findings": list(findings),
             }

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
+from math import inf
 
 from ...domain.enterprise.models.service_qualification import (
     DiagnosticLifecycleObservation,
@@ -470,16 +471,85 @@ def packet_tracer_process_role(
     return "foreign"
 
 
-def lingering_process_findings(
-    launch: Mapping[str, object], start_ticks: int, rows: object
-) -> tuple[str, ...]:
-    """Refuse when any listed Packet Tracer process is not the launch's own."""
-    if any(
-        packet_tracer_process_role(launch, start_ticks, row) == "foreign"
-        for row in tuple(rows or ())
-    ):
-        return ("foreign_packet_tracer_process",)
-    return ()
+@dataclass(frozen=True)
+class _RetirementProcessRow:
+    process_id: int
+    parent_process_id: int
+    start_ticks: int
+    executable_path: str
+    command_line: str
+
+    @classmethod
+    def read(cls, row: Mapping[str, object]) -> _RetirementProcessRow:
+        pid = row.get("process_id")
+        parent = row.get("parent_process_id")
+        ticks = row.get("start_ticks")
+        image = row.get("executable_path")
+        command = row.get("command_line")
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or type(parent) is not int
+            or parent <= 0
+            or type(ticks) is not int
+            or ticks <= 0
+            or not isinstance(image, str)
+            or not isinstance(command, str)
+        ):
+            raise ValueError("retirement process row is malformed")
+        return cls(pid, parent, ticks, image, command)
+
+    def continues(self, proved: _RetirementProcessRow) -> bool:
+        # Both creation times come from Win32_Process at the same resolution.
+        return (
+            self.process_id == proved.process_id
+            and self.parent_process_id == proved.parent_process_id
+            and self.start_ticks == proved.start_ticks
+            and (
+                not self.executable_path
+                or self.executable_path.casefold() == proved.executable_path.casefold()
+            )
+            and (not self.command_line or self.command_line == proved.command_line)
+        )
+
+
+class RetirementProcessCensus:
+    """Attribute rows during one read-only wait for the retired cohort to exit."""
+
+    def __init__(self, launch: Mapping[str, object], start_ticks: int) -> None:
+        """Begin with no helper identities carried into this wait."""
+        self._launch = launch
+        self._start_ticks = start_ticks
+        self._proved_helpers: dict[int, _RetirementProcessRow] = {}
+
+    def observe(self, rows: Sequence[Mapping[str, object]]) -> tuple[str, ...]:
+        """Derive roles from raw rows and carry proof for helpers still listed.
+
+        Only a complete helper can seed continuity. Pass no rows for an
+        unreadable census to discard continuity across the gap.
+        """
+        seen: set[int] = set()
+        roles: list[str] = []
+        helpers: dict[int, _RetirementProcessRow] = {}
+        for raw in rows:
+            row = _RetirementProcessRow.read(raw)
+            pid = row.process_id
+            if pid in seen:
+                raise ValueError("retirement process census contains a duplicate PID")
+            seen.add(pid)
+            proved = self._proved_helpers.get(pid)
+            if proved is None:
+                role = packet_tracer_process_role(self._launch, self._start_ticks, row)
+                if role == "owned_helper" and row.executable_path and row.command_line:
+                    helpers[pid] = row
+            elif row.continues(proved):
+                role = "owned_helper"
+                helpers[pid] = proved
+            else:
+                role = "foreign"
+            roles.append(role)
+        self._proved_helpers = helpers
+        return tuple(roles)
 
 
 def force_window_findings(
@@ -598,6 +668,61 @@ def _same_document_window(
     )
 
 
+def _retirement_census_proven(
+    launch: Mapping[str, object], close: Mapping[str, object]
+) -> bool:
+    """Replay raw rows in order, ending at the first observed empty census."""
+    ticks = incarnation_ticks(launch.get("process_incarnation"))
+    readings = close.get("process_census_readings")
+    recorded_count = close.get("process_count")
+    if (
+        ticks is None
+        or not isinstance(readings, list)
+        or not readings
+        or type(recorded_count) is not int
+        or recorded_count != 0
+    ):
+        return False
+    cohort = RetirementProcessCensus(launch, ticks)
+    previous_answer = 0
+    for index, reading in enumerate(readings):
+        if not isinstance(reading, Mapping):
+            return False
+        started = reading.get("started_monotonic_s")
+        answered = reading.get("answered_monotonic_s")
+        rows = reading.get("processes")
+        error = reading.get("error")
+        count = reading.get("count")
+        if (
+            type(started) not in (int, float)
+            or type(answered) not in (int, float)
+            or not 0 <= previous_answer <= started <= answered < inf
+            or not isinstance(error, str)
+            or not isinstance(rows, list)
+            or reading.get("findings") != []
+        ):
+            return False
+        previous_answer = answered
+        terminal = index == len(readings) - 1
+        if error:
+            if count is not None or rows or terminal:
+                return False
+        elif (
+            type(count) is not int
+            or count != len(rows)
+            or terminal != (count == 0)
+            or not all(isinstance(row, Mapping) for row in rows)
+        ):
+            return False
+        try:
+            roles = cohort.observe(rows)
+        except ValueError:
+            return False
+        if "foreign" in roles or roles != tuple(row.get("role") for row in rows):
+            return False
+    return True
+
+
 def exit_evidence_findings(
     launch: Mapping[str, object],
     close: Mapping[str, object],
@@ -668,4 +793,8 @@ def exit_evidence_findings(
         or close.get("actual_exit_observed") is not True
     ):
         found.append("process_exit_unobserved")
+    elif "process_census_readings" in close and not _retirement_census_proven(
+        launch, close
+    ):
+        found.append("process_census_evidence_unproven")
     return tuple(found)

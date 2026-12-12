@@ -736,6 +736,148 @@ def test_the_exit_waits_for_the_owned_helper_before_its_census(
     )
 
 
+def test_retirement_waits_when_an_identified_helper_loses_its_text(
+    launched, capsys, tmp_path: Path, monkeypatch
+):
+    """E11's helper stayed visible under the exact identity after text loss."""
+    cli, env, base, system = launched
+    monkeypatch.setattr(cli, "RETIREMENT_HELPER_WAIT_SECONDS", 1.0)
+    path_missing = _process_row(
+        HELPER_PID, PID, HELPER_ROW.start_ticks, HELPER_ROW.command_line, ""
+    )
+    both_missing = _process_row(HELPER_PID, PID, HELPER_ROW.start_ticks, "", "")
+    system.rows_after_exit = [(HELPER_ROW,)] * 5 + [(path_missing,), (both_missing,)]
+
+    code, retired = _run(cli, ["--retire", *base], env, capsys)
+
+    assert code == 0, retired
+    store = _store(tmp_path)
+    record = store.load_process_exit(ATTEMPT)
+    readings = record["process_census_readings"]
+    assert [reading["count"] for reading in readings] == [1] * 7 + [0]
+    assert readings[-2]["processes"] == [{**vars(both_missing), "role": "owned_helper"}]
+    assert len(system.posted) == 1
+    assert "terminate_helper" not in system.calls
+    assert (
+        exit_evidence_findings(
+            store.load_process_launch(ATTEMPT), record, process_count=0
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize(
+    ("prior", "changes"),
+    [
+        ((), {}),
+        (("image_missing",), {}),
+        (("complete",), {"process_id": HELPER_PID + 1}),
+        (("complete",), {"parent_process_id": PID + 1}),
+        (("complete",), {"start_ticks": HELPER_ROW.start_ticks + 1}),
+        (("complete",), {"executable_path": "C:\\different.exe"}),
+        (("complete",), {"command_line": HELPER_ROW.command_line + " --other"}),
+    ],
+    ids=[
+        "unknown-helper",
+        "no-complete-proof",
+        "different-pid",
+        "different-parent",
+        "different-ticks",
+        "conflicting-image",
+        "conflicting-command-still-looks-like-helper",
+    ],
+)
+def test_retirement_refuses_unproved_or_conflicting_helper_continuity(
+    launched, capsys, tmp_path: Path, prior, changes
+):
+    """An incomplete census row can continue only the exact proved helper."""
+    cli, env, base, system = launched
+    rows = {
+        "complete": HELPER_ROW,
+        "image_missing": _process_row(
+            HELPER_PID, PID, HELPER_ROW.start_ticks, HELPER_ROW.command_line, ""
+        ),
+    }
+    values = {
+        **vars(HELPER_ROW),
+        "executable_path": "",
+        "command_line": "",
+        **changes,
+    }
+    doubtful = retirement.SimpleNamespace(**values)
+    system.rows_after_exit = [(rows[kind],) for kind in prior] + [(doubtful,)]
+
+    code, refused = _run(cli, ["--retire", *base], env, capsys)
+
+    assert code == 2, refused
+    assert "foreign_packet_tracer_process" in refused["refusal"]
+    readings = refused["process_census_readings"]
+    assert len(readings) == len(prior) + 1
+    assert readings[-1]["processes"] == [{**vars(doubtful), "role": "foreign"}]
+    assert len(system.posted) == 1
+    assert "terminate_helper" not in system.calls
+    assert not _store(tmp_path).record_path_for(ATTEMPT, "process-exit").exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "missing-prior-command",
+        "changed-ticks",
+        "forged-role",
+        "unknown-census-between-readings",
+        "out-of-order-reading",
+        "missing-zero",
+        "reading-count",
+        "summary-count",
+    ],
+)
+def test_exit_evidence_rechecks_helper_rows_and_the_terminal_zero(
+    launched, capsys, tmp_path: Path, change
+):
+    """A successful exit claim requires independent replay of the census."""
+    cli, env, base, system = launched
+    _helper_lingers(system, censuses=2)
+    code, retired = _run(cli, ["--retire", *base], env, capsys)
+    assert code == 0, retired
+    store = _store(tmp_path)
+    launch = store.load_process_launch(ATTEMPT)
+    record = store.load_process_exit(ATTEMPT)
+    readings = record["process_census_readings"]
+    first, last_helper = (reading["processes"][0] for reading in readings[:2])
+    assert exit_evidence_findings(launch, record, process_count=0) == ()
+    last_helper.update(executable_path="", command_line="")
+    if change == "missing-prior-command":
+        first["command_line"] = ""
+    elif change == "changed-ticks":
+        last_helper["start_ticks"] += 1
+    elif change == "forged-role":
+        last_helper["role"] = "owned"
+    elif change == "unknown-census-between-readings":
+        readings.insert(
+            1,
+            {
+                **readings[0],
+                "started_monotonic_s": readings[0]["answered_monotonic_s"],
+                "count": None,
+                "error": "process_census_unobservable:TimeoutExpired",
+                "processes": [],
+            },
+        )
+    elif change == "out-of-order-reading":
+        readings[1]["started_monotonic_s"] = readings[0]["started_monotonic_s"] - 1
+    elif change == "missing-zero":
+        readings.pop()
+    elif change == "reading-count":
+        readings[-1]["count"] = 1
+    else:
+        record["process_count"] = 1
+
+    assert "process_census_evidence_unproven" in exit_evidence_findings(
+        launch, record, process_count=0
+    )
+
+
 def test_a_helper_that_never_exits_leaves_the_exit_unarchived(
     launched, capsys, tmp_path: Path
 ):
