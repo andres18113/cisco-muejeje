@@ -629,18 +629,32 @@ def run_sp2_mixed_product(execution: Execution) -> None:
             identifier = row.get("expectation_id")
             if row.get("event") == "start_intent":
                 intents[identifier] = row["action"]
-            if row.get("event") == "start_outcome" and row.get("outcome") != "refused":
-                action = intents[identifier]
-                name = f"claim:{action['host_device_name']}:{action['interface']}"
-                execution.record.releases.append(
-                    ReleaseRecord(
-                        resource=name,
-                        kind="claim",
-                        outcome="retained_until_process_retirement",
-                        detail="Recovery claims remain in the receiver until owned retirement.",
-                    )
+            if row.get("event") != "start_outcome":
+                continue
+            cause = (row.get("mutation") or {}).get("cause")
+            outcome = row.get("outcome")
+            observed_claim = outcome == "dispatched" or cause in {
+                "subject_claimed",
+                "subject_claim_unreadable",
+                "own_claim_replayed",
+            }
+            if outcome == "refused" and not observed_claim:
+                continue
+            action = intents[identifier]
+            name = f"claim:{action['host_device_name']}:{action['interface']}"
+            execution.record.releases.append(
+                ReleaseRecord(
+                    resource=name,
+                    kind="claim",
+                    outcome="retained_until_process_retirement"
+                    if observed_claim
+                    else "unknown",
+                    detail="The run does not remove receiver claims.",
                 )
-                execution.record.engine_residue.append(name + ":retained_or_unobserved")
+            )
+            execution.record.engine_residue.append(
+                name + (":retained" if observed_claim else ":unobserved")
+            )
         assessment = replace(
             assessment,
             facts={**assessment.facts, "recovery_censuses": recovery_censuses},

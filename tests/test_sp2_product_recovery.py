@@ -77,6 +77,11 @@ def test_unknown_recovery_stops_starts_and_dependent_requests(tmp_path):
     product = run.measurement("M-SP2-MIXED-PRODUCT")
     assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
     assert product.outcome_unknown
+    assert [
+        item.outcome
+        for item in run.record.releases
+        if item.resource.startswith("claim:")
+    ] == ["unknown"]
     assert len(product.facts["recovery_censuses"]) == 1
     assert len(run.snapshot["dhcp_runs"]) == 0
     assert sum("p.dhcpRun(__if)" in script for script in scripts) == 1
@@ -139,16 +144,21 @@ def test_unknown_preceding_e6_effect_withholds_recovery(tmp_path):
 
 
 def test_grouped_readback_cannot_verify_a_mac_other_than_the_census(tmp_path):
-    """Two internally stable observations on a different MAC fail the lease."""
+    """Later observations cannot erase the first contradictory grouped sample."""
     name = "BR1-DEFAULT-PC-01"
+    reads = 0
 
     def replace_group_mac(script, outcome):
+        nonlocal reads
         if "var group=" not in script or not outcome.body:
             return outcome
         payload = json.loads(outcome.body)
         for client in payload.get("clients", ()):
             if client.get("device_name") != name:
                 continue
+            reads += 1
+            if reads > 1:
+                return outcome
             mac = client["mac"]
             client["mac"] = "0011.2233.4455"
             for entry in payload.get("entries", ()):
@@ -162,8 +172,46 @@ def test_grouped_readback_cannot_verify_a_mac_other_than_the_census(tmp_path):
     product = run.measurement("M-SP2-MIXED-PRODUCT")
     client = product.facts["clients"][name]
     assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    assert reads >= 3
     assert client["lease"]["cause"] == "dhcp_recovery_lease_identity_changed"
     assert client["checks"]["http_fetch"] != "verified"
+
+
+@pytest.mark.parametrize("changed", ["mac", "port"])
+def test_shared_census_contradiction_after_a_known_start_stops_later_starts(
+    tmp_path, changed
+):
+    """Keep a later census from accepting a changed pinned identity."""
+    reads = 0
+
+    def contradict_second_census(script, outcome):
+        nonlocal reads
+        marker = "lease_time:__lease" if changed == "mac" else "var __req="
+        if marker not in script or not outcome.body:
+            return outcome
+        reads += 1
+        if reads != 2:
+            return outcome
+        payload = json.loads(outcome.body)
+        if changed == "mac":
+            payload["clients"][0]["mac"] = "0011.2233.4455"
+        else:
+            row = next(
+                entry["row"]
+                for pool in payload["pools"]
+                for entry in pool["entries"]
+                if entry.get("row")
+            )
+            row["port"] = "FastEthernet1"
+        return replace(outcome, body=json.dumps(payload))
+
+    run = _run(tmp_path, engine_config=E8_STATE, rewrite=contradict_second_census)
+
+    assert len(run.snapshot["dhcp_runs"]) == 1
+    assert (
+        run.measurement("M-SP2-MIXED-PRODUCT").conclusion
+        is MeasurementConclusion.INCONCLUSIVE
+    )
 
 
 def test_recovery_starts_are_in_the_effect_closure_before_e5(tmp_path, monkeypatch):

@@ -289,6 +289,45 @@ class ServiceRuntime(Protocol):
         """Observe one expectation."""
 
 
+def _check_recovery_lease_identity(
+    row: ServiceVerificationResult, expected_mac: str
+) -> ServiceVerificationResult:
+    """Require every observed MAC in the stable-lease window to match the pin."""
+    readings = json.loads(str(row.observed.get("client_readings_json", "[]")))
+    if not isinstance(readings, list):
+        raise ValueError("DHCP recovery identity history is malformed.")
+    expected = normalized_mac(expected_mac)
+    observations = [
+        normalized_mac(item["mac"])
+        for item in readings
+        if isinstance(item, dict) and isinstance(item.get("mac"), str)
+    ]
+    if len(observations) < 2:
+        return row.model_copy(
+            update={
+                "status": ActionExecutionStatus.UNKNOWN,
+                "observation": ObservationFact.INCONCLUSIVE,
+                "failure_code": ConfigurationFailureCode.OBSERVABILITY_LIMITATION,
+                "cause": "dhcp_recovery_lease_identity_unobserved",
+                "claim_level": "",
+            }
+        )
+    if (
+        any(mac != expected for mac in observations)
+        or normalized_mac(str(row.observed.get("client_mac", ""))) != expected
+    ):
+        return row.model_copy(
+            update={
+                "status": ActionExecutionStatus.FAILED,
+                "observation": ObservationFact.CONTRADICTED,
+                "failure_code": ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED,
+                "cause": "dhcp_recovery_lease_identity_changed",
+                "claim_level": "",
+            }
+        )
+    return row
+
+
 def _cold_request_sent(result: ServiceVerificationResult) -> bool:
     """Whether a cold HTTP-by-address row proves its request was dispatched.
 
@@ -1327,18 +1366,8 @@ class ServiceApplicator:
                 if (
                     expected_mac is not None
                     and row.status is ActionExecutionStatus.VERIFIED
-                    and normalized_mac(str(row.observed.get("client_mac", "")))
-                    != normalized_mac(expected_mac)
                 ):
-                    row = row.model_copy(
-                        update={
-                            "status": ActionExecutionStatus.FAILED,
-                            "observation": ObservationFact.CONTRADICTED,
-                            "failure_code": ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED,
-                            "cause": "dhcp_recovery_lease_identity_changed",
-                            "claim_level": "",
-                        }
-                    )
+                    row = _check_recovery_lease_identity(row, expected_mac)
                 if recovery:
                     recovery_limitations.append(recovery)
                     row = row.model_copy(

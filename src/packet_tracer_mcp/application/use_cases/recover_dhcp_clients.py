@@ -21,6 +21,7 @@ from ...domain.enterprise.models.service_plan import (
     ServiceVerificationExpectation,
     ServiceVerificationKind,
 )
+from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
 )
@@ -167,14 +168,32 @@ def recover_dhcp_clients(
                 dict.fromkeys(lease_ids, "dhcp_recovery_census_unobserved")
             )
         cohort = classify_recovery_clients(target.client_pools, sample, server)
-        pending_lease_rows = {
-            f"client_row_present:{name}:{pool}"
-            for name in started
-            for pool, _ in target.pool_windows
-        }
+        pending_lease_rows = set()
+        contradictions = []
+        for name, client in clients.items():
+            pin = expected_macs.get(client.lease.id)
+            reading = sample.readings.get(name)
+            if pin is None:
+                continue
+            if (
+                reading
+                and reading.observed
+                and normalized_mac(reading.mac) != normalized_mac(pin)
+            ):
+                contradictions.append(f"dhcp_recovery_identity_changed:{name}")
+            pool = target.client_pools[name].effective_pool_name
+            scan = sample.scans.get(pool)
+            if name in started and scan is not None:
+                rows = scan.rows_with_normalized_mac(pin)
+                if len(rows) == 1 and rows[0].port == client.action.interface:
+                    pending_lease_rows.add(f"client_row_present:{name}:{pool}")
+                elif rows:
+                    contradictions.append(
+                        f"dhcp_recovery_intended_lease_identity_changed:{name}"
+                    )
         causes = tuple(
             cause for cause in cohort.causes if cause not in pending_lease_rows
-        )
+        ) + tuple(contradictions)
         if causes:
             persist(
                 {

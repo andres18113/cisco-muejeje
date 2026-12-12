@@ -135,3 +135,8 @@ lifecycle costs. Admit a mixed episode first and recheck the actual charge
 before planning the capacity episode. The blank Windows preparation session
 demonstrated a fresh file heartbeat and an empty command mailbox. It was
 closed without opening a qualification episode.
+
+The second review requires sticky identity checks in all later recovery and
+verification samples. Treat asynchronous lease appearance after a known start
+as pending only for the pinned MAC, intended physical pool and exact port.
+Record an observed claim and an unknown possible claim as distinct outcomes.
