@@ -18,6 +18,7 @@ from enum import Enum, StrEnum
 from typing import Protocol
 
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
+from .sp2_capacity_successor import SUCCESSOR_CAMPAIGN_ID
 
 
 class ExecutionPurpose(StrEnum):
@@ -132,6 +133,18 @@ SP2_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=True,
 )
+# No charter has been approved for this new campaign. A reviewed activation
+# must pin the approved bytes as well as the real parent archive.
+SP2_CAPACITY_SUCCESSOR_CAMPAIGN = ServerPtCampaign(
+    campaign_id=SUCCESSOR_CAMPAIGN_ID,
+    charter_sha256="",
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-capacity-successor-",
+    authorization_prefix="SERVER-PT-SP2-CAPACITY-SUCCESSOR-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+)
 #: Campaigns whose laboratory is delegated to the implementer: they share the
 #: owned save-prompt handling and bounded retirement of the DHCP autonomy one.
 AUTONOMOUS_CAMPAIGN_IDS = frozenset(
@@ -139,6 +152,7 @@ AUTONOMOUS_CAMPAIGN_IDS = frozenset(
         DHCP_AUTONOMY_CAMPAIGN.campaign_id,
         SP1_ROUTED_CAMPAIGN.campaign_id,
         SP2_CAMPAIGN.campaign_id,
+        SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id,
     }
 )
 CAMPAIGNS = {
@@ -150,6 +164,7 @@ CAMPAIGNS = {
         DHCP_AUTONOMY_CAMPAIGN,
         SP1_ROUTED_CAMPAIGN,
         SP2_CAMPAIGN,
+        SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     )
 }
 

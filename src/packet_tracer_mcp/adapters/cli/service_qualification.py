@@ -43,6 +43,7 @@ from uuid import uuid4
 from mcp.server.fastmcp import FastMCP
 
 from ...application.ports.service_qualification import OpenedTransport
+from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     ServiceStageRuntimes,
@@ -71,6 +72,7 @@ from ...application.use_cases.server_pt_campaign import (
     DHCP_FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     source_authority_findings,
 )
 from ...application.use_cases.server_pt_campaign_ledger import (
@@ -126,6 +128,7 @@ from ...domain.enterprise.models.service_qualification import (
     RepositoryIdentity,
     StageDefinition,
     refusal,
+    request_refusals,
     stage_definition,
 )
 from ...domain.enterprise.models.service_run_record import generate_run_id
@@ -192,6 +195,7 @@ from ...infrastructure.persistence.service_qualification_store import (
 from ...infrastructure.persistence.service_run_record_store import (
     ServiceRunRecordStore,
 )
+from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
 from ..mcp import service_tools
 from .server_pt_campaign_archive import archive_or_stop, ledger_admit, ledger_result
 from .sp1_routed_qualification import sp1_routed_product_contract
@@ -1529,7 +1533,13 @@ def _parser() -> argparse.ArgumentParser:
     # Each fixed experimental DHCP stage needs its own campaign authority.
     parser.add_argument(
         "--campaign",
-        choices=("dhcp-fastloop", "dhcp-autonomy", "sp1", "sp2"),
+        choices=(
+            "dhcp-fastloop",
+            "dhcp-autonomy",
+            "sp1",
+            "sp2",
+            capacity_successor.SUCCESSOR_ALIAS,
+        ),
         default="",
     )
     parser.add_argument("--charter", default="")
@@ -1781,6 +1791,10 @@ def _campaign_main(
         campaign = SP1_ROUTED_CAMPAIGN
         stages = SP1_ROUTED_STAGES
         charter_sha256 = SP1_ROUTED_CHARTER_SHA256
+    elif args.campaign == capacity_successor.SUCCESSOR_ALIAS:
+        campaign = SP2_CAPACITY_SUCCESSOR_CAMPAIGN
+        stages = (QualificationStage.SP2_CAPACITY_PRODUCT,)
+        charter_sha256 = campaign.charter_sha256
     elif args.campaign == "sp2":
         campaign = SP2_CAMPAIGN
         stages = SP2_STAGES
@@ -1789,6 +1803,10 @@ def _campaign_main(
         campaign = DHCP_FASTLOOP_CAMPAIGN
         stages = Q3_FL_STAGES
         charter_sha256 = DHCP_FASTLOOP_CHARTER_SHA256
+    successor = campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+    if successor:
+        if reason := capacity_parent_refusal(governed_root):
+            return _campaign_refused(reason)
     try:
         charter = Path(args.charter).read_bytes() if args.charter else b""
     except OSError:
@@ -1809,6 +1827,18 @@ def _campaign_main(
         or args.episode < 1
     ):
         return _campaign_refused("campaign_attempt_or_episode_invalid")
+    if successor and (
+        args.episode != 1
+        or authorization.attempt_id != capacity_successor.attempt_id_for(charter_sha256)
+        or authorization.authorization_id
+        != campaign.authorization_prefix + authorization.attempt_id
+        or not capacity_successor.is_capacity_profile(definition)
+        or not capacity_successor.request_scope_matches(
+            build=request.packet_tracer_build, channel=request.channel
+        )
+        or request_refusals(request)
+    ):
+        return _campaign_refused("capacity_successor_profile_out_of_scope")
     attempt = authorization.attempt_id
     store = ServerPtCommissioningStore(governed_root, campaign.campaign_id)
     source = repository_identity(governed_root)
@@ -1826,6 +1856,13 @@ def _campaign_main(
         or launch.get("pid") != authorization.process_id
         or launch.get("process_path") != authorization.process_path
         or not launch.get("process_incarnation")
+        or (
+            successor
+            and (
+                launch.get("charter_sha256") != charter_sha256
+                or launch.get("observed_product_version") != request.packet_tracer_build
+            )
+        )
     ):
         return _campaign_refused("authorization_differs_from_the_campaign_launch")
     if (
@@ -1859,6 +1896,9 @@ def _campaign_main(
         sha=source.head,
         tree=source.tree,
         process_incarnation=str(launch["process_incarnation"]),
+        capacity_parent_manifest_sha256=(
+            capacity_successor.PARENT_MANIFEST_SHA256 if successor else None
+        ),
     )
     boundaries = replace(
         boundaries_factory(governed_root), campaign_source_authority=authority

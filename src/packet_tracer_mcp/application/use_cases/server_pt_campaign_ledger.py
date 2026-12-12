@@ -31,6 +31,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from . import sp2_capacity_successor as capacity_successor
+
 _SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 _RECORD_NAME = re.compile(
     r"episode-(\d{4})-(?:(opening|closing)|([0-9a-f]{32})-"
@@ -101,7 +103,14 @@ SP2_ALLOWANCE = CampaignAllowance(
     protected_operations=1_000,
     protected_seconds=600,
 )
+SP2_CAPACITY_SUCCESSOR_ALLOWANCE = CampaignAllowance(
+    total_operations=capacity_successor.STAGE_OPERATIONS + 1_000,
+    total_seconds=capacity_successor.EPISODE_SECONDS + 600,
+    protected_operations=1_000,
+    protected_seconds=600,
+)
 _ALLOWANCES = {
+    capacity_successor.SUCCESSOR_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
     "SERVER-PT-SP1-ROUTED-01": SP1_ROUTED_ALLOWANCE,
     "SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01": SP2_ALLOWANCE,
     "SERVER-PT-IOS-FASTLOOP-01": FASTLOOP_ALLOWANCE,

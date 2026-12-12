@@ -46,6 +46,7 @@ from ..ports.service_qualification import (
     OpenedTransport,
     QualificationRecordPort,
 )
+from ..use_cases import sp2_capacity_successor as capacity_successor
 from ..use_cases.apply_configuration import ConfigurationRuntime
 from ..use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -58,6 +59,7 @@ from ..use_cases.server_pt_campaign import (
     DHCP_FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
 )
 from .ledgered_transport import LedgeredTransport
 
@@ -254,6 +256,7 @@ class CampaignQualificationAuthority:
     sha: str
     tree: str
     process_incarnation: str
+    capacity_parent_manifest_sha256: str | None = None
 
     def permits(
         self, request: QualificationRequest, repository: RepositoryIdentity
@@ -280,6 +283,31 @@ class CampaignQualificationAuthority:
                 or (
                     definition.stage in SP2_STAGES
                     and self.campaign_id == SP2_CAMPAIGN.campaign_id
+                )
+                or (
+                    self.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID
+                    and self.episode == 1
+                    and self.attempt_id
+                    == capacity_successor.attempt_id_for(
+                        SP2_CAPACITY_SUCCESSOR_CAMPAIGN.charter_sha256
+                    )
+                    and self.authorization_id
+                    == SP2_CAPACITY_SUCCESSOR_CAMPAIGN.authorization_prefix
+                    + self.attempt_id
+                    and self.capacity_parent_manifest_sha256 is not None
+                    and self.capacity_parent_manifest_sha256
+                    == capacity_successor.PARENT_MANIFEST_SHA256
+                    and capacity_successor.is_capacity_profile(definition)
+                    and capacity_successor.request_scope_matches(
+                        build=request.packet_tracer_build, channel=request.channel
+                    )
+                    and (authorization.profile_id, authorization.profile_version)
+                    == (definition.profile_id, definition.profile_version)
+                    and (authorization.max_operations, authorization.max_seconds)
+                    == (
+                        capacity_successor.STAGE_OPERATIONS,
+                        capacity_successor.STAGE_SECONDS,
+                    )
                 )
             )
             and self.episode >= 1

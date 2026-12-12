@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
+from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases.server_pt_campaign import ServerPtCampaign
 from ...application.use_cases.server_pt_campaign_ledger import (
     allowance_for,
@@ -79,11 +80,27 @@ def ledger_admit(
     The ceilings are the campaign's own charter, never another campaign's.
     """
     if not campaign.experimental:
+        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID:
+            return ("capacity_successor_grant_out_of_scope",)
         return ()
     try:
         now = datetime.now(UTC)
+        records = store.ledger_records()
+        if campaign.campaign_id == capacity_successor.SUCCESSOR_CAMPAIGN_ID and not (
+            capacity_successor.grant_matches(
+                records,
+                episode=episode,
+                attempt_id=attempt_id,
+                phase=phase,
+                operations=operations,
+                seconds=seconds,
+                now=now,
+                charter_sha256=campaign.charter_sha256,
+            )
+        ):
+            return ("capacity_successor_grant_out_of_scope",)
         findings, protected = phase_admission_findings(
-            store.ledger_records(),
+            records,
             episode=episode,
             attempt_id=attempt_id,
             phase=phase,
