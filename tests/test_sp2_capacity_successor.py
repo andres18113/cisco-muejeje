@@ -88,8 +88,11 @@ def test_capacity_profile_and_campaign_resources_are_independently_bounded():
     )
 
 
-def test_commissioning_refuses_open_and_launch_before_contact(tmp_path, capsys):
+def test_commissioning_refuses_open_and_launch_before_contact(
+    tmp_path, capsys, monkeypatch
+):
     """Refuse the disabled campaign at the real commissioning entry point."""
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
     for mode in ("--open-episode", "--record-launch"):
         assert (
@@ -110,8 +113,11 @@ def test_commissioning_refuses_open_and_launch_before_contact(tmp_path, capsys):
     assert "mode_not_part_of_the_dhcp_campaign" in capsys.readouterr().out
 
 
-def test_qualification_refuses_before_building_boundaries(tmp_path, capsys):
+def test_qualification_refuses_before_building_boundaries(
+    tmp_path, capsys, monkeypatch
+):
     """Withhold even boundary construction while E12 has no reviewed seal."""
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
 
     def no_contact(_root):
         pytest.fail("qualification composed boundaries without the parent")

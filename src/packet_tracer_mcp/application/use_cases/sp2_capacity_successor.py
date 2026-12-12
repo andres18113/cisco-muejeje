@@ -22,8 +22,10 @@ BUILD = "9.0.1.0858"
 PROFILE_ID = QualificationStage.SP2_CAPACITY_PRODUCT.value
 PROFILE_VERSION = "2"
 CHANNEL = "file"
-# Set only in reviewed source after the actual successful parent is archived.
-PARENT_MANIFEST_SHA256: str | None = None
+# Seal of the successful private mixed run retained in the operator's archive.
+PARENT_MANIFEST_SHA256: str | None = (
+    "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc"
+)
 STAGE_OPERATIONS = 6_000
 STAGE_SECONDS = 10_800
 LIFECYCLE_SECONDS_PER_SIDE = 600

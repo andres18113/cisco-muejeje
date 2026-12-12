@@ -133,11 +133,10 @@ SP2_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=True,
 )
-# No charter has been approved for this new campaign. A reviewed activation
-# must pin the approved bytes as well as the real parent archive.
+# The separate work order authorizes one private capacity attempt after E12.
 SP2_CAPACITY_SUCCESSOR_CAMPAIGN = ServerPtCampaign(
     campaign_id=SUCCESSOR_CAMPAIGN_ID,
-    charter_sha256="",
+    charter_sha256="8ff8760f1ca722908090164efd751e0a2af2e81c12410d4f23cf4b588b93868b",
     purpose=ExecutionPurpose.EXPERIMENTAL,
     deployment_prefix="server-pt-sp2-capacity-successor-",
     authorization_prefix="SERVER-PT-SP2-CAPACITY-SUCCESSOR-",

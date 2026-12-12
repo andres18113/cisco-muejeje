@@ -201,3 +201,16 @@ to result and reported active time. The protected reserve remains outside
 the ordinary grant. The successor close checks the observed owned exit and
 the lifecycle limits. Review of the separately retained exit census is
 still part of the private evidence review.
+
+### Activation preparation
+
+The maintainer branch verified the assembled local E11 and E12 originals
+against all 221 references, including the published historical sources,
+and ran the affected 142 tests before preparing the pins. The original
+captures are kept under the ignored local archive path on the operator's
+Linux and Windows checkouts. The source publishes only this summary,
+hashes and the fixed work order. The work order covers the requested
+private 54-client measurement as a single bounded attempt. The missing-pin
+controls explicitly remove the configured pin while exercising refusal.
+The prospective release still needs exact-SHA verification and a normal
+native close before claiming capacity.
