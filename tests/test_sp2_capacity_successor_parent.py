@@ -3,7 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
-from shutil import copytree
+from shutil import copyfile, copytree
 
 import pytest
 
@@ -19,7 +19,7 @@ from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_parent import (
 )
 
 _HISTORY = (
-    Path(__file__).resolve().parents[1] / PARENT_ARCHIVE.with_name("e10") / "store"
+    Path(__file__).resolve().parents[1] / history.PUBLIC_HISTORY / "e10" / "store"
 )
 _CAMPAIGN = "SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01"
 _STAGE = "SP2-MIXED-PRODUCT"
@@ -175,7 +175,8 @@ def _checks_fixture():
 def parent(tmp_path, monkeypatch):
     """Retain real history in a temp copy and append explicitly synthetic E11/E12."""
     root = tmp_path / PARENT_ARCHIVE
-    e10 = root.with_name("e10")
+    public_history = tmp_path / history.PUBLIC_HISTORY
+    e10 = public_history / "e10"
     e11 = root.with_name("e11")
     copytree(_HISTORY.parent, e10)
     product_evidence, measurement_facts = _checks_fixture()
@@ -258,20 +259,37 @@ def parent(tmp_path, monkeypatch):
     inherited = [
         item for item in prior_index if item["path"] != prefix + "current-status.json"
     ]
-    for kind, folder in (
-        ("qualification-record", "record"),
-        ("product-record", "product"),
+    locations = {}
+    for item in inherited:
+        path = item["path"]
+        if path.startswith(prefix):
+            locations[path] = e10 / "store" / path.removeprefix(prefix)
+            continue
+        folder = (
+            "record" if path.startswith("data/services/qualification/") else "product"
+        )
+        name = Path(path).name
+        (original,) = _HISTORY.parent.parent.glob(f"e*/{folder}/{name}")
+        archived = public_history / original.relative_to(_HISTORY.parent.parent)
+        archived.parent.mkdir(parents=True, exist_ok=True)
+        if not archived.exists():
+            copyfile(original, archived)
+        locations[path] = archived
+    for kind, folder, source in (
+        ("qualification-record", "record", "qualification"),
+        ("product-record", "product", "product-qualification"),
     ):
-        path = f"data/services/{folder}/synthetic-e11-{kind}.json"
+        path = f"data/services/{source}/fixture/synthetic-e11-{kind}.json"
         name = f"{folder}/{Path(path).name}"
         write(name, {"outcome": "stopped", "fixture": True}, e11)
         ref = _indexed(path, e11 / name)
         write(f"store/{e11_attempt}/source-ref-{kind}.json", ref, e11)
         inherited.append(ref)
+        locations[path] = e11 / name
     for path in (e11 / "store").rglob("*.json"):
-        inherited.append(
-            _indexed(prefix + path.relative_to(e11 / "store").as_posix(), path)
-        )
+        logical = prefix + path.relative_to(e11 / "store").as_posix()
+        inherited.append(_indexed(logical, path))
+        locations[logical] = path
     monkeypatch.setattr(history, "E11_MANIFEST_SHA256", _seal(e11))
     store = f"store/{_ATTEMPT}"
     prior = _HISTORY / "cc423f961af6c86f4917687541af4133"
@@ -419,11 +437,15 @@ def parent(tmp_path, monkeypatch):
             ),
         },
     )
+    write("store/current-status.json", {"fixture": True})
 
     def reseal(omit_history="", change_history=""):
-        for kind, source, file in (
-            ("qualification-record", _QUALIFICATION, root / f"record/{_RUN}.json"),
-            ("product-record", _PRODUCT, root / f"product/{_RUN}-product.json"),
+        local = {
+            _QUALIFICATION: root / f"record/{_RUN}.json",
+            _PRODUCT: root / f"product/{_RUN}-product.json",
+        }
+        for kind, (source, file) in zip(
+            ("qualification-record", "product-record"), local.items(), strict=True
         ):
             write(f"{store}/source-ref-{kind}.json", _indexed(source, file))
         write(
@@ -437,32 +459,33 @@ def parent(tmp_path, monkeypatch):
             },
         )
         index = root / "store/index.json"
-        write(
-            "store/index.json",
+        local.update(
             {
-                "campaign_id": _CAMPAIGN,
-                "files": [
-                    _indexed(
-                        f"data/commissioning/{_CAMPAIGN}/{p.relative_to(root / 'store').as_posix()}",
-                        p,
-                    )
-                    for p in sorted((root / "store").rglob("*"))
-                    if p.is_file() and p != index
-                ]
-                + [
-                    _indexed(_QUALIFICATION, root / f"record/{_RUN}.json"),
-                    _indexed(_PRODUCT, root / f"product/{_RUN}-product.json"),
-                ]
-                + [
-                    item
-                    | (
-                        {"sha256": "0" * 64}
-                        if change_history and change_history in item["path"]
-                        else {}
-                    )
-                    for item in inherited
-                    if not omit_history or omit_history not in item["path"]
-                ],
+                prefix + file.relative_to(root / "store").as_posix(): file
+                for file in (root / "store").rglob("*")
+                if file.is_file() and file != index
+            }
+        )
+        files = [_indexed(name, file) for name, file in local.items()] + [
+            item | {"sha256": "0" * 64}
+            if change_history and change_history in item["path"]
+            else item
+            for item in inherited
+            if not omit_history or omit_history not in item["path"]
+        ]
+        write("store/index.json", {"campaign_id": _CAMPAIGN, "files": files})
+        paths = local | locations
+        write(
+            "index-source-map.json",
+            {
+                item["path"]: {
+                    "archive_path": paths[item["path"]]
+                    .relative_to(tmp_path)
+                    .as_posix(),
+                    "sha256": item["sha256"],
+                    "bytes": item["bytes"],
+                }
+                for item in files
             },
         )
         monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
@@ -476,7 +499,9 @@ def test_parent_requires_reviewed_seal_and_keeps_historical_bytes(tmp_path, pare
     root, _reseal = parent
     assert capacity_parent_refusal(tmp_path) == ""
     assert not (root / "store/ledger/episode-0010-closing.json").exists()
-    older = root.with_name("e10") / "store/ledger/episode-0010-closing.json"
+    older = (
+        tmp_path / history.PUBLIC_HISTORY / "e10/store/ledger/episode-0010-closing.json"
+    )
     assert older.read_bytes() == (_HISTORY / "ledger" / older.name).read_bytes()
     older.write_bytes(older.read_bytes() + b"\n")
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
@@ -519,9 +544,9 @@ def test_resealed_archive_cannot_omit_closed_history(tmp_path, parent):
 
 def test_resealed_snapshot_cannot_drop_a_historical_result(tmp_path, parent):
     """A fresh E12 seal cannot make the E10 charge disappear."""
-    root, reseal = parent
+    _root, reseal = parent
     old = next(
-        (root.with_name("e10") / "store/ledger").glob(
+        (tmp_path / history.PUBLIC_HISTORY / "e10/store/ledger").glob(
             "episode-0010-*-qualification-result.json"
         )
     )
@@ -546,7 +571,7 @@ def test_resealed_snapshot_cannot_change_or_copy_inherited_member(tmp_path, pare
     name = "episode-0010-closing.json"
     reseal(change_history=name)
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
-    inherited = root.with_name("e10") / "store/ledger" / name
+    inherited = tmp_path / history.PUBLIC_HISTORY / "e10/store/ledger" / name
     (root / "store/ledger" / name).write_bytes(inherited.read_bytes())
     reseal()
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
@@ -623,4 +648,71 @@ def test_e12_cannot_add_a_retirement_record_to_the_e11_attempt(tmp_path, parent)
     false_exit.parent.mkdir()
     false_exit.write_bytes(_bytes({"disposition": "exited"}))
     reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_capture_requires_the_indexed_status_projection(tmp_path, parent, monkeypatch):
+    """Every indexed byte is archived, including the frozen status projection."""
+    root, _reseal = parent
+    (root / "store/current-status.json").unlink()
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_native_minimal_census_is_bound_by_the_close_and_the_owned_exit(
+    tmp_path, parent
+):
+    """A minimal census needs its hash link and separate owned exit evidence."""
+    root, reseal = parent
+    census = root / "lead/11-exit-census.json"
+    closing = root / (_E12 + "-closing.json")
+    census.write_bytes(
+        _bytes(
+            {
+                "campaign_lock_present": False,
+                "error": "",
+                "pending": [],
+                "processes": [],
+            }
+        )
+    )
+    close = json.loads(closing.read_bytes()) | {
+        "attempt_id": _ATTEMPT,
+        "stage": _STAGE,
+        "exit_disposition": "exited",
+        "exit_census_sha256": _sha(census.read_bytes()),
+    }
+    closing.write_bytes(_bytes(close))
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == ""
+
+    closing.write_bytes(_bytes(close | {"attempt_id": "d" * 32}))
+    reseal()
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+@pytest.mark.parametrize("change", ("omit", "redirect", "mismatch"))
+def test_resealed_source_map_must_resolve_every_index_member(
+    tmp_path, parent, monkeypatch, change
+):
+    """A fresh seal must still cover the native index and its exact contained paths."""
+    root, _reseal = parent
+    map_path = root / "index-source-map.json"
+    source_map = json.loads(map_path.read_bytes())
+    row = next(iter(source_map))
+    if change == "omit":
+        del source_map[row]
+    elif change == "redirect":
+        source_map[row]["archive_path"] = "../foreign.json"
+    else:
+        source_map[row]["bytes"] += 1
+    map_path.write_bytes(_bytes(source_map))
+    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
+
+
+def test_parent_requires_the_published_external_bytes(tmp_path, parent):
+    """An E1 qualification is bound to its existing file by the cumulative index."""
+    (artifact,) = (tmp_path / history.PUBLIC_HISTORY / "e1/record").glob("*.json")
+    artifact.write_bytes(artifact.read_bytes() + b"\n")
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"

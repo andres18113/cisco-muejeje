@@ -11,6 +11,7 @@ from ...application.use_cases import sp2_capacity_successor as successor
 from ...application.use_cases.server_pt_campaign import SP2_CAMPAIGN
 from ...application.use_cases.server_pt_campaign_ledger import (
     SP2_ALLOWANCE,
+    LedgerTotals,
     episode_name,
     ledger_record_findings,
     ledger_totals,
@@ -33,6 +34,8 @@ from ...domain.enterprise.models.service_qualification import (
 from ...domain.enterprise.models.service_run_record import ServiceRunRecord
 from ...shared.utils import resolve_within
 from .sp2_capacity_history import (
+    LOCAL_ARCHIVE,
+    PUBLIC_HISTORY,
     CampaignSnapshot,
     SealedArchive,
     digest,
@@ -40,9 +43,7 @@ from .sp2_capacity_history import (
 )
 from .sp2_capacity_product_evidence import verify_product_checks
 
-PARENT_ARCHIVE = Path(
-    "docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01/e12"
-)
+PARENT_ARCHIVE = LOCAL_ARCHIVE / "e12"
 _PARENT_STAGE = QualificationStage.SP2_MIXED_PRODUCT
 _PARENT_NAME = episode_name(successor.PARENT_EPISODE)
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -55,18 +56,27 @@ def capacity_parent_refusal(governed_root: Path) -> str:
     if not isinstance(pin, str) or _DIGEST.fullmatch(pin) is None:
         return "capacity_successor_parent_unpinned"
     try:
-        _verify_parent(resolve_within(governed_root, PARENT_ARCHIVE.as_posix()), pin)
+        root = governed_root.resolve()
+        paths = (PUBLIC_HISTORY, LOCAL_ARCHIVE / "e11", PARENT_ARCHIVE)
+        resolved = tuple(resolve_within(root, path.as_posix()) for path in paths)
+        if tuple(path.relative_to(root) for path in resolved) != paths:
+            raise ValueError("A fixed parent archive path is redirected.")
+        verify_parent_capture(*resolved, pin)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "capacity_successor_parent_unverified"
     return ""
 
 
-def _verify_parent(root: Path, pin: str) -> None:
+def verify_parent_capture(
+    public_history: Path, e11: Path, e12: Path, manifest_sha256: str
+) -> LedgerTotals:
+    """Verify already-captured evidence in place and return its settled totals."""
     history, inherited = load_historical_index(
-        resolve_within(root.parent, "e10"), resolve_within(root.parent, "e11")
+        resolve_within(public_history, "e10"), e11
     )
-    archive = CampaignSnapshot(SealedArchive(root, pin), history, inherited)
-    ledger = _parent_ledger(archive)
+    archive = CampaignSnapshot(SealedArchive(e12, manifest_sha256), history, inherited)
+    archive.verify_source_map(public_history)
+    ledger, totals = _parent_ledger(archive)
     opening = ledger[f"{_PARENT_NAME}-opening"]
     closing = ledger[f"{_PARENT_NAME}-closing"]
     attempts = opening["attempt_ids"]
@@ -105,9 +115,12 @@ def _verify_parent(root: Path, pin: str) -> None:
         raise ValueError("The parent E12 ledger does not describe one qualification.")
     record = _verify_parent_product(archive, ledger, attempt, opening, identity)
     _verify_parent_retirement(archive, attempt, closing, identity, record)
+    return totals
 
 
-def _parent_ledger(archive: CampaignSnapshot) -> dict[str, dict[str, Any]]:
+def _parent_ledger(
+    archive: CampaignSnapshot,
+) -> tuple[dict[str, dict[str, Any]], LedgerTotals]:
     records = archive.ledger()
     for name, record in records.items():
         if ledger_record_findings(name, record, records):
@@ -135,7 +148,7 @@ def _parent_ledger(archive: CampaignSnapshot) -> dict[str, dict[str, Any]]:
         records, successor.PARENT_EPISODE
     ):
         raise ValueError("The parent E12 ledger has unsettled authority.")
-    return records
+    return records, totals
 
 
 def _verify_parent_product(
@@ -264,10 +277,12 @@ def _verify_parent_retirement(
     exit_record = archive.mapping(f"store/{attempt}/process-exit.json")
     census_name = "lead/11-exit-census.json"
     census = archive.archive.mapping(census_name)
+    exit_at = datetime.fromisoformat(exit_record["observed_at_utc"])
+    closed_at = datetime.fromisoformat(closing["closed_at_utc"])
     if (
         type(closing["retirement_exit"]) is not int
         or closing["retirement_exit"] != 0
-        or exit_record["disposition"] not in {"exited", "exited_forced"}
+        or exit_record["disposition"] != "exited"
         or exit_record["ownership_basis"] != "owned_qualification_restored"
         or launch["created_by_campaign"] is not True
         or launch["observed_product_version"] != successor.BUILD
@@ -284,7 +299,7 @@ def _verify_parent_retirement(
             launch,
             exit_record,
             process_count=exit_record["process_count"],
-            allow_forced=SP2_CAMPAIGN.forced_retirement_authorized,
+            allow_forced=False,
         )
         or any(
             row.get(key) != value
@@ -294,14 +309,37 @@ def _verify_parent_retirement(
             ).items()
         )
         or closing["exit_census_sha256"] != digest(archive.archive.read(census_name))
-        or (census["attempt_id"], census["episode"], census["stage"])
-        != (attempt, successor.PARENT_EPISODE, _PARENT_STAGE.value)
-        or census["process_error"] != ""
-        or census["processes"] != []
-        or census["mailbox_files"] != []
-        or census["campaign_lock_present"] is not False
-        or not datetime.fromisoformat(exit_record["observed_at_utc"])
-        <= datetime.fromisoformat(census["observed_at_utc"])
-        <= datetime.fromisoformat(closing["closed_at_utc"])
+        or qualification.completed_at is None
+        or not qualification.completed_at <= exit_at <= closed_at
+        or not _exit_census_matches(
+            census, closing, exit_record, attempt, exit_at, closed_at
+        )
     ):
         raise ValueError("Parent owned retirement or final empty census is unverified.")
+
+
+def _exit_census_matches(
+    census: dict[str, Any],
+    closing: dict[str, Any],
+    exit_record: dict[str, Any],
+    attempt: str,
+    exit_at: datetime,
+    closed_at: datetime,
+) -> bool:
+    if census["campaign_lock_present"] is not False or census["processes"] != []:
+        return False
+    if census.keys() == {"campaign_lock_present", "error", "pending", "processes"}:
+        return (
+            census["error"] == ""
+            and census["pending"] == []
+            and (closing["attempt_id"], closing["stage"], closing["exit_disposition"])
+            == (attempt, _PARENT_STAGE.value, exit_record["disposition"])
+            and exit_record["mailbox_after_exit"] == {"error": "", "pending_count": 0}
+        )
+    return (
+        (census["attempt_id"], census["episode"], census["stage"])
+        == (attempt, successor.PARENT_EPISODE, _PARENT_STAGE.value)
+        and census["process_error"] == ""
+        and census["mailbox_files"] == []
+        and exit_at <= datetime.fromisoformat(census["observed_at_utc"]) <= closed_at
+    )

@@ -13,10 +13,13 @@ from ...shared.utils import resolve_within
 
 E10_MANIFEST_SHA256 = "055fadc591055c6b89b2846eaa6d114bb5e866ce93104b2dee2876942b5f223a"
 E11_MANIFEST_SHA256 = "0d77f8a9ab2d9ee376125a00d4fb4eb3f231fdff2a23648f8e2aae3a8b492f1e"
+PUBLIC_HISTORY = Path("docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01")
+LOCAL_ARCHIVE = Path("data/services/sp2-evidence-archive")
 CAMPAIGN_PREFIX = f"data/commissioning/{SP2_CAMPAIGN.campaign_id}/"
 _CURRENT_STATUS = CAMPAIGN_PREFIX + "current-status.json"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _ATTEMPT = re.compile(r"[0-9a-f]{32}")
+_PUBLIC_EPISODE = re.compile(r"e(?:[1-9]|10)")
 
 
 def digest(raw: bytes) -> str:
@@ -29,7 +32,7 @@ class SealedArchive:
 
     def __init__(self, root: Path, manifest_sha256: str) -> None:
         """Check the reviewed manifest and every archive member."""
-        self.root = root
+        self.root = root.resolve()
         with resolve_within(root, "MANIFEST.sha256").open("rb") as file:
             manifest = file.read(1024 * 1024 + 1)
         if len(manifest) > 1024 * 1024 or digest(manifest) != manifest_sha256:
@@ -50,8 +53,8 @@ class SealedArchive:
                 raise ValueError("Invalid parent manifest entry.")
             self.digests[name] = expected
         actual = {
-            path.relative_to(root).as_posix()
-            for path in root.rglob("*")
+            path.relative_to(self.root).as_posix()
+            for path in self.root.rglob("*")
             if path.is_file()
         }
         if actual != {"MANIFEST.sha256", *self.digests}:
@@ -105,6 +108,13 @@ def _metadata(raw: bytes) -> tuple[str, int]:
     return digest(raw), len(raw)
 
 
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Source map contains duplicate fields.")
+    return fields
+
+
 class CampaignSnapshot:
     """Read a cumulative store, referencing sealed predecessor bytes in place."""
 
@@ -134,6 +144,86 @@ class CampaignSnapshot:
             raise ValueError("Store must contain exactly the newly sealed files.")
         for name in expected_local:
             self.read(name)
+
+    def verify_source_map(self, public_root: Path) -> None:
+        """Resolve every native index member at its original archive path."""
+        sources = json.loads(
+            self.archive.read("index-source-map.json"), object_pairs_hook=_unique_fields
+        )
+        if (
+            not isinstance(sources, dict)
+            or sources.keys() != self.entries.keys()
+            or _CURRENT_STATUS not in sources
+        ):
+            raise ValueError("Source map does not cover the entire native index.")
+        for logical_path, row in sources.items():
+            expected = self.entries[logical_path]
+            if (
+                not isinstance(row, dict)
+                or row.keys() != {"archive_path", "sha256", "bytes"}
+                or type(row["bytes"]) is not int
+                or (row["sha256"], row["bytes"]) != expected
+            ):
+                raise ValueError("Source map disagrees with native index metadata.")
+            locator = PurePosixPath(row["archive_path"])
+            if (
+                locator.as_posix() != row["archive_path"]
+                or ".." in locator.parts
+                or any(char in row["archive_path"] for char in "\\:")
+            ):
+                raise ValueError("Source map path is invalid.")
+            if (
+                _metadata(self._source_map_bytes(public_root, logical_path, locator))
+                != expected
+            ):
+                raise ValueError("Source map bytes disagree with the native index.")
+
+    def _source_map_bytes(
+        self, public_root: Path, logical_path: str, locator: PurePosixPath
+    ) -> bytes:
+        if locator.is_relative_to(PUBLIC_HISTORY.as_posix()):
+            relative = locator.relative_to(PUBLIC_HISTORY.as_posix())
+            episode = relative.parts[0] if relative.parts else ""
+            if _PUBLIC_EPISODE.fullmatch(episode) is None:
+                raise ValueError("Source map refers outside public E1 through E10.")
+        elif locator.is_relative_to(LOCAL_ARCHIVE.as_posix()):
+            relative = locator.relative_to(LOCAL_ARCHIVE.as_posix())
+            episode = relative.parts[0] if relative.parts else ""
+            if episode not in {"e11", "e12"}:
+                raise ValueError("Source map refers outside local E11/E12 evidence.")
+        else:
+            raise ValueError("Source map path is outside the fixed archive roots.")
+
+        member = relative.relative_to(episode).as_posix()
+        inherited = logical_path in self.inherited
+        if logical_path.startswith(CAMPAIGN_PREFIX):
+            name = "store/" + logical_path.removeprefix(CAMPAIGN_PREFIX)
+            expected_episode = "e12"
+            if inherited:
+                expected_episode = "e10" if name in self.history[0].digests else "e11"
+            if (episode, member) != (expected_episode, name):
+                raise ValueError("Source map redirects an indexed store member.")
+            return self.read(name)
+
+        source = PurePosixPath(logical_path)
+        service_folders = {
+            "data/services/qualification": "record",
+            "data/services/product-qualification": "product",
+        }
+        folder = service_folders[source.parent.parent.as_posix()]
+        if member != f"{folder}/{source.name}" or inherited == (episode == "e12"):
+            raise ValueError("Source map redirects an indexed external record.")
+        if episode in {"e10", "e11", "e12"}:
+            archive = {
+                "e10": self.history[0],
+                "e11": self.history[1],
+                "e12": self.archive,
+            }
+            return archive[episode].read(member)
+        path = resolve_within(public_root, relative.as_posix())
+        if path.relative_to(public_root).as_posix() != relative.as_posix():
+            raise ValueError("Source map redirects a published artifact.")
+        return path.read_bytes()
 
     def read(self, name: str) -> bytes:
         """Read store members at their original sealed location."""

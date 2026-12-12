@@ -7,14 +7,14 @@ Risk L. Checkout `/tmp/cisco-sp2-capacity-successor-035a6af`, branch
 The historical SP-2 ledger cannot fund the maintained capacity v2 stage.
 Define a separate, prospective budget for one private 36 HQ, 13 BR1 and 5 BR2
 run. Keep the existing ledger, charter, profiles, archive bytes and public
-product/catalogs intact. This increment is offline. Neither E12's completion
-nor an approved successor charter is on record.
+product/catalogs intact. This increment is offline. E12 completed and the
+successor charter is awaiting approval.
 
 | Requirement | Acceptance evidence |
 | --- | --- |
 | Fixed capacity scope | Only one episode, one attempt and one `SP2-CAPACITY-PRODUCT@2` qualification on the existing exact build and file path. Reject another stage or profile, a second episode, and any resized grant. |
 | Separate reserves | Fund 6,000 operations and 10,800 seconds for qualification, including its existing 131-operation/5,400-second reserve. Budget 600 seconds before and 600 seconds after the grant for local lifecycle work and 1,000 operations/600 seconds of campaign reserve. Total ceilings are 7,000 operations and 12,600 seconds. Ordinary work cannot draw protected campaign resources. |
-| Reviewed parent | Require a source-pinned manifest for the sealed parent E12 archive in the established SP-2 archive layout. Verify immutable bytes, original parent campaign/charter, full closed history through E12, settled mixed v2 product and terminal evidence, and verified restoration, owned retirement and empty exit census. Refuse missing, changed, unrelated, simulated, failed or partial evidence. |
+| Reviewed parent | Require a source-pinned manifest for the sealed parent E12 archive in the fixed, ignored local evidence directory. Verify immutable bytes, original parent campaign/charter, full closed history through E12, settled mixed v2 product and terminal evidence, and verified restoration, owned retirement and empty exit census. Refuse missing, changed, unrelated, simulated, failed or partial evidence. |
 | No premature authority | A reviewed source change must pin the real E12 manifest and approved successor charter. No CLI, environment, episode plan or test fixture supplies production pins. Refuse before opening an episode, recording launch or granting qualification while the pins are missing. The original campaign still accounts for E12. |
 
 Reuse the campaign open/settle/close controls, capability-independent
@@ -36,38 +36,45 @@ E12 remains an episode of `SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01`.
 Preparation only identifies the records to retain. After the maintained CLI
 settles qualification, records owned retirement, and closes the episode,
 freeze the following existing bytes under
-`docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01/e12/`.
+`data/services/sp2-evidence-archive/e12/` in the governed checkout. Keep
+the E11 archive, with its original manifest unchanged, in the sibling
+`data/services/sp2-evidence-archive/e11/`. Both are ignored by Git. The
+repository holds the verifier, summaries and hashes. The published E1–E10
+artifacts remain under `docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01/`.
 
 | Archived path | Source and fields used |
 | --- | --- |
-| `store/index.json` and new campaign-local files under `store/` | Copy the final, verified cumulative commissioning index unchanged. Copy only its new `data/commissioning/<parent-campaign>/` files, removing that prefix, and the final current-status projection if indexed. Reuse the E10/E11 files at the contained paths from their pinned archives. Keep all historical entries in the index with their original digests and byte counts. |
-| `store/ledger/episode-0012-*.json` | Keep the CLI opening, qualification admission/result, and closing. The opening supplies the sole attempt, campaign/charter, source SHA/tree and allocation. The qualification ledger supplies the exact ordinary grant, charged operations/time and result. Required closing fields are `kind`, `episode`, `closed_at_utc`, `unsettled_phases` (CLI), and `cleanup_state`, `qualification_exit`, `retirement_exit`, `source_sha`, `source_tree`, `exit_census_sha256` (launcher). No extra close outcome, stage, or record path is needed. |
+| `store/index.json` and new campaign-local files under `store/` | Copy the final, verified cumulative commissioning index unchanged. Copy only its new `data/commissioning/<parent-campaign>/` files, removing that prefix, including the final `store/current-status.json` projection. Reuse E10/E11 blobs at their contained archive paths. Keep all historical index entries with their original digests and byte counts. |
+| `index-source-map.json` | JSON object keyed by the exact native index `path`. Every value has exactly `archive_path` (POSIX path relative to the governed checkout), `sha256` (64 lowercase hex characters), and `bytes` (nonnegative integer). Keep E1–E10 locators under the published docs. Remap only the `archive_path` prefix for E11/E12 to `data/services/sp2-evidence-archive/e11/` or `data/services/sp2-evidence-archive/e12/`. Preserve every logical key, digest and byte count. |
+| `store/ledger/episode-0012-*.json` | Keep the CLI opening, qualification admission/result, and closing. The opening supplies the sole attempt, campaign/charter, source SHA/tree and allocation. The qualification ledger supplies the exact ordinary grant, charged operations/time and result. Required closing fields are `kind`, `episode`, `closed_at_utc`, `unsettled_phases` (CLI), and `cleanup_state`, `qualification_exit`, `retirement_exit`, `source_sha`, `source_tree`, `exit_census_sha256` (launcher). Also require the existing `attempt_id`, `stage` and `exit_disposition` in the close when using the native minimal census. |
 | `store/<attempt>/` | Keep the indexed `qualification-status.json`, `qualification-archive-admission.json`, `source-ref-qualification-record.json`, `source-ref-product-record.json`, `process-launch.json` and `process-exit.json` along with the rest of the indexed store. These bind the attempt, native measurement, settlement, source refs, owned process identity and observed retirement. |
 | `record/<qualification-source-basename>`, `product/<product-source-basename>` | Copy the original two E12 external records named by the source refs. Their byte counts and digests must match the refs and index. The records supply mixed v2, exact source/build/file provenance, successful product and terminal measurements, restoration, the 11 verified client results and the product's durable outcome. |
-| `lead/11-exit-census.json` | Copy the original census referenced by `exit_census_sha256`. It identifies the attempt, episode, stage and observation time, shows an empty process and mailbox census with no process error, and observes the shared lock absent after retirement. |
+| `lead/11-exit-census.json` | Copy the original census referenced by `exit_census_sha256`. In the native minimal form require `campaign_lock_present: false`, `error: ""`, `pending: []` and `processes: []`. The sealed process-exit and closing records bind its context. The detailed form carries the attempt, episode, stage and observation time directly. |
 | `MANIFEST.sha256` | Hash the archive's complete relative file set, excluding the manifest itself. The verifier accepts that manifest only at the reviewed SHA-256. |
 
-Build the manifest in a new archive staging directory from the copied files.
-Use binary reads, POSIX relative paths, and lowercase SHA-256. For example,
-run this offline from the staging directory with its interpreter:
+Build the E12 manifest in a new archive staging directory from the copied
+files. Write UTF-8 rows with LF line endings, exactly two spaces between the
+lowercase digest and POSIX relative path, and a final LF. This Python snippet
+uses binary I/O for consistent bytes on Linux and Windows:
 
-```bash
-python3 - <<'PY' > MANIFEST.sha256
+```python
 from hashlib import sha256
 from pathlib import Path
 
-for path in sorted(Path(".").rglob("*")):
-    if path.is_file() and path != Path("MANIFEST.sha256"):
-        print(sha256(path.read_bytes()).hexdigest(), path.as_posix(), sep="  ")
-PY
-sha256sum --check MANIFEST.sha256
-sha256sum MANIFEST.sha256
+manifest = Path("MANIFEST.sha256")
+paths = sorted(
+    (path for path in Path(".").rglob("*") if path.is_file() and path != manifest),
+    key=Path.as_posix,
+)
+rows = "".join(f"{sha256(path.read_bytes()).hexdigest()}  {path.as_posix()}\n" for path in paths)
+manifest.write_bytes(rows.encode("utf-8"))
 ```
 
-Compare local copies and historical references against the original sealed CLI
-index and the two E12 source refs. An absent, failed or contradictory artifact stays absent,
-failed or contradictory. Copying and hashing preserve facts and grant no
-capability.
+Verify the manifest and every member, then copy the prepared archives as
+binary files across operating systems. Preserve the existing E11 manifest
+as-is. Compare local copies and historical references against the original
+sealed CLI index and the two E12 source refs. Missing or failed observations
+retain their recorded state. Capture and verification grant no capability.
 
 The reviewed activation commit sets `PARENT_MANIFEST_SHA256` in
 `application/use_cases/sp2_capacity_successor.py` and the approved charter
@@ -92,10 +99,8 @@ MkDocs built with the two existing unresolved CP-SCALE handoff links.
 ## Review correction at 369a785
 
 Risk L. Starting from clean `369a7855569c769a2c073508283a8952e7748b1e` in the
-same isolated checkout. E12 is in recovery with no terminal result. The local real E11 archive for this **SP-2 campaign** has been inspected in
-read-only mode. Its reviewed placement beside E10 remains pending. E12 has no
-seal to pin. No default capability, historical
-bytes, LIVE execution, or publication belongs to this increment.
+same isolated checkout. At the start of the correction, E12 was still in
+recovery and the local E11 capture had been inspected in read-only mode.
 
 | Finding | Correction and regression evidence |
 | --- | --- |
@@ -126,7 +131,7 @@ The maintained reader resolves the combined E10/E11 index from the actual
 archives in read-only verification. The E11 qualification result stays
 `stopped`. Its retirement refusal and later observed absence remain evidence
 of separate facts. The reviewed archive destination is the fixed `e11/`
-sibling of E10 and E12. Nothing was copied into that destination here.
+sibling of E12 under the local archive root. The operator placed E11 there.
 
 The successor persists the two 600-second lifecycle limits at episode open
 and elapsed pre-qualification seconds at admission. Closing reports elapsed
@@ -142,3 +147,57 @@ checks, and a late close. The final focused suites passed 42 tests, including
 the actual mixed product's simulated durable record. The read-only check of
 real E10 and local E11 resolved 168 reusable E10 store blobs and reproduced
 15,306 operations and 10,756.949988 seconds of ordinary balance after E11.
+
+### Read-only check of the completed E12 capture
+
+The operator supplied the sealed E12 closure for attempt
+`a5848fc1a4aac5472d9867d41cee05c0` on source
+`57129cbb201181756eeb72c728705f2d75233c0c`. Keep the capture and both
+activation pins untouched. The operator supplied a 221-entry source map
+and the exact final `current-status.json` snapshot as a detached supplement.
+Require the source map to cover the entire cumulative native index,
+including the projection. Match path, SHA-256 and byte count to contained
+original files under E1–E12. Validate continuity against the pinned E10
+index and E11 delta even if the source map and E12 seal are regenerated.
+The final E12 seal includes `index-source-map.json` and the projection at
+`store/current-status.json`. Use the operator's assembled local package
+for read-only verification without changing the directories or selecting an
+authority pin.
+
+The native launcher recorded a minimal exit census with process, pending
+mailbox and shared-lock state. Require its hash in the close and use the
+indexed process-exit document for process identity and observation time.
+For this minimal shape also cross-check the close's attempt, stage and exit
+disposition and the process-exit document's own empty mailbox observation.
+An absent timestamp in the minimal census stays absent. Preserve the
+identity/timestamp checks for the full census shape. Require observed
+normal retirement and order qualification completion before observed exit
+and episode close. Exercise both census shapes, missing or unsafe source map
+entries, and changes to inherited external evidence using offline controls.
+Then verify the actual captures in place with the same verification logic
+behind the fixed-path authority gate.
+
+The assembled E12 manifest SHA-256 is
+`f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc`.
+Its remapped source map SHA-256 is
+`8ae1bce3efb67b257fa0451d351ad486572a0180616e3924d38be4381481ae68`.
+Read-only verification passed against both the assembled package and the
+operator's WSL copy in the ignored root. It checked all 221 native index
+members and reproduced 14,549 operations and 9,284.143238 seconds of
+ordinary balance, with no open episode. The close record's digest and the
+recomputed balance match the CLI receipt. E11 retains 27 manifest entries,
+and the assembled E12 has 31. The qualification and product digests remain
+`ab13dcc709e2918439e3c00fd1680010a9eb74cbf55ea01032a91bab54bcdaf3` and
+`a713ba4969a2f383f2114e52b1d30dc90f355365a0e31aee22869db91a719636`.
+The successor's parent and charter authority pins remain unset.
+
+The draft successor charter's 36 HQ, 13 BR1 and 5 BR2 clients, exact build and
+file channel, one episode and attempt, campaign and stage budgets, and
+normal retirement match the implemented grant. The lifecycle clock starts
+at episode opening and ends at durable qualification admission for the
+first 600 seconds. The second interval runs from the recorded qualification
+result to episode close. The stage limit applies to both elapsed admission
+to result and reported active time. The protected reserve remains outside
+the ordinary grant. The successor close checks the observed owned exit and
+the lifecycle limits. Review of the separately retained exit census is
+still part of the private evidence review.
