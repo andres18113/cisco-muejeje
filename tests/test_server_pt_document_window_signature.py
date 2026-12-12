@@ -1064,6 +1064,27 @@ def test_a_census_that_reports_an_error_is_not_an_empty_census():
     )
 
 
+def test_a_census_refuses_contradictory_stdout():
+    """A second, empty document cannot suppress the first process observation."""
+    occupied = json.dumps(
+        [
+            {
+                "pid": PID,
+                "parent": 4,
+                "ticks": START_TICKS,
+                "path": PATH,
+                "command_line": COMMAND_LINE,
+            }
+        ]
+    )
+    assert len(parse_packet_tracer_processes(occupied).processes) == 1
+    runner = _AnsweringRunner(occupied + "\n[]")
+    census = PowerShellOwnedProcessControl(run_command=runner).packet_tracer_processes()
+
+    assert census.error
+    assert census != PacketTracerProcessCensus()
+
+
 def test_an_owned_process_observation_requires_a_coherent_wmi_row():
     """Unreadable command-line evidence must not become an absent process."""
     denied = _AnsweringRunner('{"present":false}', "Get-WmiObject : Access denied")

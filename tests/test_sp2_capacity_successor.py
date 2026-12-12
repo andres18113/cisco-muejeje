@@ -591,6 +591,33 @@ def test_derived_attempt_reservation_is_shared_across_checkouts(tmp_path, monkey
         second.claim(attempt_id=attempt)
 
 
+def test_lifecycle_launch_has_a_separate_permanent_reservation(tmp_path):
+    """A second launcher cannot benefit from a fresh checkout or final release."""
+    first = FileCampaignCoordinator(tmp_path / "mailbox")
+    second = FileCampaignCoordinator(tmp_path / "mailbox")
+
+    lifecycle_claim = first.claim_lifecycle(attempt_id=_ATTEMPT)
+    launch_path = first.reserve_launch(lifecycle_claim)
+    assert launch_path.is_file()
+    original = launch_path.read_bytes()
+    assert not first.release(lifecycle_claim)
+    with pytest.raises(CampaignCoordinationError, match="claim_unverified"):
+        first.reserve_launch(lifecycle_claim)
+
+    another_lifecycle_claim = second.claim_lifecycle(attempt_id=_ATTEMPT)
+    with pytest.raises(CampaignCoordinationError, match="launch_already_reserved"):
+        second.reserve_launch(another_lifecycle_claim)
+    assert not second.release(another_lifecycle_claim)
+    assert launch_path.read_bytes() == original
+
+    qualification_claim = first.claim(attempt_id=_ATTEMPT)
+    assert not first.release(qualification_claim)
+    retirement_claim = second.claim_lifecycle(attempt_id=_ATTEMPT)
+    with pytest.raises(CampaignCoordinationError, match="attempt_already_reserved"):
+        second.reserve_launch(retirement_claim)
+    assert not second.release(retirement_claim)
+
+
 @pytest.mark.parametrize("recovery", [False, True], ids=["successor", "recovery"])
 def test_successor_cli_freezes_one_separate_episode(
     tmp_path, monkeypatch, capsys, recovery

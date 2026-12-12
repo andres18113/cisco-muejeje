@@ -334,3 +334,29 @@ phase and call type projects about 3,659 ordinary seconds before any added
 native latency. The 6,000-operation and 10,800-second grant retains 131
 protected operations and 5,400 protected seconds. The probe informs the
 allocation. E14 must establish the actual cost and result.
+
+### Independent launch review
+
+Risk L. The implementation observed at
+`314b5dc4f8327f1ab56c604cf0acc527e02267f7` needs two corrections before a
+native start. Two clean checkouts share the mailbox lock, but a lifecycle
+claim by itself does not permanently reserve a launch. The Windows census
+also discarded any stdout before its last line.
+
+| Requirement | Acceptance evidence |
+| --- | --- |
+| Reserve exactly one launch across checkouts | While holding the existing lifecycle lock, reserve a permanent launch marker before attempting to start Packet Tracer. The marker is separate from qualification so the same owned attempt can continue into qualification. A second owner, an old qualification reservation or an unverified lock refuses. Release of the working lock keeps the launch reservation. |
+| Reject contradictory census output | Interpret the entire trimmed stdout as one census. Verify that two documents cannot be classified as empty even if the last document is an empty list. |
+
+The maintained launcher retains the reservation observation before creating
+the process. The change leaves the stage and campaign budgets intact.
+Verify the affected coordination and census cases, the exact native
+boundary and candidate, and independent review before permitting effects.
+
+A native read-only timing check exercised the complete WMI, process
+incarnation and mailbox observation path on its own Python process. Across
+15 samples the median was 0.689 seconds and the maximum was 0.774 seconds.
+The SHA-256 is
+`84a2226c0fe41c62a75bc254d1dd05369fe54b0b974b037f07432f09903cad69`.
+This checks local observation latency before opening the lab. DHCP timing
+is measured during the governed run.

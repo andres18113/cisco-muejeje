@@ -796,9 +796,9 @@ class PowerShellOwnedProcessControl:
             "ConvertTo-Json -InputObject $rows -Compress"
         )
         try:
-            lines = self._run(command, strict=True).splitlines()
+            raw = self._run(command, strict=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             return PacketTracerProcessCensus(
                 error=f"process_census_unobservable:{type(exc).__name__}"
             )
-        return parse_packet_tracer_processes(lines[-1].strip() if lines else "")
+        return parse_packet_tracer_processes(raw.strip())

@@ -196,6 +196,45 @@ class FileCampaignCoordinator:
             attempt_id=attempt_id,
         )
 
+    def reserve_launch(self, claim: CampaignClaim) -> Path:
+        """Spend this attempt's one launch under its current lifecycle lock."""
+        attempt_id = claim.attempt_id
+        if not attempt_id or safe_name_component(attempt_id, "") != attempt_id:
+            raise CampaignCoordinationError("campaign_launch_identity_is_not_safe")
+        try:
+            scope = self._scope.resolve(strict=True)
+            attempt_path = scope / f"attempt-{attempt_id}.json"
+            if (
+                claim.scope != self._scope
+                or claim.lock_path != scope / LOCK_NAME
+                or claim.attempt_path != attempt_path
+                or self.verify(claim)
+            ):
+                raise CampaignCoordinationError("campaign_launch_claim_unverified")
+            try:
+                attempt_path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise CampaignCoordinationError("campaign_attempt_already_reserved")
+
+            launch_path = scope / f"launch-{attempt_id}.json"
+            self._create_exclusive(
+                launch_path,
+                {
+                    "holder": claim.holder,
+                    "attempt_id": attempt_id,
+                    "pid": os.getpid(),
+                    "reserved_at": datetime.now(UTC).isoformat(),
+                },
+                "campaign_launch_already_reserved",
+            )
+            return launch_path
+        except (OSError, ValueError) as exc:
+            raise CampaignCoordinationError(
+                f"campaign_launch_reservation_unavailable:{type(exc).__name__}"
+            ) from exc
+
     def recover(self, *, attempt_id: str, holder: str) -> CampaignClaim | None:
         """Return the claim an unfinished `claim` reserved for `holder`, if any.
 
