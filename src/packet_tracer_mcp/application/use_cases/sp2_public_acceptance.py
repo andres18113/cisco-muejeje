@@ -1,7 +1,6 @@
 """Verify the cited product evidence for one registered SP-2 workload."""
 
 from collections import Counter, defaultdict
-from ipaddress import IPv4Address
 
 from ...domain.enterprise.models.configuration import (
     ConfigurationPlan,
@@ -11,9 +10,11 @@ from ...domain.enterprise.models.configuration import (
 from ...domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
     ConfigurationApplicationStatus,
+    ConfigurationFailureCode,
     FieldVerificationStatus,
 )
 from ...domain.enterprise.models.deployment import DeploymentBinding, DeploymentManifest
+from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
     ServiceRunStatus,
@@ -36,8 +37,35 @@ from ...domain.enterprise.models.service_run_record import ServiceRunRecord
 from ...domain.enterprise.models.service_runtime import (
     ServiceVerificationResult,
 )
-from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
+from ...infrastructure.execution.dhcp_lease_reader import LeaseReaderContext
 from .dhcp_recovery_census import DhcpRecoveryCensusTarget
+from .sp2_public_dhcp_evidence import (
+    LeaseSubject,
+    authority_matches,
+    lease_group_matches,
+    lease_identity,
+)
+from .sp2_public_forwarding_evidence import forwarding_subjects_match
+
+_KIND = ServiceVerificationKind
+_CLIENT_READBACKS = {
+    _KIND.CLIENT_GATEWAY: (
+        "typed_client_getter:HostIpProcess.getDefaultGateway",
+        ("gateway",),
+    ),
+    _KIND.CLIENT_DNS_SERVER: (
+        "typed_client_getter:DnsClient.getServerIp",
+        ("server_address",),
+    ),
+    _KIND.DNS_RESOLUTION: (
+        "typed_pc_ping_hostname_fresh_output",
+        ("hostname", "address"),
+    ),
+    _KIND.DNS_NEGATIVE_CONTROL: (
+        "typed_pc_ping_hostname_negative_control",
+        ("hostname",),
+    ),
+}
 
 
 def sp2_public_record_findings(
@@ -159,9 +187,11 @@ def sp2_public_record_findings(
             return ("dhcp_authority_membership_mismatch",)
 
     findings = []
-    if not _client_evidence_matches(record, services, census, bindings):
+    if not _client_evidence_matches(record, services, census, bindings, pool_actions):
         findings.append("client_evidence_incomplete_or_conflicting")
-    if not _forwarding_evidence_matches(record, configuration, pool_actions):
+    if not _forwarding_evidence_matches(
+        record, configuration, services, pool_actions, bindings
+    ):
         findings.append("relay_or_forwarding_evidence_incomplete")
     return tuple(findings)
 
@@ -171,6 +201,7 @@ def _client_evidence_matches(
     plan: ServicePlan,
     census: DhcpRecoveryCensusTarget,
     bindings: dict[str, DeploymentBinding],
+    pool_actions: list[ConfigureServerDhcpPool],
 ) -> bool:
     """Join every client and server readiness row to its compiled expectation."""
     assert record.service_result is not None
@@ -199,6 +230,7 @@ def _client_evidence_matches(
     }:
         return False
 
+    pools = {pool.effective_pool_name: pool for pool in pool_actions}
     server_states = Counter()
     checks: dict[str, dict[str, ServiceVerificationExpectation]] = defaultdict(dict)
     for expectation in plan.verification_expectations:
@@ -208,22 +240,25 @@ def _client_evidence_matches(
             and (
                 row.status is not ActionExecutionStatus.VERIFIED
                 or not row.fresh_evidence
+                or row.failure_code is not ConfigurationFailureCode.NONE
+                or row.cause
+                or row.evidence_kind is not expectation.evidence_kind
             )
         ):
             return False
         if expectation.client_device_id:
             checks[expectation.client_device_id][expectation.id] = expectation
         elif expectation.kind is ServiceVerificationKind.DHCP_SERVER_STATE:
-            pool = expectation.expected.get("effective_pool_name")
+            name = expectation.expected.get("effective_pool_name")
+            pool = pools.get(name)
             if (
-                not expectation.required
-                or row.observed.get("effective_pool_name") != pool
-                or row.observed.get("pool_name") != pool
-                or row.observed.get("interface") != census.interface
-                or row.observed.get("observed_enabled") is not True
+                pool is None
+                or not expectation.required
+                or pool.service_id != expectation.service_id
+                or not authority_matches(row, pool, pools)
             ):
                 return False
-            server_states[pool] += 1
+            server_states[name] += 1
     if server_states != Counter(name for name, _window in census.pool_windows):
         return False
 
@@ -237,6 +272,7 @@ def _client_evidence_matches(
         return False
     seen_ips, seen_macs = set(), set()
     ports = dict(census.clients)
+    leases: dict[str, list[LeaseSubject]] = defaultdict(list)
     for client in record.clients:
         name = client.deployed_name
         binding = bindings.get(client.client_device_id)
@@ -277,13 +313,22 @@ def _client_evidence_matches(
                     check.observation,
                     check.fresh_evidence,
                     check.claim_level,
+                    check.failure_code,
+                    check.cause,
                 )
-                != (row.status, row.observation, row.fresh_evidence, row.claim_level)
+                != (
+                    row.status,
+                    row.observation,
+                    row.fresh_evidence,
+                    row.claim_level,
+                    row.failure_code,
+                    row.cause,
+                )
             ):
                 return False
-            if item.kind is ServiceVerificationKind.DHCP_LEASE:
+            if item.kind is _KIND.DHCP_LEASE:
                 pool = census.client_pools[name]
-                identity = _lease_identity(row, pool)
+                identity = lease_identity(row, pool)
                 if identity is None:
                     return False
                 address, mac = identity
@@ -291,38 +336,118 @@ def _client_evidence_matches(
                     return False
                 seen_ips.add(address)
                 seen_macs.add(mac)
-    return len(seen_ips) == len(record.clients)
+                leases[pool.effective_pool_name].append(
+                    LeaseSubject(row, name, ports[name], address, mac)
+                )
+            elif not _client_values_match(item, row, name):
+                return False
+    context = LeaseReaderContext(
+        record.source_tree.sha,
+        record.source_tree.tree,
+        record.packet_tracer_version,
+        record.transport,
+    )
+    return (
+        len(seen_ips) == len(record.clients)
+        and leases.keys() == pools.keys()
+        and all(
+            lease_group_matches(subjects, pools[name], pools, context)
+            for name, subjects in leases.items()
+        )
+    )
 
 
-def _lease_identity(
-    row: ServiceVerificationResult, pool: ConfigureServerDhcpPool
-) -> tuple[IPv4Address, str] | None:
-    """Read the product's stable attribution to the compiled physical pool."""
+def _client_values_match(
+    expectation: ServiceVerificationExpectation,
+    row: ServiceVerificationResult,
+    deployed_name: str,
+) -> bool:
+    """Compare client observations to the compiled request and resolved owner."""
+    kind = expectation.kind
+    if kind in {_KIND.HTTP_FETCH, _KIND.HTTP_BY_HOSTNAME}:
+        return _http_evidence_matches(expectation, row, deployed_name)
+    if kind not in _CLIENT_READBACKS:
+        return True
+    method, keys = _CLIENT_READBACKS[kind]
+    return (
+        row.evidence_method == method
+        and all(
+            isinstance(expectation.expected.get(key), str)
+            and bool(expectation.expected[key])
+            and row.observed.get(key) == expectation.expected[key]
+            for key in keys
+        )
+        and (
+            kind is not _KIND.DNS_NEGATIVE_CONTROL
+            or (
+                expectation.expected.get("must_resolve") is False
+                and row.observed.get("resolved") is False
+            )
+        )
+    )
+
+
+def _http_evidence_matches(
+    expectation: ServiceVerificationExpectation,
+    row: ServiceVerificationResult,
+    deployed_name: str,
+) -> bool:
+    """Require the correlated request and fresh marker from its owned client."""
+    target_key = "address" if expectation.kind is _KIND.HTTP_FETCH else "hostname"
+    target = expectation.expected.get(target_key)
+    marker = expectation.expected.get("marker")
     observed = row.observed
-    mac = normalized_mac(str(observed.get("client_mac") or ""))
-    samples = observed.get("stable_samples")
     if (
-        row.claim_level != "attributed_to_effective_server_pool"
-        or observed.get("effective_pool_name") != pool.effective_pool_name
-        or observed.get("client_netmask") != pool.netmask
-        or type(samples) is not int
-        or samples < 2
-        or not mac
+        not isinstance(target, str)
+        or not target
+        or not isinstance(marker, str)
+        or not marker
+        or row.evidence_method != "http_client_fresh_content"
+        or row.claim_level != "independent_client_observation"
+        or observed.get("owner_device") != deployed_name
+        or observed.get("target") != target
+        or observed.get("selected_url") != f"http://{target}/"
+        or observed.get("selected_path") != "/"
+        or observed.get("scheme") != "http"
+        or observed.get("marker") != marker
+        or observed.get("released") != "released"
+        or not all(
+            observed.get(field) is True
+            for field in (
+                "selected_url_is_input",
+                "owner_read",
+                "go_result",
+                "request_started",
+            )
+        )
+        or len(row.trace) < 2
+        or any(step.label == "start" for step in row.trace[1:])
     ):
-        return None
-    try:
-        address = IPv4Address(str(observed.get("client_ipv4")))
-        if IPv4Address(pool.lease_start) <= address <= IPv4Address(pool.lease_end):
-            return address, mac
-    except ValueError:
-        pass
-    return None
+        return False
+    start, inspect = row.trace[0], row.trace[-1]
+    return (
+        all(
+            step.performed
+            and step.dispatch == DispatchFact.ACCEPTED
+            and step.result == ResultFact.CORRELATED
+            for step in (start, inspect)
+        )
+        and (start.label, start.outcome) == ("start", "request_started")
+        and not start.marker_present
+        and inspect.index > start.index
+        and (inspect.label, inspect.outcome) == ("inspect", "content_read")
+        and inspect.content_changed
+        and inspect.marker_present
+        and inspect.content_length >= len(marker)
+    )
 
 
 def _forwarding_evidence_matches(
     record: ServiceRunRecord,
     configuration: ConfigurationPlan,
+    services: ServicePlan,
     pools: list[ConfigureServerDhcpPool],
+    bindings: dict[str, DeploymentBinding],
 ) -> bool:
     """Require the expected E5 relay readbacks and both routed readiness gates."""
     assert record.configuration_result is not None
@@ -352,6 +477,7 @@ def _forwarding_evidence_matches(
         != Counter(expectations)
         or any(
             item.status is not ActionExecutionStatus.VERIFIED
+            or item.evidence_method != "fresh_show_ip_interface_helper"
             or not item.fresh_evidence
             or any(
                 item.fields.get(field) is not FieldVerificationStatus.VERIFIED
@@ -362,25 +488,4 @@ def _forwarding_evidence_matches(
     ):
         return False
 
-    routed = [
-        item
-        for item in record.operational_readiness
-        if item.get("kind") == "routed_forwarding"
-    ]
-    expected = {(segment, local) for segment in remote}
-    return (
-        all(item.get("status") == "admitted" for item in routed)
-        and not any(
-            item.get("kind") == "routed_revocations"
-            for item in record.operational_readiness
-        )
-        and all(
-            Counter(
-                (item.get("client_segment_id"), item.get("host_segment_id"))
-                for item in routed
-                if item.get("phase", "") == phase
-            )
-            == Counter(expected)
-            for phase in ("dhcp_prelease", "")
-        )
-    )
+    return forwarding_subjects_match(record, configuration, services, bindings, pools)
