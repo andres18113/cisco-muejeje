@@ -29,7 +29,13 @@ PACKAGE = "packet_tracer_mcp.application.server_service_qualification"
 FACADE = "packet_tracer_mcp.application.use_cases.qualify_server_services"
 WORKFLOWS = PACKAGE + ".workflows"
 SUPPORT = tuple(
-    f"{PACKAGE}.{name}" for name in ("fixtures", "product_support", "dhcp_observations")
+    f"{PACKAGE}.{name}"
+    for name in (
+        "fixtures",
+        "product_support",
+        "dhcp_observations",
+        "sp2_product_observations",
+    )
 )
 FOUNDATION = tuple(
     f"{PACKAGE}.{name}"
@@ -225,6 +231,14 @@ SUCCESSOR_HANDLERS = {
         "workflows.sp2_mixed_product",
         "run_sp2_mixed_acquisition",
     ),
+    QualificationStage.SP2_PUBLIC_MIXED: (
+        "workflows.sp2_public_product",
+        "run_sp2_public_product",
+    ),
+    QualificationStage.SP2_PUBLIC_CAPACITY: (
+        "workflows.sp2_public_product",
+        "run_sp2_public_product",
+    ),
 }
 
 
@@ -351,6 +365,7 @@ def test_the_package_has_the_declared_owners():
             "fixtures",
             "product_support",
             "dhcp_observations",
+            "sp2_product_observations",
             "finalization",
             "coordinator",
         )
@@ -366,6 +381,7 @@ def test_the_package_has_the_declared_owners():
         "native_product",
         "sp1_routed_product",
         "sp2_mixed_product",
+        "sp2_public_product",
         "sp2_remote_relay",
         "fastloop",
         "web_diagnostics",

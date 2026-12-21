@@ -30,6 +30,7 @@ from pathlib import Path
 
 from ...application.ports.service_qualification import OpenedTransport
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
+from ...application.use_cases import sp2_registered_acceptance as registered
 from ...application.use_cases.accept_cold_http import (
     MEASURED_EXIT_CODE,
     ExperimentalSourceAuthority,
@@ -57,6 +58,7 @@ from ...application.use_cases.server_pt_campaign import (
     SP2_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    SP2_REGISTERED_CAMPAIGN,
     ServerPtCampaign,
     source_authority_findings,
 )
@@ -179,6 +181,17 @@ from .server_pt_campaign_archive import (
 from .server_pt_live_phase import FEATURE_BRANCH, bind_live_phase, phase_preflight
 from .service_qualification import repository_identity
 from .sp2_capacity_close import capacity_close_evidence
+from .sp2_registered_authority import (
+    activation_refusal as registered_activation_refusal,
+)
+from .sp2_registered_authority import (
+    launch_reservation,
+    launch_reservation_matches,
+    previous_episode_refusal,
+)
+from .sp2_registered_authority import (
+    parent_refusal as registered_parent_refusal,
+)
 
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
 _RECOVERY_FIRST_ATTEMPT = "979b4636d50290d199e8ea0f95eddab3"
@@ -194,6 +207,7 @@ _CAMPAIGNS = {
     "sp2": SP2_CAMPAIGN,
     capacity_successor.SUCCESSOR_ALIAS: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     capacity_successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
+    registered.ALIAS: SP2_REGISTERED_CAMPAIGN,
 }
 #: The charter digest each campaign's LIVE modes require. Read at call time,
 #: per campaign, so the C31 digest remains this module's one charter seam.
@@ -264,7 +278,10 @@ def _charter_digest(campaign: ServerPtCampaign) -> str:
         return SP2_CHARTER_SHA256
     if campaign.campaign_id == DHCP_FASTLOOP_CAMPAIGN.campaign_id:
         return DHCP_FASTLOOP_CHARTER_SHA256
-    if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
+    if campaign.campaign_id in (
+        *capacity_successor.CAPACITY_CAMPAIGN_IDS,
+        registered.CAMPAIGN_ID,
+    ):
         return campaign.charter_sha256
     return FASTLOOP_CHARTER_SHA256 if campaign.experimental else CHARTER_SHA256
 
@@ -284,6 +301,7 @@ def _dhcp_campaign_mode_refusal(campaign: ServerPtCampaign, args) -> str:
         SP1_ROUTED_CAMPAIGN.campaign_id,
         SP2_CAMPAIGN.campaign_id,
         *capacity_successor.CAPACITY_CAMPAIGN_IDS,
+        registered.CAMPAIGN_ID,
     }:
         return ""
     chosen = [
@@ -361,10 +379,18 @@ def main(
         _print({"outcome": "refused", "reason": "governed_root_not_declared"})
         return 2
     campaign = _CAMPAIGNS[args.campaign]
+    public = campaign.campaign_id == registered.CAMPAIGN_ID
     refusal = _dhcp_campaign_mode_refusal(campaign, args)
     if refusal:
         _print({"outcome": "refused", "reason": refusal})
         return 2
+    if public and args.open_episode and args.ci_run:
+        _print({"outcome": "refused", "reason": "experimental_ci_claim_refused"})
+        return 2
+    if public and (args.open_episode or args.record_launch):
+        if reason := registered_activation_refusal(root):
+            _print({"outcome": "refused", "reason": reason})
+            return 2
     if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS and (
         args.open_episode or args.record_launch or args.ledger_status
     ):
@@ -459,6 +485,15 @@ def main(
             if not args.launch_evidence:
                 _print({"outcome": "refused", "reason": "launch_evidence_required"})
                 return 2
+            if public:
+                return _record_launch(
+                    root,
+                    args.attempt,
+                    args.ci_run,
+                    args.launch_evidence,
+                    campaign,
+                    episode=args.episode,
+                )
             return _record_launch(
                 root, args.attempt, args.ci_run, args.launch_evidence, campaign
             )
@@ -557,6 +592,12 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
     if not args.ledger_status and (not args.charter or refusal):
         _print({"outcome": "refused", "reason": refusal or "charter_required"})
         return 2
+    public = campaign.campaign_id == registered.CAMPAIGN_ID
+    if public and args.close_episode:
+        _print(
+            {"outcome": "refused", "reason": "sp2_public_close_verifier_unavailable"}
+        )
+        return 2
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
     lifecycle = None
     outcome = "recorded"
@@ -624,14 +665,51 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                     )
                 else:
                     opening.pop("stopped_parent_manifest_sha256", None)
+            if public:
+                if not registered.source_checkpoint_matches(source, opening):
+                    raise ValueError("The public opening has no published checkpoint.")
+                profile = registered.episode_for(args.episode)
+                parents = registered.pins()
+                if (
+                    profile is None
+                    or parents is None
+                    or opening["episode"] != args.episode
+                    or not registered.opening_scope_matches(opening, args.episode)
+                ):
+                    _print(
+                        {
+                            "outcome": "refused",
+                            "reason": "sp2_public_episode_out_of_scope",
+                        }
+                    )
+                    return 2
+                opening.update(
+                    parent_manifest_sha256s=list(parents),
+                    profile_id=profile.stage.value,
+                    profile_version=registered.PROFILE_VERSION,
+                    build=registered.BUILD,
+                    channel=registered.CHANNEL,
+                    ci_run_id=0,
+                    lifecycle_limits={
+                        "before_seconds": registered.LIFECYCLE_SECONDS_PER_SIDE,
+                        "after_seconds": registered.LIFECYCLE_SECONDS_PER_SIDE,
+                    },
+                )
             findings = opening_findings(
                 records, opening, allowance_for(campaign.campaign_id), now
             )
             if findings:
                 _print({"outcome": "refused", "reasons": list(findings)})
                 return 2
+            if public and (reason := previous_episode_refusal(root, args.episode)):
+                _print({"outcome": "refused", "reason": reason})
+                return 2
             name = episode_name(int(opening["episode"])) + "-opening"
-            path = store.save_ledger_record(name, opening)
+            path = (
+                _save_registered_opening(store, records, name, opening)
+                if public
+                else store.save_ledger_record(name, opening)
+            )
         else:
             is_capacity = (
                 campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
@@ -694,7 +772,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         totals = ledger_totals(
             store.ledger_records(), allowance_for(campaign.campaign_id), now
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, CampaignCoordinationError) as exc:
         _print({"outcome": "refused", "reason": f"ledger:{type(exc).__name__}"})
         return 2
     _print(
@@ -711,6 +789,31 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         }
     )
     return 1 if outcome == "stopped" else 0
+
+
+def _save_registered_opening(store, records, name, opening) -> Path:
+    """Reserve launch before exposing an indexed, launchable public opening."""
+    coordinator = FileCampaignCoordinator()
+    [attempt] = opening["attempt_ids"]
+    claim = coordinator.claim_lifecycle(attempt_id=attempt)
+    try:
+        if store.ledger_records() != records or (
+            store.index_exists() and store.verify_index()
+        ):
+            raise ValueError("Public SP-2 ledger changed before launch reservation.")
+        coordinator.reserve_launch(claim)
+        digest, _timestamp = launch_reservation(coordinator, attempt)
+        opening["launch_reservation_sha256"] = digest
+        path = store.save_ledger_record(name, opening)
+        store.refresh_index()
+        if store.verify_index():
+            raise ValueError("Public SP-2 opening archive is unverified.")
+    finally:
+        if coordinator.release(claim):
+            raise CampaignCoordinationError(
+                "sp2_public_launch_claim_release_unverified"
+            )
+    return path
 
 
 def _adopt_ledger_residue(
@@ -891,9 +994,27 @@ def _record_launch(
     ci_run_id: int,
     evidence_file: str,
     campaign: ServerPtCampaign = C31_CAMPAIGN,
+    *,
+    episode: int = 0,
 ) -> int:
     """Pin a campaign-created disposable PT process before qualification."""
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
+    public_opening = None
+    if campaign.campaign_id == registered.CAMPAIGN_ID:
+        try:
+            public_opening = registered.bound_opening(
+                store.ledger_records(), episode, attempt_id
+            )
+            if (
+                store.verify_index()
+                or public_opening is None
+                or public_opening["ci_run_id"] != ci_run_id
+                or previous_episode_refusal(root, episode)
+            ):
+                raise ValueError("The public launch does not name its exact opening.")
+        except (OSError, ValueError, KeyError):
+            _print({"outcome": "refused", "reason": "sp2_public_launch_out_of_scope"})
+            return 2
     if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
         try:
             opening = capacity_successor.bound_opening(
@@ -973,6 +1094,30 @@ def _record_launch(
             "ci_run_id": preflight.ci.run_id if preflight.ci else 0,
             **observed,
         }
+        if public_opening is not None:
+            if (
+                preflight.source is None
+                or source_authority_findings(campaign, preflight.source, preflight.ci)
+                or not registered.source_checkpoint_matches(
+                    preflight.source, public_opening
+                )
+                or document["ci_run_id"] != public_opening["ci_run_id"]
+                or document["observed_product_version"] != registered.BUILD
+                or not launched_blank(document)
+            ):
+                raise ValueError(
+                    "The public launch differs from its published opening."
+                )
+            document.update(
+                episode=episode,
+                launch_reservation_sha256=public_opening["launch_reservation_sha256"],
+            )
+            if not launch_reservation_matches(
+                FileCampaignCoordinator(), public_opening, attempt_id, document
+            ):
+                raise ValueError(
+                    "The public launch has no matching pre-launch reservation."
+                )
         path = store.save_process_launch(attempt_id, document)
         status = {
             "phase": "launch",
@@ -1487,6 +1632,10 @@ def _record_retirement_attempt(
 
 def _retire(root: Path, attempt_id: str, campaign: ServerPtCampaign) -> int:
     """Hold the shared writer lock while retiring an autonomy laboratory."""
+    if campaign.campaign_id == registered.CAMPAIGN_ID:
+        if reason := registered_parent_refusal(root):
+            _print({"outcome": "refused", "reason": reason})
+            return 2
     if campaign.campaign_id not in AUTONOMOUS_CAMPAIGN_IDS:
         return _retire_claimed(root, attempt_id, campaign)
     coordinator = _RETIREMENT_COORDINATOR()
@@ -1585,6 +1734,26 @@ def _retire_claimed(
             raise ValueError("launch was not recorded by this campaign")
         disposition, basis = _retirement_basis(store, attempt_id)
         source = repository_identity(root)
+        if campaign.campaign_id == registered.CAMPAIGN_ID:
+            episode = launch.get("episode")
+            opening = (
+                registered.bound_opening(store.ledger_records(), episode, attempt_id)
+                if type(episode) is int
+                else None
+            )
+            if (
+                opening is None
+                or store.verify_index()
+                or launch.get("campaign_id") != campaign.campaign_id
+                or launch.get("ci_run_id") != opening["ci_run_id"]
+                or not registered.source_checkpoint_matches(source, opening)
+                or not launch_reservation_matches(
+                    FileCampaignCoordinator(), opening, attempt_id, launch
+                )
+            ):
+                raise ValueError(
+                    "The public retirement does not name its owned opening."
+                )
         if source_authority_findings(campaign, source, None) or (
             source.head,
             source.tree,
@@ -1902,7 +2071,10 @@ def _retire_claimed(
             # No confirmed kill: an observed exit is not a forced exit.
             refusal = (*refusal, "termination_unconfirmed")
     findings = exit_evidence_findings(
-        launch, close, process_count=count, allow_forced=True
+        launch,
+        close,
+        process_count=count,
+        allow_forced=campaign.forced_retirement_authorized,
     )
     if refusal or findings:
         return _record_retirement_attempt(

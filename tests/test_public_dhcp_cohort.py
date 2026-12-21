@@ -65,8 +65,15 @@ BUILD = "9.0.1.0858"
 
 @pytest.fixture(scope="module")
 def cohort():
+    """Supply the mixed reference for the registered product controls."""
+    return _cohort(capacity=False)
+
+
+def _cohort(*, capacity):
     """Derive a synthetic reference from the maintained compiled fixture."""
-    contract = sp2_mixed_product_contract(BUILD, "offline-public-cohort")
+    contract = sp2_mixed_product_contract(
+        BUILD, "offline-public-cohort", capacity=capacity
+    )
     pools = {
         action.service_id: action
         for action in contract.service_plan.actions

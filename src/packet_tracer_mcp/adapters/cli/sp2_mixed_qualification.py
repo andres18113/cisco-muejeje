@@ -12,6 +12,7 @@ the composed contract is its exact fixture and candidate set.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from ...application.use_cases.compose_enterprise_reference import (
@@ -23,6 +24,7 @@ from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import SetEndpointStaticAddress
 from ...domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
 from ...domain.enterprise.models.deployment import (
+    DeploymentManifest,
     EnvironmentFingerprint,
     build_deployment_manifest,
 )
@@ -38,6 +40,7 @@ from ...domain.enterprise.models.service_qualification import (
     sp2_mixed_service_candidates,
     sp2_mixed_topology_intent,
 )
+from ...domain.models.plans import TopologyPlan
 from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
     candidate_capability_adapter,
@@ -113,13 +116,27 @@ def _composed(intent: dict[str, Any], build: str, catalog, **kwargs: Any):
     return composition
 
 
-def sp2_mixed_product_contract(
-    build: str, run_id: str, *, capacity: bool = False
-) -> Q3ProductContract:
-    """Compose the mixed product plans for one run, with private candidates."""
+@dataclass(frozen=True)
+class Sp2ProductInputs:
+    """Canonical intent and manifest before service capability admission."""
+
+    topology: TopologyPlan
+    manifest: DeploymentManifest
+    inventory: tuple[RuntimeConfigurationTarget, ...]
+    intent: dict[str, Any]
+
+
+def sp2_product_inputs(
+    build: str,
+    run_id: str,
+    *,
+    capacity: bool = False,
+    catalog: EnterpriseCapabilityAdapter | None = None,
+) -> Sp2ProductInputs:
+    """Build the fixture's public inputs using the default device catalog by default."""
     if not run_id:
         raise ValueError("SP-2 mixed needs a run id.")
-    catalog = sp2_mixed_device_catalog(build) or capability_catalog_for(build)
+    catalog = catalog or capability_catalog_for(build)
     base = sp2_mixed_topology_intent(capacity=capacity)
     topology = _composed(base, build, catalog).topology
     ports: dict[str, set[str]] = {item.id: set() for item in topology.devices}
@@ -166,31 +183,41 @@ def sp2_mixed_product_contract(
         },
         capacity=capacity,
     )
+    return Sp2ProductInputs(topology, manifest, inventory, intent)
+
+
+def sp2_mixed_product_contract(
+    build: str, run_id: str, *, capacity: bool = False
+) -> Q3ProductContract:
+    """Compose the mixed product plans for one run, with private candidates."""
+    device_catalog = sp2_mixed_device_catalog(build)
+    catalog = device_catalog or capability_catalog_for(build)
+    inputs = sp2_product_inputs(build, run_id, capacity=capacity, catalog=catalog)
     service_capabilities = sp2_mixed_service_capabilities(build, capacity=capacity)
     final = _composed(
-        intent,
+        inputs.intent,
         build,
         catalog,
-        deployment_manifest=manifest,
+        deployment_manifest=inputs.manifest,
         services=True,
         service_capabilities=service_capabilities,
     )
     if (
         final.configuration is None
         or final.services is None
-        or final.topology.model_dump(mode="json") != topology.model_dump(mode="json")
+        or final.topology.model_dump(mode="json")
+        != inputs.topology.model_dump(mode="json")
     ):
         raise ValueError("SP-2 mixed service composition changed or lost the topology.")
-    device_catalog = sp2_mixed_device_catalog(build)
     return Q3ProductContract(
         topology=final.topology,
-        manifest=manifest,
-        inventory=inventory,
+        manifest=inputs.manifest,
+        inventory=inputs.inventory,
         configuration_plan=final.configuration,
         service_plan=final.services,
         device_capabilities=final.capabilities,
         service_capabilities=final.service_capabilities,
-        intent_json=json.dumps(intent, sort_keys=True),
+        intent_json=json.dumps(inputs.intent, sort_keys=True),
         device_capability_catalog=device_catalog,
         device_capability_evidence=(
             sp2_mixed_device_evidence(build) if device_catalog is not None else ()

@@ -19,6 +19,7 @@ from ...domain.enterprise.models.service_qualification import (
     Q3_FL_STAGES,
     Q3_NATIVE_STAGES,
     SP1_ROUTED_STAGES,
+    SP2_PUBLIC_STAGES,
     SP2_STAGES,
     DiagnosticLifecycleObservation,
     ExecutionMode,
@@ -52,6 +53,7 @@ from .contracts import (
     QualificationBoundaries,
     QualificationCancelled,
     QualificationResult,
+    Sp2PublicProductContract,
     bounded,
     refused_result,
 )
@@ -78,6 +80,7 @@ from .workflows.sp2_mixed_product import (
     run_sp2_mixed_acquisition,
     run_sp2_mixed_product,
 )
+from .workflows.sp2_public_product import run_sp2_public_product
 from .workflows.sp2_remote_relay import run_sp2_remote_relay
 from .workflows.web_diagnostics import run_d_web
 
@@ -213,6 +216,7 @@ def _local_admission(
             *Q3_NATIVE_STAGES,
             *SP1_ROUTED_STAGES,
             *SP2_STAGES,
+            *SP2_PUBLIC_STAGES,
         )
         and authority is None
     ):
@@ -237,12 +241,12 @@ def _local_admission(
                     )
                 ]
             )
-        # Exactly one rule is waived, and only for the attempt it names.
-        refusals = tuple(
-            item
-            for item in refusals
-            if item.subject is not RefusalSubject.REPOSITORY_UPSTREAM
-        )
+        if authority.waives_publication:
+            refusals = tuple(
+                item
+                for item in refusals
+                if item.subject is not RefusalSubject.REPOSITORY_UPSTREAM
+            )
     if refusals:
         return refused_result(refusals)
     return _LocalAdmission(definition, devices, links, isolation, repository)
@@ -352,6 +356,47 @@ def _product_contract(
         if not exact or relay is None:
             return _build_refusal("SP-2 remote relay has no exact-build contract.")
         return _composed("sp2_remote_relay_contract", lambda: relay(build, run_id))
+    if stage in SP2_PUBLIC_STAGES:
+        prepare = boundaries.sp2_public_contract
+        if (
+            not exact
+            or prepare is None
+            or boundaries.sp2_public_manifest is None
+            or boundaries.sp2_public_product_entry is None
+            or boundaries.diagnostic_lifecycle is None
+            or boundaries.native_product_runtimes is None
+        ):
+            return _build_refusal("Public SP-2 has no exact-build composition.")
+        contract = _composed(
+            "sp2_public_contract",
+            lambda: prepare(
+                build, run_id, stage is QualificationStage.SP2_PUBLIC_CAPACITY
+            ),
+        )
+        if contract is None:
+            return refusal(
+                RefusalKind.NOT_PERMITTED,
+                RefusalSubject.AUTHORIZATION,
+                "No default-catalog grant matches the exact public SP-2 cohort.",
+            )
+        authority = boundaries.campaign_source_authority
+        if isinstance(contract, QualificationRefusal):
+            return contract
+        if not isinstance(contract, Sp2PublicProductContract):
+            return refusal(
+                RefusalKind.MALFORMED,
+                RefusalSubject.FIXTURE,
+                "The public SP-2 contract has no typed grant evidence.",
+            )
+        if authority is not None:
+            parents = authority.public_parent_manifest_sha256s
+            if parents is None or contract.grant_seal != parents[authority.episode - 1]:
+                return refusal(
+                    RefusalKind.MISMATCH,
+                    RefusalSubject.AUTHORIZATION,
+                    "The selected SP-2 grant differs from the verified episode parent.",
+                )
+        return contract
     if stage in (
         QualificationStage.SP2_MIXED_PRODUCT,
         QualificationStage.SP2_CAPACITY_PRODUCT,
@@ -401,8 +446,8 @@ def _build_refusal(detail: str) -> QualificationRefusal:
 
 
 def _composed(
-    label: str, compose: Callable[[], Q3ProductContract]
-) -> Q3ProductContract | QualificationRefusal:
+    label: str, compose: Callable[[], Q3ProductContract | None]
+) -> Q3ProductContract | QualificationRefusal | None:
     """Compose one product contract; a composition that raises is malformed."""
     try:
         return compose()
@@ -438,6 +483,14 @@ def _on_the_channel(
         record.transport = TransportIdentity(
             channel=opened.channel, fixed_at=boundaries.now(), liveness=opened.detail
         )
+        if definition.stage in SP2_PUBLIC_STAGES and opened.channel != request.channel:
+            return run.refuse_after_contact(
+                refusal(
+                    RefusalKind.MISMATCH,
+                    RefusalSubject.TRANSPORT,
+                    "The public SP-2 transport is not the admitted file channel.",
+                )
+            )
         if not opened.live or opened.transport is None:
             return run.refuse_after_contact(
                 refusal(
@@ -776,6 +829,7 @@ STAGE_HANDLERS: Mapping[QualificationStage, Callable[[Execution], object]] = (
             QualificationStage.SP2_REMOTE_RELAY: run_sp2_remote_relay,
             QualificationStage.SP2_MIXED_PRODUCT: run_sp2_mixed_product,
             QualificationStage.SP2_CAPACITY_PRODUCT: run_sp2_mixed_product,
+            **{stage: run_sp2_public_product for stage in SP2_PUBLIC_STAGES},
             QualificationStage.SP2_MIXED_ACQUISITION: run_sp2_mixed_acquisition,
             QualificationStage.SP2_ELIGIBLE_ACQUISITION: run_sp2_mixed_acquisition,
         }

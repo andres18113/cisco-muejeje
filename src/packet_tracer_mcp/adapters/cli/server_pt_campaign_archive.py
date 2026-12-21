@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
+from ...application.use_cases import sp2_registered_acceptance as registered
 from ...application.use_cases.server_pt_campaign import ServerPtCampaign
 from ...application.use_cases.server_pt_campaign_ledger import (
     allowance_for,
@@ -87,7 +88,23 @@ def ledger_admit(
         now = datetime.now(UTC)
         records = store.ledger_records()
         lifecycle = {}
-        if campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
+        if campaign.campaign_id == registered.CAMPAIGN_ID:
+            reason, before = registered.grant_observation(
+                records,
+                episode=episode,
+                attempt_id=attempt_id,
+                phase=phase,
+                operations=operations,
+                seconds=seconds,
+                now=now,
+            )
+            if reason:
+                return (reason,)
+            lifecycle = {
+                "before_qualification_seconds": before,
+                "before_limit_seconds": registered.LIFECYCLE_SECONDS_PER_SIDE,
+            }
+        elif campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
             reason, before = capacity_successor.grant_observation(
                 records,
                 episode=episode,

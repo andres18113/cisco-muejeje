@@ -1,0 +1,410 @@
+"""Exercise both SP-2 system profiles on the counted simulated file channel."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from campus_product_simulation import CampusPlans
+from cold_http_acceptance_harness import FakeClock
+from mcp.server.fastmcp import FastMCP
+from service_entry_fixture import IsolationPreflight
+
+from packet_tracer_mcp.adapters import service_session
+from packet_tracer_mcp.adapters.cli import service_qualification
+from packet_tracer_mcp.adapters.cli.sp2_public_qualification import sp2_public_contract
+from packet_tracer_mcp.application.ports.service_qualification import OpenedTransport
+from packet_tracer_mcp.application.server_service_qualification.contracts import (
+    CampaignQualificationAuthority,
+    campaign_admits_stage,
+)
+from packet_tracer_mcp.application.use_cases.qualify_server_services import (
+    qualify_server_services,
+)
+from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    SP2_CAMPAIGN,
+    SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_entry import ServiceRunStatus
+from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
+    SP2_PUBLIC_STAGES,
+    ExecutionMode,
+    MeasurementConclusion,
+    QualificationOutcome,
+    QualificationStage,
+    RefusalSubject,
+    stage_definition,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
+    ServiceRunRecord,
+    SourceTreeIdentity,
+)
+from tests.service_qualification_engine import (
+    SIM_PROCESS_INCARNATION,
+    SIM_SHA,
+    SIM_TREE,
+    NodeEngine,
+    authorization_args,
+    request_args,
+    require_node,
+    simulated_boundaries,
+)
+from tests.test_public_dhcp_cohort import BUILD, _cohort
+from tests.test_sp2_mixed_product_stage import (
+    SERVER,
+    _HybridView,
+    _InitiallyUnconfiguredL2Campus,
+    _SwitchingTransport,
+)
+from tests.test_sp2_remote_relay_stage import _RelayCampus
+
+RUN_ID = "public-workflow-offline"
+
+
+def _request(stage):
+    return service_qualification._request(
+        request_args(stage.value) + authorization_args(stage.value)
+    )
+
+
+@pytest.mark.parametrize(
+    ("stage", "clients", "ceiling", "reserve"),
+    [
+        (QualificationStage.SP2_PUBLIC_MIXED, 11, (3200, 3600), (39, 420)),
+        (QualificationStage.SP2_PUBLIC_CAPACITY, 54, (6000, 10800), (131, 5400)),
+    ],
+)
+def test_public_profile_binds_its_budget_and_protected_reserve(
+    stage, clients, ceiling, reserve
+):
+    """The profile binds its client count, file channel and non-fungible reserve."""
+    definition = stage_definition(stage.value)
+    assert definition.profile_id == stage.value
+    assert definition.profile_version == "1"
+    assert definition.allowed_channels == ("file",)
+    assert len(definition.selected_clients) == clients
+    assert (definition.budget.max_operations, definition.budget.max_seconds) == ceiling
+    assert (definition.reserve_operations, definition.budget.reserve_seconds) == reserve
+    assert definition.planned_minimum_operations <= definition.budget.max_operations
+
+
+@pytest.mark.parametrize("stage", SP2_PUBLIC_STAGES)
+@pytest.mark.parametrize(
+    "private_authority", [None, SP2_CAMPAIGN, SP2_CAPACITY_SUCCESSOR_CAMPAIGN]
+)
+def test_public_profiles_have_no_live_selector(tmp_path, stage, private_authority):
+    """The coordinator refuses without a separately admitted public authority."""
+    request = _request(stage)
+    definition = stage_definition(stage.value)
+    authority = None
+    if private_authority:
+        assert not campaign_admits_stage(private_authority.campaign_id, definition)
+        auth = request.authorization
+        authority = CampaignQualificationAuthority(
+            private_authority.campaign_id,
+            1,
+            f"episode-0001-{auth.attempt_id}-qualification-admission",
+            auth.attempt_id,
+            auth.authorization_id,
+            SIM_SHA,
+            SIM_TREE,
+            SIM_PROCESS_INCARNATION,
+        )
+    boundaries = simulated_boundaries(
+        tmp_path,
+        None,
+        execution_mode=ExecutionMode.LIVE,
+        campaign_source_authority=authority,
+        open_transport=lambda _channel: pytest.fail("Unadmitted mailbox contact"),
+    )
+    result = qualify_server_services(
+        request, boundaries, experimental_capabilities=frozenset()
+    )
+    assert result.outcome is QualificationOutcome.REFUSED
+    assert result.refusals[0].subject is RefusalSubject.AUTHORIZATION
+
+
+@pytest.mark.parametrize("stage", SP2_PUBLIC_STAGES)
+def test_missing_default_grant_refuses_before_fixture_or_channel(
+    tmp_path, monkeypatch, stage
+):
+    """Grant matching precedes write-ahead fixture creation and product calls."""
+    monkeypatch.setattr(service_session, "server_pt_dhcp_cohort_grants", lambda: ())
+    boundaries = simulated_boundaries(
+        tmp_path,
+        None,
+        open_transport=lambda _channel: pytest.fail("Mailbox contact without a grant"),
+    )
+    result = qualify_server_services(
+        _request(stage), boundaries, experimental_capabilities=frozenset()
+    )
+    assert result.outcome is QualificationOutcome.REFUSED
+    assert result.refusals[0].subject is RefusalSubject.AUTHORIZATION
+    assert "exact public SP-2 cohort" in result.refusals[0].detail
+    assert result.record is None
+
+
+def test_measured_mixed_grant_does_not_match_capacity(monkeypatch):
+    """The shipped E12 scope cannot authorize the capacity profile."""
+    [mixed] = [
+        grant
+        for grant in service_session.server_pt_dhcp_cohort_grants()
+        if grant.grant_id == "sp2/e12/mixed-v2"
+    ]
+    monkeypatch.setattr(
+        service_session, "server_pt_dhcp_cohort_grants", lambda: (mixed,)
+    )
+    assert sp2_public_contract(BUILD, RUN_ID, False) is not None
+    assert sp2_public_contract(BUILD, RUN_ID, True) is None
+
+
+def test_public_profile_refuses_a_substituted_open_channel(tmp_path):
+    """An opened HTTP receiver cannot stand in for the admitted file receiver."""
+    closed = []
+    opened = OpenedTransport("http", object(), True, "substituted")
+    boundaries = simulated_boundaries(
+        tmp_path,
+        None,
+        open_transport=lambda channel: opened if channel == "file" else pytest.fail(),
+        close_transport=closed.append,
+    )
+    result = qualify_server_services(
+        _request(QualificationStage.SP2_PUBLIC_MIXED),
+        boundaries,
+        experimental_capabilities=frozenset(),
+    )
+    assert result.outcome is QualificationOutcome.REFUSED
+    assert result.refusals[0].subject is RefusalSubject.TRANSPORT
+    assert closed == [opened]
+    assert not result.record.operations
+
+
+class _PublicChannel:
+    """Route product calls to the existing hybrid simulator on the same channel."""
+
+    def __init__(self, engine, campus, clock, network_names, terminal_fault):
+        self.switching = _SwitchingTransport(engine, campus)
+        self.switching.observation_context = None
+        self.switching.clock = clock
+        self.switching.capped_sleep = clock.sleep
+        self.switching.remaining_seconds = lambda: 1000.0
+        self.product = _HybridView(self.switching, self.switching, network_names)
+        self.phase = "setup"
+        self.terminal_fault = terminal_fault
+        self.calls = []
+
+    def _call(self, method, script, *args):
+        self.calls.append((self.phase, method, script))
+        receiver = (
+            self.product
+            if self.phase == "product" and ",wanted={},arr=[];" not in script
+            else self.switching
+        )
+        outcome = getattr(receiver, method)(script, *args)
+        if (
+            self.phase == "terminal"
+            and self.terminal_fault
+            and method == "dispatch_and_wait"
+            and 'step:"client_bindings"' in script
+        ):
+            return replace(outcome, body="")
+        return outcome
+
+    def send_and_wait(self, script, timeout):
+        return self._call("send_and_wait", script, timeout)
+
+    def dispatch_and_wait(self, script, timeout):
+        return self._call("dispatch_and_wait", script, timeout)
+
+    def send(self, script):
+        return self._call("send", script)
+
+
+@pytest.mark.parametrize(
+    ("stage", "fault"),
+    [
+        (QualificationStage.SP2_PUBLIC_MIXED, None),
+        (QualificationStage.SP2_PUBLIC_CAPACITY, None),
+        (QualificationStage.SP2_PUBLIC_MIXED, "terminal"),
+        (QualificationStage.SP2_PUBLIC_MIXED, "grant"),
+    ],
+)
+def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
+    """Run fixture creation, the actual MCP handler, terminal observation and cleanup."""
+    require_node()
+    capacity = stage is QualificationStage.SP2_PUBLIC_CAPACITY
+    _reference, clients, grant = _cohort(capacity=capacity)
+    if capacity:
+        monkeypatch.setattr(
+            service_session, "server_pt_dhcp_cohort_grants", lambda: (grant,)
+        )
+    contract = sp2_public_contract(BUILD, RUN_ID, capacity)
+    definition = stage_definition(stage.value)
+    clock = FakeClock()
+    server = next(
+        item.ipv4
+        for item in contract.configuration_plan.actions
+        if item.action_type.value == "set_endpoint_static"
+        and item.device_name == SERVER
+    )
+    campus_factory = _InitiallyUnconfiguredL2Campus if capacity else _RelayCampus
+    campus = campus_factory(
+        tmp_path / "campus",
+        CampusPlans(
+            payload=None,
+            intent_json=contract.intent_json,
+            manifest=contract.manifest,
+            inventory=list(contract.inventory),
+            configuration_plan=contract.configuration_plan,
+            service_plan=contract.service_plan,
+            deployed_names={item.id: item.name for item in contract.topology.devices},
+            device_count=len(contract.topology.devices),
+            link_count=len(contract.topology.links),
+        ),
+        clock,
+        dns_server=server,
+        records={},
+        **({"physical_links": contract.topology.links} if capacity else {}),
+    )
+    engine = NodeEngine(
+        tmp_path,
+        terminals=True,
+        dhcp_default_pool="native",
+        default_pool_realigns_on_address=True,
+        dhcp_native_start_behavior="coupled_candidate",
+        dhcp_native_max_behavior="resize_candidate",
+        dhcp_mode_acquires=True,
+        dhcp_retry_on_server_enable=False,
+        dhcp_failure_address="169.254.31.42",
+        dhcp_mode_acquire_after_evals=2,
+        dhcp_client_pools=clients,
+        dns_server_stub=True,
+        dhcp_table_end="native",
+    )
+    try:
+        network_names = {
+            item.name
+            for item in definition.fixtures
+            if item.model not in {"PC-PT", "Server-PT"}
+        }
+        channel = _PublicChannel(
+            engine, campus, clock, network_names, fault == "terminal"
+        )
+        monkeypatch.setattr(
+            service_qualification.service_tools,
+            "ImportIsolationPreflight",
+            lambda _: IsolationPreflight(),
+        )
+        monkeypatch.setattr(
+            service_qualification,
+            "observe_source_tree",
+            lambda _: SourceTreeIdentity(sha=SIM_SHA, tree=SIM_TREE, dirty=False),
+        )
+        calls = []
+        call_tool = FastMCP.call_tool
+
+        async def record_call(mcp, name, arguments):
+            calls.append((name, set(arguments)))
+            return await call_tool(mcp, name, arguments)
+
+        monkeypatch.setattr(FastMCP, "call_tool", record_call)
+
+        def terminal_runtimes(bound, inventory):
+            view = _HybridView(bound, channel.switching, network_names)
+            return service_qualification._native_product_runtimes(view, inventory)
+
+        boundaries = simulated_boundaries(
+            tmp_path,
+            channel,
+            clock=clock,
+            new_run_id=lambda _now: RUN_ID,
+            native_product_runtimes=terminal_runtimes,
+        )
+        invoke = boundaries.sp2_public_product_entry
+        product_manifests = []
+
+        def on_product(bound, manifest, run_id, capacity):
+            assert manifest.semantic_hash != contract.manifest.semantic_hash
+            assert manifest.environment_fingerprint.bridge_transport == "file"
+            product_manifests.append(manifest)
+            if fault == "grant":
+                monkeypatch.setattr(
+                    service_session, "server_pt_dhcp_cohort_grants", lambda: ()
+                )
+            channel.phase = "product"
+            try:
+                return invoke(bound, manifest, run_id, capacity)
+            finally:
+                channel.phase = "terminal"
+
+        result = qualify_server_services(
+            _request(stage),
+            replace(boundaries, sp2_public_product_entry=on_product),
+            experimental_capabilities=frozenset(),
+        )
+        record = result.record
+        assert record.restoration_proven, record.model_dump()
+        assert calls == [
+            (
+                "pt_apply_enterprise_services",
+                {"intent_json", "deployment_id", "packet_tracer_version", "run_label"},
+            )
+        ], record.primary_failure
+        product, terminal = record.measurements
+        assert product.facts["entry_surface"] == "registered_mcp_product"
+        assert product.facts["product_device_catalog_injected"] is False
+        path = Path(product.facts["product_record_path"])
+        durable = ServiceRunRecord.model_validate_json(path.read_bytes())
+        [manifest] = product_manifests
+        assert durable.deployment_id == manifest.deployment_id
+        assert durable.manifest_hash == manifest.semantic_hash
+        assert record.budget.used_operations == len(channel.calls)
+        assert not engine.snapshot()["devices"]
+        if fault == "grant":
+            assert result.outcome is QualificationOutcome.STOPPED
+            assert durable.status is ServiceRunStatus.REFUSED
+            assert durable.admission.refusals[-1].step == "A7"
+            assert durable.configuration_result is None
+            assert durable.service_result is None
+            assert not product.facts["cohort_grant_id"]
+            assert not campus.helpers
+            return
+        assert product.conclusion is MeasurementConclusion.SUPPORTED_IN_SAMPLE, (
+            record.primary_failure,
+            product.causes,
+            product.facts.get("product_summary", {}).get("blocked_reason"),
+        )
+        assert set(product.facts["clients"]) == set(clients)
+        assert product.facts["cohort_grant_id"] == contract.grant_id
+        assert product.facts["cohort_seal"] == contract.grant_seal
+        assert len(durable.clients) == (54 if capacity else 11)
+        assert {
+            item.resource
+            for item in record.releases
+            if item.kind == "claim"
+            and item.outcome == "retained_until_process_retirement"
+        } == {f"claim:{name}:FastEthernet0" for name in clients}
+        purposes = [item.purpose for item in record.operations]
+        terminal_start = next(
+            i for i, purpose in enumerate(purposes) if ":final:routers" in purpose
+        )
+        assert (
+            purposes.index("sp2:public:bind_fixture")
+            < purposes.index("sp2:public:registered_product")
+            < terminal_start
+            < purposes.index("read:restoration:1")
+            < purposes.index("read:restoration:2")
+        )
+        if fault == "terminal":
+            assert result.outcome is QualificationOutcome.STOPPED
+            assert record.primary_failure == "sp2_public_terminal_incomplete"
+            assert terminal.conclusion is MeasurementConclusion.INCONCLUSIVE
+        else:
+            assert result.outcome is QualificationOutcome.COMPLETED, (
+                record.primary_failure
+            )
+            assert terminal.conclusion is MeasurementConclusion.SUPPORTED_IN_SAMPLE, (
+                terminal.causes
+            )
+            assert set(terminal.facts["client_readings"]) == set(clients)
+    finally:
+        engine.close()
