@@ -77,3 +77,12 @@ the exact native build and all three physical pool policies. The public
 handler's simulated default path passed for both automatic acquisition and
 the protected acquisition path among the 25 cohort checks. The registered
 LIVE result and the capacity catalog entry are pending.
+
+## Capacity evidence validation
+
+Risk L. Starting from `8dec3aab62333f88a605869717ef93743e3cc065`, validate
+the archived 54-client product result with the same cross-check used for
+the 11-client run. Select the capacity topology and per-run marker through
+the existing profile factory. Keep the observed lease, DNS and HTTP checks
+paired with the qualification record. The simulated 54-client product run
+and mixed archive tests exercise the verifier before it sees native evidence.
