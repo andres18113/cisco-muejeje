@@ -18,6 +18,7 @@ from enum import Enum, StrEnum
 from typing import Protocol
 
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
+from . import sp2_registered_acceptance as registered
 from .sp2_capacity_successor import RECOVERY_CAMPAIGN_ID, SUCCESSOR_CAMPAIGN_ID
 
 
@@ -154,6 +155,16 @@ SP2_CAPACITY_RECOVERY_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
 )
+SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
+    campaign_id=registered.CAMPAIGN_ID,
+    charter_sha256=registered.CHARTER_SHA256,
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-registered-acceptance-",
+    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+)
 #: Campaigns whose laboratory is delegated to the implementer: they share the
 #: owned save-prompt handling and bounded retirement of the DHCP autonomy one.
 AUTONOMOUS_CAMPAIGN_IDS = frozenset(
@@ -163,6 +174,7 @@ AUTONOMOUS_CAMPAIGN_IDS = frozenset(
         SP2_CAMPAIGN.campaign_id,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id,
         SP2_CAPACITY_RECOVERY_CAMPAIGN.campaign_id,
+        SP2_REGISTERED_CAMPAIGN.campaign_id,
     }
 )
 CAMPAIGNS = {
@@ -176,6 +188,7 @@ CAMPAIGNS = {
         SP2_CAMPAIGN,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
         SP2_CAPACITY_RECOVERY_CAMPAIGN,
+        SP2_REGISTERED_CAMPAIGN,
     )
 }
 

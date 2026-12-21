@@ -106,6 +106,8 @@ class QualificationStage(StrEnum):
     #: two relayed named pools, then routed DNS and HTTP for every client.
     SP2_MIXED_PRODUCT = "SP2-MIXED-PRODUCT"
     SP2_CAPACITY_PRODUCT = "SP2-CAPACITY-PRODUCT"
+    SP2_PUBLIC_MIXED = "SP2-PUBLIC-MIXED"
+    SP2_PUBLIC_CAPACITY = "SP2-PUBLIC-CAPACITY"
     #: The mixed product again, then one typed acquisition intervention per
     #: arm client on the state it leaves: a discriminator, never acceptance.
     SP2_MIXED_ACQUISITION = "SP2-MIXED-ACQUISITION"
@@ -468,6 +470,8 @@ STAGE_CEILINGS: dict[QualificationStage, tuple[int, int]] = {
     QualificationStage.SP2_REMOTE_RELAY: (3200, 3600),
     QualificationStage.SP2_MIXED_PRODUCT: (3200, 3600),
     QualificationStage.SP2_CAPACITY_PRODUCT: (6000, 10800),
+    QualificationStage.SP2_PUBLIC_MIXED: (3200, 3600),
+    QualificationStage.SP2_PUBLIC_CAPACITY: (6000, 10800),
     QualificationStage.SP2_MIXED_ACQUISITION: (3400, 4200),
     QualificationStage.SP2_ELIGIBLE_ACQUISITION: (3400, 4200),
 }
@@ -1642,6 +1646,10 @@ SP2_STAGES = (
     QualificationStage.SP2_CAPACITY_PRODUCT,
     QualificationStage.SP2_MIXED_ACQUISITION,
     QualificationStage.SP2_ELIGIBLE_ACQUISITION,
+)
+SP2_PUBLIC_STAGES = (
+    QualificationStage.SP2_PUBLIC_MIXED,
+    QualificationStage.SP2_PUBLIC_CAPACITY,
 )
 
 
@@ -3495,6 +3503,43 @@ def _sp2_mixed_product(*, capacity: bool = False) -> StageDefinition:
     )
 
 
+def _sp2_public_product(stage: QualificationStage) -> StageDefinition:
+    """Use the canonical fixtures with separate public authorization identities."""
+    capacity = stage is QualificationStage.SP2_PUBLIC_CAPACITY
+    reference = _sp2_mixed_product(capacity=capacity)
+    product, terminal = reference.experiments
+    prefix = stage.value.replace("-", "_")
+    product_id = f"M-{stage.value}-PRODUCT"
+    terminal_id = f"M-{stage.value}-FINAL"
+    return replace(
+        reference,
+        stage=stage,
+        purpose="Verify the SP-2 cohort through the registered product tool.",
+        profile_id=stage.value,
+        profile_version="1",
+        budget=StageBudget(
+            *STAGE_CEILINGS[stage], reserve_seconds=reference.budget.reserve_seconds
+        ),
+        experiments=(
+            replace(
+                product,
+                id=product_id,
+                procedure=f"{prefix}_PRODUCT",
+                capabilities=(),
+            ),
+            replace(terminal, id=terminal_id, procedure=f"{prefix}_FINAL"),
+        ),
+        steps=(
+            DiagnosticStageStep(
+                id=stage.value.lower(),
+                experiment_id=product_id,
+                effect="request",
+                also_experiments=(terminal_id,),
+            ),
+        ),
+    )
+
+
 def _sp2_mixed_acquisition() -> StageDefinition:
     """Reproduce the mixed product's end state, then intervene per arm client.
 
@@ -3650,6 +3695,7 @@ STAGE_DEFINITIONS: dict[QualificationStage, StageDefinition] = {
     QualificationStage.SP2_REMOTE_RELAY: _sp2_remote_relay(),
     QualificationStage.SP2_MIXED_PRODUCT: _sp2_mixed_product(),
     QualificationStage.SP2_CAPACITY_PRODUCT: _sp2_mixed_product(capacity=True),
+    **{stage: _sp2_public_product(stage) for stage in SP2_PUBLIC_STAGES},
     QualificationStage.SP2_MIXED_ACQUISITION: _sp2_mixed_acquisition(),
     QualificationStage.SP2_ELIGIBLE_ACQUISITION: _sp2_eligible_acquisition(),
 }
@@ -4743,8 +4789,26 @@ def promotion_evidence_refusal(
     if stage in (
         QualificationStage.SP2_MIXED_PRODUCT,
         QualificationStage.SP2_CAPACITY_PRODUCT,
+        *SP2_PUBLIC_STAGES,
     ):
-        return _sp2_promotion_record_refusal(record)
+        reason = _sp2_promotion_record_refusal(record)
+        if reason or stage not in SP2_PUBLIC_STAGES:
+            return reason
+        product_id = STAGE_DEFINITIONS[stage].experiments[0].id
+        product = next(
+            item.facts
+            for item in record.measurements
+            if item.experiment_id == product_id
+        )
+        if (
+            product.get("entry_surface") != "registered_mcp_product"
+            or product.get("product_device_catalog_injected") is not False
+            or not product.get("cohort_grant_id")
+            or not product.get("cohort_seal")
+        ):
+            return (
+                "Public SP-2 requires the registered product and its cohort citation."
+            )
     return ""
 
 

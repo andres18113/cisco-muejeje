@@ -45,15 +45,18 @@ from mcp.server.fastmcp import FastMCP
 from ...application.ports.service_qualification import OpenedTransport
 from ...application.server_service_qualification.contracts import campaign_admits_stage
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
+from ...application.use_cases import sp2_registered_acceptance as registered
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     ServiceStageRuntimes,
+    TransportSelection,
 )
 from ...application.use_cases.compile_configuration import (
     compile_enterprise_configuration,
 )
 from ...application.use_cases.compile_services import compile_enterprise_services
 from ...application.use_cases.compose_enterprise_reference import (
+    EnterpriseReferenceComposition,
     compose_enterprise_reference,
 )
 from ...application.use_cases.plan_enterprise_hardware import capability_catalog_for
@@ -75,12 +78,16 @@ from ...application.use_cases.server_pt_campaign import (
     SP2_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    SP2_REGISTERED_CAMPAIGN,
     source_authority_findings,
 )
 from ...application.use_cases.server_pt_campaign_ledger import (
     ledger_record_findings,
     phase_record_name,
 )
+from ...application.use_cases.server_pt_process_evidence import launched_blank
+from ...application.use_cases.service_dhcp_cohort import match_dhcp_cohort
+from ...application.use_cases.sp2_public_acceptance import sp2_public_record_findings
 from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import (
     AddressRange,
@@ -94,7 +101,11 @@ from ...domain.enterprise.models.deployment import (
     build_deployment_manifest,
 )
 from ...domain.enterprise.models.intent import EnterpriseIntent
-from ...domain.enterprise.models.service_entry import ServiceStageResult
+from ...domain.enterprise.models.service_entry import (
+    ServiceRunStatus,
+    ServiceStage,
+    ServiceStageResult,
+)
 from ...domain.enterprise.models.service_plan import (
     CapabilityProvenance,
     ClientOperationCapability,
@@ -119,6 +130,7 @@ from ...domain.enterprise.models.service_qualification import (
     Q3_SERVER_IPV4,
     Q3_SWITCH,
     SP1_ROUTED_STAGES,
+    SP2_PUBLIC_STAGES,
     SP2_STAGES,
     ExecutionMode,
     QualificationAuthorization,
@@ -133,7 +145,14 @@ from ...domain.enterprise.models.service_qualification import (
     request_refusals,
     stage_definition,
 )
-from ...domain.enterprise.models.service_run_record import generate_run_id
+from ...domain.enterprise.models.service_run_record import (
+    ServiceRunRecord,
+    SourceTreeIdentity,
+    generate_run_id,
+)
+from ...domain.enterprise.services.service_capability_resolution import (
+    provenance_by_key,
+)
 from ...domain.enterprise.services.service_policy import derive_service_policy
 from ...domain.enterprise.services.topology_identity import stamp_topology_hashes
 from ...domain.models.plans import DevicePlan, LinkPlan
@@ -150,6 +169,7 @@ from ...infrastructure.catalog.measured_port_inventories import (
     backend_verified_port_inventory,
 )
 from ...infrastructure.catalog.service_capabilities import (
+    capability_snapshot_hash,
     packet_tracer_service_capabilities,
 )
 from ...infrastructure.execution.dhcp_lease_reader import reader_context
@@ -176,6 +196,7 @@ from ...infrastructure.execution.live_bridge import PacketTracerHttpTransport
 from ...infrastructure.execution.packet_tracer_physical_runtime import (
     PacketTracerPhysicalTopologyRuntime,
 )
+from ...infrastructure.execution.product_channel import FixedChannelProductTransport
 from ...infrastructure.execution.service_environment import ServiceEnvironmentReader
 from ...infrastructure.execution.service_qualification_lifecycle import (
     PacketTracerDiagnosticLifecycleReader,
@@ -202,11 +223,25 @@ from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
     stopped_capacity_parent_refusal,
 )
 from ..mcp import service_tools
+from ..service_session import (
+    SessionControls,
+    compose_service_session,
+    observe_source_tree,
+)
 from .server_pt_campaign_archive import archive_or_stop, ledger_admit, ledger_result
 from .sp1_routed_qualification import sp1_routed_product_contract
 from .sp2_mixed_qualification import (
     sp2_capacity_product_contract,
     sp2_mixed_product_contract,
+    sp2_product_inputs,
+)
+from .sp2_public_qualification import observe_sp2_public_manifest, sp2_public_contract
+from .sp2_registered_authority import (
+    activation_refusal as registered_activation_refusal,
+)
+from .sp2_registered_authority import (
+    launch_reservation_matches,
+    previous_episode_refusal,
 )
 
 #: Service runtime timings for a qualification fetch; see the module docstring.
@@ -969,6 +1004,7 @@ def fixture_plans(
             ports[fixture.name] = set(observed.bindable_ports)
         elif definition.stage in (
             *SP1_ROUTED_STAGES,
+            *SP2_PUBLIC_STAGES,
             QualificationStage.SP2_REMOTE_RELAY,
             QualificationStage.SP2_MIXED_PRODUCT,
             QualificationStage.SP2_CAPACITY_PRODUCT,
@@ -1161,17 +1197,154 @@ _PUBLIC_RECORD_FIELDS = (
 )
 
 
-def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = True):
+def _verify_registered_sp2_record(
+    stored: ServiceRunRecord,
+    session: ServiceInvocationBinding,
+    manifest: DeploymentManifest,
+    intent_json: str,
+    *,
+    capacity: bool,
+) -> None:
+    """Reconstruct A7 from the same defaults and check the cited A11 evidence."""
+    verified = stored.status is ServiceRunStatus.VERIFIED
+    citations = [
+        (read.step, read.subject, read.outcome)
+        for read in stored.admission.reads
+        if read.subject in {"dhcp_cohort_grant", "dhcp_cohort_seal"}
+    ]
+    snapshot = stored.capability_snapshot
+    if not snapshot.catalog_hash:
+        if verified or citations:
+            raise RuntimeError("sp2_public_default_catalog_unobserved")
+        return
+
+    build = manifest.backend_version
+    intent = EnterpriseIntent.model_validate_json(intent_json)
+
+    def compose(records: ServiceCapabilityRecords) -> EnterpriseReferenceComposition:
+        return compose_enterprise_reference(
+            intent,
+            packet_tracer_version=build,
+            deployment_manifest=manifest,
+            services=True,
+            service_capabilities=records,
+        )
+
+    records = packet_tracer_service_capabilities(build)
+    composition = compose(records)
+    cohort = None
+    if session.dhcp_cohort_grants and composition.issues:
+        try:
+            cohort = match_dhcp_cohort(
+                session.dhcp_cohort_grants,
+                compose,
+                records,
+                manifest,
+                session.transport_selection.channel,
+            )
+        except ValueError as exc:
+            raise RuntimeError("sp2_public_cohort_recomposition_failed") from exc
+        if cohort is not None:
+            composition, records = cohort.composition, cohort.capabilities
+    if (
+        snapshot.packet_tracer_version != build
+        or snapshot.catalog_hash != capability_snapshot_hash(records)
+        or snapshot.provenance_by_key != provenance_by_key(records)
+        or "device_capability_catalog:injected" in stored.limitations
+    ):
+        raise RuntimeError("sp2_public_effective_catalog_mismatch")
+
+    if not verified and not citations:
+        return
+    if cohort is None:
+        raise RuntimeError("sp2_public_grant_unobserved")
+    if citations != [
+        ("A11", "dhcp_cohort_grant", cohort.grant.grant_id),
+        ("A11", "dhcp_cohort_seal", cohort.grant.sealed_evidence_sha256),
+    ]:
+        raise RuntimeError("sp2_public_grant_citation_mismatch")
+    configuration, services = composition.configuration, composition.services
+    if (
+        configuration is None
+        or services is None
+        or stored.configuration_semantic_hash != configuration.semantic_hash
+        or stored.service_semantic_hash != services.semantic_hash
+    ):
+        raise RuntimeError("sp2_public_effective_plan_mismatch")
+    if verified:
+        for applied in (stored.configuration_result, stored.service_result):
+            if (
+                applied is None
+                or applied.runtime_context.capability_snapshot_hash
+                != snapshot.catalog_hash
+            ):
+                raise RuntimeError("sp2_public_runtime_catalog_mismatch")
+        findings = sp2_public_record_findings(
+            stored, manifest, configuration, services, capacity=capacity
+        )
+        if findings:
+            raise RuntimeError("sp2_public_evidence:" + ",".join(findings))
+
+
+def _registered_sp2_session(
+    root: Path,
+    bound: LedgeredTransport,
+    build: str,
+    record_store: ServiceRunRecordStore,
+) -> Callable[[], ServiceInvocationBinding]:
+    """Compose the real service session on the admitted and counted file channel."""
+    context = dict(bound.observation_context or {})
+    if context.get("channel") != "file" or context.get("build") != build:
+        raise ValueError("sp2_public_transport_scope_mismatch")
+    fixed = FixedChannelProductTransport("file", bound)
+
+    def observe_source() -> SourceTreeIdentity:
+        observed = observe_source_tree(root)
+        if (
+            context.get("clean") is not True
+            or observed.dirty is not False
+            or (observed.sha, observed.tree)
+            != (context.get("source_sha"), context.get("source_tree"))
+        ):
+            raise ValueError("sp2_public_source_identity_mismatch")
+        return observed
+
+    return compose_service_session(
+        send_and_wait=fixed.send_and_wait,
+        dispatch_and_wait=fixed.dispatch_and_wait,
+        send_payload=fixed.send_payload,
+        query_inventory=fixed.query_inventory,
+        observe_environment=fixed.observe_environment,
+        select_transport=lambda: TransportSelection("file", datetime.now(UTC), True),
+        record_store_factory=lambda: record_store,
+        observe_source_tree=observe_source,
+        controls=SessionControls(
+            clock=bound.clock,
+            sleeper=bound.capped_sleep,
+            wait_allowance=bound.remaining_seconds,
+        ),
+    )
+
+
+def _native_public_product_entry(
+    governed_root: Path,
+    *,
+    dhcp_authority: bool = True,
+    sp2_capacity: bool | None = None,
+):
     """Invoke the registered four-input MCP tool on the owned stage channel.
 
     `dhcp_authority` states what a verified record must carry: the native
     stage's one scoped `serverPool` authority for exactly its clients, or,
     for a stage whose intent has no DHCP service (SP-1), none at all.
+    An explicit `sp2_capacity` selects the mixed or capacity evidence contract
+    with both default catalogs and takes the admitted transport directly.
+    It grants no qualification authority.
     """
 
     def invoke(
         bound: LedgeredTransport,
-        binding_factory: Callable[[], ServiceInvocationBinding],
+        binding_factory: Callable[[], ServiceInvocationBinding] | None,
         manifest: DeploymentManifest,
         intent_json: str,
         build: str,
@@ -1187,13 +1360,23 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
         def unused_environment(*_args):
             raise RuntimeError("public_stage_environment_must_be_freshly_bound")
 
+        store = ServiceRunRecordStore(
+            governed_root / "data/services/product-qualification"
+        )
+        if sp2_capacity is None and binding_factory is None:
+            raise TypeError("registered_public_binding_required")
+        bind = (
+            _registered_sp2_session(governed_root, bound, build, store)
+            if binding_factory is None
+            else binding_factory
+        )
         captured: list[ServiceStageResult] = []
         bindings: list[ServiceInvocationBinding] = []
 
         def tracked_binding() -> ServiceInvocationBinding:
             if bindings:
                 raise RuntimeError("registered_public_session_rebound")
-            session = binding_factory()
+            session = bind()
             bindings.append(session)
             return session
 
@@ -1212,9 +1395,7 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
             observe_environment=unused_environment,
             governed_root=governed_root,
             manifest_store_factory=ExactManifest,
-            record_store_factory=lambda: ServiceRunRecordStore(
-                governed_root / "data/services/product-qualification"
-            ),
+            record_store_factory=lambda: store,
             session_factory_override=tracked_binding,
             on_result=captured.append,
         )
@@ -1232,15 +1413,14 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
         if len(captured) != 1 or not rendered or not rendered[0]:
             raise RuntimeError("registered_public_result_missing")
         summary = json.loads(rendered[0][0].text)
-        if summary != captured[0].compact_summary():
-            raise RuntimeError("registered_public_result_mismatch")
         result = captured[0]
+        # The MCP reply serializes nested runtime observations, including
+        # tuple-valued fields in the capacity trunk samples, as JSON arrays.
+        if summary != json.loads(json.dumps(result.compact_summary())):
+            raise RuntimeError("registered_public_result_mismatch")
         if result.persist_error and result.stage.value == "completed":
             if result.status.value != "unknown":
                 raise RuntimeError("registered_public_persistence_status_mismatch")
-        store = ServiceRunRecordStore(
-            governed_root / "data/services/product-qualification"
-        )
         if result.record_path:
             expected_path = store.path_for(result.deployment_id, result.run_id)
             if Path(result.record_path) != expected_path:
@@ -1254,10 +1434,21 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
             if not result.persist_error:
                 # Name every field that differs, so a mismatch is diagnosable
                 # from the qualification record alone.
+                # Admission refusals may omit the snapshot from the reply. SP-2
+                # checks the stored snapshot against the default source below.
+                fields = set(_PUBLIC_RECORD_FIELDS)
+                durable_fields = stored.model_dump(mode="json", include=fields)
+                response_fields = result.model_dump(mode="json", include=fields)
                 mismatched = [
                     name
                     for name in _PUBLIC_RECORD_FIELDS
-                    if getattr(stored, name) != getattr(result, name)
+                    if not (
+                        sp2_capacity is not None
+                        and name == "capability_snapshot"
+                        and result.status is ServiceRunStatus.REFUSED
+                        and not result.capability_snapshot.catalog_hash
+                    )
+                    and durable_fields[name] != response_fields[name]
                 ]
                 if bindings and stored.source_tree != bindings[0].source_tree:
                     mismatched.append("source_tree")
@@ -1266,7 +1457,22 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
                         "registered_public_record_content_mismatch:"
                         + ",".join(mismatched)
                     )
-                if result.status.value == "verified" and not dhcp_authority:
+                if sp2_capacity is not None:
+                    if len(bindings) != 1:
+                        raise RuntimeError("sp2_public_session_unobserved")
+                    if (
+                        result.status is ServiceRunStatus.VERIFIED
+                        and result.stage is not ServiceStage.COMPLETED
+                    ):
+                        raise RuntimeError("sp2_public_product_incomplete")
+                    _verify_registered_sp2_record(
+                        stored,
+                        bindings[0],
+                        manifest,
+                        intent_json,
+                        capacity=sp2_capacity,
+                    )
+                elif result.status.value == "verified" and not dhcp_authority:
                     if len(bindings) != 1 or stored.dhcp_authorities:
                         raise RuntimeError("registered_public_authority_mismatch")
                 elif result.status.value == "verified":
@@ -1286,7 +1492,35 @@ def _native_public_product_entry(governed_root: Path, *, dhcp_authority: bool = 
             raise RuntimeError("registered_public_record_missing")
         return result
 
-    return invoke
+    if sp2_capacity is None:
+        return invoke
+
+    def invoke_sp2(
+        bound: LedgeredTransport,
+        manifest: DeploymentManifest,
+        intent_json: str,
+        build: str,
+        run_label: str,
+    ) -> ServiceStageResult:
+        return invoke(bound, None, manifest, intent_json, build, run_label)
+
+    return invoke_sp2
+
+
+def _run_sp2_public_profile(
+    governed_root: Path,
+    bound: LedgeredTransport,
+    manifest: DeploymentManifest,
+    run_id: str,
+    *,
+    capacity: bool,
+) -> ServiceStageResult:
+    """Invoke a canonical SP-2 workload on an independently admitted deployment."""
+    build = manifest.backend_version
+    inputs = sp2_product_inputs(build, run_id, capacity=capacity)
+    invoke = _native_public_product_entry(governed_root, sp2_capacity=capacity)
+    label = "SP-2 public capacity" if capacity else "SP-2 public mixed"
+    return invoke(bound, manifest, json.dumps(inputs.intent), build, label)
 
 
 def _native_product_record_path(record: QualificationRecord | None) -> str:
@@ -1480,6 +1714,13 @@ def production_boundaries(governed_root: Path) -> QualificationBoundaries:
         sp2_remote_relay_contract=sp2_remote_relay_contract,
         sp2_mixed_product_contract=sp2_mixed_product_contract,
         sp2_capacity_product_contract=sp2_capacity_product_contract,
+        sp2_public_contract=sp2_public_contract,
+        sp2_public_manifest=observe_sp2_public_manifest,
+        sp2_public_product_entry=lambda bound, manifest, run_id, capacity: (
+            _run_sp2_public_profile(
+                governed_root, bound, manifest, run_id, capacity=capacity
+            )
+        ),
         sp1_public_product_entry=_native_public_product_entry(
             governed_root, dhcp_authority=False
         ),
@@ -1545,6 +1786,7 @@ def _parser() -> argparse.ArgumentParser:
             "sp2",
             capacity_successor.SUCCESSOR_ALIAS,
             capacity_successor.RECOVERY_ALIAS,
+            registered.ALIAS,
         ),
         default="",
     )
@@ -1671,6 +1913,7 @@ def main(
             *Q3_NATIVE_STAGES,
             *SP1_ROUTED_STAGES,
             *SP2_STAGES,
+            *SP2_PUBLIC_STAGES,
         ):
             # Experimental profiles exist only under campaign authority.
             _print({"outcome": "refused", "reason": "stage_requires_its_campaign"})
@@ -1801,6 +2044,9 @@ def _campaign_main(
     elif args.campaign == capacity_successor.RECOVERY_ALIAS:
         campaign = SP2_CAPACITY_RECOVERY_CAMPAIGN
         charter_sha256 = campaign.charter_sha256
+    elif args.campaign == registered.ALIAS:
+        campaign = SP2_REGISTERED_CAMPAIGN
+        charter_sha256 = campaign.charter_sha256
     elif args.campaign == "sp2":
         campaign = SP2_CAMPAIGN
         charter_sha256 = SP2_CHARTER_SHA256
@@ -1808,6 +2054,7 @@ def _campaign_main(
         campaign = DHCP_FASTLOOP_CAMPAIGN
         charter_sha256 = DHCP_FASTLOOP_CHARTER_SHA256
     capacity = campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
+    public = campaign.campaign_id == registered.CAMPAIGN_ID
     stopped_parent = None
     if capacity:
         if reason := capacity_parent_refusal(governed_root):
@@ -1826,6 +2073,13 @@ def _campaign_main(
         or hashlib.sha256(charter).hexdigest() != charter_sha256
     ):
         return _campaign_refused("charter_digest_mismatch")
+    public_parents = None
+    if public:
+        if reason := registered_activation_refusal(governed_root):
+            return _campaign_refused(reason)
+        public_parents = registered.pins()
+        if public_parents is None:
+            return _campaign_refused("sp2_public_e14_parent_unpinned")
     definition = stage_definition(request.stage)
     if definition is None or not campaign_admits_stage(
         campaign.campaign_id, definition
@@ -1853,6 +2107,21 @@ def _campaign_main(
         or request_refusals(request)
     ):
         return _campaign_refused("capacity_successor_profile_out_of_scope")
+    if public:
+        profile = registered.episode_for(args.episode)
+        if (
+            profile is None
+            or not profile.matches(definition)
+            or authorization.attempt_id != registered.attempt_id_for(args.episode)
+            or authorization.authorization_id
+            != campaign.authorization_prefix + authorization.attempt_id
+            or (request.packet_tracer_build, request.channel)
+            != (registered.BUILD, registered.CHANNEL)
+            or request_refusals(request)
+        ):
+            return _campaign_refused("sp2_public_profile_out_of_scope")
+        if reason := previous_episode_refusal(governed_root, args.episode):
+            return _campaign_refused(reason)
     attempt = authorization.attempt_id
     store = ServerPtCommissioningStore(governed_root, campaign.campaign_id)
     source = repository_identity(governed_root)
@@ -1871,7 +2140,7 @@ def _campaign_main(
         or launch.get("process_path") != authorization.process_path
         or not launch.get("process_incarnation")
         or (
-            capacity
+            (capacity or public)
             and (
                 launch.get("charter_sha256") != charter_sha256
                 or launch.get("observed_product_version") != request.packet_tracer_build
@@ -1879,6 +2148,25 @@ def _campaign_main(
         )
     ):
         return _campaign_refused("authorization_differs_from_the_campaign_launch")
+    if public:
+        try:
+            opening = registered.bound_opening(
+                store.ledger_records(), args.episode, attempt
+            )
+            if (
+                opening is None
+                or launch.get("episode") != args.episode
+                or launch.get("ci_run_id") != opening["ci_run_id"]
+                or not launched_blank(launch)
+                or not launch_reservation_matches(
+                    FileCampaignCoordinator(), opening, attempt, launch
+                )
+            ):
+                return _campaign_refused("sp2_public_launch_out_of_scope")
+            if not registered.source_checkpoint_matches(source, opening):
+                return _campaign_refused("source_differs_from_the_launch_checkpoint")
+        except (OSError, ValueError, KeyError):
+            return _campaign_refused("sp2_public_launch_out_of_scope")
     if (
         source_authority_findings(campaign, source, None)
         or (source.head, source.tree) != (request.expected_head, authorization.tree)
@@ -1914,6 +2202,7 @@ def _campaign_main(
             capacity_successor.PARENT_MANIFEST_SHA256 if capacity else None
         ),
         capacity_stopped_parent_manifest_sha256=stopped_parent,
+        public_parent_manifest_sha256s=public_parents,
     )
     boundaries = replace(
         boundaries_factory(governed_root), campaign_source_authority=authority

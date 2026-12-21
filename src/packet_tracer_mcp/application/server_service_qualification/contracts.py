@@ -49,6 +49,7 @@ from ..ports.service_qualification import (
     QualificationRecordPort,
 )
 from ..use_cases import sp2_capacity_successor as capacity_successor
+from ..use_cases import sp2_registered_acceptance as registered
 from ..use_cases.apply_configuration import ConfigurationRuntime
 from ..use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -112,6 +113,15 @@ class Q3ProductContract:
     #: capability, status, source and label), recorded by the stage so an
     #: injected override is reviewable; empty with the default catalog.
     device_capability_evidence: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sp2PublicProductContract(Q3ProductContract):
+    """The exact local grant match used for public qualification preflight."""
+
+    grant_id: str
+    grant_seal: str
+    catalog_hash: str
 
 
 @dataclass(frozen=True)
@@ -211,6 +221,17 @@ class QualificationBoundaries:
     sp2_remote_relay_contract: Callable[[str, str], Q3ProductContract] | None = None
     sp2_mixed_product_contract: Callable[[str, str], Q3ProductContract] | None = None
     sp2_capacity_product_contract: Callable[[str, str], Q3ProductContract] | None = None
+    sp2_public_contract: (
+        Callable[[str, str, bool], Sp2PublicProductContract | None] | None
+    ) = None
+    sp2_public_manifest: (
+        Callable[[LedgeredTransport, Sp2PublicProductContract], DeploymentManifest]
+        | None
+    ) = None
+    sp2_public_product_entry: (
+        Callable[[LedgeredTransport, DeploymentManifest, str, bool], ServiceStageResult]
+        | None
+    ) = None
     sp1_product_contract: (
         Callable[[str, str, tuple[str, ...]], Q3ProductContract] | None
     ) = None
@@ -236,6 +257,12 @@ class QualificationBoundaries:
 
 def campaign_admits_stage(campaign_id: str, definition: StageDefinition) -> bool:
     """Assign maintained qualification stages to exactly their campaign."""
+    if campaign_id == registered.CAMPAIGN_ID:
+        return any(
+            profile.matches(definition)
+            for number in (1, 2)
+            if (profile := registered.episode_for(number)) is not None
+        )
     if definition.stage is QualificationStage.SP2_CAPACITY_PRODUCT:
         return (
             campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS
@@ -275,6 +302,12 @@ class CampaignQualificationAuthority:
     process_incarnation: str
     capacity_parent_manifest_sha256: str | None = None
     capacity_stopped_parent_manifest_sha256: str | None = None
+    public_parent_manifest_sha256s: tuple[str, str] | None = None
+
+    @property
+    def waives_publication(self) -> bool:
+        """Apply the registered charter's published-source requirement."""
+        return self.campaign_id != registered.CAMPAIGN_ID
 
     def permits(
         self, request: QualificationRequest, repository: RepositoryIdentity
@@ -289,6 +322,10 @@ class CampaignQualificationAuthority:
             and (
                 self.campaign_id not in capacity_successor.CAPACITY_CAMPAIGN_IDS
                 or self._matches_capacity_work_order(request, definition, authorization)
+            )
+            and (
+                self.campaign_id != registered.CAMPAIGN_ID
+                or self._matches_public_work_order(request, definition, authorization)
             )
             and self.episode >= 1
             and self.admission_record
@@ -307,6 +344,31 @@ class CampaignQualificationAuthority:
                 authorization.tree,
             )
             and (repository.head, repository.tree) == (self.sha, self.tree)
+            and (self.waives_publication or repository.upstream_head == self.sha)
+        )
+
+    def _matches_public_work_order(
+        self,
+        request: QualificationRequest,
+        definition: StageDefinition,
+        authorization: QualificationAuthorization,
+    ) -> bool:
+        profile = registered.episode_for(self.episode)
+        pins = registered.pins()
+        return (
+            profile is not None
+            and profile.matches(definition)
+            and pins is not None
+            and self.public_parent_manifest_sha256s == pins
+            and self.attempt_id == registered.attempt_id_for(self.episode)
+            and self.authorization_id
+            == CAMPAIGNS[self.campaign_id].authorization_prefix + self.attempt_id
+            and (request.packet_tracer_build, request.channel)
+            == (registered.BUILD, registered.CHANNEL)
+            and (authorization.profile_id, authorization.profile_version)
+            == (definition.profile_id, definition.profile_version)
+            and (authorization.max_operations, authorization.max_seconds)
+            == (profile.operations, profile.seconds)
         )
 
     def _matches_capacity_work_order(

@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from . import sp2_capacity_successor as capacity_successor
+from . import sp2_registered_acceptance as registered
 
 _SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 _RECORD_NAME = re.compile(
@@ -109,7 +110,9 @@ SP2_CAPACITY_SUCCESSOR_ALLOWANCE = CampaignAllowance(
     protected_operations=1_000,
     protected_seconds=600,
 )
+SP2_REGISTERED_ALLOWANCE = CampaignAllowance(10_200, 17_400, 1_000, 600)
 _ALLOWANCES = {
+    registered.CAMPAIGN_ID: SP2_REGISTERED_ALLOWANCE,
     capacity_successor.SUCCESSOR_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
     capacity_successor.RECOVERY_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
     "SERVER-PT-SP1-ROUTED-01": SP1_ROUTED_ALLOWANCE,
@@ -285,14 +288,20 @@ def ledger_totals(
         charge, _ = _episode_phases(records, episode)
         closing = closings.get(episode)
         if closing is not None:
-            operations += charge
             elapsed = max(
                 0.0, (_time(closing.get("closed_at_utc")) - opened).total_seconds()
             )
+            if (
+                opening.get("campaign_id") == registered.CAMPAIGN_ID
+                and closing.get("outcome") != "completed"
+            ):
+                charge = max(charge, _count(opening.get("allocated_operations")))
+                elapsed = max(elapsed, _seconds(opening.get("allocated_seconds")))
             if _count(opening.get("allocated_operations")) == 0:
                 # No phase records its time, so a wall-clock step during the
                 # episode must not shrink the charge below what it was given.
                 elapsed = max(elapsed, _seconds(opening.get("allocated_seconds")))
+            operations += charge
             seconds += elapsed
             continue
         open_episode = episode
