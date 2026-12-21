@@ -146,7 +146,7 @@ SP2_CAPACITY_SUCCESSOR_CAMPAIGN = ServerPtCampaign(
 )
 SP2_CAPACITY_RECOVERY_CAMPAIGN = ServerPtCampaign(
     campaign_id=RECOVERY_CAMPAIGN_ID,
-    charter_sha256="b603a6a4ff9ab493f3b2094d803cc5a1fceb4d32c867088516a4de5514fb7e5d",
+    charter_sha256="61310ad81341b7ad601808f85d79468585ace500ede8e7c1657874d0e9a65b18",
     purpose=ExecutionPurpose.EXPERIMENTAL,
     deployment_prefix="server-pt-sp2-capacity-recovery-",
     authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-",

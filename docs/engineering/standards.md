@@ -47,8 +47,11 @@ For work in progress, record the base SHA, whether the tree is dirty, the
 focused checks and their results. Local iteration can use an uncommitted tree.
 Run the affected checks when closing an increment and reserve the complete
 delivery gate, suite, exact-commit CI and independent audit for the delivery
-candidate. LIVE authorization, identity, evidence, and cleanup controls apply
-to each native attempt as defined by its contract.
+candidate. An authorized experimental LIVE attempt can start while hosted CI
+runs when its governing contract permits local verification. Record the clean
+commit and tree, the passing affected checks and observations from the target
+host. LIVE authorization, identity, evidence, and cleanup controls apply to
+each native attempt as defined by its contract.
 
 Classify the change from its credible impact, never from diff size:
 

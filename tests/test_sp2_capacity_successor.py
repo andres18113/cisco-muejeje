@@ -18,6 +18,7 @@ from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as su
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    source_authority_findings,
 )
 from packet_tracer_mcp.application.use_cases.server_pt_campaign_ledger import (
     SP2_ALLOWANCE,
@@ -418,6 +419,20 @@ def test_capacity_profile_and_campaign_resources_are_independently_bounded():
     assert (child.protected_operations, child.protected_seconds) == (
         parent.protected_operations,
         parent.protected_seconds,
+    )
+
+
+def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci():
+    """Bind the active charter and keep exact source checks on experimental LIVE."""
+    charter = (
+        Path(__file__).resolve().parents[1]
+        / "docs/reference/server-pt/assignments/Prompt_SP2_Capacity_Windows_Recovery.md"
+    )
+    campaign = SP2_CAPACITY_RECOVERY_CAMPAIGN
+    assert hashlib.sha256(charter.read_bytes()).hexdigest() == campaign.charter_sha256
+    assert source_authority_findings(campaign, _SOURCE, None) == ()
+    assert source_authority_findings(campaign, replace(_SOURCE, clean=False), None) == (
+        "source_not_clean_committed",
     )
 
 

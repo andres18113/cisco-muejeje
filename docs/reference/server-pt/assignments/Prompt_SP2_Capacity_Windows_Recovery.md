@@ -20,9 +20,10 @@ campaign lock. E13's archive and remaining ledger are preserved.
 The old local CIM client became unobservable with Windows HRESULT
 `0x80070534`. Use the maintained correction whose classic WMI query was
 verified on the host and preserves exact process and receiver identity.
-Require an independent review, all six exact-source CI results, clean
-delivery verification, the checkout-local runtime and a newly observed
-empty lab immediately before launch.
+Before launch, require independent review of the launcher and native controls,
+the clean executed commit and tree, passing local affected checks, and the
+checkout-local runtime with a newly observed empty lab. Hosted CI can run
+alongside this experimental attempt. Record its result separately for delivery.
 
 ## Scope and resources
 

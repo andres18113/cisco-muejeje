@@ -360,3 +360,22 @@ The SHA-256 is
 `84a2226c0fe41c62a75bc254d1dd05369fe54b0b974b037f07432f09903cad69`.
 This checks local observation latency before opening the lab. DHCP timing
 is measured during the governed run.
+
+### Experimental LIVE verification and hosted CI
+
+Risk L. The clean starting source is
+`e20699f8ad75489040325519e9c2736aaa68587f`. The capacity launcher previously
+waited for all six hosted CI jobs before opening the native lab. The
+operator authorized starting experimental LIVE from a clean, locally
+verified candidate while hosted CI runs independently.
+
+The recovery charter and launcher require the exact commit and tree,
+successful local checks covering the changed behavior, independent review
+of the launcher and native controls, and fresh Windows readiness. The
+capacity fixture, protected budgets, parent seals, process ownership and
+retirement evidence retain their existing authority. Hosted CI remains
+delivery evidence and the delivery-purpose source rules continue to apply.
+
+Verify the charter pin, native source matching and the affected authority
+and qualification tests. Exercise the launch preflight with local evidence
+and a pending hosted run, and with mismatched or failed local evidence.
