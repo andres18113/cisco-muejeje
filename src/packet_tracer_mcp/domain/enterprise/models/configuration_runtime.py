@@ -209,6 +209,16 @@ class RuntimeConfigurationTarget(BaseModel):
     runtime_fingerprint: str = ""
 
 
+@dataclass(frozen=True)
+class DhcpRelayObservation:
+    """One IOS helper read. An empty tuple is observed absence."""
+
+    addresses: tuple[str, ...] | None = None
+    matching_interface: bool = False
+    fresh_evidence: bool = False
+    cause: str = ""
+
+
 class ConfigurationRuntimeContext(BaseModel):
     """Backend identity carried into every evidence record of a run."""
 

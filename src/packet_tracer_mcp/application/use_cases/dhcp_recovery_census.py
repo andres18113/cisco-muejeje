@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Protocol
 
 from ...domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     ServicePlan,
     ServiceVerificationKind,
+)
+from ...domain.enterprise.models.service_qualification import (
+    SP2_ACQUISITION_SAMPLES,
+    SP2_ACQUISITION_WAIT_SECONDS,
 )
 from ...domain.enterprise.services.dhcp_lease_evidence import (
     client_readings,
@@ -18,7 +23,26 @@ from ...domain.enterprise.services.dhcp_lease_evidence import (
 from ...domain.enterprise.services.service_qualification_evidence import ProbeReading
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
+    acquisition_client_state,
 )
+
+
+class DhcpCensusProbes(Protocol):
+    """Read-only observations required for one protected recovery census."""
+
+    def read_dhcp_clients(self, clients: Sequence[tuple[str, str]]) -> ProbeReading:
+        """Observe DHCP mode and identity on the selected client interfaces."""
+
+    def read_client_bindings(self, clients: Sequence[str]) -> ProbeReading:
+        """Observe client address, gateway and DNS bindings."""
+
+    def read_dhcp_server_policy(self, server: str, interface: str) -> ProbeReading:
+        """Observe process state and pool policy on the selected server port."""
+
+    def read_dhcp_lease_calibration(
+        self, server: str, interface: str, pool_windows: Sequence[tuple[str, int]]
+    ) -> ProbeReading:
+        """Observe physical leases within the selected pool windows."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +121,23 @@ class DhcpRecoveryCensusTarget:
             client_pools=client_pools,
         )
 
+    def reads(
+        self, probes: DhcpCensusProbes
+    ) -> Mapping[str, Callable[[], ProbeReading]]:
+        """Provide the exact calls so the caller can record every observation."""
+        return {
+            "clients": lambda: probes.read_dhcp_clients(self.clients),
+            "bindings": lambda: probes.read_client_bindings(
+                tuple(name for name, _port in self.clients)
+            ),
+            "server": lambda: probes.read_dhcp_server_policy(
+                self.server, self.interface
+            ),
+            "leases": lambda: probes.read_dhcp_lease_calibration(
+                self.server, self.interface, self.pool_windows
+            ),
+        }
+
     def assemble(
         self, index: int, readings: Mapping[str, ProbeReading]
     ) -> tuple[AcquisitionSample, object]:
@@ -123,3 +164,38 @@ class DhcpRecoveryCensusTarget:
                 if not reading.observed
             ),
         ), server.payload if server.observed else None
+
+
+def compose_dhcp_census_reader(
+    probes: DhcpCensusProbes,
+    sleep: Callable[[float], None],
+    wait_allowance: Callable[[], float] | None = None,
+) -> Callable[[DhcpRecoveryCensusTarget, int], tuple[AcquisitionSample, object]]:
+    """Bind read-only census calls with one bounded passive acquisition window."""
+
+    def read(
+        target: DhcpRecoveryCensusTarget, index: int
+    ) -> tuple[AcquisitionSample, object]:
+        def observe() -> tuple[AcquisitionSample, object]:
+            return target.assemble(
+                index, {name: call() for name, call in target.reads(probes).items()}
+            )
+
+        sample, server = observe()
+        if index == 1:
+            interval = SP2_ACQUISITION_WAIT_SECONDS
+            for _ in range(SP2_ACQUISITION_SAMPLES - 1):
+                if sample.read_causes or not any(
+                    acquisition_client_state(item) == "no_address"
+                    for item in sample.readings.values()
+                ):
+                    break
+                if wait_allowance is not None and wait_allowance() < interval:
+                    return replace(
+                        sample, read_causes=("dhcp_recovery_passive_window_budget",)
+                    ), server
+                sleep(interval)
+                sample, server = observe()
+        return sample, server
+
+    return read

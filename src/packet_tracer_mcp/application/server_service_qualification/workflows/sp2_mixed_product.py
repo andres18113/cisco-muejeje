@@ -1801,35 +1801,9 @@ def _read_recovery_census(
         "reads": {},
     }
     frames.append(frame)
-    calls = (
-        (
-            "clients",
-            lambda: execution.probes.read_dhcp_clients(target.clients),
-        ),
-        (
-            "bindings",
-            lambda: execution.probes.read_client_bindings(
-                tuple(name for name, _port in target.clients)
-            ),
-        ),
-        (
-            "server",
-            lambda: execution.probes.read_dhcp_server_policy(
-                target.server, target.interface
-            ),
-        ),
-        (
-            "leases",
-            lambda: execution.probes.read_dhcp_lease_calibration(
-                target.server,
-                target.interface,
-                target.pool_windows,
-            ),
-        ),
-    )
     readings: dict[str, ProbeReading] = {}
     try:
-        for name, read in calls:
+        for name, read in target.reads(execution.probes).items():
             entry = {
                 "started_seconds": execution.ledger.elapsed(),
                 "cause": "interrupted",

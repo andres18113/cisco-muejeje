@@ -33,6 +33,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationApplicationStatus,
     ConfigurationFailureCode,
     ConfigurationRuntimeContext,
+    DhcpRelayObservation,
     FieldVerificationStatus,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
@@ -60,6 +61,10 @@ from ...domain.enterprise.models.verification import (
 from ...domain.enterprise.services.configuration_dependencies import (
     ConfigurationDependencyError,
     order_configuration_actions,
+)
+from ...domain.enterprise.services.dhcp_relay_effects import (
+    DhcpRelayEffectBinding,
+    admits_unknown_relay,
 )
 
 
@@ -121,6 +126,7 @@ class ConfigurationApplicator:
         pre_dhcp_readiness: (
             Callable[[Sequence[SetEndpointDhcp]], Mapping[str, bool]] | None
         ) = None,
+        dhcp_relay_binding: DhcpRelayEffectBinding | None = None,
     ) -> ConfigurationApplicationResult:
         """Apply one ConfigurationPlan and return its full typed outcome."""
         started = monotonic()
@@ -267,6 +273,7 @@ class ConfigurationApplicator:
                 else "",
                 started=started,
             )
+        semantic_targets: dict[str, RuntimeConfigurationTarget] = {}
         if deployment_manifest is not None:
             try:
                 semantic_targets = resolve_manifest_targets(
@@ -346,6 +353,28 @@ class ConfigurationApplicator:
                 else "",
             )
 
+        bound_relay_ids: frozenset[str] = frozenset()
+        if dhcp_relay_binding is not None:
+            try:
+                bound_relay_ids = dhcp_relay_binding.validate_e5(
+                    plan,
+                    deployment_manifest,
+                    runtime_context.environment_fingerprint,
+                    action_ids=governed_action_ids,
+                    targets=semantic_targets,
+                )
+            except ValueError as exc:
+                return self._preflight_failure(
+                    plan,
+                    ConfigurationFailureCode.CAPABILITY_UNKNOWN,
+                    str(exc),
+                    runtime_context=runtime_context,
+                    deployment_id=deployment_manifest.deployment_id
+                    if deployment_manifest
+                    else "",
+                    started=started,
+                )
+
         # El conjunto REQUERIDO del plan es UNA unidad de preflight. Si alguna
         # accion critica no esta autorizada, el plan no se aplica en parte:
         # mutar un device en vivo por una transaccion que ya se sabe
@@ -358,6 +387,7 @@ class ConfigurationApplicator:
             targets,
             capabilities,
             action_ids=mutation_ids,
+            bound_relay_ids=bound_relay_ids,
         )
         # An excluded action is not rendered, so it can neither be refused
         # for want of a capability nor block a required action.
@@ -404,6 +434,22 @@ class ConfigurationApplicator:
                 else "",
                 started=started,
             )
+
+        if bound_relay_ids:
+            code, errors = self._scoped_relay_baseline(
+                plan, bound_relay_ids, mutation_ids, deployed_names
+            )
+            if errors:
+                return self._preflight_failure(
+                    plan,
+                    code,
+                    *errors,
+                    runtime_context=runtime_context,
+                    deployment_id=deployment_manifest.deployment_id
+                    if deployment_manifest
+                    else "",
+                    started=started,
+                )
 
         deferred_voice_actions = {
             action.id: action
@@ -1591,6 +1637,7 @@ class ConfigurationApplicator:
         capabilities: dict[str, DeviceCapabilities] | None,
         *,
         action_ids: Collection[str] | None = None,
+        bound_relay_ids: Collection[str] = (),
     ) -> list[tuple[ConfigurationAction, CapabilityStatus, str]]:
         """Resuelve TODA capacidad requerida antes de que exista una mutacion.
 
@@ -1618,10 +1665,67 @@ class ConfigurationApplicator:
                 if profile
                 else CapabilityStatus.UNKNOWN
             )
-            if status is CapabilityStatus.SUPPORTED:
+            if status is CapabilityStatus.SUPPORTED or admits_unknown_relay(
+                action, status, bound_relay_ids
+            ):
                 continue
             refusals.append((action, status, target.model))
         return refusals
+
+    def _scoped_relay_baseline(
+        self,
+        plan: ConfigurationPlan,
+        relay_ids: frozenset[str],
+        mutation_ids: frozenset[str],
+        deployed_names: Mapping[str, str],
+    ) -> tuple[ConfigurationFailureCode, list[str]]:
+        """Read both bound interfaces before the first configuration effect."""
+        read = getattr(self._runtime, "observe_dhcp_relay", None)
+        if not callable(read):
+            return ConfigurationFailureCode.OBSERVABILITY_LIMITATION, [
+                "Scoped DHCP relay baseline reader is unavailable."
+            ]
+
+        unobserved: list[str] = []
+        conflicts: list[str] = []
+        for action in plan.actions:
+            if not isinstance(action, ConfigureDhcpRelay) or action.id not in relay_ids:
+                continue
+            name = deployed_names[action.device_id]
+            subject = f"{name}:{action.interface}"
+            try:
+                observed = read(name, action.interface)
+            except Exception:
+                observed = DhcpRelayObservation(cause="relay_read_failed")
+            if (
+                not isinstance(observed, DhcpRelayObservation)
+                or not observed.fresh_evidence
+                or not observed.matching_interface
+                or observed.addresses is None
+            ):
+                cause = (
+                    observed.cause if isinstance(observed, DhcpRelayObservation) else ""
+                )
+                unobserved.append(
+                    f"{subject}: scoped DHCP relay baseline unobservable ({cause or 'relay_interface_unproven'})."
+                )
+            elif observed.addresses == (action.server_address,):
+                continue
+            elif observed.addresses == () and action.id in mutation_ids:
+                continue
+            elif observed.addresses == ():
+                conflicts.append(f"{subject}: retained DHCP helper is now absent.")
+            else:
+                conflicts.append(
+                    f"{subject}: scoped DHCP relay baseline has a foreign or multiple helper."
+                )
+
+        code = (
+            ConfigurationFailureCode.VERIFICATION_FAILED
+            if conflicts
+            else ConfigurationFailureCode.OBSERVABILITY_LIMITATION
+        )
+        return code, [*conflicts, *unobserved]
 
     @staticmethod
     def _unexecutable_closure(

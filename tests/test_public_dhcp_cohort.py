@@ -1,0 +1,554 @@
+"""Exercise the registered service path with one explicit offline cohort grant."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from dataclasses import replace
+
+import pytest
+from campus_product_simulation import CampusPlans
+from cold_http_acceptance_harness import FakeClock
+from mcp.server.fastmcp import FastMCP
+from service_entry_fixture import IsolationPreflight
+from test_sp2_mixed_product_stage import _HybridView, _SwitchingTransport
+
+from packet_tracer_mcp.adapters import service_session
+from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
+    sp2_mixed_product_contract,
+)
+from packet_tracer_mcp.adapters.mcp import service_tools
+from packet_tracer_mcp.adapters.service_session import SessionControls
+from packet_tracer_mcp.application.use_cases import apply_enterprise_services as entry
+from packet_tracer_mcp.domain.enterprise.models.configuration import ConfigureDhcpRelay
+from packet_tracer_mcp.domain.enterprise.models.deployment import (
+    EnvironmentFingerprint,
+    build_deployment_manifest,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_plan import (
+    ConfigureServerDhcpPool,
+    ServiceVerificationKind,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
+    SourceTreeIdentity,
+)
+from packet_tracer_mcp.domain.enterprise.services.dhcp_cohort_grant import (
+    ServerPtDhcpCohortGrant,
+)
+from packet_tracer_mcp.domain.enterprise.services.dhcp_cohort_policy import (
+    derive_dhcp_cohort_scope,
+)
+from packet_tracer_mcp.infrastructure.catalog.dhcp_cohort_grants import (
+    server_pt_dhcp_cohort_grants,
+)
+from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
+    capability_snapshot_hash,
+    packet_tracer_service_capabilities,
+)
+from packet_tracer_mcp.infrastructure.execution.runtime_inventory import (
+    normalize_runtime_inventory,
+)
+from packet_tracer_mcp.infrastructure.persistence.service_run_record_store import (
+    ServiceRunRecordStore,
+)
+from tests.service_qualification_engine import (
+    SIM_SHA,
+    SIM_TREE,
+    NodeEngine,
+    require_node,
+)
+from tests.test_sp2_remote_relay_stage import _RelayCampus
+
+BUILD = "9.0.1.0858"
+
+
+@pytest.fixture(scope="module")
+def cohort():
+    """Derive a synthetic reference from the maintained compiled fixture."""
+    contract = sp2_mixed_product_contract(BUILD, "offline-public-cohort")
+    pools = {
+        action.service_id: action
+        for action in contract.service_plan.actions
+        if isinstance(action, ConfigureServerDhcpPool)
+    }
+    leases = [
+        item
+        for item in contract.service_plan.verification_expectations
+        if item.kind is ServiceVerificationKind.DHCP_LEASE
+    ]
+    server_id = next(iter(pools.values())).host_device_id
+    grant = ServerPtDhcpCohortGrant(
+        "offline-cohort-example",
+        derive_dhcp_cohort_scope(
+            contract.configuration_plan, contract.service_plan, server_id
+        ),
+        BUILD,
+        SIM_SHA,
+        "offline-cohort-reference",
+        "a" * 64,
+    )
+    clients = {
+        item.client_device_name: pools[item.service_id].effective_pool_name
+        for item in leases
+    }
+    return contract, clients, grant
+
+
+def _run(
+    tmp_path,
+    monkeypatch,
+    cohort,
+    grants,
+    *,
+    channel="file",
+    with_reader=True,
+    protected=False,
+    wrong_interface=False,
+    acquisition_throws=False,
+    relay_baseline="absent",
+):
+    require_node()
+    contract, clients, _grant = cohort
+    inventory = [item.model_dump(mode="json") for item in contract.inventory]
+    names = {item.id: item.name for item in contract.topology.devices}
+    fingerprint = EnvironmentFingerprint(
+        backend_version=BUILD,
+        bridge_transport=channel,
+        runtime_mode="logical-workspace",
+    )
+    manifest = build_deployment_manifest(
+        contract.topology,
+        normalize_runtime_inventory(inventory),
+        fingerprint=fingerprint,
+    )
+    plans = CampusPlans(
+        payload=json.loads(contract.intent_json),
+        intent_json=contract.intent_json,
+        manifest=manifest,
+        inventory=list(contract.inventory),
+        configuration_plan=contract.configuration_plan,
+        service_plan=contract.service_plan,
+        deployed_names=names,
+        device_count=len(names),
+        link_count=len(contract.topology.links),
+    )
+    clock = FakeClock()
+    campus = _RelayCampus(
+        tmp_path / "campus",
+        plans,
+        clock,
+        dns_server=_grant.scope.server_address,
+        records={},
+    )
+    relays = [
+        item
+        for item in contract.configuration_plan.actions
+        if isinstance(item, ConfigureDhcpRelay)
+    ]
+    _set_relay_baseline(campus, relays, relay_baseline)
+    store = ServiceRunRecordStore(tmp_path / "product")
+    transcript = []
+    pick_calls = []
+
+    def lookup(identifier):
+        return manifest if identifier == manifest.deployment_id else None
+
+    class ManifestStore:
+        latest_by_deployment_id = staticmethod(lookup)
+
+    def pick_channel():
+        pick_calls.append(channel)
+        return channel
+
+    monkeypatch.setattr(
+        service_tools, "ImportIsolationPreflight", lambda _root: IsolationPreflight()
+    )
+    real_session = service_tools.compose_service_session
+    engine = NodeEngine(
+        tmp_path,
+        terminals=True,
+        dhcp_default_pool="native",
+        default_pool_realigns_on_address=True,
+        dhcp_native_start_behavior="coupled_candidate",
+        dhcp_native_max_behavior="resize_candidate",
+        dhcp_mode_acquires=True,
+        dhcp_retry_on_server_enable=not protected,
+        dhcp_failure_address="169.254.31.42" if protected else "",
+        dhcp_mode_acquire_after_evals=2 if protected else 0,
+        dhcp_acquire_throws=acquisition_throws,
+        dhcp_client_pools=clients,
+        dns_server_stub=True,
+        dhcp_table_end="native",
+    )
+    try:
+        for target in contract.inventory:
+            engine.seed_device(target.device_name, target.model)
+        switching = _SwitchingTransport(engine, campus)
+        switching.observation_context = {}
+        switching.clock = clock
+        switching.capped_sleep = clock.sleep
+        switching.remaining_seconds = lambda: 10000.0
+        view = _HybridView(
+            switching,
+            switching,
+            {
+                item.name
+                for item in contract.topology.devices
+                if item.model not in {"Server-PT", "PC-PT"}
+            },
+        )
+
+        def bind_channel(method):
+            def call(script, *args):
+                assert args[-1] == channel
+                transcript.append(script)
+                return method(script, *args[:-1])
+
+            return call
+
+        def query_inventory(selected, selected_channel):
+            assert selected_channel == channel
+            rows = [row for row in inventory if row["device_name"] in selected]
+            if not wrong_interface:
+                return rows
+            action = next(
+                item
+                for item in contract.configuration_plan.actions
+                if isinstance(item, ConfigureDhcpRelay)
+            )
+            target = manifest.binding_for(action.device_id)
+            return [
+                row
+                | {"interfaces": [], "runtime_fingerprint": target.runtime_fingerprint}
+                if row["device_name"] == target.deployed_name
+                else row
+                for row in rows
+            ]
+
+        def compose(**kwargs):
+            return real_session(
+                **(
+                    kwargs
+                    | {
+                        "controls": SessionControls(clock=clock, sleeper=clock.sleep),
+                        "observe_source_tree": lambda: SourceTreeIdentity(
+                            sha=SIM_SHA, tree=SIM_TREE, dirty=not with_reader
+                        ),
+                    }
+                )
+            )
+
+        monkeypatch.setattr(service_tools, "compose_service_session", compose)
+        if grants:
+            monkeypatch.setattr(
+                service_session, "server_pt_dhcp_cohort_grants", lambda: grants
+            )
+        mcp = FastMCP("public-cohort-offline")
+        service_tools.register_service_tools(
+            mcp,
+            send_and_wait=bind_channel(view.send_and_wait),
+            dispatch_and_wait=bind_channel(view.dispatch_and_wait),
+            send_payload=bind_channel(view.send),
+            query_inventory=query_inventory,
+            pick_channel=pick_channel,
+            observe_environment=lambda _selected: fingerprint,
+            manifest_store_factory=ManifestStore,
+            record_store_factory=lambda: store,
+        )
+        response = asyncio.run(
+            mcp.call_tool(
+                "pt_apply_enterprise_services",
+                {
+                    "intent_json": contract.intent_json,
+                    "deployment_id": manifest.deployment_id,
+                    "packet_tracer_version": BUILD,
+                    "run_label": "offline",
+                },
+            )
+        )
+        assert pick_calls == [channel]
+        result = json.loads(response[0][0].text)
+        record = store.load(manifest.deployment_id, result["run_id"])
+        return result, record, transcript, campus, engine.snapshot()
+    finally:
+        engine.close()
+
+
+def _set_relay_baseline(campus, relays, state):
+    """Model the output before a setter can overwrite the second helper."""
+    if state == "absent":
+        return
+    if state == "expected":
+        campus.helpers.update(
+            {(item.device_name, item.interface): item.server_address for item in relays}
+        )
+        return
+    relay = relays[-1]
+    output = campus._output
+    expected = f"Helper address is {relay.server_address}"
+    fields = {
+        "foreign": "Helper address is 192.0.2.99",
+        "multiple": expected + "\n  Helper address is 192.0.2.99",
+        "duplicate": expected + "\n  " + expected,
+        "continued": expected + "\n                    192.0.2.99",
+        "unreadable": "",
+        "malformed": expected + "\n  Helper address is",
+        "two_interfaces": "FastEthernet9/9 is up, line protocol is up\n  " + expected,
+        "rejected": "% Invalid input detected\n  " + expected,
+    }
+
+    def read(device):
+        raw = output(device)
+        if (
+            device != relay.device_name
+            or campus.commands.get(device) != f"show ip interface {relay.interface}"
+            or (device, relay.interface) in campus.helpers
+        ):
+            return raw
+        reply = json.loads(raw)
+        if state == "unattributed":
+            reply.update(owner_name="", owner_candidates=2)
+        elif state == "wrong_interface":
+            reply["output"] = reply["output"].replace(
+                f"\n{relay.interface} is", "\nFastEthernet9/9 is"
+            )
+        else:
+            reply["output"] = reply["output"].replace(
+                "Helper address is not set", fields[state]
+            )
+        return json.dumps(reply)
+
+    campus._output = read
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "foreign",
+        "multiple",
+        "duplicate",
+        "continued",
+        "unreadable",
+        "malformed",
+        "two_interfaces",
+        "wrong_interface",
+        "rejected",
+        "unattributed",
+    ],
+)
+def test_preexisting_relay_conflict_blocks_every_effect(
+    tmp_path, monkeypatch, cohort, state
+):
+    """A problem on the second router must stop the entire configured cohort."""
+    _contract, _clients, grant = cohort
+    result, record, transcript, _campus, snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), relay_baseline=state
+    )
+    assert not any(
+        "configureIosDevice" in script or "var results=[]" in script
+        for script in transcript
+    ), "Preflight must refuse before the first IOS or service write."
+    assert not snapshot["static_addresses"]
+    assert not any(snapshot["dhcp_setter_calls"].values())
+    assert record.configuration_result.preflight_errors
+    assert record.configuration_result.failure_code.value == (
+        "verification_failed"
+        if state in {"foreign", "multiple", "duplicate"}
+        else "observability_limitation"
+    )
+    assert not record.configuration_result.action_results
+    assert record.service_result is None
+    assert result["refusal_code"] == "e5_contradiction"
+
+
+@pytest.mark.parametrize("state", ["absent", "expected"])
+def test_both_attributed_relay_reads_precede_e5(tmp_path, monkeypatch, cohort, state):
+    """An empty or already-correct pair admits the actual registered effect path."""
+    contract, _clients, grant = cohort
+    result, _record, transcript, _campus, _snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), relay_baseline=state
+    )
+    assert result["status"] == "verified", result["blocked_reason"]
+    first_write = next(
+        index
+        for index, script in enumerate(transcript)
+        if "configureIosDevice" in script
+    )
+    for action in contract.configuration_plan.actions:
+        if isinstance(action, ConfigureDhcpRelay):
+            assert any(
+                action.device_name in script
+                and f"show ip interface {action.interface}" in script
+                for script in transcript[:first_write]
+            ), action.device_name
+
+
+@pytest.mark.parametrize("protected", [False, True])
+def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
+    tmp_path, monkeypatch, cohort, protected
+):
+    """The actual registered path admits only the scoped helpers and every lease."""
+    _contract, clients, grant = cohort
+    baseline = capability_snapshot_hash(packet_tracer_service_capabilities(BUILD))
+    result, record, transcript, campus, snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), protected=protected
+    )
+    assert result["status"] == "verified", (result["blocked_reason"], result)
+    assert len(campus.helpers) == 2
+    assert set(campus.helpers.values()) == {grant.scope.server_address}
+    assert len(record.clients) == len(clients) == 11
+    assert {client.deployed_name for client in record.clients} == set(clients)
+    leases = {
+        check.expectation_id: client.deployed_name
+        for client in record.clients
+        for outcome in client.results.values()
+        for check in outcome.checks
+        if check.kind is ServiceVerificationKind.DHCP_LEASE
+    }
+    assert set(leases.values()) == set(clients)
+    assert {
+        leases[row.expectation_id]: row.observed["effective_pool_name"]
+        for row in record.service_result.verification_results
+        if row.expectation_id in leases
+        and row.status.value == "verified"
+        and row.claim_level == "attributed_to_effective_server_pool"
+    } == clients
+    steps = [
+        match[1]
+        for script in transcript
+        if (
+            match := re.search(
+                r'step:"(dhcp_clients|client_bindings|dhcp_server_policy|dhcp_lease_calibration)"',
+                script,
+            )
+        )
+    ]
+    assert steps == [
+        "dhcp_clients",
+        "client_bindings",
+        "dhcp_server_policy",
+        "dhcp_lease_calibration",
+    ] * (len(clients) + 1 if protected else 1)
+    assert any(
+        row.step == "A11"
+        and row.subject == "dhcp_cohort_seal"
+        and row.outcome == grant.sealed_evidence_sha256
+        for row in record.admission.reads
+    )
+    assert {row["device"] for row in snapshot["dhcp_runs"]} == (
+        set(clients) if protected else set()
+    )
+    assert len(snapshot["dhcp_runs"]) == (len(clients) if protected else 0)
+    assert record.capability_snapshot.catalog_hash != baseline
+    assert (
+        capability_snapshot_hash(packet_tracer_service_capabilities(BUILD)) == baseline
+    )
+    assert server_pt_dhcp_cohort_grants() == ()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "empty",
+        "build",
+        "channel",
+        "scope",
+        "ambiguous",
+        "target",
+        "no_reader",
+        "narrow_e6",
+    ],
+)
+def test_grant_refusal_dispatches_nothing(tmp_path, monkeypatch, cohort, case):
+    """Missing, foreign or incompletely selected authority refuses before E5."""
+    _contract, _clients, grant = cohort
+    grants = (grant,)
+    if case == "empty":
+        grants = ()
+    elif case == "build":
+        grants = (replace(grant, build="9.0.1.0999"),)
+    elif case == "scope":
+        grants = (
+            replace(grant, scope=replace(grant.scope, server_netmask="255.255.0.0")),
+        )
+    elif case == "ambiguous":
+        grants = (grant, replace(grant, grant_id="other-offline-grant"))
+    elif case == "narrow_e6":
+        narrow = entry._plan_for
+
+        def omit_lease(*args):
+            plan = narrow(*args)
+            lease = next(
+                item
+                for item in plan.verification_expectations
+                if item.kind is ServiceVerificationKind.DHCP_LEASE
+            )
+            return plan.model_copy(
+                update={
+                    "verification_expectations": [
+                        item
+                        for item in plan.verification_expectations
+                        if item.id != lease.id
+                    ]
+                }
+            )
+
+        monkeypatch.setattr(entry, "_plan_for", omit_lease)
+
+    result, record, transcript, campus, _snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        grants,
+        channel="http" if case == "channel" else "file",
+        with_reader=case != "no_reader",
+        wrong_interface=case == "target",
+    )
+    assert result["status"] == "refused"
+    steps = {"target": "A10", "narrow_e6": "A11", "no_reader": "A11"}
+    assert record.admission.refusals[-1].step == steps.get(case, "A7")
+    assert record.configuration_result is None
+    assert record.service_result is None
+    assert not campus.helpers
+    assert not any(
+        "configureIosDevice" in script or "var results=[]" in script
+        for script in transcript
+    )
+
+
+def test_unknown_recovery_start_withholds_later_starts_and_requests(
+    tmp_path, monkeypatch, cohort
+):
+    """The actual session reports the uncertain effect and spends no later start."""
+    _contract, _clients, grant = cohort
+    _result, record, _transcript, _campus, snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), protected=True, acquisition_throws=True
+    )
+    events = [
+        row
+        for row in record.operational_readiness
+        if row.get("phase") == "dhcp_recovery"
+    ]
+    assert [row["event"] for row in events] == ["start_intent", "start_outcome"]
+    assert events[1]["outcome"] == "unknown"
+    assert record.service_result is not None
+    assert not snapshot["dhcp_runs"]
+    checks = [
+        check
+        for client in record.clients
+        for service in client.results.values()
+        for check in service.checks
+    ]
+    assert any(check.cause == "dhcp_recovery_outcome_unknown" for check in checks)
+    assert all(
+        check.status.value != "verified"
+        for check in checks
+        if check.kind
+        in {
+            ServiceVerificationKind.DHCP_LEASE,
+            ServiceVerificationKind.HTTP_FETCH,
+            ServiceVerificationKind.DNS_RESOLUTION,
+            ServiceVerificationKind.HTTP_BY_HOSTNAME,
+        }
+    )
