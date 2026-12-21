@@ -86,3 +86,13 @@ the 11-client run. Select the capacity topology and per-run marker through
 the existing profile factory. Keep the observed lease, DNS and HTTP checks
 paired with the qualification record. The simulated 54-client product run
 and mixed archive tests exercise the verifier before it sees native evidence.
+
+## Owned close for the registered episodes
+
+Risk L. The registered campaign has a mixed episode and a capacity episode.
+Reuse the private capacity close checks with the admitted episode and
+qualification profile supplied by the registered campaign. Validate its
+indexed qualification and product citations, graceful retirement, released
+claim and independently captured empty census. Match each episode's stage
+and budget. Retain the private capacity wrapper and exercise both episode
+identities in focused tests before authorizing a registered native launch.
