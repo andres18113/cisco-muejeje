@@ -71,3 +71,9 @@ development record onto `a72ad3678e3ba44f0f7b6eb53c1e28af2c975a01`. The
 ordinary registered handler and its relay baseline, scoped cohort and
 bounded DHCP recovery passed 83 focused offline checks. This checkout's
 default grants await the verified native evidence and acceptance campaign.
+
+The E12 entry matches the archived configuration and service semantic hashes,
+the exact native build and all three physical pool policies. The public
+handler's simulated default path passed for both automatic acquisition and
+the protected acquisition path among the 25 cohort checks. The registered
+LIVE result and the capacity catalog entry are pending.

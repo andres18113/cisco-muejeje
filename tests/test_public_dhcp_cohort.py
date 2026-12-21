@@ -240,7 +240,7 @@ def _run(
             )
 
         monkeypatch.setattr(service_tools, "compose_service_session", compose)
-        if grants:
+        if grants is not None:
             monkeypatch.setattr(
                 service_session, "server_pt_dhcp_cohort_grants", lambda: grants
             )
@@ -385,14 +385,22 @@ def test_both_attributed_relay_reads_precede_e5(tmp_path, monkeypatch, cohort, s
 
 
 @pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize("use_default", [False, True])
 def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
-    tmp_path, monkeypatch, cohort, protected
+    tmp_path, monkeypatch, cohort, protected, use_default
 ):
     """The actual registered path admits only the scoped helpers and every lease."""
     _contract, clients, grant = cohort
     baseline = capability_snapshot_hash(packet_tracer_service_capabilities(BUILD))
+    defaults = server_pt_dhcp_cohort_grants()
+    injected = (grant,)
+    if use_default:
+        [default] = defaults
+        assert default.scope == grant.scope
+        grant = default
+        injected = None
     result, record, transcript, campus, snapshot = _run(
-        tmp_path, monkeypatch, cohort, (grant,), protected=protected
+        tmp_path, monkeypatch, cohort, injected, protected=protected
     )
     assert result["status"] == "verified", (result["blocked_reason"], result)
     assert len(campus.helpers) == 2
@@ -444,7 +452,7 @@ def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
     assert (
         capability_snapshot_hash(packet_tracer_service_capabilities(BUILD)) == baseline
     )
-    assert server_pt_dhcp_cohort_grants() == ()
+    assert server_pt_dhcp_cohort_grants() == defaults
 
 
 @pytest.mark.parametrize(
