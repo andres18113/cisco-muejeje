@@ -29,3 +29,19 @@ Run focused policy, qualification, architecture, and compatibility tests,
 then the checkout-local delivery gate, full offline suite, and docs build
 as available. Synthetic controls do not establish native evidence. Hosted CI
 and native system verification are outside this local-only recovery.
+
+## Registered close completed
+
+Risk L. The close verifier recovered as an untested patch is integrated and
+exercised through the CLI for both registered profiles. A complete episode
+closes as completed. A contradicted qualification exit, retirement, census or
+stage closes as stopped. The capacity episode opens only after the mixed
+close is verified again from the indexed store, whatever the current-status
+projection says by then. A re-indexed close with altered fields and a changed
+census file both refuse. The check of a live close still requires that no
+closing record exists for the episode; only the later re-check expects one.
+
+The campaign stays inactive. `E14_MANIFEST_SHA256` has no value, and the E14
+capture is a stopped attempt that cannot supply it. The charter names E14 as
+the capacity parent, so a later successful capacity archive needs a reviewed
+charter revision as well as its pin.

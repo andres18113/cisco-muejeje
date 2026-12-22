@@ -79,6 +79,8 @@ def qualification_close_evidence(
     opening: Mapping[str, Any],
     scope: CloseQualification,
     check_started_at: datetime,
+    *,
+    historical: bool = False,
 ) -> tuple[dict[str, object], list[str]]:
     """Check qualification, retirement and census against an admitted opening."""
     findings = []
@@ -101,7 +103,7 @@ def qualification_close_evidence(
         findings.append("qualification_exit_unverified")
 
     try:
-        result = _qualification(store, records, opening, scope, attempt)
+        result = _qualification(store, records, opening, scope, attempt, historical)
     except (OSError, ValueError, KeyError, TypeError):
         result = None
         findings.append("qualification_archive_unverified")
@@ -109,7 +111,7 @@ def qualification_close_evidence(
         if result is None:
             raise ValueError("The normal exit has no verified qualification result.")
         exit_proof, exit_at = _retirement(
-            store, closing, opening, attempt, result, check_started_at
+            store, closing, opening, attempt, result, check_started_at, historical
         )
         proof.update(exit_proof)
     except (OSError, ValueError, KeyError, TypeError):
@@ -137,16 +139,20 @@ def _qualification(
     opening: Mapping[str, Any],
     scope: CloseQualification,
     attempt: str,
+    historical: bool,
 ) -> Mapping[str, Any]:
     prefix = episode_name(scope.episode)
     admission_name = phase_record_name(
         scope.episode, attempt, "qualification", "admission"
     )
     result_name = phase_record_name(scope.episode, attempt, "qualification", "result")
-    episode_records = {name for name in records if name.startswith(prefix + "-")}
+    expected_records = {prefix + "-opening", admission_name, result_name}
+    if historical:
+        expected_records.add(prefix + "-closing")
     if (
         records.get(prefix + "-opening") != opening
-        or episode_records != {prefix + "-opening", admission_name, result_name}
+        or {name for name in records if name.startswith(prefix + "-")}
+        != expected_records
         or any(
             ledger_record_findings(name, row, records) for name, row in records.items()
         )
@@ -221,12 +227,25 @@ def _retirement(
     attempt: str,
     result: Mapping[str, Any],
     check_started_at: datetime,
+    historical: bool,
 ) -> tuple[dict[str, object], datetime]:
     launch = store.load_process_launch(attempt)
     exit_record = store.load_process_exit(attempt)
     path = store.record_path_for(attempt, "process-exit")
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    status = store.load_current_status()
+    status = closing if historical else store.load_current_status()
+    expected_status = (
+        {"process_exit_path": store.relative_path(path), "process_exit_sha256": sha}
+        if historical
+        else {
+            "phase": "retirement",
+            "outcome": "exited",
+            "attempt_id": attempt,
+            "process_id": exit_record["pid"],
+            "ownership_basis": exit_record["ownership_basis"],
+            "exit_sha256": sha,
+        }
+    )
     identity = {
         key: opening[key]
         for key in (
@@ -274,17 +293,7 @@ def _retirement(
         <= exit_at
         <= datetime.fromisoformat(release["observed_at_utc"])
         <= check_started_at
-        or any(
-            status.get(key) != value
-            for key, value in {
-                "phase": "retirement",
-                "outcome": "exited",
-                "attempt_id": attempt,
-                "process_id": exit_record["pid"],
-                "ownership_basis": exit_record["ownership_basis"],
-                "exit_sha256": sha,
-            }.items()
-        )
+        or any(status.get(key) != value for key, value in expected_status.items())
     ):
         raise ValueError(
             "The indexed retirement does not establish a clean owned exit."

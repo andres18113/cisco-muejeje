@@ -188,6 +188,7 @@ from .sp2_registered_authority import (
     launch_reservation,
     launch_reservation_matches,
     previous_episode_refusal,
+    registered_close_evidence,
 )
 from .sp2_registered_authority import (
     parent_refusal as registered_parent_refusal,
@@ -593,11 +594,6 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         _print({"outcome": "refused", "reason": refusal or "charter_required"})
         return 2
     public = campaign.campaign_id == registered.CAMPAIGN_ID
-    if public and args.close_episode:
-        _print(
-            {"outcome": "refused", "reason": "sp2_public_close_verifier_unavailable"}
-        )
-        return 2
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
     lifecycle = None
     outcome = "recorded"
@@ -718,7 +714,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             try:
                 closing_input = _read_ledger_input(args.episode_closing)
             except (OSError, ValueError):
-                if not is_capacity:
+                if not (public or is_capacity):
                     raise
                 closing_input = {}
                 evidence_findings.append("closing_input_unreadable")
@@ -733,9 +729,15 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 "unsettled_phases": list(unsettled_phases(records, args.episode)),
                 "closed_at_utc": now.isoformat(),
             }
-            if is_capacity:
-                proof, close_findings = capacity_close_evidence(
-                    store, records, closing, campaign.charter_sha256, now
+            if public or is_capacity:
+                proof, close_findings = (
+                    registered_close_evidence(
+                        store, records, closing, args.episode, now
+                    )
+                    if public
+                    else capacity_close_evidence(
+                        store, records, closing, campaign.charter_sha256, now
+                    )
                 )
                 evidence_findings.extend(close_findings)
                 mailbox = _mailbox_state()
@@ -745,7 +747,11 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 if checked_at < now:
                     evidence_findings.append("closing_clock_regressed")
                 now = max(now, checked_at)
-                lifecycle = capacity_successor.lifecycle_report(records, now)
+                lifecycle = (
+                    registered.lifecycle_report(records, args.episode, now)
+                    if public
+                    else capacity_successor.lifecycle_report(records, now)
+                )
                 lifecycle["findings"].extend(evidence_findings)
                 if lifecycle["findings"]:
                     outcome = "stopped"

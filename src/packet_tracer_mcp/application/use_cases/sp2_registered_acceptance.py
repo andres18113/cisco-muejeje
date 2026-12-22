@@ -146,9 +146,13 @@ def source_checkpoint_matches(
 
 
 def bound_opening(
-    records: Mapping[str, Mapping[str, object]], episode: int, attempt: str
+    records: Mapping[str, Mapping[str, object]],
+    episode: int,
+    attempt: str,
+    *,
+    historical: bool = False,
 ) -> Mapping[str, object] | None:
-    """Resolve the same active, pinned opening for launch and qualification."""
+    """Resolve the pinned opening for an active or already closed episode."""
     scope = episode_for(episode)
     parents = pins()
     if scope is None or parents is None:
@@ -157,7 +161,7 @@ def bound_opening(
     opening = records.get(stem + "-opening")
     if (
         opening is None
-        or stem + "-closing" in records
+        or (stem + "-closing" in records) != historical
         or not opening_scope_matches(opening, episode)
         or opening.get("kind") != "episode_opening"
         or opening.get("episode") != episode
