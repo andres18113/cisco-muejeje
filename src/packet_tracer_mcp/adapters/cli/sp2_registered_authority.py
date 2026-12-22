@@ -22,28 +22,24 @@ from ...infrastructure.persistence.server_pt_commissioning_store import (
 )
 from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
 from ...shared.utils import resolve_within
+from .sp2_accepted_capacity import accepted_capacity_refusal
 from .sp2_capacity_close import CloseQualification, qualification_close_evidence
 from .sp2_public_qualification import sp2_public_contract
 
 _ATTEMPT = re.compile(r"[0-9a-f]{32}")
 
 
-def e14_parent_refusal(_root: Path, _pin: str) -> str:
-    """Refuse until the independent verifier for the actual E14 archive is integrated."""
-    return "sp2_public_e14_verifier_unavailable"
-
-
 def parent_refusal(root: Path) -> str:
     """Require both immutable parent pins and both independent archive verifiers."""
     parents = registered.pins()
     if parents is None:
-        return "sp2_public_e14_parent_unpinned"
-    e12, e14 = parents
+        return "sp2_public_capacity_parent_unpinned"
+    e12, capacity = parents
     if e12 != capacity_successor.PARENT_MANIFEST_SHA256 or capacity_parent_refusal(
         root
     ):
         return "sp2_public_e12_parent_unverified"
-    return e14_parent_refusal(root, e14)
+    return accepted_capacity_refusal(root, capacity)
 
 
 def activation_refusal(root: Path) -> str:
@@ -52,7 +48,7 @@ def activation_refusal(root: Path) -> str:
         return reason
     parents = registered.pins()
     if parents is None:
-        return "sp2_public_e14_parent_unpinned"
+        return "sp2_public_capacity_parent_unpinned"
     for capacity, parent in zip((False, True), parents, strict=True):
         try:
             contract = sp2_public_contract(

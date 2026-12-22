@@ -20,13 +20,15 @@ from . import sp2_capacity_successor as capacity_successor
 
 CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01"
 ALIAS = "sp2-registered-acceptance"
-CHARTER_SHA256 = "9f5591871a702dd8ff371fb4e17cf2e2c6d8cd2d374b02f17c1d78ca07495a75"
+CHARTER_SHA256 = "82ce5b9a498e0aaf0f246accee8ec221323e64e0461b50d2201025707ddedfe8"
 BUILD = "9.0.1.0858"
 CHANNEL = "file"
 PROFILE_VERSION = "1"
 LIFECYCLE_SECONDS_PER_SIDE = 600
 E12_MANIFEST_SHA256 = "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc"
-E14_MANIFEST_SHA256: str | None = None
+CAPACITY_MANIFEST_SHA256: str | None = (
+    "4b4eea88964c5290604d54a6c46b3792cd70e8429d3566fa473487eca34ad697"
+)
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _LIFECYCLE_LIMITS = {
     "before_seconds": LIFECYCLE_SECONDS_PER_SIDE,
@@ -95,15 +97,15 @@ def episode_for(number: int) -> PublicEpisode | None:
 
 
 def pins() -> tuple[str, str] | None:
-    """Expose both fixed archive pins only when the E14 pin exists and is valid."""
-    e14 = E14_MANIFEST_SHA256
+    """Expose both fixed archive pins only when the capacity pin exists and is valid."""
+    capacity = CAPACITY_MANIFEST_SHA256
     if (
-        not isinstance(e14, str)
-        or not _DIGEST.fullmatch(e14)
-        or e14 == E12_MANIFEST_SHA256
+        not isinstance(capacity, str)
+        or not _DIGEST.fullmatch(capacity)
+        or capacity == E12_MANIFEST_SHA256
     ):
         return None
-    return E12_MANIFEST_SHA256, e14
+    return E12_MANIFEST_SHA256, capacity
 
 
 def attempt_id_for(episode: int) -> str | None:

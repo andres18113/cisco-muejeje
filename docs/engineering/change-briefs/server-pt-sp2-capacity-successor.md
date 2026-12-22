@@ -628,3 +628,30 @@ remnant and behind a prompt that `getPrompt()` did not report. The root cause wa
 the parser, which skipped a helper row it could not anchor. It now refuses any
 answer whose helper mentions are not all read, so garbled text can make a relay
 unobservable but cannot verify it. This last correction was not reviewed again.
+
+### E18 result and registered acceptance inputs
+
+E18, the one attempt of `SERVER-PT-SP2-CAPACITY-RECOVERY-05`, ran at
+`9e5f233492b01243b89658a3c4b44e04df48f1eb` (tree
+`b522f12a5fda3604b115ad522e288c32505ed31f`) and completed. All 54 clients
+(36 HQ, 13 BR1, 5 BR2) hold a lease attributed to their own pool and passed
+gateway, DNS, the DNS negative control, HTTP by IP and HTTP by hostname. Their
+addresses and MACs are unique and equal the server's three pool tables. The run
+used 2,221 operations and 4,334 s. Restoration, normal exit and an empty final
+census were proven. The sealed manifest is
+`4b4eea88964c5290604d54a6c46b3792cd70e8429d3566fa473487eca34ad697`.
+
+This is the private capacity milestone, not public acceptance. One pass does not
+show that Packet Tracer stops losing console entries. For the registered work
+order:
+
+- `sp2_accepted_capacity` verifies the sealed run: identity, grant, durable
+  product checks, exact client and pool-table agreement, an unchanged lease
+  between the last two observations, owned exit and close. Synthetic archives
+  test the acceptance and each refusal.
+- The default catalog has a second grant, limited to the exact measured
+  54-client policy and citing that seal.
+- `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01` names E18 as its capacity parent. It
+  previously named E14, which stopped. The campaign has never been opened.
+
+Both registered episodes remain unverified until separately authorized LIVE runs.

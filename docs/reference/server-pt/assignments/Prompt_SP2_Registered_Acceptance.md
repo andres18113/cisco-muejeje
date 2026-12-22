@@ -6,9 +6,12 @@ catalogs for the two measured multi-site Server-PT policies.
 
 ## Evidence and scope
 
-Activate this work order only after independent review of the sealed E12
-mixed and E14 capacity records and their exact policy projections. Both
-local archives must match the compiled evidence references. Use build
+Activate this work order only after the maintained verifiers accept the
+sealed E12 mixed record and the sealed E18 capacity record, and each
+default grant names the matching seal. E18 is the completed run of
+`SERVER-PT-SP2-CAPACITY-RECOVERY-05`, manifest SHA-256
+`4b4eea88964c5290604d54a6c46b3792cd70e8429d3566fa473487eca34ad697`.
+Both local archives must match the compiled evidence references. Use build
 `9.0.1.0858` and the existing fixed `file` channel with the exact published
 source and tree, passing local affected checks, and the checkout-local
 process identity. Use fresh disposable laboratories, one at a time, with a

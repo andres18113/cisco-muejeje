@@ -2098,7 +2098,7 @@ def _campaign_main(
             return _campaign_refused(reason)
         public_parents = registered.pins()
         if public_parents is None:
-            return _campaign_refused("sp2_public_e14_parent_unpinned")
+            return _campaign_refused("sp2_public_capacity_parent_unpinned")
     definition = stage_definition(request.stage)
     if definition is None or not campaign_admits_stage(
         campaign.campaign_id, definition

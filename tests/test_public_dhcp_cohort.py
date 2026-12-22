@@ -402,8 +402,7 @@ def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
     defaults = server_pt_dhcp_cohort_grants()
     injected = (grant,)
     if use_default:
-        [default] = defaults
-        assert default.scope == grant.scope
+        [default] = [item for item in defaults if item.scope == grant.scope]
         grant = default
         injected = None
     result, record, transcript, campus, snapshot = _run(

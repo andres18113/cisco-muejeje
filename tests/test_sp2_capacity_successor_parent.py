@@ -9,6 +9,7 @@ import pytest
 
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
+    SP2_CAPACITY_CLIENTS,
     SP2_MIXED_CLIENT_KINDS,
     SP2_MIXED_CLIENTS,
     sp2_mixed_run_parameters,
@@ -61,8 +62,8 @@ def _seal(root):
     return _sha(manifest.read_bytes())
 
 
-def _checks_fixture():
-    """Build a compact record with the actual mixed grouping and repeated DNS check."""
+def _checks_fixture(*, capacity=False):
+    """Build a compact record with the actual cohort grouping and repeated DNS check."""
     dhcp_checks = ("dhcp_lease", "client_gateway", "client_dns_server")
     dns_checks = ("client_dns_server", "dns_resolution", "dns_negative_control")
     http_checks = ("http_fetch", "http_by_hostname")
@@ -77,7 +78,8 @@ def _checks_fixture():
     clients = []
     facts = {}
     server_states = {}
-    parameters = sp2_mixed_run_parameters(_RUN)
+    parameters = sp2_mixed_run_parameters(_RUN, capacity=capacity)
+    cohort = SP2_CAPACITY_CLIENTS if capacity else SP2_MIXED_CLIENTS
     resolver = "10.80.1.10"
     gateways = {"HQ": "10.80.1.1", "BR1": "10.80.16.1", "BR2": "10.80.33.65"}
     for site, (segment, pool) in pools.items():
@@ -115,7 +117,7 @@ def _checks_fixture():
             }
         )
         server_states[eid] = "verified"
-    for index, name in enumerate(SP2_MIXED_CLIENTS, start=1):
+    for index, name in enumerate(cohort, start=1):
         site = name.split("-")[0]
         segment, pool = pools[site]
         attribution = {

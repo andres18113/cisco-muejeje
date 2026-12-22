@@ -44,7 +44,7 @@ class _Campaign:
     """A root holding everything the CLI would have indexed for one episode."""
 
     def __init__(self, root: Path, monkeypatch, episode: int) -> None:
-        monkeypatch.setattr(policy, "E14_MANIFEST_SHA256", "e" * 64)
+        monkeypatch.setattr(policy, "CAPACITY_MANIFEST_SHA256", "e" * 64)
         self.root, self.episode = root, episode
         self.profile = policy.episode_for(episode)
         self.attempt = policy.attempt_id_for(episode)
@@ -59,7 +59,7 @@ class _Campaign:
         mailbox.mkdir()
         monkeypatch.setattr(commissioning, "_MAILBOX_DIR", lambda: mailbox)
         monkeypatch.setattr(authority, "capacity_parent_refusal", lambda _: "")
-        monkeypatch.setattr(authority, "e14_parent_refusal", lambda *_: "")
+        monkeypatch.setattr(authority, "accepted_capacity_refusal", lambda *_: "")
 
         class Clock(datetime):
             @classmethod

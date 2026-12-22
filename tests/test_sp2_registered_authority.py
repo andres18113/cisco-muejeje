@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from packet_tracer_mcp.adapters import service_session
 from packet_tracer_mcp.adapters.cli import (
     server_pt_commissioning as commissioning,
 )
@@ -60,7 +61,7 @@ CHARTER = (
     Path(__file__).resolve().parents[1]
     / "docs/reference/server-pt/assignments/Prompt_SP2_Registered_Acceptance.md"
 )
-TEST_E14 = "e" * 64
+TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
     head=SIM_SHA,
@@ -100,7 +101,9 @@ def test_tracked_charter_campaign_and_fixed_profiles():
             policy.CAMPAIGN_ID, replace(definition, selected_clients=())
         )
     assert policy.episode_for(3) is None
-    assert policy.pins() is None
+    e12, e18 = policy.pins()
+    assert (e12, e18) == (policy.E12_MANIFEST_SHA256, policy.CAPACITY_MANIFEST_SHA256)
+    assert e18 in CHARTER.read_text(encoding="utf-8")
 
 
 def test_public_experiment_admits_local_verification_and_refuses_ci_claims():
@@ -118,25 +121,31 @@ def test_public_experiment_admits_local_verification_and_refuses_ci_claims():
     ) == ("source_not_clean_committed",)
 
 
-def test_setting_pin_without_the_e14_verifier_cannot_activate(tmp_path, monkeypatch):
-    """Both archive verifiers are required even after a digest is available."""
-    assert evidence.parent_refusal(tmp_path) == "sp2_public_e14_parent_unpinned"
-    monkeypatch.setattr(policy, "E14_MANIFEST_SHA256", TEST_E14)
+def test_both_archives_are_required_before_activation(tmp_path, monkeypatch):
+    """A pin alone opens nothing: each sealed archive must be present and verified."""
+    monkeypatch.setattr(policy, "CAPACITY_MANIFEST_SHA256", None)
+    assert evidence.parent_refusal(tmp_path) == "sp2_public_capacity_parent_unpinned"
+    monkeypatch.setattr(policy, "CAPACITY_MANIFEST_SHA256", TEST_CAPACITY)
     monkeypatch.setattr(evidence, "capacity_parent_refusal", lambda _: "missing")
     assert evidence.parent_refusal(tmp_path) == "sp2_public_e12_parent_unverified"
     monkeypatch.setattr(evidence, "capacity_parent_refusal", lambda _: "")
-    assert evidence.parent_refusal(tmp_path) == "sp2_public_e14_verifier_unavailable"
+    assert evidence.parent_refusal(tmp_path) == "sp2_public_capacity_parent_unverified"
 
 
-def test_verified_parents_alone_do_not_install_grants(tmp_path, monkeypatch):
-    """Require both projections even after both archive checks pass."""
-    monkeypatch.setattr(policy, "E14_MANIFEST_SHA256", TEST_E14)
+def test_activation_needs_a_default_grant_for_each_archive(tmp_path, monkeypatch):
+    """The shipped grants cite both seals; without one, activation refuses."""
     monkeypatch.setattr(evidence, "capacity_parent_refusal", lambda _: "")
-    monkeypatch.setattr(evidence, "e14_parent_refusal", lambda *_: "")
-    assert (
-        evidence.activation_refusal(tmp_path)
-        == "sp2_public_parent_projection_unverified"
-    )
+    monkeypatch.setattr(evidence, "accepted_capacity_refusal", lambda *_: "")
+    assert evidence.activation_refusal(tmp_path) == ""
+    monkeypatch.setattr(policy, "CAPACITY_MANIFEST_SHA256", TEST_CAPACITY)
+    unverified = "sp2_public_parent_projection_unverified"
+    assert evidence.activation_refusal(tmp_path) == unverified
+    monkeypatch.undo()
+    monkeypatch.setattr(evidence, "capacity_parent_refusal", lambda _: "")
+    monkeypatch.setattr(evidence, "accepted_capacity_refusal", lambda *_: "")
+    mixed = service_session.server_pt_dhcp_cohort_grants()[:1]
+    monkeypatch.setattr(service_session, "server_pt_dhcp_cohort_grants", lambda: mixed)
+    assert evidence.activation_refusal(tmp_path) == unverified
 
 
 def _request_args(episode, *, attempt=None):
@@ -182,7 +191,7 @@ def test_inactive_commissioning_refuses_before_access(
     )
     assert (
         json.loads(capsys.readouterr().out)["reason"]
-        == "sp2_public_e14_parent_unpinned"
+        == "sp2_public_e12_parent_unverified"
     )
 
 
@@ -190,7 +199,7 @@ def test_inactive_commissioning_refuses_before_access(
 def test_inactive_qualification_refuses_before_boundary_construction(
     tmp_path, capsys, episode
 ):
-    """An unset parent rejects either profile before composition."""
+    """An absent parent archive rejects either profile before composition."""
     assert (
         qualification.main(
             _request_args(episode, attempt="a" * 32),
@@ -203,25 +212,25 @@ def test_inactive_qualification_refuses_before_boundary_construction(
     )
     assert (
         json.loads(capsys.readouterr().out)["reason"]
-        == "sp2_public_e14_parent_unpinned"
+        == "sp2_public_e12_parent_unverified"
     )
 
 
 @pytest.fixture
 def future_review(tmp_path, monkeypatch):
     """Substitute archive and CI observations without using operator records."""
-    monkeypatch.setattr(policy, "E14_MANIFEST_SHA256", TEST_E14)
+    monkeypatch.setattr(policy, "CAPACITY_MANIFEST_SHA256", TEST_CAPACITY)
     monkeypatch.setattr(evidence, "capacity_parent_refusal", lambda _: "")
     monkeypatch.setattr(
         evidence,
-        "e14_parent_refusal",
-        lambda _root, digest: "" if digest == TEST_E14 else "wrong",
+        "accepted_capacity_refusal",
+        lambda _root, digest: "" if digest == TEST_CAPACITY else "wrong",
     )
     monkeypatch.setattr(
         evidence,
         "sp2_public_contract",
         lambda _build, _run, capacity: SimpleNamespace(
-            grant_seal=TEST_E14 if capacity else policy.E12_MANIFEST_SHA256
+            grant_seal=TEST_CAPACITY if capacity else policy.E12_MANIFEST_SHA256
         ),
     )
     coordinator = FileCampaignCoordinator(tmp_path / "shared")
@@ -330,7 +339,7 @@ def test_unbound_default_grant_refuses_before_mailbox(tmp_path, future_review):
         replace(
             boundaries,
             sp2_public_contract=lambda *args: replace(
-                prepare(*args), grant_seal=TEST_E14
+                prepare(*args), grant_seal=TEST_CAPACITY
             ),
         ),
         experimental_capabilities=frozenset(),
