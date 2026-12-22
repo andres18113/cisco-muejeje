@@ -9,6 +9,7 @@ drop every entry of the read in turn instead of the ones a run has shown.
 
 from __future__ import annotations
 
+import itertools
 import json
 
 import pytest
@@ -21,7 +22,13 @@ from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
     command_is_unseen,
 )
 from tests.test_ios_enable_transition import _FreshConsole, _UserExecTerminal
-from tests.test_sp2_relay_helper_pager import _COMMAND, _PAGE_1, _expectation, _runtime
+from tests.test_sp2_relay_helper_pager import (
+    _COMMAND,
+    _DEVICE,
+    _PAGE_1,
+    _expectation,
+    _runtime,
+)
 
 _LOG = "\n%SYS-5-CONFIG_I: Configured from console by console\n\n"
 #: `no`, Return, `enable`, `show`, the pager key and `disable`.
@@ -139,6 +146,12 @@ class _Scripted(_DroppingConsole):
                 return '{"ok":false,"reason":"transcript_changed"}'
             self.keys += 1
         return super().__call__(js, timeout)
+
+    def _advance(self) -> None:
+        """Erase the marker only where Packet Tracer can: at the very end."""
+        if not self.output.endswith("--More--"):
+            self.output += "--More--"
+        super()._advance()
 
 
 def test_a_late_first_answer_is_never_taken_for_an_unfinished_second():
@@ -279,8 +292,8 @@ def test_only_a_known_empty_addition_counts_as_unseen(after, unseen):
 @pytest.mark.parametrize("rolled", [False, True], ids=["whole", "rolled"])
 @pytest.mark.parametrize(
     "noise",
-    [_LOG, _LOG.lstrip(), "\r\n", ""],
-    ids=["log_line", "same_line_log", "blank_line", "prompt_only"],
+    [_LOG, _LOG.lstrip(), "\r\n", "", "\b" * 3 + "--More--" + _LOG.lstrip()],
+    ids=["log_line", "same_line_log", "blank_line", "prompt_only", "partial_redraw"],
 )
 def test_a_redrawn_prompt_over_a_held_pager_is_not_the_last_page(noise, rolled):
     """Codex review: a lost key, a log line and a prompt hid a second helper."""
@@ -371,3 +384,103 @@ def test_only_an_echo_line_counts_as_a_second_dispatch(line, overlap):
     window = f"{_COMMAND}\n{line}\nR1#"
 
     assert _shows_overlapping_dispatches(window, _COMMAND) is overlap
+
+
+def test_a_page_held_after_real_progress_is_not_the_end_either():
+    """A later pager under a log line and a prompt still hides its next page."""
+    redrawn = []
+
+    def hook(terminal, js):
+        if terminal.keys == 2 and not redrawn and "enterCommand(" not in js:
+            redrawn.append(True)
+            terminal.output += _LOG + terminal.prompt
+
+    terminal = _Scripted(hook, dropped=frozenset({5}))
+    last = "  Helper address is 10.72.0.99\n" + terminal.pages[1]
+    terminal.pages = [_PAGE_1, "  Proxy ARP is enabled\n", last]
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert redrawn
+    assert row.status is not ActionExecutionStatus.VERIFIED
+
+
+def test_a_lost_cancellation_under_a_redrawn_prompt_is_repeated():
+    """Codex review: the pager is held while `getPrompt()` is still empty."""
+
+    class _EmptyPrompt(_HeldPager):
+        def _state(self) -> str:
+            state = json.loads(super()._state())
+            if self.cancels <= self.lost_cancels:
+                state["prompt"] = ""
+            return json.dumps(state)
+
+    terminal = _EmptyPrompt(1, _LOG + f"{_UserExecTerminal(lost=0).prompt}")
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.cancels == 2
+
+
+def test_a_cancellation_that_lands_after_its_wait_is_accepted():
+    """Codex review: the reading that proved the late success was refused."""
+    terminal = _HeldPager(1)
+    executor = _runtime(terminal)._ios
+    waited = []
+
+    def expired(_name, _predicate):
+        waited.append(True)
+        terminal.output += f"\n{terminal.prompt}"
+        return False
+
+    executor._wait_for = expired
+    held = terminal.output
+
+    assert executor._cancel_pager(json.dumps(_DEVICE), held)
+    assert (len(waited), terminal.cancels) == (1, 1)
+
+
+_NOISES = (_LOG, _LOG.lstrip(), "\r\n", "\b" * 3 + "--More--", "PROMPT")
+
+
+@pytest.mark.parametrize("partial", [False, True], ids=["whole", "rolled"])
+@pytest.mark.parametrize("second", ["10.72.0.99", ""], ids=["conflict", "same"])
+def test_no_noise_after_a_lost_pager_key_hides_the_next_page(second, partial):
+    """Sweep every sequence of up to three noises instead of chosen examples."""
+    outcomes = {}
+    sequences = [
+        item for size in range(1, 4) for item in itertools.product(_NOISES, repeat=size)
+    ]
+    for sequence in sequences:
+        done = []
+
+        def hook(terminal, js, sequence=sequence, done=done):
+            if terminal.keys == 1 and not done and "enterCommand(" not in js:
+                done.append(True)
+                for noise in sequence:
+                    if noise == "PROMPT":
+                        noise = terminal.prompt
+                    elif not terminal.output.endswith("--More--"):
+                        # A redraw erases only its own marker, never a prompt.
+                        noise = noise.lstrip("\b")
+                    terminal.output += noise
+                if partial:
+                    start = terminal.output.index(_COMMAND)
+                    terminal.output = terminal.output[start:]
+
+        terminal = _Scripted(hook, dropped=frozenset({4}))
+        if second:
+            hidden = f"  Helper address is {second}\n"
+            terminal.pages = [_PAGE_1, hidden + terminal.pages[1]]
+        row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+        assert done
+        outcomes[sequence] = row.status
+
+    verified = {
+        item
+        for item, status in outcomes.items()
+        if status is ActionExecutionStatus.VERIFIED
+    }
+    assert len(outcomes) == 155
+    assert verified == (set() if second else set(sequences))

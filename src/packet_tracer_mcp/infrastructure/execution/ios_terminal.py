@@ -436,6 +436,8 @@ _USER_PROMPT_GUARD_JS = (
     "!/>\\s*$/.test(String(t.getPrompt()))){"
     'reportResult(\'{"ok":false,"reason":"prompt_changed"}\');}'
 )
+#: What a console can leave at the start of a row besides command output.
+_PROMPT_OR_MARKER_PIECES = re.compile(r"^(?:\S*[>#])?(?:--M(?:o(?:r(?:e-{0,2})?)?)?)*")
 _COMMAND_NOT_SEEN = "IOS console never showed the dispatched command."
 _DISPATCHES_OVERLAP = "IOS console shows more than one dispatch of this query."
 # La unica tecla que el `--More--` consume para avanzar. No es un comando: el
@@ -2393,11 +2395,18 @@ def command_is_unseen(before: str, after: str) -> bool:
 
 
 def _adds_only_logs_and_prompts(text: str) -> bool:
-    """Return whether text holds no line that a command could have printed."""
-    return not any(
-        terminal_has_command_content(line)
-        and not re.fullmatch(r"\S*[>#]", line.strip())
+    """Return whether text holds no line that a command could have printed.
+
+    A log line can share its row with the prompt or the pager it interrupted,
+    and a partly redrawn pager leaves the beginning of its marker behind.
+    """
+    rows = (
+        _PROMPT_OR_MARKER_PIECES.sub("", line.strip())
         for line in rendered_terminal_text(text).splitlines()
+    )
+    return not any(
+        terminal_has_command_content(row) and not "--More--".startswith(row)
+        for row in rows
     )
 
 
@@ -2414,15 +2423,15 @@ def _shows_overlapping_dispatches(window: str, command: str) -> bool:
     return sum(echo.fullmatch(line.strip()) is not None for line in lines) > 1
 
 
-def _pager_is_still_held(window: str) -> bool:
-    """Return whether a continuation window only decorates the same pager.
+def _pager_is_still_held(text: str) -> bool:
+    """Return whether nothing but logs and prompts follows the last pager.
 
-    Packet Tracer erases `--More--` when the pager moves, and the fresh window
-    starts right before it. A marker still there, followed by nothing but log
-    lines and prompts, means that the continuation key was lost.
+    Packet Tracer erases `--More--` when the pager moves. A marker that is still
+    there means that its key was lost, even if a log line and a redrawn prompt
+    make the console look idle, and whatever a partial redraw left before it.
     """
-    marker, rest = "--More--", window.lstrip()
-    return rest.startswith(marker) and _adds_only_logs_and_prompts(rest[len(marker) :])
+    _, marker, tail = rendered_terminal_text(text).rpartition("--More--")
+    return bool(marker) and _adds_only_logs_and_prompts(tail)
 
 
 def extract_terminal_command_window(
@@ -3676,9 +3685,14 @@ class ControlledIosExecutor:
             page = fresh_command_window(previous, after)
             captured = drop_pager_prompt(page.output) if page.fresh else ""
             state["configuration_channel"] = bool(
-                terminal_has_command_content(captured)
-                and (has_active_pager(after) or terminal_is_idle(after))
-                and not _pager_is_still_held(page.output)
+                not _adds_only_logs_and_prompts(captured)
+                and (
+                    has_active_pager(after)
+                    or (
+                        terminal_is_idle(after)
+                        and not _pager_is_still_held(page.output)
+                    )
+                )
             )
             last = state
             return state
@@ -3736,20 +3750,22 @@ class ControlledIosExecutor:
         A log line or a blank redraw changes the transcript but not the pager,
         so each repeat is guarded by a new reading instead of the first one.
         """
+
+        def cancelled(state: dict) -> bool:
+            output = str(state.get("output") or "")
+            return (
+                self._is_exec_prompt(state)
+                and output != paged_output
+                and not _has_active_pager(output)
+            )
+
         held = ""
         for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
             if not self._deliver_pager_key(
                 name, "String.fromCharCode(3)", unchanged=held
             ):
                 return False
-            if self._wait_for(
-                name,
-                lambda state: (
-                    self._is_exec_prompt(state)
-                    and str(state.get("output") or "") != paged_output
-                    and not _has_active_pager(str(state.get("output") or ""))
-                ),
-            ):
+            if self._wait_for(name, cancelled):
                 return True
             if (
                 self._query_call_exhausted
@@ -3757,8 +3773,11 @@ class ControlledIosExecutor:
                 or self._bounded_wait(1.0) <= 0
             ):
                 return False
-            held = str(self._terminal_state(name).get("output") or "")
-            if not _has_active_pager(held):
+            state = self._terminal_state(name)
+            if cancelled(state):
+                return True
+            held = str(state.get("output") or "")
+            if not _pager_is_still_held(held):
                 return False
         return False
 
