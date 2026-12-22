@@ -16,6 +16,7 @@ from packet_tracer_mcp.adapters.cli import (
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     source_authority_findings,
@@ -71,15 +72,22 @@ def _opening():
     }
 
 
-@pytest.fixture(params=[False, True], ids=["successor", "recovery"])
+#: Every capacity campaign with its CLI alias, in the order they succeeded.
+_CAPACITY_CAMPAIGNS = {
+    successor.SUCCESSOR_ALIAS: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
+    successor.CONTINUITY_ALIAS: SP2_CAPACITY_CONTINUITY_CAMPAIGN,
+}
+
+
+@pytest.fixture(params=list(_CAPACITY_CAMPAIGNS))
 def private_close(tmp_path, monkeypatch, request):
     """Assemble indexed CLI results and an independent final census offline."""
-    recovery = request.param
-    alias = successor.RECOVERY_ALIAS if recovery else successor.SUCCESSOR_ALIAS
+    alias = request.param
     charter = tmp_path / "charter.txt"
     charter.write_bytes(b"test-only private close")
     campaign = replace(
-        SP2_CAPACITY_RECOVERY_CAMPAIGN if recovery else SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+        _CAPACITY_CAMPAIGNS[alias],
         charter_sha256=hashlib.sha256(charter.read_bytes()).hexdigest(),
     )
     monkeypatch.setitem(server_pt_commissioning._CAMPAIGNS, alias, campaign)
@@ -96,10 +104,8 @@ def private_close(tmp_path, monkeypatch, request):
     }
     store = ServerPtCommissioningStore(tmp_path, campaign.campaign_id)
     opening = _opening() | identity | {"attempt_ids": [attempt]}
-    if recovery:
-        opening["stopped_parent_manifest_sha256"] = (
-            successor.STOPPED_PARENT_MANIFEST_SHA256
-        )
+    if stopped_parent := successor.stopped_parent_pin(campaign.campaign_id):
+        opening["stopped_parent_manifest_sha256"] = stopped_parent
     store.save_ledger_record("episode-0001-opening", opening)
     admission = _NOW + timedelta(seconds=100)
     result = _NOW + timedelta(seconds=210)
@@ -422,6 +428,54 @@ def test_capacity_profile_and_campaign_resources_are_independently_bounded():
     )
 
 
+def test_the_second_recovery_is_prepared_but_grants_nothing(tmp_path, capsys):
+    """Without a reviewed charter digest no attempt exists and opening refuses."""
+    campaign = SP2_CAPACITY_CONTINUITY_CAMPAIGN
+    assert campaign.charter_sha256 == ""
+    assert (
+        successor.attempt_id_for(
+            campaign.charter_sha256, campaign_id=campaign.campaign_id
+        )
+        is None
+    )
+    draft = (
+        Path(__file__).resolve().parents[1]
+        / "docs/reference/server-pt/assignments"
+        / "Prompt_SP2_Capacity_Continuity_Recovery.md"
+    )
+    for charter in (draft, tmp_path / "empty"):
+        if charter is not draft:
+            charter.write_bytes(b"")
+        assert (
+            server_pt_commissioning.main(
+                [
+                    "--open-episode",
+                    "--campaign",
+                    successor.CONTINUITY_ALIAS,
+                    "--charter",
+                    str(charter),
+                    "--episode-plan",
+                    str(tmp_path / "absent-plan.json"),
+                ],
+                environ={"PT_MCP_GOVERNED_ROOT": str(tmp_path)},
+            )
+            == 2
+        )
+        assert json.loads(capsys.readouterr().out)["outcome"] == "refused"
+    assert not (tmp_path / "data").exists()
+
+
+def test_every_capacity_attempt_has_its_own_identity():
+    """One charter digest never yields the same attempt for two campaigns."""
+    digest = "d" * 64
+    attempts = {
+        successor.attempt_id_for(digest, campaign_id=item.campaign_id)
+        for item in _CAPACITY_CAMPAIGNS.values()
+    }
+    assert None not in attempts
+    assert len(attempts) == len(_CAPACITY_CAMPAIGNS)
+
+
 def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci():
     """Bind the active charter and keep exact source checks on experimental LIVE."""
     charter = (
@@ -633,15 +687,13 @@ def test_lifecycle_launch_has_a_separate_permanent_reservation(tmp_path):
     assert not second.release(retirement_claim)
 
 
-@pytest.mark.parametrize("recovery", [False, True], ids=["successor", "recovery"])
+@pytest.mark.parametrize("alias", list(_CAPACITY_CAMPAIGNS))
 def test_successor_cli_freezes_one_separate_episode(
-    tmp_path, monkeypatch, capsys, recovery
+    tmp_path, monkeypatch, capsys, alias
 ):
     """The opening consumes only its own ledger and rejects a second envelope."""
-    alias = successor.RECOVERY_ALIAS if recovery else successor.SUCCESSOR_ALIAS
-    campaign = (
-        SP2_CAPACITY_RECOVERY_CAMPAIGN if recovery else SP2_CAPACITY_SUCCESSOR_CAMPAIGN
-    )
+    campaign = _CAPACITY_CAMPAIGNS[alias]
+    stopped_parent = successor.stopped_parent_pin(campaign.campaign_id)
     charter = tmp_path / "test-charter.txt"
     charter.write_bytes(b"synthetic charter for offline tests")
     digest = hashlib.sha256(charter.read_bytes()).hexdigest()
@@ -649,15 +701,14 @@ def test_successor_cli_freezes_one_separate_episode(
     monkeypatch.setattr(
         server_pt_commissioning, "capacity_parent_refusal", lambda _: ""
     )
-    stopped_parent_findings = ["stopped_parent_unverified"]
+    stopped_parent_findings = ["stopped_parent_unverified" if stopped_parent else ""]
 
-    def read_stopped_parent(root, seal):
-        assert root == tmp_path
-        assert seal == successor.STOPPED_PARENT_MANIFEST_SHA256
+    def read_stopped_parent(root, campaign_id):
+        assert (root, campaign_id) == (tmp_path, campaign.campaign_id)
         return stopped_parent_findings[0]
 
     monkeypatch.setattr(
-        server_pt_commissioning, "stopped_capacity_parent_refusal", read_stopped_parent
+        server_pt_commissioning, "capacity_predecessor_refusal", read_stopped_parent
     )
     monkeypatch.setattr(
         server_pt_commissioning,
@@ -704,7 +755,7 @@ def test_successor_cli_freezes_one_separate_episode(
         str(plan),
     ]
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
-    if recovery:
+    if stopped_parent:
         assert server_pt_commissioning.main(argv, environ=env) == 2
         assert "stopped_parent_unverified" in capsys.readouterr().out
         stopped_parent_findings[0] = ""
@@ -738,9 +789,8 @@ def test_successor_cli_freezes_one_separate_episode(
         )
         == opening
     )
-    if recovery:
-        stopped_manifest = opening["stopped_parent_manifest_sha256"]
-        assert stopped_manifest == successor.STOPPED_PARENT_MANIFEST_SHA256
+    if stopped_parent:
+        assert opening["stopped_parent_manifest_sha256"] == stopped_parent
         assert successor.bound_opening(store.ledger_records(), attempt, digest) is None
     else:
         assert "stopped_parent_manifest_sha256" not in opening

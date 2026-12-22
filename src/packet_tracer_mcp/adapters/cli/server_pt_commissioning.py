@@ -56,6 +56,7 @@ from ...application.use_cases.server_pt_campaign import (
     FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
@@ -163,7 +164,7 @@ from ...infrastructure.persistence.server_pt_commissioning_store import (
 from ...infrastructure.persistence.server_pt_raw_archive import build_raw_answer_index
 from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
 from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
-    stopped_capacity_parent_refusal,
+    capacity_predecessor_refusal,
 )
 from . import cold_http_acceptance as acceptance_cli
 from .server_pt_campaign_archive import (
@@ -208,6 +209,7 @@ _CAMPAIGNS = {
     "sp2": SP2_CAMPAIGN,
     capacity_successor.SUCCESSOR_ALIAS: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     capacity_successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
+    capacity_successor.CONTINUITY_ALIAS: SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     registered.ALIAS: SP2_REGISTERED_CAMPAIGN,
 }
 #: The charter digest each campaign's LIVE modes require. Read at call time,
@@ -398,11 +400,7 @@ def main(
         if reason := capacity_parent_refusal(root):
             _print({"outcome": "refused", "reason": reason})
             return 2
-        if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID and (
-            reason := stopped_capacity_parent_refusal(
-                root, capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
-            )
-        ):
+        if reason := capacity_predecessor_refusal(root, campaign.campaign_id):
             _print({"outcome": "refused", "reason": reason})
             return 2
         if (
@@ -655,10 +653,11 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                         "after_seconds": capacity_successor.LIFECYCLE_SECONDS_PER_SIDE,
                     },
                 )
-                if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID:
-                    opening["stopped_parent_manifest_sha256"] = (
-                        capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
-                    )
+                stopped_parent = capacity_successor.stopped_parent_pin(
+                    campaign.campaign_id
+                )
+                if stopped_parent is not None:
+                    opening["stopped_parent_manifest_sha256"] = stopped_parent
                 else:
                     opening.pop("stopped_parent_manifest_sha256", None)
             if public:

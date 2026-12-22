@@ -76,6 +76,7 @@ from ...application.use_cases.server_pt_campaign import (
     DHCP_FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
@@ -220,7 +221,7 @@ from ...infrastructure.persistence.service_run_record_store import (
 )
 from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_refusal
 from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
-    stopped_capacity_parent_refusal,
+    capacity_predecessor_refusal,
 )
 from ..mcp import service_tools
 from ..service_session import (
@@ -1786,6 +1787,7 @@ def _parser() -> argparse.ArgumentParser:
             "sp2",
             capacity_successor.SUCCESSOR_ALIAS,
             capacity_successor.RECOVERY_ALIAS,
+            capacity_successor.CONTINUITY_ALIAS,
             registered.ALIAS,
         ),
         default="",
@@ -2044,6 +2046,9 @@ def _campaign_main(
     elif args.campaign == capacity_successor.RECOVERY_ALIAS:
         campaign = SP2_CAPACITY_RECOVERY_CAMPAIGN
         charter_sha256 = campaign.charter_sha256
+    elif args.campaign == capacity_successor.CONTINUITY_ALIAS:
+        campaign = SP2_CAPACITY_CONTINUITY_CAMPAIGN
+        charter_sha256 = campaign.charter_sha256
     elif args.campaign == registered.ALIAS:
         campaign = SP2_REGISTERED_CAMPAIGN
         charter_sha256 = campaign.charter_sha256
@@ -2059,10 +2064,9 @@ def _campaign_main(
     if capacity:
         if reason := capacity_parent_refusal(governed_root):
             return _campaign_refused(reason)
-        if campaign.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID:
-            stopped_parent = capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
-            if reason := stopped_capacity_parent_refusal(governed_root, stopped_parent):
-                return _campaign_refused(reason)
+        stopped_parent = capacity_successor.stopped_parent_pin(campaign.campaign_id)
+        if reason := capacity_predecessor_refusal(governed_root, campaign.campaign_id):
+            return _campaign_refused(reason)
     try:
         charter = Path(args.charter).read_bytes() if args.charter else b""
     except OSError:

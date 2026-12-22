@@ -19,7 +19,11 @@ SUCCESSOR_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-SUCCESSOR-01"
 SUCCESSOR_ALIAS = "sp2-capacity-successor"
 RECOVERY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
 RECOVERY_ALIAS = "sp2-capacity-recovery"
-CAPACITY_CAMPAIGN_IDS = frozenset({SUCCESSOR_CAMPAIGN_ID, RECOVERY_CAMPAIGN_ID})
+CONTINUITY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-02"
+CONTINUITY_ALIAS = "sp2-capacity-recovery-02"
+CAPACITY_CAMPAIGN_IDS = frozenset(
+    {SUCCESSOR_CAMPAIGN_ID, RECOVERY_CAMPAIGN_ID, CONTINUITY_CAMPAIGN_ID}
+)
 PARENT_EPISODE = 12
 BUILD = "9.0.1.0858"
 PROFILE_ID = QualificationStage.SP2_CAPACITY_PRODUCT.value
@@ -33,11 +37,24 @@ PARENT_MANIFEST_SHA256: str | None = (
 STOPPED_PARENT_MANIFEST_SHA256 = (
     "a92ad4be999248fd4d6cf26247663c45c35145c43bfeff527b0df1a49737567e"
 )
+# E14 stopped before DHCP on an unfinished continuity round, then restored,
+# retired and closed normally. It precedes the second recovery.
+E14_STOPPED_MANIFEST_SHA256 = (
+    "6d387eca0d719ed0cc6d9bf4c34b35177162cf58c1397428b070787867e1c0a1"
+)
 STAGE_OPERATIONS = 6_000
 STAGE_SECONDS = 10_800
 LIFECYCLE_SECONDS_PER_SIDE = 600
 EPISODE_SECONDS = STAGE_SECONDS + 2 * LIFECYCLE_SECONDS_PER_SIDE
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def stopped_parent_pin(campaign_id: str) -> str | None:
+    """Return the sealed stopped attempt one capacity campaign follows, if any."""
+    return {
+        RECOVERY_CAMPAIGN_ID: STOPPED_PARENT_MANIFEST_SHA256,
+        CONTINUITY_CAMPAIGN_ID: E14_STOPPED_MANIFEST_SHA256,
+    }.get(campaign_id)
 
 
 def is_capacity_profile(definition: StageDefinition) -> bool:
@@ -70,8 +87,8 @@ def attempt_id_for(
     ):
         return None
     identity = f"{campaign_id}:{charter_sha256}:{parent}"
-    if campaign_id == RECOVERY_CAMPAIGN_ID:
-        identity += f":{STOPPED_PARENT_MANIFEST_SHA256}"
+    if stopped_parent := stopped_parent_pin(campaign_id):
+        identity += f":{stopped_parent}"
     return hashlib.sha256(identity.encode("ascii")).hexdigest()[:32]
 
 
@@ -112,11 +129,7 @@ def bound_opening(
         or opening.get("charter_sha256") != charter_sha256
         or opening.get("parent_manifest_sha256") != PARENT_MANIFEST_SHA256
         or opening.get("stopped_parent_manifest_sha256")
-        != (
-            STOPPED_PARENT_MANIFEST_SHA256
-            if campaign_id == RECOVERY_CAMPAIGN_ID
-            else None
-        )
+        != stopped_parent_pin(campaign_id)
         or (opening.get("profile_id"), opening.get("profile_version"))
         != (PROFILE_ID, PROFILE_VERSION)
         or not request_scope_matches(

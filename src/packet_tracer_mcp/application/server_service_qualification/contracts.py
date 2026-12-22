@@ -378,11 +378,7 @@ class CampaignQualificationAuthority:
         authorization: QualificationAuthorization,
     ) -> bool:
         campaign = CAMPAIGNS[self.campaign_id]
-        stopped_parent = (
-            capacity_successor.STOPPED_PARENT_MANIFEST_SHA256
-            if self.campaign_id == capacity_successor.RECOVERY_CAMPAIGN_ID
-            else None
-        )
+        stopped_parent = capacity_successor.stopped_parent_pin(self.campaign_id)
         return (
             self.episode == 1
             and self.attempt_id

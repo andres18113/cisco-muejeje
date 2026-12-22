@@ -417,3 +417,14 @@ The stage grant is unchanged. The worst added wait for one HQ component is
 90 seconds per episode, against 5,400 ordinary seconds and a projection of
 about 3,659. A new native measurement needs a new prospective authority: E14
 consumed the single attempt of `SERVER-PT-SP2-CAPACITY-RECOVERY-01`.
+
+### Prepared second recovery
+
+Risk L. `SERVER-PT-SP2-CAPACITY-RECOVERY-02` repeats the same stage, fixture,
+budget and normal-only retirement under a new identity.
+
+| Requirement | Acceptance evidence |
+| --- | --- |
+| E14 is a verified predecessor | A read-only verifier checks the pinned manifest, exact inventory and hashes, then the stopped result, proven restoration, normal exit, empty census and their order. The actual E12, E13 and E14 archives pass in place. Synthetic resealed contradictions refuse. |
+| Attempts stay separate | The attempt derives from the campaign, its charter, E12 and E14. No two capacity campaigns share an attempt for one charter digest. |
+| Nothing is granted yet | The campaign has no charter digest, so it derives no attempt and opening refuses. The draft is `Prompt_SP2_Capacity_Continuity_Recovery.md`. Activation is a reviewed commit that pins its SHA-256 after the operator approves that exact scope. |
