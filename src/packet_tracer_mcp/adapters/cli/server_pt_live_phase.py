@@ -98,10 +98,12 @@ def phase_preflight(
     repo_reasons = tuple(
         "repository:" + item.subject.value + ":" + item.kind.value
         for item in repository_refusals(source, source.head, source.tree)
-        # Publication is a delivery requirement. An experimental checkpoint
-        # may be ahead of its upstream; the upstream is still recorded.
+        # An experimental checkpoint may be ahead of its upstream unless its
+        # charter requires publication; the upstream is still recorded.
         if not (
-            campaign.experimental and item.subject is RefusalSubject.REPOSITORY_UPSTREAM
+            campaign.experimental
+            and not campaign.publication_required
+            and item.subject is RefusalSubject.REPOSITORY_UPSTREAM
         )
     )
     if source.branch != FEATURE_BRANCH:

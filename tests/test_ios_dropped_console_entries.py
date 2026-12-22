@@ -17,8 +17,8 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )
 from packet_tracer_mcp.infrastructure.execution.ios_terminal import command_is_unseen
-from tests.test_ios_enable_transition import _FreshConsole
-from tests.test_sp2_relay_helper_pager import _COMMAND, _expectation, _runtime
+from tests.test_ios_enable_transition import _FreshConsole, _UserExecTerminal
+from tests.test_sp2_relay_helper_pager import _COMMAND, _PAGE_1, _expectation, _runtime
 
 _LOG = "\n%SYS-5-CONFIG_I: Configured from console by console\n\n"
 #: `no`, Return, `enable`, `show`, the pager key and `disable`.
@@ -28,11 +28,12 @@ _ENTRIES = 6
 class _DroppingConsole(_FreshConsole):
     """Acknowledge every entry and drop the chosen ones, as PT does."""
 
-    def __init__(self, dropped=frozenset(), *, log=False, late=0) -> None:
+    def __init__(self, dropped=frozenset(), *, log="", late=0) -> None:
         super().__init__()
         self.dropped, self.log, self.late = dropped, log, late
         self.entries = 0
         self.held = None
+        self.disable_dropped = False
 
     def __call__(self, js: str, timeout: float) -> str:
         if "owner_candidate_names" in js and _COMMAND not in self.output:
@@ -42,13 +43,15 @@ class _DroppingConsole(_FreshConsole):
             return super().__call__(js, timeout)
         index, self.entries = self.entries, self.entries + 1
         shows = f"enterCommand({json.dumps(_COMMAND)})" in js
+        if 'enterCommand("disable")' in js:
+            self.disable_dropped = index in self.dropped
         if index not in self.dropped and not (shows and self.late):
             return super().__call__(js, timeout)
         before = self.output
         if shows and self.late:
             self.held = self.late
         if self.log and "--More--" not in self.output[-12:]:
-            self.output += _LOG + self.prompt
+            self.output += self.log + (self.prompt if self.log == _LOG else "")
         if shows:
             return json.dumps({"ok": True, "before": before})
         return '{"ok":true}'
@@ -63,17 +66,25 @@ class _DroppingConsole(_FreshConsole):
             self._emit_first_page()
 
 
-@pytest.mark.parametrize("log", [False, True], ids=["silent", "log_line"])
+@pytest.mark.parametrize(
+    "noise", ["", _LOG, "\r\n"], ids=["silent", "log_line", "blank_line"]
+)
 @pytest.mark.parametrize("run", [1, 2], ids=["once", "twice"])
 @pytest.mark.parametrize("first", range(_ENTRIES))
-def test_a_relay_read_survives_any_dropped_entry(first, run, log):
-    """RED at 54d7577a for `show` and the pager key: E17's stop."""
-    terminal = _DroppingConsole(frozenset(range(first, first + run)), log=log)
+def test_a_relay_read_survives_any_dropped_entry(first, run, noise):
+    """RED at 54d7577a for `show` and the pager key: E17's stop.
+
+    An active pager gets no noise here; the tests below cover that case.
+    """
+    terminal = _DroppingConsole(frozenset(range(first, first + run)), log=noise)
 
     row = _runtime(terminal)._verify_dhcp_relay(_expectation())
 
     assert row.status is ActionExecutionStatus.VERIFIED, row.message
     assert terminal.stray == 0
+    # The answer is already complete when `disable` is entered, so a dropped one
+    # leaves privileged mode behind; the next read accepts that mode.
+    assert terminal.prompt.endswith("#" if terminal.disable_dropped else ">")
 
 
 def test_the_clean_read_makes_exactly_the_covered_entries():
@@ -88,7 +99,7 @@ def test_the_clean_read_makes_exactly_the_covered_entries():
 
 def test_a_log_line_before_a_late_command_is_not_its_answer():
     """The read waits for its own command and does not send it again."""
-    terminal = _DroppingConsole(log=True, late=3)
+    terminal = _DroppingConsole(log=_LOG, late=3)
 
     row = _runtime(terminal)._verify_dhcp_relay(_expectation())
 
@@ -98,7 +109,7 @@ def test_a_log_line_before_a_late_command_is_not_its_answer():
 
 def test_a_console_that_drops_everything_refuses_within_its_bounds():
     """Dropped commands never become evidence, and the record names the step."""
-    terminal = _DroppingConsole(frozenset(range(3, 200)), log=True)
+    terminal = _DroppingConsole(frozenset(range(3, 200)), log=_LOG)
 
     row = _runtime(terminal)._verify_dhcp_relay(_expectation())
 
@@ -107,16 +118,155 @@ def test_a_console_that_drops_everything_refuses_within_its_bounds():
     assert terminal.entries < 40
 
 
+class _Scripted(_DroppingConsole):
+    """Run one hook before each bridge call, to place an event exactly."""
+
+    def __init__(self, hook, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.hook = hook
+        self.queries_sent = 0
+        self.keys = 0
+
+    def __call__(self, js: str, timeout: float) -> str:
+        if f"enterCommand({json.dumps(_COMMAND)})" in js:
+            self.queries_sent += 1
+        self.hook(self, js)
+        if "String.fromCharCode(32)" in js:
+            if '__expected="";' not in js and json.dumps(self.output) not in js:
+                return '{"ok":false,"reason":"transcript_changed"}'
+            self.keys += 1
+        return super().__call__(js, timeout)
+
+
+def test_a_late_first_answer_is_never_taken_for_an_unfinished_second():
+    """Codex review: the first output arrived while the second was printing."""
+    done = []
+
+    def hook(terminal, js):
+        if terminal.queries_sent == 2 and not done:
+            if "owner_candidate_names" in js:
+                # The second echo starts after the read had already gone idle.
+                terminal.output += _COMMAND + "\n"
+                done.append(True)
+            elif "configuration_channel:o!==" in js and _PAGE_1 not in terminal.output:
+                terminal.output += f"{_COMMAND}\n{_PAGE_1}{terminal.prompt}"
+
+    terminal = _Scripted(hook, dropped=frozenset({3, 4, 5}))
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert done
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.queries_sent == 3
+
+
+def test_one_relay_read_never_sends_its_query_more_than_three_times():
+    """Codex review: an outer repeat renewed the limit and sent five."""
+
+    class _Withholding(_Scripted):
+        """Drop every query and refuse privilege once after the second."""
+
+        withheld = 0
+
+        def __call__(self, js: str, timeout: float) -> str:
+            if (
+                'enterCommand("enable")' in js
+                and self.queries_sent == 2
+                and self.withheld < 3
+            ):
+                self.withheld += 1
+                return '{"ok":true}'
+            if f"enterCommand({json.dumps(_COMMAND)})" in js:
+                self.dropped |= {self.entries}
+            return super().__call__(js, timeout)
+
+    terminal = _Withholding(lambda *_: None)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.UNOBSERVABLE
+    assert terminal.queries_sent <= 3
+
+
+def test_a_repeated_pager_key_needs_the_unchanged_transcript():
+    """Codex review: a page that lands before the repeat made it skip one."""
+    polls = []
+
+    def hook(terminal, js):
+        if "String.fromCharCode(32)" in js:
+            polls.append(js)
+            if len(polls) == 2:
+                terminal._advance()
+
+    terminal = _Scripted(hook, dropped=frozenset({4}))
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert len(polls) == 2
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.keys == 1
+
+
+@pytest.mark.parametrize(
+    ("dropped", "sent"),
+    [(frozenset(), 1), (frozenset({4}), 2)],
+    ids=["key_delivered", "key_dropped"],
+)
+def test_a_log_line_at_the_pager_never_ends_the_read(dropped, sent):
+    """Codex review: a lost key plus a log line left the capture unfinished.
+
+    The changed transcript forbids another key, so the whole query is repeated.
+    """
+    logged = []
+
+    def hook(terminal, js):
+        if not logged and "String.fromCharCode(32)" in js:
+            logged.append(True)
+            terminal.output += _LOG
+
+    terminal = _Scripted(hook, dropped=dropped)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert logged
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.queries_sent == sent
+
+
+def test_enable_is_not_repeated_into_a_password_prompt():
+    """Codex review: the repeat answered an enable secret with `enable`."""
+
+    class _Secret(_UserExecTerminal):
+        def _become(self, mark: str) -> None:
+            self.prompt = "Password:"
+            self.output += "\nPassword:"
+
+    terminal = _Secret(lost=0)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.UNOBSERVABLE
+    assert terminal.enables == 1
+
+
 @pytest.mark.parametrize(
     ("after", "unseen"),
     [
         ("R1#", True),
         ("R1#" + _LOG + "R1#", True),
+        ("R1#\r\n", True),
         ("R1#show clock\n12:00\nR1#", False),
         ("R1#\n% Unknown text\nR1#", False),
         ("another console entirely", False),
     ],
-    ids=["unchanged", "log_line", "command", "other_text", "not_a_continuation"],
+    ids=[
+        "unchanged",
+        "log_line",
+        "blank_line",
+        "command",
+        "other_text",
+        "not_a_continuation",
+    ],
 )
 def test_only_a_known_empty_addition_counts_as_unseen(after, unseen):
     """A transcript that cannot be continued stays with its own refusals."""

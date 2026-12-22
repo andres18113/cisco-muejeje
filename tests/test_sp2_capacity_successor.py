@@ -16,6 +16,7 @@ from packet_tracer_mcp.adapters.cli import (
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    CAMPAIGNS,
     SP2_CAPACITY_CONSOLE_CAMPAIGN,
     SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_ENABLE_CAMPAIGN,
@@ -493,10 +494,17 @@ def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci(
         / f"Prompt_SP2_Capacity_{name}_Recovery.md"
     )
     assert hashlib.sha256(charter.read_bytes()).hexdigest() == campaign.charter_sha256
-    assert source_authority_findings(campaign, _SOURCE, None) == ()
-    assert source_authority_findings(campaign, replace(_SOURCE, clean=False), None) == (
-        "source_not_clean_committed",
+    published = replace(_SOURCE, upstream_head=_SOURCE.head)
+    assert source_authority_findings(campaign, published, None) == ()
+    assert source_authority_findings(
+        campaign, replace(published, clean=False), None
+    ) == ("source_not_clean_committed",)
+    # Only the fifth recovery's charter asks for a published commit.
+    unpublished = replace(_SOURCE, upstream_head="0" * 40)
+    assert source_authority_findings(campaign, unpublished, None) == (
+        ("source_not_published",) if campaign.publication_required else ()
     )
+    assert campaign.publication_required is (campaign is SP2_CAPACITY_ENTRY_CAMPAIGN)
 
 
 def test_commissioning_refuses_open_and_launch_before_contact(
@@ -722,7 +730,11 @@ def test_successor_cli_freezes_one_separate_episode(
     monkeypatch.setattr(
         server_pt_commissioning,
         "repository_identity",
-        lambda _: replace(_SOURCE, branch=server_pt_commissioning.FEATURE_BRANCH),
+        lambda _: replace(
+            _SOURCE,
+            branch=server_pt_commissioning.FEATURE_BRANCH,
+            upstream_head=_SOURCE.head,
+        ),
     )
     monkeypatch.setitem(
         server_pt_commissioning._CAMPAIGNS,
@@ -1005,3 +1017,13 @@ def test_lifecycle_reports_both_exact_boundaries_and_a_missing_result():
     assert missing["after_qualification_seconds"] is None
     assert missing["qualification_outcome"] == "unobserved"
     assert "post_lifecycle_unobserved" in missing["findings"]
+
+
+def test_both_publication_rules_agree_for_every_experimental_campaign():
+    """The product authority and the campaign policy never drift apart."""
+    for campaign in CAMPAIGNS.values():
+        if campaign.experimental:
+            authority = contracts.CampaignQualificationAuthority(
+                campaign.campaign_id, 1, "", "", "", "", "", ""
+            )
+            assert authority.waives_publication is not campaign.publication_required

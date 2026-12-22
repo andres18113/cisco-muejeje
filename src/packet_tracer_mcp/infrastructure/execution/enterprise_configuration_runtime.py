@@ -3472,22 +3472,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
     def _read_dhcp_relay(
         self, device_name: str, interface: str, *, require_exact_section: bool = False
     ) -> DhcpRelayObservation:
-        """Read the helper set, repeating once a read that was never sent.
-
-        Any capture is final: a stale, incomplete or foreign one stays
-        unobservable, and an exhausted query budget is not renewed.
-        """
-        for _attempt in range(_RELAY_READ_ATTEMPTS):
-            observation = self._read_dhcp_relay_once(
-                device_name, interface, require_exact_section=require_exact_section
-            )
-            if not observation.cause.endswith(_RELAY_READ_UNSENT):
-                break
-        return observation
-
-    def _read_dhcp_relay_once(
-        self, device_name: str, interface: str, *, require_exact_section: bool
-    ) -> DhcpRelayObservation:
+        """Read the helper set once; the executor owns every bounded repeat."""
         try:
             show = self._ios.execute(
                 device_name,
@@ -4338,13 +4323,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
         return same_interface_name(observed, expected)
 
 
-_RELAY_READ_ATTEMPTS = 2
-#: Stages that end before the query is dispatched.
-_RELAY_READ_UNSENT = (
-    "stage=session_not_ready",
-    "stage=privileged_exec_unavailable",
-    "stage=pager_active",
-)
 #: Executor failure prefixes a relay record may name. The reason itself can
 #: carry terminal text or a foreign device name, so only these labels leave.
 _RELAY_READ_STAGES = (
@@ -4352,6 +4330,7 @@ _RELAY_READ_STAGES = (
     ("IOS session state", "session_not_ready"),
     ("IOS command submission timed out", "dispatch_timed_out"),
     ("IOS console never showed", "command_not_seen"),
+    ("IOS console shows more than one", "overlapping_dispatches"),
     ("IOS query bridge-call ceiling", "query_call_ceiling"),
     ("IOS query wall deadline", "query_deadline"),
     ("DEVICE_PROVENANCE_MISMATCH", "device_provenance_mismatch"),

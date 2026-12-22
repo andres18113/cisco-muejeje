@@ -565,3 +565,24 @@ the fixture, limits and normal-close rule of the fourth recovery and E17 as its
 predecessor. It registers an attempt and grants none: the operator must approve
 the exact executing commit. The parent and identity requirements of the fourth
 recovery apply unchanged.
+
+### Independent review of the fifth recovery
+
+Codex reviewed `7693394..71598e2` before any launch and reported eight
+findings. Each was checked against the code and corrected:
+
+- A late first answer could stand in for a second dispatch that was still
+  printing. The attributed transcript must now end the answer itself, and two
+  echoes of the query in one window are refused.
+- A dropped `show` followed by a blank redraw is recognized as unseen.
+- The relay runtime no longer repeats the executor's read. One relay read
+  sends at most three queries inside one call and time budget.
+- A repeated pager key is delivered only if the same bridge call still sees the
+  unchanged transcript, and a page that arrives after the deadline is refused.
+- `enable` is repeated only at an unchanged user EXEC prompt.
+- RECOVERY-05 requires its commit to be published, as its charter says.
+- The dropped-entry sweep checks the final session mode, and separate tests
+  cover a log line at the pager.
+
+An unfinished relay page capture now repeats the bounded query. The charter was
+amended to say so and pinned again. It had never been opened or launched.

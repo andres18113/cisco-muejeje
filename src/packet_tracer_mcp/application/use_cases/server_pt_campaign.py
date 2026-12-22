@@ -67,6 +67,9 @@ class ServerPtCampaign:
     #: a failed graceful close. FASTLOOP's Addendum 02 authorized one; the
     #: DHCP charter says it "does not newly authorize force termination".
     forced_retirement_authorized: bool = True
+    #: Whether the charter requires the executed commit to be its upstream even
+    #: though the campaign is experimental and needs no hosted CI.
+    publication_required: bool = False
 
     @property
     def experimental(self) -> bool:
@@ -194,13 +197,14 @@ SP2_CAPACITY_CONSOLE_CAMPAIGN = ServerPtCampaign(
 )
 SP2_CAPACITY_ENTRY_CAMPAIGN = ServerPtCampaign(
     campaign_id=ENTRY_CAMPAIGN_ID,
-    charter_sha256="e83955762ddb8824fd25261b4a01cef71ea64797d4a2c80799b1760a5a347cbe",
+    charter_sha256="2eb9671547715f8c64781cfab4998e51859c93a72a6aebc4ddba16de81b968ad",
     purpose=ExecutionPurpose.EXPERIMENTAL,
     deployment_prefix="server-pt-sp2-capacity-recovery-05-",
     authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-05-",
     complete_attempt_limit=None,
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
+    publication_required=True,
 )
 SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
     campaign_id=registered.CAMPAIGN_ID,
@@ -211,6 +215,7 @@ SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
     complete_attempt_limit=None,
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
+    publication_required=True,
 )
 #: Campaigns whose laboratory is delegated to the implementer: they share the
 #: owned save-prompt handling and bounded retirement of the DHCP autonomy one.
@@ -256,16 +261,19 @@ def source_authority_findings(
     """Name what keeps this source from authorizing a phase of `campaign`.
 
     Both purposes need a clean, committed checkout whose HEAD and tree were
-    observed: frozen executable bytes. Only delivery needs publication and an
-    exact-SHA CI run; experimental refuses any CI object instead of ignoring
+    observed: frozen executable bytes. Delivery, and any charter that says so,
+    needs publication. Only delivery needs an exact-SHA CI run; experimental refuses any CI object instead of ignoring
     it, so a green label can never ride along with an experimental grant.
     """
     found: list[str] = []
     if source.error or source.clean is not True or not source.head or not source.tree:
         found.append("source_not_clean_committed")
-    if campaign.purpose is ExecutionPurpose.DELIVERY:
-        if not source.upstream_head or source.upstream_head != source.head:
-            found.append("source_not_published")
+    delivery = campaign.purpose is ExecutionPurpose.DELIVERY
+    if (delivery or campaign.publication_required) and (
+        not source.upstream_head or source.upstream_head != source.head
+    ):
+        found.append("source_not_published")
+    if delivery:
         if ci is None or ci.head_sha != source.head:
             found.append("exact_ci_missing")
     elif ci is not None:

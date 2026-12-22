@@ -85,7 +85,7 @@ def test_a_router_that_never_becomes_privileged_refuses_and_names_the_step():
     assert row.status is ActionExecutionStatus.UNOBSERVABLE
     assert "executed=False" in row.message
     assert row.message.endswith("stage=privileged_exec_unavailable")
-    assert terminal.enables == 3 * 2
+    assert terminal.enables == 3
     assert terminal.shows == 0
 
 
@@ -96,7 +96,7 @@ def test_a_refused_enable_is_not_entered_again_in_the_same_read():
     row = _runtime(terminal)._verify_dhcp_relay(_expectation())
 
     assert row.status is ActionExecutionStatus.UNOBSERVABLE
-    assert terminal.enables == 2
+    assert terminal.enables == 1
     assert terminal.shows == 0
 
 
@@ -169,7 +169,7 @@ def test_a_console_that_never_opens_refuses_and_names_the_step():
 
     assert row.status is ActionExecutionStatus.UNOBSERVABLE
     assert row.message.endswith("stage=session_not_ready")
-    assert 99 - terminal.ignored["return"] == 3 * 2
+    assert 99 - terminal.ignored["return"] == 3
     assert terminal.enables == terminal.shows == terminal.stray == 0
 
 

@@ -307,7 +307,10 @@ class CampaignQualificationAuthority:
     @property
     def waives_publication(self) -> bool:
         """Apply the registered charter's published-source requirement."""
-        return self.campaign_id != registered.CAMPAIGN_ID
+        return self.campaign_id not in {
+            registered.CAMPAIGN_ID,
+            capacity_successor.ENTRY_CAMPAIGN_ID,
+        }
 
     def permits(
         self, request: QualificationRequest, repository: RepositoryIdentity

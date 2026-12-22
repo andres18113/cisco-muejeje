@@ -406,6 +406,9 @@ _PAGER_MARKER = "--More--"
 # e3 record does not retain raw pages, so the next governed capture of this
 # query is its first page-count evidence; the hard bounds are unchanged.
 #
+#: Queries the executor itself repeats after an unfinished pager capture. The
+#: voice and control-plane runtimes own that repeat for theirs.
+_REPEATED_AFTER_PAGER_FAILURE = frozenset({OperationalQueryId.SHOW_IP_INTERFACE_HELPER})
 _PAGINATION_QUALIFIED_QUERIES = frozenset(
     {
         OperationalQueryId.SHOW_CONTROLLERS_SERIAL,
@@ -428,6 +431,7 @@ _PAGER_MAX_BYTES = 65536
 _PAGER_CAPTURE_DEADLINE_SECONDS = 25.0
 _PAGER_PAGE_TIMEOUT_SECONDS = 8.0
 _COMMAND_NOT_SEEN = "IOS console never showed the dispatched command."
+_DISPATCHES_OVERLAP = "IOS console shows more than one dispatch of this query."
 # La unica tecla que el `--More--` consume para avanzar. No es un comando: el
 # pager se la come antes de que llegue al CLI, que es exactamente la mecanica
 # que este repositorio ya midio cuando un despacho perdia su primer caracter
@@ -2373,7 +2377,10 @@ def command_is_unseen(before: str, after: str) -> bool:
     took it for a complete answer. A transcript that no longer continues
     `before` is not decided here, and neither is any other added text.
     """
-    if before == after:
+    if (
+        rendered_terminal_text(before).rstrip()
+        == rendered_terminal_text(after).rstrip()
+    ):
         return True
     window = fresh_command_window(before, after)
     return window.fresh and not any(
@@ -2381,6 +2388,17 @@ def command_is_unseen(before: str, after: str) -> bool:
         and not re.fullmatch(r"\S*[>#]", line.strip())
         for line in rendered_terminal_text(window.output).splitlines()
     )
+
+
+def _shows_overlapping_dispatches(window: str, command: str) -> bool:
+    """Return whether one window holds more than one echo of its command.
+
+    A query the console printed late can share the window of its repeat. The
+    echo may have lost its first character to a pager.
+    """
+    echo = command[1:]
+    lines = rendered_terminal_text(window).splitlines()
+    return sum(line.rstrip().endswith(echo) for line in lines) > 1
 
 
 def extract_terminal_command_window(
@@ -2961,7 +2979,13 @@ class ControlledIosExecutor:
                 and not self._query_time_exhausted
                 and (
                     self._is_retryable_corruption(result)
-                    or result.failure_reason == _COMMAND_NOT_SEEN
+                    or result.failure_reason in {_COMMAND_NOT_SEEN, _DISPATCHES_OVERLAP}
+                    or (
+                        query_id in _REPEATED_AFTER_PAGER_FAILURE
+                        and qualified_pager_retry_eligible(
+                            result, expected_device_name=device_name
+                        )
+                    )
                 )
             ):
                 attempts += 1
@@ -3296,7 +3320,13 @@ class ControlledIosExecutor:
                         **identity,
                     )
                 )
-        if not convergence.configuration_channel:
+        overlapping = _shows_overlapping_dispatches(
+            window.output, command
+        ) or _shows_overlapping_dispatches(capture.output, command)
+        # The attributed transcript is a later reading than the one that went
+        # idle, so its own end decides whether the answer is complete.
+        unfinished = not (has_active_pager(output) or terminal_is_idle(output))
+        if not convergence.configuration_channel or overlapping or unfinished:
             return complete(
                 IosCommandResult(
                     device_name,
@@ -3307,7 +3337,9 @@ class ControlledIosExecutor:
                     # the command names it as not seen. Every registered query
                     # is read-only, so `execute` may then send it again.
                     failure_reason=(
-                        _COMMAND_NOT_SEEN
+                        _DISPATCHES_OVERLAP
+                        if overlapping
+                        else _COMMAND_NOT_SEEN
                         if attribution.get("found")
                         and command_is_unseen(baseline, output)
                         else "IOS command output did not converge."
@@ -3475,10 +3507,10 @@ class ControlledIosExecutor:
                     ),
                 )
             state = None
-            for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
-                # The key is entered again only while the transcript has not
-                # changed at all, so no page can be skipped.
-                if not self._advance_pager(name):
+            for attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+                # A repeated key is delivered only if the console still shows
+                # the same transcript in that same call, so no page is skipped.
+                if not self._advance_pager(name, unchanged=current if attempt else ""):
                     return _PagerCapture.failed(
                         assembled,
                         pages,
@@ -3492,11 +3524,21 @@ class ControlledIosExecutor:
                         min(_PAGER_PAGE_TIMEOUT_SECONDS, remaining)
                     ),
                 )
-                remaining = self._bounded_wait(
-                    _PAGER_CAPTURE_DEADLINE_SECONDS - (self._clock() - started)
+                own_remaining = _PAGER_CAPTURE_DEADLINE_SECONDS - (
+                    self._clock() - started
                 )
+                remaining = self._bounded_wait(own_remaining)
                 if state is not None or remaining <= 0:
                     break
+            if state is not None and own_remaining <= 0:
+                # A page that arrived after the deadline is not evidence.
+                return _PagerCapture.failed(
+                    assembled,
+                    pages,
+                    current,
+                    "IOS pager continuation exceeded its bounded deadline "
+                    f"of {_PAGER_CAPTURE_DEADLINE_SECONDS:.0f}s.",
+                )
             if state is None:
                 return _PagerCapture.failed(
                     assembled,
@@ -3632,7 +3674,7 @@ class ControlledIosExecutor:
             else None
         )
 
-    def _advance_pager(self, name: str) -> bool:
+    def _advance_pager(self, name: str, *, unchanged: str = "") -> bool:
         """Entrega al `--More--` la única tecla que consume, y nada más.
 
         Es la misma interacción documentada de `TerminalLine` que ya usa
@@ -3644,11 +3686,18 @@ class ControlledIosExecutor:
         js = (
             "try{var d=ipc.network().getDevice(" + name + ");"
             "var t=d&&typeof d.getCommandLine==='function'?d.getCommandLine():null;"
+            "var __expected=" + json.dumps(unchanged) + ";"
             "if(!t||typeof t.enterCommand!=='function'){reportResult('{\"ok\":false}');}"
+            "else if(__expected!==''&&String(t.getOutput())!==__expected){"
+            'reportResult(\'{"ok":false,"reason":"transcript_changed"}\');}'
             "else{t.enterCommand(" + _PAGER_CONTINUATION_KEY + ");"
             "reportResult('{\"ok\":true}');}}catch(e){reportResult('ERROR:'+e);}"
         )
-        return self._send_and_wait(js, 5.0) == '{"ok":true}'
+        # A changed transcript means the earlier key worked after all.
+        return self._send_and_wait(js, 5.0) in {
+            '{"ok":true}',
+            '{"ok":false,"reason":"transcript_changed"}',
+        }
 
     def _cancel_pager(self, name: str, paged_output: str) -> bool:
         js = (
@@ -3769,10 +3818,15 @@ class ControlledIosExecutor:
                 lambda state: str(state.get("prompt") or "").strip().endswith("#"),
             ):
                 return True
+            # Only the unchanged user prompt proves the entry had no effect. An
+            # enable secret would take a repeated `enable` as a password.
             if (
                 self._query_call_exhausted
                 or self._query_time_exhausted
                 or self._bounded_wait(1.0) <= 0
+                or not str(self._terminal_state(name).get("prompt") or "")
+                .strip()
+                .endswith(">")
             ):
                 return False
         return False

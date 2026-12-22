@@ -20,9 +20,11 @@ census was empty.
 
 E15, E16 and E17 each lost the BR2 relay readback to one dropped console
 entry: `enable`, Return, then `show`. The maintained correction accepts an
-answer only after the console shows its command. It sends a registered
-read-only query that never appeared at most three times, and repeats a pager
-key only while the transcript is unchanged. A captured answer is final.
+answer only after the console shows its command. One relay read sends its
+registered read-only query at most three times. It repeats the query only when
+the command never appeared, when two dispatches overlap, or when a paged answer
+was left unfinished. It repeats a pager key only while the transcript is
+unchanged. A complete captured answer is final.
 
 Before launch, require the clean published commit and tree, passing local
 affected checks, and the checkout-local runtime with a newly observed empty
