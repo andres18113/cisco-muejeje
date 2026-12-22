@@ -616,3 +616,9 @@ A fifth review of `209ff10` showed the same noise before the first page key. The
 sweep now covers three moments: before the first reading, between that reading
 and its attribution, and after a lost key. A first page held under a redrawn
 prompt fails its capture, is cancelled and is read again within the three sends.
+
+A sixth review of `8d8f7aa` used the padded native marker and a redraw right
+before the first key to join leftover text with the next page's first row. A
+continuation page with such a row is now refused and read again. The sweep adds
+that moment and the native marker: 155 sequences in each of 16 settings, run
+with matching and with conflicting pages.

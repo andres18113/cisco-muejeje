@@ -436,8 +436,9 @@ _USER_PROMPT_GUARD_JS = (
     "!/>\\s*$/.test(String(t.getPrompt()))){"
     'reportResult(\'{"ok":false,"reason":"prompt_changed"}\');}'
 )
+_MARKER_PIECE = r"--M(?:o(?:r(?:e-{0,2})?)?)?"
 #: What a console can leave at the start of a row besides command output.
-_PROMPT_OR_MARKER_PIECES = re.compile(r"^(?:\S*[>#])?(?:--M(?:o(?:r(?:e-{0,2})?)?)?)*")
+_PROMPT_OR_MARKER_PIECES = re.compile(rf"^(?:\s*(?:{_MARKER_PIECE}|[^\s>#]*[>#]))*\s*")
 _COMMAND_NOT_SEEN = "IOS console never showed the dispatched command."
 _DISPATCHES_OVERLAP = "IOS console shows more than one dispatch of this query."
 # La unica tecla que el `--More--` consume para avanzar. No es un comando: el
@@ -2430,10 +2431,23 @@ def _page_text(value: str) -> str:
     page would continue that row, and its first line would be lost to parsers.
     """
     page = drop_pager_prompt(value)
-    last = page.rpartition("\n")[2]
+    last = page.rpartition("\n")[2].strip()
     if has_active_pager(value) and last and _PROMPT_OR_MARKER_PIECES.fullmatch(last):
         return page + "\n"
     return page
+
+
+def _shares_a_row_with_leftovers(page: str, prompt: str) -> bool:
+    """Return whether a prompt or marker piece precedes command text on a row.
+
+    Parsers anchor on whole rows, so such a row would silently lose its fact.
+    """
+    piece = f"{_MARKER_PIECE}|{re.escape(prompt)}" if prompt else _MARKER_PIECE
+    for line in rendered_terminal_text(page).splitlines():
+        found = re.match(rf"(?:\s*(?:{piece}))+", line)
+        if found and terminal_has_command_content(line[found.end() :]):
+            return True
+    return False
 
 
 def _pager_is_still_held(text: str) -> bool:
@@ -3653,6 +3667,14 @@ class ControlledIosExecutor:
                     pages,
                     after,
                     "IOS pager continuation produced no new output.",
+                )
+            if _shares_a_row_with_leftovers(captured, prompt):
+                return _PagerCapture.failed(
+                    assembled,
+                    pages,
+                    after,
+                    "IOS pager continuation mixed leftover terminal text with "
+                    "command output.",
                 )
             if captured == previous_page:
                 return _PagerCapture.failed(

@@ -14,10 +14,12 @@ import json
 
 import pytest
 
+import tests.test_e95_serial_orientation_pager_capture as pager_tests
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )
 from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
+    _PROMPT_OR_MARKER_PIECES,
     _shows_overlapping_dispatches,
     command_is_unseen,
 )
@@ -149,8 +151,8 @@ class _Scripted(_DroppingConsole):
 
     def _advance(self) -> None:
         """Erase the marker only where Packet Tracer can: at the very end."""
-        if not self.output.endswith("--More--"):
-            self.output += "--More--"
+        if not self.output.endswith(pager_tests._MORE):
+            self.output += pager_tests._MORE
         super()._advance()
 
 
@@ -441,18 +443,24 @@ def test_a_cancellation_that_lands_after_its_wait_is_accepted():
     assert (len(waited), terminal.cancels) == (1, 1)
 
 
-_NOISES = (_LOG, _LOG.lstrip(), "\r\n", "\b" * 3 + "--More--", "PROMPT")
+_NOISES = (_LOG, _LOG.lstrip(), "\r\n", "REDRAW", "PROMPT")
 
 
 @pytest.mark.parametrize("partial", [False, True], ids=["whole", "rolled"])
 @pytest.mark.parametrize("second", ["10.72.0.99", ""], ids=["conflict", "same"])
-@pytest.mark.parametrize("moment", ["poll", "attribution", "lost_key"])
-def test_no_noise_over_a_held_pager_hides_the_next_page(second, partial, moment):
+@pytest.mark.parametrize("moment", ["poll", "attribution", "first_key", "lost_key"])
+@pytest.mark.parametrize("marker", ["--More--", " --More-- "], ids=["bare", "native"])
+def test_no_noise_over_a_held_pager_hides_the_next_page(
+    second, partial, moment, marker, monkeypatch
+):
     """Sweep every sequence of up to three noises instead of chosen examples.
 
     The noise lands before the first reading of the page, between that reading
-    and its attribution, or after a lost continuation key.
+    and its attribution, right before the first continuation key, or after a
+    lost one. Packet Tracer 9.0.1 pads its marker with display spaces.
     """
+    monkeypatch.setattr(pager_tests, "_MORE", marker)
+    redraw = "\b" * 3 + marker
     outcomes = {}
     sequences = [
         item for size in range(1, 4) for item in itertools.product(_NOISES, repeat=size)
@@ -461,10 +469,15 @@ def test_no_noise_over_a_held_pager_hides_the_next_page(second, partial, moment)
         done = []
 
         def hook(terminal, js, sequence=sequence, done=done):
-            if "enterCommand(" in js or done or terminal.queries_sent == 0:
+            if done or terminal.queries_sent == 0:
+                return
+            if ("String.fromCharCode(32)" in js) is not (moment == "first_key"):
+                return
+            if "enterCommand(" in js and moment != "first_key":
                 return
             if {
                 "poll": True,
+                "first_key": True,
                 "attribution": "owner_candidate_names" in js,
                 "lost_key": terminal.keys == 1,
             }[moment]:
@@ -472,9 +485,10 @@ def test_no_noise_over_a_held_pager_hides_the_next_page(second, partial, moment)
                 for noise in sequence:
                     if noise == "PROMPT":
                         noise = terminal.prompt
-                    elif not terminal.output.endswith("--More--"):
+                    elif noise == "REDRAW":
                         # A redraw erases only its own marker, never a prompt.
-                        noise = noise.lstrip("\b")
+                        held = terminal.output.endswith(marker)
+                        noise = redraw if held else marker
                     terminal.output += noise
                 if partial:
                     start = terminal.output.index(_COMMAND)
@@ -497,5 +511,13 @@ def test_no_noise_over_a_held_pager_hides_the_next_page(second, partial, moment)
     }
     assert len(outcomes) == 155
     # Losing the whole baseline before the first reading is never attributable.
-    recovers = not second and not (partial and moment != "lost_key")
+    recovers = not second and not (partial and moment in {"poll", "attribution"})
     assert verified == (set(sequences) if recovers else set())
+
+
+def test_a_banner_row_is_judged_in_linear_time():
+    """A long near-miss must not make the leftover pattern backtrack."""
+    row = "#" * 5000 + "x"
+
+    assert _PROMPT_OR_MARKER_PIECES.fullmatch(row) is None
+    assert _PROMPT_OR_MARKER_PIECES.sub("", row) == "x"
