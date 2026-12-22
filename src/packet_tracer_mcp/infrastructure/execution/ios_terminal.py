@@ -2389,10 +2389,15 @@ def command_is_unseen(before: str, after: str) -> bool:
     ):
         return True
     window = fresh_command_window(before, after)
-    return window.fresh and not any(
+    return window.fresh and _adds_only_logs_and_prompts(window.output)
+
+
+def _adds_only_logs_and_prompts(text: str) -> bool:
+    """Return whether text holds no line that a command could have printed."""
+    return not any(
         terminal_has_command_content(line)
         and not re.fullmatch(r"\S*[>#]", line.strip())
-        for line in rendered_terminal_text(window.output).splitlines()
+        for line in rendered_terminal_text(text).splitlines()
     )
 
 
@@ -2409,16 +2414,15 @@ def _shows_overlapping_dispatches(window: str, command: str) -> bool:
     return sum(echo.fullmatch(line.strip()) is not None for line in lines) > 1
 
 
-def _pager_is_still_held(previous: str, after: str) -> bool:
-    """Return whether `after` keeps the pager and adds only logs and prompts.
+def _pager_is_still_held(window: str) -> bool:
+    """Return whether a continuation window only decorates the same pager.
 
-    A console that lost the continuation key can still print a log line and
-    redraw its prompt. That looks idle, but the next page was never shown.
+    Packet Tracer erases `--More--` when the pager moves, and the fresh window
+    starts right before it. A marker still there, followed by nothing but log
+    lines and prompts, means that the continuation key was lost.
     """
-    held = rendered_terminal_text(previous).rstrip()
-    return rendered_terminal_text(after).startswith(held) and command_is_unseen(
-        previous, after
-    )
+    marker, rest = "--More--", window.lstrip()
+    return rest.startswith(marker) and _adds_only_logs_and_prompts(rest[len(marker) :])
 
 
 def extract_terminal_command_window(
@@ -3674,7 +3678,7 @@ class ControlledIosExecutor:
             state["configuration_channel"] = bool(
                 terminal_has_command_content(captured)
                 and (has_active_pager(after) or terminal_is_idle(after))
-                and not _pager_is_still_held(previous, after)
+                and not _pager_is_still_held(page.output)
             )
             last = state
             return state
@@ -3727,12 +3731,15 @@ class ControlledIosExecutor:
         }
 
     def _cancel_pager(self, name: str, paged_output: str) -> bool:
-        """Leave the pager, repeating a lost key only over the same transcript."""
-        for attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+        """Leave the pager, repeating a lost key only while the pager is held.
+
+        A log line or a blank redraw changes the transcript but not the pager,
+        so each repeat is guarded by a new reading instead of the first one.
+        """
+        held = ""
+        for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
             if not self._deliver_pager_key(
-                name,
-                "String.fromCharCode(3)",
-                unchanged=paged_output if attempt else "",
+                name, "String.fromCharCode(3)", unchanged=held
             ):
                 return False
             if self._wait_for(
@@ -3745,11 +3752,13 @@ class ControlledIosExecutor:
             ):
                 return True
             if (
-                not _has_active_pager(paged_output)
-                or self._query_call_exhausted
+                self._query_call_exhausted
                 or self._query_time_exhausted
                 or self._bounded_wait(1.0) <= 0
             ):
+                return False
+            held = str(self._terminal_state(name).get("output") or "")
+            if not _has_active_pager(held):
                 return False
         return False
 

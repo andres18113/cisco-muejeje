@@ -598,3 +598,9 @@ corrected with a failing test for each:
 - A repeated `enable` checks the user prompt in the script that enters it.
 - Only a line that is an echo of the query counts as a second dispatch, so a
   description quoting the command is accepted.
+
+A third review of `e0cdacb` found two variants of those defects. The pager rule
+now uses the measured Packet Tracer behavior: `--More--` is erased when the
+pager moves, so a window that still starts with it and adds only logs and
+prompts is a lost key, on the same line or after buffer rollover. Each repeated
+Ctrl+C is guarded by a new reading of a pager that is still held.

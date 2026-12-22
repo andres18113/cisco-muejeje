@@ -276,14 +276,22 @@ def test_only_a_known_empty_addition_counts_as_unseen(after, unseen):
     assert command_is_unseen("R1#", after) is unseen
 
 
-def test_a_redrawn_prompt_over_a_held_pager_is_not_the_last_page():
+@pytest.mark.parametrize("rolled", [False, True], ids=["whole", "rolled"])
+@pytest.mark.parametrize(
+    "noise",
+    [_LOG, _LOG.lstrip(), "\r\n", ""],
+    ids=["log_line", "same_line_log", "blank_line", "prompt_only"],
+)
+def test_a_redrawn_prompt_over_a_held_pager_is_not_the_last_page(noise, rolled):
     """Codex review: a lost key, a log line and a prompt hid a second helper."""
     redrawn = []
 
     def hook(terminal, js):
         if terminal.keys == 1 and not redrawn and "enterCommand(" not in js:
             redrawn.append(True)
-            terminal.output += _LOG + terminal.prompt
+            terminal.output += noise + "\n" * (not noise) + terminal.prompt
+            if rolled:
+                terminal.output = terminal.output[terminal.output.index(_COMMAND) :]
 
     terminal = _Scripted(hook, dropped=frozenset({4}))
     terminal.pages = [_PAGE_1, "  Helper address is 10.72.0.99\n" + terminal.pages[1]]
@@ -297,25 +305,32 @@ def test_a_redrawn_prompt_over_a_held_pager_is_not_the_last_page():
 class _HeldPager(_UserExecTerminal):
     """Start inside a foreign pager and lose the first cancellations."""
 
-    def __init__(self, lost: int) -> None:
+    def __init__(self, lost: int, noise: str = "") -> None:
         super().__init__(lost=0)
+        self.noise = noise
         self.lost_cancels = lost
         self.cancels = 0
         self.output += "\nold output\n--More--"
 
     def __call__(self, js: str, timeout: float) -> str:
         if "String.fromCharCode(3)" in js:
+            if '__expected="";' not in js and json.dumps(self.output) not in js:
+                return '{"ok":false,"reason":"transcript_changed"}'
             self.cancels += 1
-            if self.cancels > self.lost_cancels:
-                self.output += f"\n{self.prompt}"
+            self.output += (
+                f"\n{self.prompt}" if self.cancels > self.lost_cancels else self.noise
+            )
             return '{"ok":true}'
         return super().__call__(js, timeout)
 
 
+@pytest.mark.parametrize(
+    "noise", ["", _LOG, "\r\n"], ids=["silent", "log_line", "blank_line"]
+)
 @pytest.mark.parametrize("lost", [0, 1, 2])
-def test_a_relay_read_survives_a_lost_pager_cancellation(lost):
+def test_a_relay_read_survives_a_lost_pager_cancellation(lost, noise):
     """Codex review: one lost Ctrl+C ended the read before its query."""
-    terminal = _HeldPager(lost)
+    terminal = _HeldPager(lost, noise)
 
     row = _runtime(terminal)._verify_dhcp_relay(_expectation())
 
