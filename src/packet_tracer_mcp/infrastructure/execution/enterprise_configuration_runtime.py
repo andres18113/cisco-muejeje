@@ -3472,16 +3472,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
     def _read_dhcp_relay(
         self, device_name: str, interface: str, *, require_exact_section: bool = False
     ) -> DhcpRelayObservation:
-        """Read the helper set, repeating once a read that proved nothing.
+        """Read the helper set, repeating once a read that was never sent.
 
-        The query changes nothing, so a read without an attributed complete
-        capture may run again. An attributed answer is final, whatever it says.
+        Any capture is final: a stale, incomplete or foreign one stays
+        unobservable, and an exhausted query budget is not renewed.
         """
         for _attempt in range(_RELAY_READ_ATTEMPTS):
             observation = self._read_dhcp_relay_once(
                 device_name, interface, require_exact_section=require_exact_section
             )
-            if not observation.cause.startswith(_RELAY_READ_UNATTRIBUTED):
+            if not observation.cause.endswith(_RELAY_READ_UNSENT):
                 break
         return observation
 
@@ -3510,7 +3510,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 # Bounded capture facts, so a negative names which condition
                 # failed; no raw terminal text enters the record here.
                 cause=(
-                    f"{_RELAY_READ_UNATTRIBUTED}:"
+                    "relay_read_not_attributed_complete_fresh:"
                     f"executed={show.executed};"
                     f"fresh={show.fresh_output_observed};"
                     f"complete={show.output_complete};"
@@ -4339,7 +4339,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
 
 
 _RELAY_READ_ATTEMPTS = 2
-_RELAY_READ_UNATTRIBUTED = "relay_read_not_attributed_complete_fresh"
+#: Stages that end before the query is dispatched.
+_RELAY_READ_UNSENT = (
+    "stage=session_not_ready",
+    "stage=privileged_exec_unavailable",
+    "stage=pager_active",
+)
 #: Executor failure prefixes a relay record may name. The reason itself can
 #: carry terminal text or a foreign device name, so only these labels leave.
 _RELAY_READ_STAGES = (

@@ -508,7 +508,7 @@ wrong: it took 49. The charter's bytes stay as executed.
 
 | Requirement | Acceptance |
 | --- | --- |
-| No single ignored console entry decides a relay read | An expired opening is repeated at most three times, and an unattributed relay read once. An ignored `no`, Return or `enable`, alone or together, verifies the relay. |
+| No single ignored console entry decides a relay read | An expired opening is repeated at most three times, and a relay read that was never sent once. A stale, incomplete or foreign capture is never repeated. An ignored `no`, Return or `enable`, alone or together, verifies the relay. |
 | The console is answered only for what it shows | The later text in the transcript decides between the dialog and the Return screen, so `no` is never entered as a command. |
 | Refusals stay closed | A console that never opens refuses with nothing dispatched. An attributed wrong helper fails on its first reading. |
 
