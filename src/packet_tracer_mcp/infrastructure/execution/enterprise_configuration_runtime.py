@@ -3472,6 +3472,22 @@ class PacketTracerEnterpriseConfigurationRuntime:
     def _read_dhcp_relay(
         self, device_name: str, interface: str, *, require_exact_section: bool = False
     ) -> DhcpRelayObservation:
+        """Read the helper set, repeating once a read that proved nothing.
+
+        The query changes nothing, so a read without an attributed complete
+        capture may run again. An attributed answer is final, whatever it says.
+        """
+        for _attempt in range(_RELAY_READ_ATTEMPTS):
+            observation = self._read_dhcp_relay_once(
+                device_name, interface, require_exact_section=require_exact_section
+            )
+            if not observation.cause.startswith(_RELAY_READ_UNATTRIBUTED):
+                break
+        return observation
+
+    def _read_dhcp_relay_once(
+        self, device_name: str, interface: str, *, require_exact_section: bool
+    ) -> DhcpRelayObservation:
         try:
             show = self._ios.execute(
                 device_name,
@@ -3494,7 +3510,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 # Bounded capture facts, so a negative names which condition
                 # failed; no raw terminal text enters the record here.
                 cause=(
-                    "relay_read_not_attributed_complete_fresh:"
+                    f"{_RELAY_READ_UNATTRIBUTED}:"
                     f"executed={show.executed};"
                     f"fresh={show.fresh_output_observed};"
                     f"complete={show.output_complete};"
@@ -4322,6 +4338,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
         return same_interface_name(observed, expected)
 
 
+_RELAY_READ_ATTEMPTS = 2
+_RELAY_READ_UNATTRIBUTED = "relay_read_not_attributed_complete_fresh"
 #: Executor failure prefixes a relay record may name. The reason itself can
 #: carry terminal text or a foreign device name, so only these labels leave.
 _RELAY_READ_STAGES = (

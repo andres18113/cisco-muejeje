@@ -449,8 +449,9 @@ The second recovery ran once from commit
 `4eb36e423cd222ac6178df21cf6fd22890acdd98`, attempt
 `b6e44628cd209c19034d82d8e808804b`. It stopped with
 `sp2_mixed_product_not_verified` after 879 operations. Restoration was
-proven, the owned process closed normally and the exit census was empty. No
-service or DHCP lease was attempted, so the run says nothing about capacity.
+proven, the owned process closed normally and the exit census was empty. The
+run says nothing about capacity: 49 clients were set to DHCP mode, the DHCP
+service was never enabled, and all 49 ended on link-local addresses.
 The sealed local archive has manifest SHA-256
 `baa5ccec592e178900fc34bf471ffe4403a0fa0899a1df78d8af679192d01473`.
 
@@ -482,3 +483,34 @@ charter and therefore a later commit.
 | The executing commit measures the approved product | Its source difference from `180b845` is limited to campaign registration and stopped-parent verification. Planning, generation, configuration, readiness, terminal, recovery and evidence modules are identical. |
 | E15 precedes the attempt | The parent verifier reads E15's own archive and campaign. E14's seal in its place, an altered member or another campaign's ledger refuses. |
 | Earlier campaigns keep their identity | The E14 and E15 attempt identifiers still derive to their recorded values. |
+
+### E16 stop and the console opening
+
+The third recovery ran once from commit
+`15049d03aaeb3863d06d3958c9c71639a6f6e898`, tree
+`fe4a6551c179fadcb1b3b1205e29939eae0a39a8`, attempt
+`3640f68d05cd25e59069db6a56dc6782`, run `2026-12-22T02-59-58Z-5f844b24`. It
+stopped with `sp2_mixed_product_not_verified` after 895 operations.
+Restoration was proven, the owned process closed normally and the exit census
+was empty. The sealed local archive has manifest SHA-256
+`b804302be8f509370385c2ce39d06b002ad80508fbefd90373a18b5862d132e8`.
+
+| Observation | Evidence |
+| --- | --- |
+| The first failed step is the BR2 relay readback again | Its record names `stage=session_not_ready`. All eight pre-lease groups were admitted. |
+| The console never opened | The call order was labelled by running the production code against the simulator. After `no` answered the setup dialog, Return was entered at call 363, and calls 364 to 368 saw no EXEC prompt. In E15 the same console opened and then ignored `enable`. |
+| The relay readback alone had no second try | Route, interface and trunk readbacks poll to convergence. The BR1 switch showed the same Return screen moments later and opened at once. |
+| No client leased | 49 clients were set to DHCP mode and ended on link-local addresses. Five BR2 clients were blocked. DHCP, DNS and HTTP services never started. |
+
+Why Packet Tracer ignores an entry on this console is unknown. The brief and
+charter for this recovery said that E15 took no DHCP mode action. That was
+wrong: it took 49. The charter's bytes stay as executed.
+
+| Requirement | Acceptance |
+| --- | --- |
+| No single ignored console entry decides a relay read | An expired opening is repeated at most three times, and an unattributed relay read once. An ignored `no`, Return or `enable`, alone or together, verifies the relay. |
+| The console is answered only for what it shows | The later text in the transcript decides between the dialog and the Return screen, so `no` is never entered as a command. |
+| Refusals stay closed | A console that never opens refuses with nothing dispatched. An attributed wrong helper fails on its first reading. |
+
+No window, stage budget or grant changes. Another attempt needs a new charter
+approved by the operator.

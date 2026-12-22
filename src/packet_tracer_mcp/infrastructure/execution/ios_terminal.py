@@ -3019,7 +3019,7 @@ class ControlledIosExecutor:
                 duration_ms=int((monotonic() - started) * 1000),
             )
         name, command_json = json.dumps(device_name), json.dumps(command)
-        session = self._prepare_session(name)
+        session = self._open_session(name)
         if session is not IosSessionState.EXEC_PROMPT_READY:
             return IosCommandResult(
                 device_name,
@@ -3627,6 +3627,27 @@ class ControlledIosExecutor:
             ),
         )
 
+    def _open_session(self, name: str) -> IosSessionState:
+        """Reach an EXEC prompt with a bounded number of console openings.
+
+        SP-2 E16 answered a 1941's setup dialog, entered Return, and saw no
+        prompt for the whole wait. Each opening reads the console again and
+        answers only what it shows; no query has been dispatched yet. Only an
+        expired wait is repeated: a lost terminal, a booting device and an
+        exhausted query budget end the opening at once.
+        """
+        session = self._prepare_session(name)
+        for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS - 1):
+            if (
+                session is not IosSessionState.TIMEOUT
+                or self._query_call_exhausted
+                or self._query_time_exhausted
+                or self._bounded_wait(1.0) <= 0
+            ):
+                break
+            session = self._prepare_session(name)
+        return session
+
     def _prepare_session(self, name: str) -> IosSessionState:
         state = self._terminal_state(name)
         if not state.get("found") or not state.get("terminal"):
@@ -3649,7 +3670,9 @@ class ControlledIosExecutor:
         ).casefold()
         if self._is_exec_prompt(state):
             return IosSessionState.EXEC_PROMPT_READY
-        if _SETUP_DIALOG in content:
+        # The transcript keeps an answered dialog, so the later text decides:
+        # answering `no` again at a waiting console would enter a command.
+        if content.rfind(_SETUP_DIALOG) > content.rfind("press return to get started"):
             if not self._enter(name, "no"):
                 return IosSessionState.FAILED
             if not self._wait_for(
