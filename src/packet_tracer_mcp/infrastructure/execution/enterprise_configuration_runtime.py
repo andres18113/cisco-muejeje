@@ -3502,7 +3502,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     f"pages={show.pager_pages_captured};"
                     f"truncated={show.truncated_by_pager};"
                     f"identity={show.device_identity_provenance};"
-                    f"device_match={show.observed_device_name == device_name}"
+                    f"device_match={show.observed_device_name == device_name};"
+                    f"stage={_relay_read_stage(show)}"
                 ),
             )
         row = parse_show_ip_interface_helpers(
@@ -4319,6 +4320,30 @@ class PacketTracerEnterpriseConfigurationRuntime:
     @staticmethod
     def _same_interface(observed: str, expected: str) -> bool:
         return same_interface_name(observed, expected)
+
+
+#: Executor failure prefixes a relay record may name. The reason itself can
+#: carry terminal text or a foreign device name, so only these labels leave.
+_RELAY_READ_STAGES = (
+    ("IOS privileged EXEC mode", "privileged_exec_unavailable"),
+    ("IOS session state", "session_not_ready"),
+    ("IOS command submission timed out", "dispatch_timed_out"),
+    ("IOS query bridge-call ceiling", "query_call_ceiling"),
+    ("IOS query wall deadline", "query_deadline"),
+    ("DEVICE_PROVENANCE_MISMATCH", "device_provenance_mismatch"),
+    ("prompt_not_ready", "pager_active"),
+    ("IOS pager", "pager_incomplete"),
+)
+
+
+def _relay_read_stage(show: IosCommandResult) -> str:
+    """Name the executor step that ended an unattributed relay read."""
+    if not show.failure_reason:
+        return "none_reported"
+    for prefix, stage in _RELAY_READ_STAGES:
+        if show.failure_reason.startswith(prefix):
+            return stage
+    return "other"
 
 
 def _routed_reading(

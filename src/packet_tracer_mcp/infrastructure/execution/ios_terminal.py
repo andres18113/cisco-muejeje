@@ -3036,10 +3036,7 @@ class ControlledIosExecutor:
         ):
             current = self._terminal_state(name)
             if str(current.get("prompt") or "").strip().endswith(">"):
-                if not self._enter(name, "enable") or not self._wait_for(
-                    name,
-                    lambda state: str(state.get("prompt") or "").strip().endswith("#"),
-                ):
+                if not self._enter_privileged_exec(name):
                     return IosCommandResult(
                         device_name,
                         query_id,
@@ -3691,6 +3688,31 @@ class ControlledIosExecutor:
             and prompt.endswith((">", "#"))
             and _SETUP_DIALOG not in prompt.casefold()
         )
+
+    def _enter_privileged_exec(self, name: str) -> bool:
+        """Reach `#` with a bounded number of `enable` entries.
+
+        SP-2 E15 accepted one `enable` on a 1941 and polled `Router>` for the
+        whole wait, so the registered read never left. `enable` is idempotent
+        and no query has been dispatched yet, so entering it again repeats no
+        unknown effect. A refused entry (lost terminal, active pager) and an
+        exhausted query budget still end the transition at once.
+        """
+        for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+            if not self._enter(name, "enable"):
+                return False
+            if self._wait_for(
+                name,
+                lambda state: str(state.get("prompt") or "").strip().endswith("#"),
+            ):
+                return True
+            if (
+                self._query_call_exhausted
+                or self._query_time_exhausted
+                or self._bounded_wait(1.0) <= 0
+            ):
+                return False
+        return False
 
     def _enter(self, name: str, command: str) -> bool:
         """Transición de modo (`enable`/`disable`) o respuesta al setup dialog.

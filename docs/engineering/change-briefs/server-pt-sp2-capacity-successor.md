@@ -441,3 +441,30 @@ An independent read-only review of `a72ad36..7693394` found two defects.
 The review estimated about 4,200 seconds for the run against 5,160
 effective ordinary seconds. That margin is smaller than the earlier
 projection. The stage grant is unchanged.
+
+### E15 stop and the `enable` transition
+
+The second recovery ran once from commit
+`209ee68b6d881b3da35265e1949e956b36dc4d3c`, tree
+`4eb36e423cd222ac6178df21cf6fd22890acdd98`, attempt
+`b6e44628cd209c19034d82d8e808804b`. It stopped with
+`sp2_mixed_product_not_verified` after 879 operations. Restoration was
+proven, the owned process closed normally and the exit census was empty. No
+service or DHCP lease was attempted, so the run says nothing about capacity.
+The sealed local archive has manifest SHA-256
+`baa5ccec592e178900fc34bf471ffe4403a0fa0899a1df78d8af679192d01473`.
+
+| Observation | Evidence |
+| --- | --- |
+| Both forwarding corrections held | All eight pre-lease groups were admitted. The four-switch round took 39,444 ms, longer than the former 30-second window. The routed groups took 35,919 of 120,000 ms and 52,232 of 180,000 ms. |
+| One relay readback decided the run | The BR2 relay row is `executed=False`. Its five DHCP clients were dependency-blocked, and services refused on the missing foundation. |
+| The router never left user EXEC | Call 366 entered `enable` and was accepted. Calls 367 to 372 polled the prompt for the complete eight-second wait, and no `show` followed. In E14 the same position needed one poll. This is inferred from the call sequence, because the record discarded the executor's reason. Why Packet Tracer lost the entry is unknown. |
+
+| Requirement | Acceptance |
+| --- | --- |
+| One lost `enable` does not decide a registered read | The transition enters `enable` at most three times. It is idempotent and precedes any dispatch. One and two lost entries verify the relay; both fail without the correction. |
+| Refusals and bounds stay closed | A router that never becomes privileged refuses with no query dispatched. A refused entry is not repeated, and the query call ceiling still ends the transition. |
+| The next negative names its step | The relay record adds a `stage` from a closed list. Terminal text and foreign device names stay out of it. |
+
+This changes no window, stage budget or grant. The attempt is spent. Another
+one needs a new charter approved by the operator.

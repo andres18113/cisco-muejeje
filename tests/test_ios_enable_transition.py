@@ -1,0 +1,125 @@
+"""SP-2 E15 regression: a lost `enable` must not decide a relay readback.
+
+E15 (`209ee68b`, attempt `b6e44628`) read the BR1 relay and then lost BR2:
+`enable` was accepted, the prompt stayed `Router>` for the whole eight second
+wait, and no `show` was dispatched. One entry had decided the action, so five
+clients were blocked. These tests drive the production executor and relay
+verifier through the paged terminal stub, starting from user EXEC.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    ActionExecutionStatus,
+)
+from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
+    ControlledIosExecutor,
+    OperationalQueryId,
+)
+from tests.test_sp2_relay_helper_pager import (
+    _COMMAND,
+    _DEVICE,
+    _INTERFACE,
+    _PAGE_1,
+    _PAGE_2,
+    _AttributedPagedTerminal,
+    _expectation,
+    _runtime,
+)
+
+
+class _UserExecTerminal(_AttributedPagedTerminal):
+    """Start at `>` and lose the first `lost` entries of `enable`."""
+
+    def __init__(self, *, lost: int, refuses: bool = False) -> None:
+        super().__init__([_PAGE_1, _PAGE_2], prompt=f"{_DEVICE}>", command=_COMMAND)
+        self.lost = lost
+        self.refuses = refuses
+        self.enables = 0
+        self.shows = 0
+
+    def __call__(self, js: str, timeout: float) -> str:
+        if 'enterCommand("enable")' in js:
+            self.enables += 1
+            if self.refuses:
+                return '{"ok":false,"reason":"pager_active"}'
+            if self.enables > self.lost:
+                self._become("#")
+            return '{"ok":true}'
+        if 'enterCommand("disable")' in js:
+            self._become(">")
+            return '{"ok":true}'
+        if f"enterCommand({json.dumps(_COMMAND)})" in js:
+            self.shows += 1
+        return super().__call__(js, timeout)
+
+    def _become(self, mark: str) -> None:
+        self.prompt = self.final_tail = f"{_DEVICE}{mark}"
+        self.output += f"\n{self.prompt}"
+
+
+@pytest.mark.parametrize("lost", [0, 1, 2])
+def test_a_relay_read_survives_a_lost_enable(lost):
+    """RED at 209ee68b for every lost entry: the read ended undispatched."""
+    terminal = _UserExecTerminal(lost=lost)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.enables == lost + 1
+    assert terminal.shows == 1
+    assert terminal.prompt.endswith(">")
+
+
+def test_a_router_that_never_becomes_privileged_refuses_and_names_the_step():
+    """The entries are bounded, nothing is dispatched, and the cause is kept."""
+    terminal = _UserExecTerminal(lost=99)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.UNOBSERVABLE
+    assert "executed=False" in row.message
+    assert row.message.endswith("stage=privileged_exec_unavailable")
+    assert terminal.enables == 3
+    assert terminal.shows == 0
+
+
+def test_a_refused_enable_is_not_entered_again():
+    """An active pager would consume the entry, so a refusal ends the attempt."""
+    terminal = _UserExecTerminal(lost=0, refuses=True)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.UNOBSERVABLE
+    assert terminal.enables == 1
+    assert terminal.shows == 0
+
+
+def test_the_query_budget_still_ends_the_transition():
+    """A governed query ceiling is not extended by the added entries."""
+    terminal = _UserExecTerminal(lost=99)
+    now, calls = [0.0], []
+
+    def rest(seconds: float) -> None:
+        now[0] += seconds
+
+    def answer(js: str, timeout: float) -> str:
+        calls.append(js)
+        rest(1.0)
+        return terminal(js, timeout)
+
+    result = ControlledIosExecutor(
+        answer, clock=lambda: now[0], sleeper=rest, max_query_calls=6
+    ).execute(
+        _DEVICE, OperationalQueryId.SHOW_IP_INTERFACE_HELPER, interface=_INTERFACE
+    )
+
+    assert not result.executed
+    assert result.failure_reason == "IOS query bridge-call ceiling exhausted."
+    assert len(calls) == 6
+    assert terminal.enables == 1
+    assert terminal.shows == 0
