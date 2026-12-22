@@ -10,8 +10,8 @@ Run pytest from the repository root with the checkout-local interpreter. That
 interpreter is what makes the production namespace resolve inside the checkout:
 
 ```bash
-.venv/Scripts/python.exe -m pytest -q   # Windows
-.venv/bin/python -m pytest -q           # Linux / macOS
+.venv/Scripts/python.exe -m pytest -q -n auto --dist worksteal   # Windows
+.venv/bin/python -m pytest -q -n auto --dist worksteal           # Linux / macOS
 ```
 
 `AGENTS.md` records why the interpreter matters and which import namespace the
@@ -19,14 +19,23 @@ production and test sides use.
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs the same suite on every push, on
-`windows-latest` and `ubuntu-latest`, with Python 3.11 and 3.13. The checkout is
-full depth on purpose: the CP-LIVE M0 oracle verifies the provenance of its
+`.github/workflows/tests.yml` spends hosted minutes only where they add
+evidence:
+
+| Event | Jobs |
+| --- | --- |
+| Push to a feature branch, or a draft pull request | `checks` for a pull request; nothing for a push |
+| Pull request ready for review | `checks`, Windows on Python 3.13, Linux on Python 3.11 |
+| Push to `main` | `checks` |
+| Manual run with `full_matrix` | `checks` and Windows and Linux on both versions |
+
+A newer commit cancels the older run. No LIVE attempt waits for this workflow.
+The checkout is full depth on purpose: the CP-LIVE M0 oracle verifies the provenance of its
 expected values against the commit object it characterised, and a shallow
 checkout does not contain that commit.
 
-The workflow also runs two non-matrix jobs on the same commit: `quality` invokes
-the incremental Ruff lint/format entry point and `docs` builds the MkDocs site.
+`checks` invokes the incremental Ruff lint/format entry point and builds the
+MkDocs site.
 The gate has no universal remote name. Select and verify the authoritative-main
 reference for the environment before invoking it:
 

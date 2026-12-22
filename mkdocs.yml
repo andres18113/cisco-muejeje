@@ -79,6 +79,7 @@ nav:
       - Architecture: architecture.md
       - Engineering Standards: engineering/standards.md
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
+      - Module Dependency Review: engineering/change-briefs/module-dependency-boundaries.md
       - Namespace Migration Brief: engineering/change-briefs/namespace-migration.md
       - Mechanical Migration Boundary Brief: engineering/change-briefs/mechanical-migration-quality-boundary.md
       - Server-PT Services Brief: engineering/change-briefs/server-pt-services.md

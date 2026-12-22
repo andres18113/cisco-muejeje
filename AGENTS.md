@@ -13,7 +13,7 @@ that the current file was read.
 
 The mandatory engineering standard is
 [`docs/engineering/standards.md`](docs/engineering/standards.md). It defines the
-incremental V-Model, S/M/L risk classification, proportional change brief,
+Organic Driven Development (ODD), S/M/L risk classification, proportional change brief,
 coding and architecture rules, verification order, evidence semantics, and
 review boundary. It is incorporated here by reference.
 
@@ -69,7 +69,7 @@ convention. Never infer the base from a feature branch upstream.
 .\.venv\Scripts\python.exe -m pip install -e ".[test,docs,quality]"
 git rev-parse --verify "cisco/main^{commit}"
 .\.venv\Scripts\python.exe scripts\quality_gate.py --base cisco/main
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal
 .\.venv\Scripts\python.exe -m mkdocs build --site-dir _site
 git diff --check
 ```
@@ -80,8 +80,9 @@ validate delivery from a clean tree with
 If `cisco/main` cannot resolve to a commit, stop before running the gate.
 
 On Linux, use `.venv/bin/python` with the same modules and arguments. CI uses
-the same quality entry point and preserves the Windows/Linux × Python 3.11/3.13
-pytest matrix.
+the same quality entry point. Pushing a feature branch starts no hosted job; a
+ready pull request runs one leg per system, and the Windows/Linux × Python
+3.11/3.13 matrix runs on request. Hosted CI never gates a LIVE attempt.
 
 ## Packet Tracer safety constraints
 

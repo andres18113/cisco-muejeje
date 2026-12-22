@@ -35,20 +35,35 @@ based on the official
 [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md)
 and [Claude Code memory guide](https://docs.anthropic.com/en/docs/claude-code/memory).
 
-## Outcome-driven development and risk
+## Organic Driven Development and risk
 
-Start each increment with an observable outcome, its acceptance evidence and
-the failure conditions that would invalidate it. Keep the requirement-to-test
-pairing of the incremental V-Model as the verification structure. Use short
-outcome-driven development (ODD) loops to move an outcome from an observed
-gap to reproducible evidence, adjusting the design when results warrant it.
+The method is Organic Driven Development (ODD): the process grows with the real
+size of a change, and a step that protects neither time, cost nor quality is
+removed instead of performed. It follows the workflow published by
+[Gentle-AI](https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/usage.md),
+without its tools. The steps are:
+
+1. **Authorize.** Decide whether the request authorizes a change. An explanation
+   or investigation stays read-only.
+2. **Explore.** Read the existing code and requirements in proportion.
+3. **Resolve uncertainty.** Ask only for real product decisions.
+4. **Classify.** Work is small when it is understood, its risk is contained, and
+   it could be resumed from the request and the diff. Otherwise it is large.
+   Counts of files or tests never decide this.
+5. **Track.** Small work leaves no document. Large work gets one, before its
+   first write.
+6. **Implement task by task.** Where a deterministic test and a clear expected
+   outcome exist, observe the test fail first. For existing behavior a change
+   touches, compare the result with the previous code.
+7. **Close.** Report the verified outcome, every failed or pending check, and
+   the next step.
 
 For work in progress, record the base SHA, whether the tree is dirty, the
 focused checks and their results. Local iteration can use an uncommitted tree.
 Run the affected checks when closing an increment and reserve the complete
 delivery gate, suite, exact-commit CI and independent audit for the delivery
-candidate. An authorized experimental LIVE attempt can start while hosted CI
-runs when its governing contract permits local verification. Record the clean
+candidate. Hosted CI is never a precondition for a LIVE attempt, whatever its
+state: the passing local checks named below authorize the source. Record the clean
 commit and tree, the passing affected checks and observations from the target
 host. LIVE authorization, identity, evidence, and cleanup controls apply to
 each native attempt as defined by its contract.
@@ -65,29 +80,24 @@ When investigation exposes a higher risk, raise the classification and add the
 new controls before continuing. Never lower risk to omit a control. If several
 categories apply, use the highest.
 
-Before implementation, create one proportional change brief. S changes need a
-few lines in the active change record. M/L changes need a versioned file under
-`docs/engineering/change-briefs/`. The single brief records:
+The one document for large work is a versioned file under
+`docs/engineering/change-briefs/`. An L change always has one, because its
+authority or evidence must outlive the session. It holds, in order:
 
-- problem and intended outcome;
-- scope and explicit exclusions;
-- requirements paired with acceptance criteria;
-- architectural impact and affected contracts;
-- invariants that must remain true; and
-- test design, including justified non-applicable levels.
+- a short header with the base commit, scope and exclusions;
+- `Specs`: numbered requirements, each with its acceptance check, including the
+  invariants that must remain true;
+- `Tasks`: one line per task with its specs and commit; and
+- `Log`, last: the original request, corrections, decisions and evidence.
 
-Do not split these fields into six ceremonial documents. Record the design
-before implementation, then continue through routine work without repeated
-approval requests unless the approved contract must materially change.
+A changed requirement rewrites only its spec and reopens only its tasks.
+Documents written before this format stay as they are. Continue through routine
+work without repeated approval requests unless the approved contract must
+materially change.
 
-The definition and verification sides pair as follows:
-
-| Definition | Verification |
-| --- | --- |
-| Requirements | Acceptance tests and acceptance results |
-| System design | System tests |
-| Architecture | Integration tests |
-| Module input/output/error contracts | Unit tests |
+Test each contract at the level that owns it: a unit test for a module's
+inputs, outputs and errors, an integration test for a boundary, and an
+acceptance check for an outcome.
 
 After the implementation point, validate applicable levels from focused to
 broader scope, self-review the entire diff, complete acceptance traceability,
@@ -138,6 +148,8 @@ growing exclusions, or broad suppressions.
 - Put a helper in the module or layer that owns its behavior. `shared` is for
   genuinely cross-cutting concepts, not the automatic destination for reusable
   code.
+- `tests/test_module_boundaries.py` enforces the inward direction. Its lists of
+  known exceptions may only shrink.
 - Avoid speculative abstractions, semantic duplication, and size-only
   refactors. A large cohesive module is preferable to arbitrary fragmentation;
   a small module may still violate boundaries.
@@ -169,6 +181,15 @@ Track capability, execution, and evidence independently:
 Historical evidence is immutable. New evidence must identify the source tree,
 commit, environment, authorization, observed result, and cleanup state required
 by its governing contract.
+
+## Hosted CI cost
+
+Hosted minutes are a limited budget. A push to a feature branch starts no hosted
+job. A pull request that is ready for review runs one Windows and one Linux leg;
+keep it a draft while iterating. The four-leg matrix runs on request, once, for a
+delivery candidate. Before every push, run the affected tests and the quality
+gate locally. The local suite runs in parallel with
+`python -m pytest -q -n auto --dist worksteal`.
 
 ## Autonomous correction and review
 
@@ -251,7 +272,7 @@ authorize a source edit, a mechanical-migration exemption, or LIVE behavior.
 
 ## Reference basis
 
-The repository's incremental V-Model and S/M/L tailoring are project decisions,
+The repository's use of ODD and its S/M/L tailoring are project decisions,
 not requirements quoted from ISO. They are informed by the following official
 sources, using the published editions current when this standard was written:
 

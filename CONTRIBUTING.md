@@ -2,7 +2,7 @@
 
 [`AGENTS.md`](AGENTS.md) is the shared repository authority. Its incorporated
 [`engineering standard`](docs/engineering/standards.md) contains the normative
-V-Model, risk, coding, architecture, security, evidence, and review rules. This
+ODD, risk, coding, architecture, security, evidence, and review rules. This
 page is a non-normative quick start and does not duplicate those rules.
 
 ## Set up the checkout

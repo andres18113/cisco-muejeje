@@ -10,16 +10,22 @@ application/      use cases + DTOs
   use_cases/     plan_topology, validate_plan, fix_plan, full_build,
                  generate_configs, apply_acl, apply_nat, export_artifacts, …
 domain/           pure business logic (no I/O)
+  catalog/       devices, aliases, cables, templates (static facts)
   models/        TopologyPlan, ACLPlan, NAT, errors …
   rules/         cable_rules, device_rules, ip_rules, acl_rules, nat_rules
   services/      orchestrator, validator, auto_fixer, ip_planner, explainer, estimator,
                  topology_diff, security_audit, port_inspect, packet_trace
 infrastructure/   adapters to the outside world
-  catalog/       devices, cables, modules, aliases, templates
+  catalog/       modules, measured capability profiles
   generator/     ptbuilder_generator, cli_config_generator, acl/nat generators
   execution/     live_bridge, file_bridge, bridge_token, deploy_executor, manual_executor
   persistence/   project_repository (save/load projects)
 ```
+
+Imports point inward: adapters → infrastructure → application → domain → shared.
+`tests/test_module_boundaries.py` enforces this and lists the known exceptions.
+The [module dependency review](engineering/change-briefs/module-dependency-boundaries.md)
+describes each package and what remains.
 
 ## Enterprise E4 path
 

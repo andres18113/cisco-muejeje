@@ -8,19 +8,16 @@ Intenta corregir errores comunes automáticamente:
 """
 
 from __future__ import annotations
-from ..models.plans import TopologyPlan
-from ..models.errors import ValidationResult, ErrorCode
-from .validator import validate_plan
-from ...infrastructure.catalog.devices import resolve_model, get_ports_by_speed
-from ...infrastructure.catalog.cables import infer_cable
+
 from ...shared.enums import PortSpeed
+from ..catalog.cables import infer_cable
+from ..catalog.devices import get_ports_by_speed, resolve_model
+from ..models.plans import TopologyPlan
+from .validator import validate_plan
 
 
 def fix_plan(plan: TopologyPlan) -> tuple[TopologyPlan, list[str]]:
-    """
-    Intenta corregir errores del plan automáticamente.
-    Retorna (plan_corregido, lista_de_correcciones_aplicadas).
-    """
+    """Repair known plan errors and return the plan with the applied fixes."""
     fixes: list[str] = []
 
     # Fix 1: Corregir cables
@@ -93,7 +90,10 @@ def _fix_invalid_ports(plan: TopologyPlan) -> list[str]:
 
     # Primero registrar puertos ya usados válidamente
     for link in plan.links:
-        for dev_name, port in [(link.device_a, link.port_a), (link.device_b, link.port_b)]:
+        for dev_name, port in [
+            (link.device_a, link.port_a),
+            (link.device_b, link.port_b),
+        ]:
             dev = plan.device_by_name(dev_name)
             if not dev:
                 continue
