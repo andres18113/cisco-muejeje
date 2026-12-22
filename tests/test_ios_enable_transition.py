@@ -45,6 +45,8 @@ class _UserExecTerminal(_AttributedPagedTerminal):
 
     def __call__(self, js: str, timeout: float) -> str:
         if 'enterCommand("enable")' in js:
+            if "prompt_changed" in js and not self.prompt.endswith(">"):
+                return '{"ok":false,"reason":"prompt_changed"}'
             self.enables += 1
             if self.refuses:
                 return '{"ok":false,"reason":"pager_active"}'

@@ -16,7 +16,10 @@ import pytest
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )
-from packet_tracer_mcp.infrastructure.execution.ios_terminal import command_is_unseen
+from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
+    _shows_overlapping_dispatches,
+    command_is_unseen,
+)
 from tests.test_ios_enable_transition import _FreshConsole, _UserExecTerminal
 from tests.test_sp2_relay_helper_pager import _COMMAND, _PAGE_1, _expectation, _runtime
 
@@ -271,3 +274,85 @@ def test_enable_is_not_repeated_into_a_password_prompt():
 def test_only_a_known_empty_addition_counts_as_unseen(after, unseen):
     """A transcript that cannot be continued stays with its own refusals."""
     assert command_is_unseen("R1#", after) is unseen
+
+
+def test_a_redrawn_prompt_over_a_held_pager_is_not_the_last_page():
+    """Codex review: a lost key, a log line and a prompt hid a second helper."""
+    redrawn = []
+
+    def hook(terminal, js):
+        if terminal.keys == 1 and not redrawn and "enterCommand(" not in js:
+            redrawn.append(True)
+            terminal.output += _LOG + terminal.prompt
+
+    terminal = _Scripted(hook, dropped=frozenset({4}))
+    terminal.pages = [_PAGE_1, "  Helper address is 10.72.0.99\n" + terminal.pages[1]]
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert redrawn
+    assert row.status is not ActionExecutionStatus.VERIFIED
+
+
+class _HeldPager(_UserExecTerminal):
+    """Start inside a foreign pager and lose the first cancellations."""
+
+    def __init__(self, lost: int) -> None:
+        super().__init__(lost=0)
+        self.lost_cancels = lost
+        self.cancels = 0
+        self.output += "\nold output\n--More--"
+
+    def __call__(self, js: str, timeout: float) -> str:
+        if "String.fromCharCode(3)" in js:
+            self.cancels += 1
+            if self.cancels > self.lost_cancels:
+                self.output += f"\n{self.prompt}"
+            return '{"ok":true}'
+        return super().__call__(js, timeout)
+
+
+@pytest.mark.parametrize("lost", [0, 1, 2])
+def test_a_relay_read_survives_a_lost_pager_cancellation(lost):
+    """Codex review: one lost Ctrl+C ended the read before its query."""
+    terminal = _HeldPager(lost)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.VERIFIED, row.message
+    assert terminal.cancels == lost + 1
+
+
+def test_a_password_prompt_that_appears_late_receives_no_enable():
+    """Codex review: the prompt changed between the check and the entry."""
+
+    class _LateSecret(_UserExecTerminal):
+        def __call__(self, js: str, timeout: float) -> str:
+            if 'enterCommand("enable")' in js and self.enables == 1:
+                self.prompt = "Password:"
+                self.output += "\nPassword:"
+            return super().__call__(js, timeout)
+
+    terminal = _LateSecret(lost=1)
+
+    row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+    assert row.status is ActionExecutionStatus.UNOBSERVABLE
+    assert terminal.enables == 1
+
+
+@pytest.mark.parametrize(
+    ("line", "overlap"),
+    [
+        (f"  Description: For port stats run {_COMMAND}", False),
+        (f"R1#{_COMMAND}", True),
+        (_COMMAND, True),
+        (_COMMAND[1:], True),
+    ],
+    ids=["description", "prompt_echo", "bare_echo", "clipped_echo"],
+)
+def test_only_an_echo_line_counts_as_a_second_dispatch(line, overlap):
+    """Codex review: a description quoting the command refused valid output."""
+    window = f"{_COMMAND}\n{line}\nR1#"
+
+    assert _shows_overlapping_dispatches(window, _COMMAND) is overlap

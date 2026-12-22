@@ -586,3 +586,15 @@ findings. Each was checked against the code and corrected:
 
 An unfinished relay page capture now repeats the bounded query. The charter was
 amended to say so and pinned again. It had never been opened or launched.
+
+A second review, limited to `93ba85c`, reproduced four more defects, now
+corrected with a failing test for each:
+
+- A lost pager key followed by a log line and a redrawn prompt passed as the
+  last page, which could hide a second helper address. A window that keeps the
+  pager and adds only logs and prompts is not progress.
+- One lost Ctrl+C at a held pager ended the read. The key is repeated inside the
+  same budget, only over the unchanged transcript.
+- A repeated `enable` checks the user prompt in the script that enters it.
+- Only a line that is an echo of the query counts as a second dispatch, so a
+  description quoting the command is accepted.

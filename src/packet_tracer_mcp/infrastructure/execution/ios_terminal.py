@@ -430,6 +430,12 @@ _PAGER_MAX_PAGES = 12
 _PAGER_MAX_BYTES = 65536
 _PAGER_CAPTURE_DEADLINE_SECONDS = 25.0
 _PAGER_PAGE_TIMEOUT_SECONDS = 8.0
+#: Refuse an entry in the same script when the user EXEC prompt is gone.
+_USER_PROMPT_GUARD_JS = (
+    "else if(typeof t.getPrompt!=='function'||"
+    "!/>\\s*$/.test(String(t.getPrompt()))){"
+    'reportResult(\'{"ok":false,"reason":"prompt_changed"}\');}'
+)
 _COMMAND_NOT_SEEN = "IOS console never showed the dispatched command."
 _DISPATCHES_OVERLAP = "IOS console shows more than one dispatch of this query."
 # La unica tecla que el `--More--` consume para avanzar. No es un comando: el
@@ -2396,9 +2402,23 @@ def _shows_overlapping_dispatches(window: str, command: str) -> bool:
     A query the console printed late can share the window of its repeat. The
     echo may have lost its first character to a pager.
     """
-    echo = command[1:]
+    echo = re.compile(
+        rf"(?:\S*[>#]\s*)?{re.escape(command[0])}?{re.escape(command[1:])}"
+    )
     lines = rendered_terminal_text(window).splitlines()
-    return sum(line.rstrip().endswith(echo) for line in lines) > 1
+    return sum(echo.fullmatch(line.strip()) is not None for line in lines) > 1
+
+
+def _pager_is_still_held(previous: str, after: str) -> bool:
+    """Return whether `after` keeps the pager and adds only logs and prompts.
+
+    A console that lost the continuation key can still print a log line and
+    redraw its prompt. That looks idle, but the next page was never shown.
+    """
+    held = rendered_terminal_text(previous).rstrip()
+    return rendered_terminal_text(after).startswith(held) and command_is_unseen(
+        previous, after
+    )
 
 
 def extract_terminal_command_window(
@@ -3654,6 +3674,7 @@ class ControlledIosExecutor:
             state["configuration_channel"] = bool(
                 terminal_has_command_content(captured)
                 and (has_active_pager(after) or terminal_is_idle(after))
+                and not _pager_is_still_held(previous, after)
             )
             last = state
             return state
@@ -3683,6 +3704,12 @@ class ControlledIosExecutor:
         midió al ver un despacho perder su primer carácter -- así que esto no
         abre ninguna vía de IOS crudo.
         """
+        return self._deliver_pager_key(
+            name, _PAGER_CONTINUATION_KEY, unchanged=unchanged
+        )
+
+    def _deliver_pager_key(self, name: str, key: str, *, unchanged: str) -> bool:
+        """Deliver one key, or nothing if `unchanged` is no longer the transcript."""
         js = (
             "try{var d=ipc.network().getDevice(" + name + ");"
             "var t=d&&typeof d.getCommandLine==='function'?d.getCommandLine():null;"
@@ -3690,7 +3717,7 @@ class ControlledIosExecutor:
             "if(!t||typeof t.enterCommand!=='function'){reportResult('{\"ok\":false}');}"
             "else if(__expected!==''&&String(t.getOutput())!==__expected){"
             'reportResult(\'{"ok":false,"reason":"transcript_changed"}\');}'
-            "else{t.enterCommand(" + _PAGER_CONTINUATION_KEY + ");"
+            "else{t.enterCommand(" + key + ");"
             "reportResult('{\"ok\":true}');}}catch(e){reportResult('ERROR:'+e);}"
         )
         # A changed transcript means the earlier key worked after all.
@@ -3700,21 +3727,31 @@ class ControlledIosExecutor:
         }
 
     def _cancel_pager(self, name: str, paged_output: str) -> bool:
-        js = (
-            "try{var d=ipc.network().getDevice("
-            + name
-            + ");var t=d&&typeof d.getCommandLine==='function'?d.getCommandLine():null;if(!t||typeof t.enterCommand!=='function'){reportResult('{\"ok\":false}');}else{t.enterCommand(String.fromCharCode(3));reportResult('{\"ok\":true}');}}catch(e){reportResult('ERROR:'+e);}"
-        )
-        if self._send_and_wait(js, 5.0) != '{"ok":true}':
-            return False
-        return self._wait_for(
-            name,
-            lambda state: (
-                self._is_exec_prompt(state)
-                and str(state.get("output") or "") != paged_output
-                and not _has_active_pager(str(state.get("output") or ""))
-            ),
-        )
+        """Leave the pager, repeating a lost key only over the same transcript."""
+        for attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+            if not self._deliver_pager_key(
+                name,
+                "String.fromCharCode(3)",
+                unchanged=paged_output if attempt else "",
+            ):
+                return False
+            if self._wait_for(
+                name,
+                lambda state: (
+                    self._is_exec_prompt(state)
+                    and str(state.get("output") or "") != paged_output
+                    and not _has_active_pager(str(state.get("output") or ""))
+                ),
+            ):
+                return True
+            if (
+                not _has_active_pager(paged_output)
+                or self._query_call_exhausted
+                or self._query_time_exhausted
+                or self._bounded_wait(1.0) <= 0
+            ):
+                return False
+        return False
 
     def _open_session(self, name: str) -> IosSessionState:
         """Reach an EXEC prompt with a bounded number of console openings.
@@ -3810,28 +3847,25 @@ class ControlledIosExecutor:
         unknown effect. A refused entry (lost terminal, active pager) and an
         exhausted query budget still end the transition at once.
         """
-        for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
-            if not self._enter(name, "enable"):
+        for attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+            # A repeat is entered only if the same bridge call still sees the
+            # user prompt: an enable secret would take it as a password.
+            if not self._enter(name, "enable", at_user_prompt=attempt > 0):
                 return False
             if self._wait_for(
                 name,
                 lambda state: str(state.get("prompt") or "").strip().endswith("#"),
             ):
                 return True
-            # Only the unchanged user prompt proves the entry had no effect. An
-            # enable secret would take a repeated `enable` as a password.
             if (
                 self._query_call_exhausted
                 or self._query_time_exhausted
                 or self._bounded_wait(1.0) <= 0
-                or not str(self._terminal_state(name).get("prompt") or "")
-                .strip()
-                .endswith(">")
             ):
                 return False
         return False
 
-    def _enter(self, name: str, command: str) -> bool:
+    def _enter(self, name: str, command: str, *, at_user_prompt: bool = False) -> bool:
         """Transición de modo (`enable`/`disable`) o respuesta al setup dialog.
 
         Lleva la misma guarda atómica que el despacho de consultas: un `enable`
@@ -3847,11 +3881,16 @@ class ControlledIosExecutor:
             "else{var before=String(t.getOutput());"
             + _PAGER_GUARD_JS
             + 'if(__pager){reportResult(\'{"ok":false,"reason":"pager_active"}\');}'
-            "else{t.enterCommand(" + json.dumps(command) + ");"
+            + _USER_PROMPT_GUARD_JS * at_user_prompt
+            + "else{t.enterCommand("
+            + json.dumps(command)
+            + ");"
             "reportResult('{\"ok\":true}');}}}catch(e){reportResult('ERROR:'+e);}"
         )
         response = self._send_and_wait(js, 5.0)
-        return response == '{"ok":true}'
+        # A changed prompt may be the earlier entry taking effect late; the
+        # caller's own wait decides.
+        return response in {'{"ok":true}', '{"ok":false,"reason":"prompt_changed"}'}
 
     def _terminal_state(self, name: str) -> dict:
         js = (

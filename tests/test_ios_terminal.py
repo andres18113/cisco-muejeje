@@ -1555,6 +1555,9 @@ def test_unconfirmed_pager_cancellation_fails_closed_and_keeps_truncation():
             json.dumps(
                 {"found": True, "configuration_channel": True, "output": output}
             ),
+            # Three bounded Ctrl+C deliveries, none of them confirmed.
+            '{"ok":true}',
+            '{"ok":true}',
             '{"ok":true}',
         )
     )
