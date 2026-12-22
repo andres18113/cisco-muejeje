@@ -226,7 +226,7 @@ class _PublicChannel:
 
 
 def _assert_starts_need_their_own_forwarding(record, contract, manifest):
-    """A started relayed client is accepted only with a forwarding row for it."""
+    """Accept a started relayed client only with a forwarding row for it."""
     rows = [
         row
         for row in record.operational_readiness
