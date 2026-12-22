@@ -22,6 +22,7 @@ from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
     _PROMPT_OR_MARKER_PIECES,
     _shows_overlapping_dispatches,
     command_is_unseen,
+    parse_show_ip_interface_helpers,
 )
 from tests.test_ios_enable_transition import _FreshConsole, _UserExecTerminal
 from tests.test_sp2_relay_helper_pager import (
@@ -521,3 +522,49 @@ def test_a_banner_row_is_judged_in_linear_time():
 
     assert _PROMPT_OR_MARKER_PIECES.fullmatch(row) is None
     assert _PROMPT_OR_MARKER_PIECES.sub("", row) == "x"
+
+
+@pytest.mark.parametrize("blank_prompt", [False, True], ids=["prompt", "no_prompt"])
+@pytest.mark.parametrize("marker", ["--More--", " --More-- "], ids=["bare", "native"])
+def test_no_erasure_length_or_blank_prompt_hides_a_second_helper(
+    marker, blank_prompt, monkeypatch
+):
+    """Codex review: a lone `-` or an unread prompt still hid the address."""
+    monkeypatch.setattr(pager_tests, "_MORE", marker)
+
+    class _Blank(_Scripted):
+        def _state(self) -> str:
+            state = json.loads(super()._state())
+            if blank_prompt and self.keys:
+                state["prompt"] = ""
+            return json.dumps(state)
+
+    noises = ["\b" * size + marker for size in range(1, len(marker) + 1)]
+    for noise in [*noises, _LOG + _UserExecTerminal(lost=0).prompt[:-1] + "#"]:
+        done = []
+
+        def hook(terminal, js, noise=noise, done=done):
+            if not done and "String.fromCharCode(32)" in js:
+                done.append(True)
+                terminal.output += noise
+
+        terminal = _Blank(hook)
+        hidden = "  Helper address is 10.72.0.99\n"
+        terminal.pages = [_PAGE_1, hidden + terminal.pages[1]]
+
+        row = _runtime(terminal)._verify_dhcp_relay(_expectation())
+
+        assert done
+        assert row.status is not ActionExecutionStatus.VERIFIED, repr(noise)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("leftover", ["-", " --", "--Mor", "R1#", "%SYS text", "x"])
+def test_a_helper_that_is_not_on_its_own_row_makes_the_answer_unreadable(
+    leftover, exact
+):
+    """The parser refuses what it cannot read instead of leaving it out."""
+    page = _PAGE_1 + f"{leftover}  Helper address is 10.72.0.99\n"
+
+    assert parse_show_ip_interface_helpers(_PAGE_1, require_exact_section=exact)
+    assert parse_show_ip_interface_helpers(page, require_exact_section=exact) is None

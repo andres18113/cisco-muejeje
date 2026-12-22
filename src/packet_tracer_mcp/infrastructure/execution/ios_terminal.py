@@ -1022,6 +1022,10 @@ def parse_show_ip_interface_helpers(
             normalized,
         )
     )
+    # A helper glued to leftover terminal text is a fact this parser cannot
+    # read. Leaving it out would report an incomplete set as the whole one.
+    if len(re.findall(r"(?i)Helper address", normalized)) != len(matches):
+        return None
     if require_exact_section:
         headers = list(_SVI_STATE.finditer(normalized))
         helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
@@ -3668,7 +3672,7 @@ class ControlledIosExecutor:
                     after,
                     "IOS pager continuation produced no new output.",
                 )
-            if _shares_a_row_with_leftovers(captured, prompt):
+            if _shares_a_row_with_leftovers(captured, prompt or session_prompt):
                 return _PagerCapture.failed(
                     assembled,
                     pages,

@@ -622,3 +622,9 @@ before the first key to join leftover text with the next page's first row. A
 continuation page with such a row is now refused and read again. The sweep adds
 that moment and the native marker: 155 sequences in each of 16 settings, run
 with matching and with conflicting pages.
+
+A seventh review of `f9b4fec` hid a second helper behind a one-character marker
+remnant and behind a prompt that `getPrompt()` did not report. The root cause was
+the parser, which skipped a helper row it could not anchor. It now refuses any
+answer whose helper mentions are not all read, so garbled text can make a relay
+unobservable but cannot verify it. This last correction was not reviewed again.
