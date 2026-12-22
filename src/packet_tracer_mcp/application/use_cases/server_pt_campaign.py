@@ -23,6 +23,7 @@ from .sp2_capacity_successor import (
     CONSOLE_CAMPAIGN_ID,
     CONTINUITY_CAMPAIGN_ID,
     ENABLE_CAMPAIGN_ID,
+    ENTRY_CAMPAIGN_ID,
     RECOVERY_CAMPAIGN_ID,
     SUCCESSOR_CAMPAIGN_ID,
 )
@@ -191,6 +192,16 @@ SP2_CAPACITY_CONSOLE_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
 )
+SP2_CAPACITY_ENTRY_CAMPAIGN = ServerPtCampaign(
+    campaign_id=ENTRY_CAMPAIGN_ID,
+    charter_sha256="e83955762ddb8824fd25261b4a01cef71ea64797d4a2c80799b1760a5a347cbe",
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-capacity-recovery-05-",
+    authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-05-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+)
 SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
     campaign_id=registered.CAMPAIGN_ID,
     charter_sha256=registered.CHARTER_SHA256,
@@ -213,6 +224,7 @@ AUTONOMOUS_CAMPAIGN_IDS = frozenset(
         SP2_CAPACITY_CONTINUITY_CAMPAIGN.campaign_id,
         SP2_CAPACITY_ENABLE_CAMPAIGN.campaign_id,
         SP2_CAPACITY_CONSOLE_CAMPAIGN.campaign_id,
+        SP2_CAPACITY_ENTRY_CAMPAIGN.campaign_id,
         SP2_REGISTERED_CAMPAIGN.campaign_id,
     }
 )
@@ -230,6 +242,7 @@ CAMPAIGNS = {
         SP2_CAPACITY_CONTINUITY_CAMPAIGN,
         SP2_CAPACITY_ENABLE_CAMPAIGN,
         SP2_CAPACITY_CONSOLE_CAMPAIGN,
+        SP2_CAPACITY_ENTRY_CAMPAIGN,
         SP2_REGISTERED_CAMPAIGN,
     )
 }

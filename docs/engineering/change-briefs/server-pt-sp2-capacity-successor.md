@@ -557,3 +557,11 @@ Packet Tracer drops the entry is unknown.
 | No dropped entry decides a read | A test drops each of the six entries of the read, once and twice, silently and with a log line. A new entry fails that test until it is covered. |
 | Repeats stay bounded and read-only | A registered query that never appeared is sent at most three times. A pager key is repeated only while the transcript is unchanged. |
 | Refusals stay closed | A console that drops everything refuses with `stage=command_not_seen`. Foreign, stale and incomplete captures stay final. |
+
+### Fifth recovery
+
+Risk L. `SERVER-PT-SP2-CAPACITY-RECOVERY-05` has its own pinned charter, with
+the fixture, limits and normal-close rule of the fourth recovery and E17 as its
+predecessor. It registers an attempt and grants none: the operator must approve
+the exact executing commit. The parent and identity requirements of the fourth
+recovery apply unchanged.

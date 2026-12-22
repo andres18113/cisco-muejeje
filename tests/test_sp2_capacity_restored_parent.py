@@ -173,7 +173,11 @@ def test_the_seal_is_the_one_the_campaign_pins(tmp_path):
 
 @pytest.mark.parametrize(
     ("stopped", "archive", "next_campaign"),
-    [("02", "e15-stopped", "03"), ("03", "e16-stopped", "04")],
+    [
+        ("02", "e15-stopped", "03"),
+        ("03", "e16-stopped", "04"),
+        ("04", "e17-stopped", "05"),
+    ],
 )
 def test_a_later_recovery_reads_only_its_own_predecessor(
     tmp_path, stopped, archive, next_campaign
