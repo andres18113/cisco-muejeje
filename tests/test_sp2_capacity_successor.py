@@ -16,6 +16,7 @@ from packet_tracer_mcp.adapters.cli import (
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    SP2_CAPACITY_CONSOLE_CAMPAIGN,
     SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_ENABLE_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
@@ -79,6 +80,7 @@ _CAPACITY_CAMPAIGNS = {
     successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
     successor.CONTINUITY_ALIAS: SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     successor.ENABLE_ALIAS: SP2_CAPACITY_ENABLE_CAMPAIGN,
+    successor.CONSOLE_ALIAS: SP2_CAPACITY_CONSOLE_CAMPAIGN,
 }
 
 
@@ -475,6 +477,7 @@ def test_every_capacity_attempt_has_its_own_identity():
         (SP2_CAPACITY_RECOVERY_CAMPAIGN, "Windows"),
         (SP2_CAPACITY_CONTINUITY_CAMPAIGN, "Continuity"),
         (SP2_CAPACITY_ENABLE_CAMPAIGN, "Enable"),
+        (SP2_CAPACITY_CONSOLE_CAMPAIGN, "Console"),
     ],
 )
 def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci(

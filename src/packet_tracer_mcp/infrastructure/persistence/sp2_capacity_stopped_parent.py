@@ -1,4 +1,4 @@
-"""Verify the sealed stopped capacity attempts, E13 to E15."""
+"""Verify the sealed stopped capacity attempts, E13 to E16."""
 
 from __future__ import annotations
 
@@ -35,6 +35,10 @@ _RESTORED_STOPS = {
     capacity_successor.ENABLE_CAMPAIGN_ID: (
         Path("data/services/sp2-evidence-archive/e15-stopped"),
         capacity_successor.CONTINUITY_CAMPAIGN_ID,
+    ),
+    capacity_successor.CONSOLE_CAMPAIGN_ID: (
+        Path("data/services/sp2-evidence-archive/e16-stopped"),
+        capacity_successor.ENABLE_CAMPAIGN_ID,
     ),
 }
 

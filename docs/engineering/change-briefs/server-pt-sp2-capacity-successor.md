@@ -514,3 +514,17 @@ wrong: it took 49. The charter's bytes stay as executed.
 
 No window, stage budget or grant changes. Another attempt needs a new charter
 approved by the operator.
+
+### Fourth recovery
+
+Risk L. `SERVER-PT-SP2-CAPACITY-RECOVERY-04` has its own pinned charter, with
+the fixture, limits and normal-close rule of the third recovery and E16 as its
+predecessor. It registers an attempt and grants none: the operator must approve
+the exact executing commit. A router-only probe was considered and dropped. It
+would need a campaign of its own and exercise the same console openings that
+this run records before any lease.
+
+| Requirement | Acceptance |
+| --- | --- |
+| E16 precedes the attempt | The verifier reads E16's own archive and campaign, and refuses an earlier seal in its place. |
+| Earlier campaigns keep their identity | The recorded attempt identifiers still derive to the same values. |

@@ -56,6 +56,7 @@ from ...application.use_cases.server_pt_campaign import (
     FASTLOOP_CAMPAIGN,
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
+    SP2_CAPACITY_CONSOLE_CAMPAIGN,
     SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     SP2_CAPACITY_ENABLE_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
@@ -212,6 +213,7 @@ _CAMPAIGNS = {
     capacity_successor.RECOVERY_ALIAS: SP2_CAPACITY_RECOVERY_CAMPAIGN,
     capacity_successor.CONTINUITY_ALIAS: SP2_CAPACITY_CONTINUITY_CAMPAIGN,
     capacity_successor.ENABLE_ALIAS: SP2_CAPACITY_ENABLE_CAMPAIGN,
+    capacity_successor.CONSOLE_ALIAS: SP2_CAPACITY_CONSOLE_CAMPAIGN,
     registered.ALIAS: SP2_REGISTERED_CAMPAIGN,
 }
 #: The charter digest each campaign's LIVE modes require. Read at call time,

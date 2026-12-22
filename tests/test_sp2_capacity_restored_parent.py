@@ -171,16 +171,23 @@ def test_the_seal_is_the_one_the_campaign_pins(tmp_path):
     )
 
 
-def test_e15_is_read_from_its_own_archive_and_campaign(tmp_path):
-    """The third recovery accepts E15's stop and never E14's in its place."""
-    third = "SERVER-PT-SP2-CAPACITY-RECOVERY-03"
-    second = "SERVER-PT-SP2-CAPACITY-RECOVERY-02"
+@pytest.mark.parametrize(
+    ("stopped", "archive", "next_campaign"),
+    [("02", "e15-stopped", "03"), ("03", "e16-stopped", "04")],
+)
+def test_a_later_recovery_reads_only_its_own_predecessor(
+    tmp_path, stopped, archive, next_campaign
+):
+    """Each recovery accepts its own stop and never an earlier one in its place."""
+    prefix = "SERVER-PT-SP2-CAPACITY-RECOVERY-"
+    following = prefix + next_campaign
+    second = prefix + stopped
     e14 = _seal(tmp_path, _records())
-    assert restored_stopped_parent_refusal(tmp_path, e14, third) == UNVERIFIED
+    assert restored_stopped_parent_refusal(tmp_path, e14, following) == UNVERIFIED
 
-    e15_root = tmp_path / ARCHIVE.parent / "e15-stopped"
-    (tmp_path / ARCHIVE).rename(e15_root)
-    assert restored_stopped_parent_refusal(tmp_path, e14, third) == UNVERIFIED
+    own_root = tmp_path / ARCHIVE.parent / archive
+    (tmp_path / ARCHIVE).rename(own_root)
+    assert restored_stopped_parent_refusal(tmp_path, e14, following) == UNVERIFIED
 
     first = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
     records = {name.replace(first, second): value for name, value in _records().items()}
@@ -188,9 +195,9 @@ def test_e15_is_read_from_its_own_archive_and_campaign(tmp_path):
     records[CLOSING.replace(first, second)]["exit_census_sha256"] = _sha(
         json.dumps(records[CENSUS]).encode()
     )
-    other = tmp_path / "e15"
+    other = tmp_path / "own"
     pin = _seal(other, records)
-    (other / ARCHIVE).rename(other / ARCHIVE.parent / "e15-stopped")
-    assert restored_stopped_parent_refusal(other, pin, third) == ""
+    (other / ARCHIVE).rename(other / ARCHIVE.parent / archive)
+    assert restored_stopped_parent_refusal(other, pin, following) == ""
     assert restored_stopped_parent_refusal(other, pin) == UNVERIFIED
-    assert capacity_predecessor_refusal(other, third) == UNVERIFIED
+    assert capacity_predecessor_refusal(other, following) == UNVERIFIED
