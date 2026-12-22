@@ -27,6 +27,7 @@ from .command_dispatch import (
     fresh_command_window,
     has_active_pager,
     is_command_corrupted,
+    rendered_terminal_text,
     terminal_has_command_content,
     terminal_is_idle,
 )
@@ -426,6 +427,7 @@ _PAGER_MAX_PAGES = 12
 _PAGER_MAX_BYTES = 65536
 _PAGER_CAPTURE_DEADLINE_SECONDS = 25.0
 _PAGER_PAGE_TIMEOUT_SECONDS = 8.0
+_COMMAND_NOT_SEEN = "IOS console never showed the dispatched command."
 # La unica tecla que el `--More--` consume para avanzar. No es un comando: el
 # pager se la come antes de que llegue al CLI, que es exactamente la mecanica
 # que este repositorio ya midio cuando un despacho perdia su primer caracter
@@ -2364,6 +2366,23 @@ def parse_show_ip_route(value: str) -> RouteTableReading:
     )
 
 
+def command_is_unseen(before: str, after: str) -> bool:
+    """Return whether the console added nothing but log lines and bare prompts.
+
+    SP-2 E17 sent a `show`, read back an idle prompt without the command, and
+    took it for a complete answer. A transcript that no longer continues
+    `before` is not decided here, and neither is any other added text.
+    """
+    if before == after:
+        return True
+    window = fresh_command_window(before, after)
+    return window.fresh and not any(
+        terminal_has_command_content(line)
+        and not re.fullmatch(r"\S*[>#]", line.strip())
+        for line in rendered_terminal_text(window.output).splitlines()
+    )
+
+
 def extract_terminal_command_window(
     before: str, after: str, command: str
 ) -> TerminalOutputWindow:
@@ -2940,7 +2959,10 @@ class ControlledIosExecutor:
                 attempts < self._READ_ONLY_DISPATCH_ATTEMPTS
                 and not self._query_call_exhausted
                 and not self._query_time_exhausted
-                and self._is_retryable_corruption(result)
+                and (
+                    self._is_retryable_corruption(result)
+                    or result.failure_reason == _COMMAND_NOT_SEEN
+                )
             ):
                 attempts += 1
                 result = self._execute_once(device_name, query_id, interface=interface)
@@ -3165,6 +3187,7 @@ class ControlledIosExecutor:
                 current.get("found")
                 and output != baseline
                 and (has_active_pager(output) or terminal_is_idle(output))
+                and not command_is_unseen(baseline, output)
             )
             return current
 
@@ -3280,7 +3303,15 @@ class ControlledIosExecutor:
                     query_id,
                     False,
                     output=normalize_terminal_output(window.output),
-                    failure_reason="IOS command output did not converge.",
+                    # Only a console that answered and still shows no trace of
+                    # the command names it as not seen. Every registered query
+                    # is read-only, so `execute` may then send it again.
+                    failure_reason=(
+                        _COMMAND_NOT_SEEN
+                        if attribution.get("found")
+                        and command_is_unseen(baseline, output)
+                        else "IOS command output did not converge."
+                    ),
                     duration_ms=elapsed,
                     session_state=session,
                     fresh_output_observed=window.fresh,
@@ -3443,20 +3474,29 @@ class ControlledIosExecutor:
                         f"of {_PAGER_CAPTURE_DEADLINE_SECONDS:.0f}s."
                     ),
                 )
-            if not self._advance_pager(name):
-                return _PagerCapture.failed(
-                    assembled,
-                    pages,
+            state = None
+            for _attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
+                # The key is entered again only while the transcript has not
+                # changed at all, so no page can be skipped.
+                if not self._advance_pager(name):
+                    return _PagerCapture.failed(
+                        assembled,
+                        pages,
+                        current,
+                        "IOS pager continuation key was not delivered.",
+                    )
+                state = self._await_pager_progress(
+                    name,
                     current,
-                    "IOS pager continuation key was not delivered.",
+                    timeout_seconds=self._bounded_wait(
+                        min(_PAGER_PAGE_TIMEOUT_SECONDS, remaining)
+                    ),
                 )
-            state = self._await_pager_progress(
-                name,
-                current,
-                timeout_seconds=self._bounded_wait(
-                    min(_PAGER_PAGE_TIMEOUT_SECONDS, remaining)
-                ),
-            )
+                remaining = self._bounded_wait(
+                    _PAGER_CAPTURE_DEADLINE_SECONDS - (self._clock() - started)
+                )
+                if state is not None or remaining <= 0:
+                    break
             if state is None:
                 return _PagerCapture.failed(
                     assembled,

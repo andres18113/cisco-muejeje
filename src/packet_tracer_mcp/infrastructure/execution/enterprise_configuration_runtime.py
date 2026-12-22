@@ -4351,6 +4351,7 @@ _RELAY_READ_STAGES = (
     ("IOS privileged EXEC mode", "privileged_exec_unavailable"),
     ("IOS session state", "session_not_ready"),
     ("IOS command submission timed out", "dispatch_timed_out"),
+    ("IOS console never showed", "command_not_seen"),
     ("IOS query bridge-call ceiling", "query_call_ceiling"),
     ("IOS query wall deadline", "query_deadline"),
     ("DEVICE_PROVENANCE_MISMATCH", "device_provenance_mismatch"),

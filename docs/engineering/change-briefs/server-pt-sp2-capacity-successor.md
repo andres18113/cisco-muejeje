@@ -528,3 +528,32 @@ this run records before any lease.
 | --- | --- |
 | E16 precedes the attempt | The verifier reads E16's own archive and campaign, and refuses an earlier seal in its place. |
 | Earlier campaigns keep their identity | The recorded attempt identifiers still derive to the same values. |
+
+### E17 stop and the dropped entry
+
+The fourth recovery ran once from commit
+`54d7577a703a099d92b290765d3ab6338556ff4d`, tree
+`f5c13be4b160fce35aa076b0f47623144a50f703`, attempt
+`4337b37f8cabce761a863b218e9f5964`, run `2026-12-22T13-15-07Z-0d06e8e9`. It
+stopped with `sp2_mixed_product_not_verified` after 890 operations.
+Restoration was proven, the owned process closed normally and the exit census
+was empty. The sealed local archive has manifest SHA-256
+`1d72b45992ff0524a8ee952bc37a9934b2a3998296fbff922898b524af73611a`.
+
+| Observation | Evidence |
+| --- | --- |
+| The first failed step is the BR2 relay readback, one entry later | `no`, Return and `enable` each worked at once. The `show` was sent and its reading is `executed=True`, `complete=True`, `identity=not_observed`, with one page and no pager. |
+| The text read back was not the answer | The real output fills more than one page, and the attribution script found the command on no console. |
+| E15, E16 and E17 are one fault | The same console dropped one entry in each run: `enable`, Return, `show`. The earlier corrections each covered one entry. |
+| No client leased | 49 clients were set to DHCP mode and ended on link-local addresses. Five BR2 clients were blocked. |
+
+The text itself is not in the record. A log line that redraws the prompt fits
+every recorded field and reproduces the same record in the simulator. Why
+Packet Tracer drops the entry is unknown.
+
+| Requirement | Acceptance |
+| --- | --- |
+| An idle prompt without the command is not an answer | The shared executor waits for the command. A command that only appears late is read without being sent again. |
+| No dropped entry decides a read | A test drops each of the six entries of the read, once and twice, silently and with a log line. A new entry fails that test until it is covered. |
+| Repeats stay bounded and read-only | A registered query that never appeared is sent at most three times. A pager key is repeated only while the transcript is unchanged. |
+| Refusals stay closed | A console that drops everything refuses with `stage=command_not_seen`. Foreign, stale and incomplete captures stay final. |
