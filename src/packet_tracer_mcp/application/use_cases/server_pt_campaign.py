@@ -159,11 +159,9 @@ SP2_CAPACITY_RECOVERY_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
 )
-#: Prepared, not active: without a reviewed charter digest it derives no attempt
-#: and every opening, launch and qualification refuses.
 SP2_CAPACITY_CONTINUITY_CAMPAIGN = ServerPtCampaign(
     campaign_id=CONTINUITY_CAMPAIGN_ID,
-    charter_sha256="",
+    charter_sha256="bfea5e9f1ecc906aa8a665b5f6bed2847a72a7ef61586ab93f11cdafddb60e71",
     purpose=ExecutionPurpose.EXPERIMENTAL,
     deployment_prefix="server-pt-sp2-capacity-recovery-02-",
     authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-02-",

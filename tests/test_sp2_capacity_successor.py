@@ -428,40 +428,31 @@ def test_capacity_profile_and_campaign_resources_are_independently_bounded():
     )
 
 
-def test_the_second_recovery_is_prepared_but_grants_nothing(tmp_path, capsys):
+def test_an_unpinned_capacity_campaign_grants_nothing(tmp_path, monkeypatch, capsys):
     """Without a reviewed charter digest no attempt exists and opening refuses."""
-    campaign = SP2_CAPACITY_CONTINUITY_CAMPAIGN
-    assert campaign.charter_sha256 == ""
+    campaign = replace(SP2_CAPACITY_CONTINUITY_CAMPAIGN, charter_sha256="")
+    monkeypatch.setitem(
+        server_pt_commissioning._CAMPAIGNS, successor.CONTINUITY_ALIAS, campaign
+    )
+    assert successor.attempt_id_for("", campaign_id=campaign.campaign_id) is None
+    charter = tmp_path / "empty"
+    charter.write_bytes(b"")
     assert (
-        successor.attempt_id_for(
-            campaign.charter_sha256, campaign_id=campaign.campaign_id
+        server_pt_commissioning.main(
+            [
+                "--open-episode",
+                "--campaign",
+                successor.CONTINUITY_ALIAS,
+                "--charter",
+                str(charter),
+                "--episode-plan",
+                str(tmp_path / "absent-plan.json"),
+            ],
+            environ={"PT_MCP_GOVERNED_ROOT": str(tmp_path)},
         )
-        is None
+        == 2
     )
-    draft = (
-        Path(__file__).resolve().parents[1]
-        / "docs/reference/server-pt/assignments"
-        / "Prompt_SP2_Capacity_Continuity_Recovery.md"
-    )
-    for charter in (draft, tmp_path / "empty"):
-        if charter is not draft:
-            charter.write_bytes(b"")
-        assert (
-            server_pt_commissioning.main(
-                [
-                    "--open-episode",
-                    "--campaign",
-                    successor.CONTINUITY_ALIAS,
-                    "--charter",
-                    str(charter),
-                    "--episode-plan",
-                    str(tmp_path / "absent-plan.json"),
-                ],
-                environ={"PT_MCP_GOVERNED_ROOT": str(tmp_path)},
-            )
-            == 2
-        )
-        assert json.loads(capsys.readouterr().out)["outcome"] == "refused"
+    assert json.loads(capsys.readouterr().out)["outcome"] == "refused"
     assert not (tmp_path / "data").exists()
 
 
@@ -476,13 +467,22 @@ def test_every_capacity_attempt_has_its_own_identity():
     assert len(attempts) == len(_CAPACITY_CAMPAIGNS)
 
 
-def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci():
+@pytest.mark.parametrize(
+    ("campaign", "name"),
+    [
+        (SP2_CAPACITY_RECOVERY_CAMPAIGN, "Windows"),
+        (SP2_CAPACITY_CONTINUITY_CAMPAIGN, "Continuity"),
+    ],
+)
+def test_recovery_charter_admits_clean_experimental_source_without_hosted_ci(
+    campaign, name
+):
     """Bind the active charter and keep exact source checks on experimental LIVE."""
     charter = (
         Path(__file__).resolve().parents[1]
-        / "docs/reference/server-pt/assignments/Prompt_SP2_Capacity_Windows_Recovery.md"
+        / "docs/reference/server-pt/assignments"
+        / f"Prompt_SP2_Capacity_{name}_Recovery.md"
     )
-    campaign = SP2_CAPACITY_RECOVERY_CAMPAIGN
     assert hashlib.sha256(charter.read_bytes()).hexdigest() == campaign.charter_sha256
     assert source_authority_findings(campaign, _SOURCE, None) == ()
     assert source_authority_findings(campaign, replace(_SOURCE, clean=False), None) == (

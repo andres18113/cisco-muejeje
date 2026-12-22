@@ -427,4 +427,17 @@ budget and normal-only retirement under a new identity.
 | --- | --- |
 | E14 is a verified predecessor | A read-only verifier checks the pinned manifest, exact inventory and hashes, then the stopped result, proven restoration, normal exit, empty census and their order. The actual E12, E13 and E14 archives pass in place. Synthetic resealed contradictions refuse. |
 | Attempts stay separate | The attempt derives from the campaign, its charter, E12 and E14. No two capacity campaigns share an attempt for one charter digest. |
-| Nothing is granted yet | The campaign has no charter digest, so it derives no attempt and opening refuses. The draft is `Prompt_SP2_Capacity_Continuity_Recovery.md`. Activation is a reviewed commit that pins its SHA-256 after the operator approves that exact scope. |
+| Activation follows approval | The operator approved the scope and limits. The reviewed commit pins the charter's SHA-256. Without that digest the campaign derives no attempt and opening refuses. |
+
+### Independent review before launch
+
+An independent read-only review of `a72ad36..7693394` found two defects.
+
+| Finding | Correction and evidence |
+| --- | --- |
+| The routed window can stop the run as continuity did. E12 settled three routers in its second round at 87,582 of 90,000 ms, and one later round took 56,782 ms. | Invocations that acquire DHCP leases get two 30-second windows per router, in the episode, the total wait and the time reserved for other groups. Two rounds at 56.8 seconds admit under that sizing and refuse under the fixed one. A route that appears after the larger window still refuses. |
+| The registered verifier collected a forwarding obligation for each started relayed segment and never compared it. | Every obligation must be met. A record with starts and a missing recovery-forwarding row refuses. |
+
+The review estimated about 4,200 seconds for the run against 5,160
+effective ordinary seconds. That margin is smaller than the earlier
+projection. The stage grant is unchanged.

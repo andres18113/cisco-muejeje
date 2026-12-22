@@ -100,9 +100,7 @@ def forwarding_subjects_match(
         ):
             return False
         seen.add((phase, segment))
-    return all(
-        (phase, segment) in seen for phase in ("", _PRELEASE) for segment in routers
-    )
+    return required <= seen
 
 
 def _router_subjects(

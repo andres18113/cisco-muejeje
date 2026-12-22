@@ -24,7 +24,13 @@ from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
 )
+from packet_tracer_mcp.application.use_cases.sp2_public_forwarding_evidence import (
+    forwarding_subjects_match,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_entry import ServiceRunStatus
+from packet_tracer_mcp.domain.enterprise.models.service_plan import (
+    ConfigureServerDhcpPool,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_PUBLIC_STAGES,
     ExecutionMode,
@@ -219,6 +225,49 @@ class _PublicChannel:
         return self._call("send", script)
 
 
+def _assert_starts_need_their_own_forwarding(record, contract, manifest):
+    """A started relayed client is accepted only with a forwarding row for it."""
+    rows = [
+        row
+        for row in record.operational_readiness
+        if row.get("phase") not in {"dhcp_recovery", "dhcp_recovery_forwarding"}
+    ]
+    prelease = [
+        row
+        for row in rows
+        if row.get("kind") == "routed_forwarding"
+        and row.get("phase") == "dhcp_prelease"
+    ]
+    starts = [
+        {
+            "phase": "dhcp_recovery",
+            "event": "start_intent",
+            "expectation_id": row["dependents"][0]["expectation_id"],
+        }
+        for row in prelease
+    ]
+    recovered = [{**row, "phase": "dhcp_recovery_forwarding"} for row in prelease]
+    assert len(starts) == 2
+
+    def matches(extra):
+        return forwarding_subjects_match(
+            record.model_copy(update={"operational_readiness": [*rows, *extra]}),
+            contract.configuration_plan,
+            contract.service_plan,
+            {item.semantic_device_id: item for item in manifest.bindings},
+            [
+                item
+                for item in contract.service_plan.actions
+                if isinstance(item, ConfigureServerDhcpPool)
+            ],
+        )
+
+    assert matches([])
+    assert not matches(starts)
+    assert not matches([*starts, recovered[0]])
+    assert matches([*starts, *recovered])
+
+
 @pytest.mark.parametrize(
     ("stage", "fault"),
     [
@@ -406,5 +455,6 @@ def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
                 terminal.causes
             )
             assert set(terminal.facts["client_readings"]) == set(clients)
+            _assert_starts_need_their_own_forwarding(durable, contract, manifest)
     finally:
         engine.close()

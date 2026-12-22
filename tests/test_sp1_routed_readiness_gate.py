@@ -82,7 +82,9 @@ class _Observer:
         )
 
 
-def _gate(groups: list[RoutedRequirement], observer) -> ServiceAccessReadinessGate:
+def _gate(
+    groups: list[RoutedRequirement], observer, **sizing
+) -> ServiceAccessReadinessGate:
     plan = AccessReadinessPlan(
         routed=tuple(groups),
         groups_by_expectation={
@@ -97,6 +99,7 @@ def _gate(groups: list[RoutedRequirement], observer) -> ServiceAccessReadinessGa
         clock=observer.clock if observer is not None else _Clock(),
         device_names=NAMES,
         routed_observer=observer,
+        **sizing,
     )
 
 
@@ -160,6 +163,39 @@ def test_a_route_that_appears_only_after_the_window_is_late():
     )
 
     verdict = _gate([requirement(1)], observer).decide("verify-1")
+
+    assert not verdict.admitted and "deadline" in verdict.cause
+
+
+#: SP-2 E12 settled three routers in round two at 87.6 s of 90 s. One such
+#: round at E12's slowest measured cost per round (32 calls in 56.8 s).
+_E12_SLOW_ROUND = 56.8
+
+
+@pytest.mark.parametrize(("acquires_dhcp", "admitted"), [(False, False), (True, True)])
+def test_a_dhcp_invocation_has_time_for_two_slow_routed_rounds(acquires_dhcp, admitted):
+    """The fixed window loses a second round that DHCP sizing can finish."""
+    clock = _Clock()
+    observer = _Observer(
+        clock, [[_missing_server_route(), healthy()]], step=_E12_SLOW_ROUND
+    )
+
+    gate = _gate([requirement(1)], observer, acquires_dhcp=acquires_dhcp)
+
+    assert gate.decide("verify-1").admitted is admitted
+    assert gate.limits[1] == (360.0 if acquires_dhcp else 180.0)
+
+
+def test_a_late_route_still_refuses_under_dhcp_sizing():
+    """The larger window ends too: a healthy round at 186 s of 180 s is late."""
+    clock = _Clock()
+    observer = _Observer(
+        clock,
+        [[_missing_server_route(), _missing_server_route(), healthy()]],
+        step=62.0,
+    )
+
+    verdict = _gate([requirement(1)], observer, acquires_dhcp=True).decide("verify-1")
 
     assert not verdict.admitted and "deadline" in verdict.cause
 

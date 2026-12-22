@@ -1,9 +1,9 @@
 # SP-2 capacity recovery after E14
 
-Campaign `SERVER-PT-SP2-CAPACITY-RECOVERY-02`. Draft work order for one
-private attempt to measure the 54-client fixture after one causal
-correction. It grants nothing until the operator approves this exact scope
-and its digest is pinned in source.
+Campaign `SERVER-PT-SP2-CAPACITY-RECOVERY-02`. This prospective work
+order permits one private attempt to measure the 54-client fixture after
+correcting how long the readiness observations may take. The operator
+approved this scope and these limits on 2026-12-21.
 
 ## Prerequisites
 
@@ -18,8 +18,10 @@ census was empty.
 
 E14's VLAN 10 continuity round needed longer than its fixed 30-second window
 to read four switches. Use the maintained correction, which sizes that
-window per switch read when an invocation acquires DHCP leases. Late,
-incomplete and blocked paths still refuse. Before launch, require
+window per switch read when an invocation acquires DHCP leases. Independent
+review found the routed observation close to the same limit: E12 settled
+three routers at 87.6 of 90 seconds. The same invocations therefore get 60
+seconds per router. Late, incomplete and blocked paths still refuse. Before launch, require
 independent review of the correction and the launcher, the clean published
 commit and tree, passing local affected checks, and the checkout-local
 runtime with a newly observed empty lab. Hosted CI can run alongside this
@@ -47,8 +49,8 @@ prompt for this exact owned disposable document.
 Keep the underlying stage reserve of 131 operations and 5,400 seconds.
 Enforce the original conservation rules for used, refused and unsettled
 resources. This campaign has a new identity and prospective allowance.
-It does not release or reuse the allocation of E13 or E14. Force termination, replay
-of uncertain effects and activation of default grants are out of scope.
+It does not release or reuse the allocation of E13 or E14. Force
+termination, replay of uncertain effects and activation of default grants are out of scope.
 
 ## Success
 

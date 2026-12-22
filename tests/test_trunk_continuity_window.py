@@ -205,7 +205,7 @@ def _decide(network: _Network, *, per_switch: bool = True):
         clock=network.clock,
         device_names=NAMES,
         continuity_observer=runtime,
-        continuity_per_switch=per_switch,
+        acquires_dhcp=per_switch,
     )
     verdict = gate.decide("lease")
     (row,) = [item for item in gate.rows() if item.get("sample")]
@@ -276,5 +276,5 @@ def test_the_total_wait_funds_every_continuity_window(per_switch: bool, window: 
         )
         == window
     )
-    _, seconds = readiness_limits(plan, continuity_per_switch=per_switch)
+    _, seconds = readiness_limits(plan, acquires_dhcp=per_switch)
     assert seconds == max(120.0, 2 * window)
