@@ -606,8 +606,13 @@ prompts is a lost key, on the same line or after buffer rollover. Each repeated
 Ctrl+C is guarded by a new reading of a pager that is still held.
 
 A fourth review of `2556f06` found three more variants. Instead of adding
-examples, `test_no_noise_after_a_lost_pager_key_hides_the_next_page` sweeps the
+examples, `test_no_noise_over_a_held_pager_hides_the_next_page` sweeps the
 155 sequences of up to three noises (log line, same-row log, blank line, partial
 marker redraw, prompt), whole and rolled. None hides a different helper, and all
 recover when the pages agree. Progress now needs a row that is not a log, a
 prompt or a piece of the marker, and a cancellation that lands late is accepted.
+
+A fifth review of `209ff10` showed the same noise before the first page key. The
+sweep now covers three moments: before the first reading, between that reading
+and its attribution, and after a lost key. A first page held under a redrawn
+prompt fails its capture, is cancelled and is read again within the three sends.

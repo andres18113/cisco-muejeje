@@ -446,8 +446,13 @@ _NOISES = (_LOG, _LOG.lstrip(), "\r\n", "\b" * 3 + "--More--", "PROMPT")
 
 @pytest.mark.parametrize("partial", [False, True], ids=["whole", "rolled"])
 @pytest.mark.parametrize("second", ["10.72.0.99", ""], ids=["conflict", "same"])
-def test_no_noise_after_a_lost_pager_key_hides_the_next_page(second, partial):
-    """Sweep every sequence of up to three noises instead of chosen examples."""
+@pytest.mark.parametrize("moment", ["poll", "attribution", "lost_key"])
+def test_no_noise_over_a_held_pager_hides_the_next_page(second, partial, moment):
+    """Sweep every sequence of up to three noises instead of chosen examples.
+
+    The noise lands before the first reading of the page, between that reading
+    and its attribution, or after a lost continuation key.
+    """
     outcomes = {}
     sequences = [
         item for size in range(1, 4) for item in itertools.product(_NOISES, repeat=size)
@@ -456,7 +461,13 @@ def test_no_noise_after_a_lost_pager_key_hides_the_next_page(second, partial):
         done = []
 
         def hook(terminal, js, sequence=sequence, done=done):
-            if terminal.keys == 1 and not done and "enterCommand(" not in js:
+            if "enterCommand(" in js or done or terminal.queries_sent == 0:
+                return
+            if {
+                "poll": True,
+                "attribution": "owner_candidate_names" in js,
+                "lost_key": terminal.keys == 1,
+            }[moment]:
                 done.append(True)
                 for noise in sequence:
                     if noise == "PROMPT":
@@ -469,7 +480,9 @@ def test_no_noise_after_a_lost_pager_key_hides_the_next_page(second, partial):
                     start = terminal.output.index(_COMMAND)
                     terminal.output = terminal.output[start:]
 
-        terminal = _Scripted(hook, dropped=frozenset({4}))
+        terminal = _Scripted(
+            hook, dropped=frozenset({4} if moment == "lost_key" else ())
+        )
         if second:
             hidden = f"  Helper address is {second}\n"
             terminal.pages = [_PAGE_1, hidden + terminal.pages[1]]
@@ -483,4 +496,6 @@ def test_no_noise_after_a_lost_pager_key_hides_the_next_page(second, partial):
         if status is ActionExecutionStatus.VERIFIED
     }
     assert len(outcomes) == 155
-    assert verified == (set() if second else set(sequences))
+    # Losing the whole baseline before the first reading is never attributable.
+    recovers = not second and not (partial and moment != "lost_key")
+    assert verified == (set(sequences) if recovers else set())

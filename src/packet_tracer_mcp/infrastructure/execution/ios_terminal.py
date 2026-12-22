@@ -2423,6 +2423,19 @@ def _shows_overlapping_dispatches(window: str, command: str) -> bool:
     return sum(echo.fullmatch(line.strip()) is not None for line in lines) > 1
 
 
+def _page_text(value: str) -> str:
+    """Return one page without its pager, keeping the next one on its own row.
+
+    A redrawn prompt or a piece of the marker can precede the pager. The next
+    page would continue that row, and its first line would be lost to parsers.
+    """
+    page = drop_pager_prompt(value)
+    last = page.rpartition("\n")[2]
+    if has_active_pager(value) and last and _PROMPT_OR_MARKER_PIECES.fullmatch(last):
+        return page + "\n"
+    return page
+
+
 def _pager_is_still_held(text: str) -> bool:
     """Return whether nothing but logs and prompts follows the last pager.
 
@@ -3300,7 +3313,9 @@ class ControlledIosExecutor:
         window = extract_terminal_command_window(baseline, output, command)
         classification, echoed = classify_echo(command, window.output)
         capture = _PagerCapture.not_encountered(window.output, output)
-        if has_active_pager(window.output):
+        # A page held under a redrawn prompt looks idle; its capture then fails
+        # closed below, where the pager is cancelled before any repeat.
+        if has_active_pager(window.output) or _pager_is_still_held(window.output):
             # PT 9.0.1 rejects ``terminal length 0``, so the pager is a real and
             # frequent state. Una consulta CUALIFICADA lo recorre hasta cerrar
             # una lectura logica; cualquier otra conserva el comportamiento de
@@ -3358,8 +3373,12 @@ class ControlledIosExecutor:
         ) or _shows_overlapping_dispatches(capture.output, command)
         # The attributed transcript is a later reading than the one that went
         # idle, so its own end decides whether the answer is complete.
-        unfinished = not (has_active_pager(output) or terminal_is_idle(output))
-        if not convergence.configuration_channel or overlapping or unfinished:
+        # A capture that already failed keeps its own pager reason.
+        unfinished = capture.complete and not (
+            convergence.configuration_channel
+            and (has_active_pager(output) or terminal_is_idle(output))
+        )
+        if overlapping or unfinished:
             return complete(
                 IosCommandResult(
                     device_name,
@@ -3497,7 +3516,7 @@ class ControlledIosExecutor:
         # venir vacío mientras el pager está activo, y vacío NO es evidencia de
         # nada: sólo se rechaza cuando ambos prompts existen y difieren.
         session_prompt = str(self._terminal_state(name).get("prompt") or "").strip()
-        assembled = drop_pager_prompt(window)
+        assembled = _page_text(window)
         current = transcript
         previous_page = ""
         pages = 1
@@ -3608,7 +3627,7 @@ class ControlledIosExecutor:
                     "IOS pager continuation window could not be attributed to "
                     f"this capture ({page.strategy.value}).",
                 )
-            captured = drop_pager_prompt(page.output)
+            captured = _page_text(page.output)
             if not state.get("pager_progress_ready"):
                 if not terminal_has_command_content(captured):
                     reason = (
