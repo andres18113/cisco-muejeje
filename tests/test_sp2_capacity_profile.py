@@ -174,10 +174,26 @@ def test_capacity_stage_has_its_own_pinned_fixture_and_protected_finalization():
 
 
 def test_capacity_hybrid_stage_verifies_every_selected_client_and_preserves_budgets(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
     """Real coordinator/product over substituted native and campus boundaries."""
     from test_sp2_mixed_product_stage import _run
+
+    from packet_tracer_mcp.infrastructure.execution import (
+        enterprise_configuration_runtime,
+    )
+
+    runtime = (
+        enterprise_configuration_runtime.PacketTracerEnterpriseConfigurationRuntime
+    )
+    observe = runtime.observe_trunk_continuity
+    windows = []
+
+    def recorded(self, switches, vlan_id, **bounds):
+        windows.append((len(switches), bounds["deadline_seconds"]))
+        return observe(self, switches, vlan_id, **bounds)
+
+    monkeypatch.setattr(runtime, "observe_trunk_continuity", recorded)
 
     definition = stage_definition("SP2-CAPACITY-PRODUCT")
     assert definition is not None, (
@@ -197,6 +213,10 @@ def test_capacity_hybrid_stage_verifies_every_selected_client_and_preserves_budg
         set(row["checks"].values()) == {"verified"}
         for row in product.facts["clients"].values()
     )
+    # Before the leases and again before the requests, each episode over HQ's
+    # four switches has a window for every switch it reads in turn.
+    assert len(windows) >= 2
+    assert set(windows) == {(4, 120.0)}
     final = run.measurement("M-SP2-CAPACITY-FINAL")
     assert final.conclusion.value == "supported_in_sample", final.facts
     assert run.record.restoration_proven

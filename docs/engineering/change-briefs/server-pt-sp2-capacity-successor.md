@@ -379,3 +379,41 @@ delivery evidence and the delivery-purpose source rules continue to apply.
 Verify the charter pin, native source matching and the affected authority
 and qualification tests. Exercise the launch preflight with local evidence
 and a pending hosted run, and with mismatched or failed local evidence.
+
+## E14 stop and the continuity window
+
+Risk L. Checkout `/home/andres18123/cisco-mcp/cisco-muejeje`, branch
+`feature/server-pt-goal-foundations`, clean starting SHA
+`a72ad3678e3ba44f0f7b6eb53c1e28af2c975a01`. E14 (attempt
+`3115fff3d79f39501a213d4191b679dc`) created the 54-client topology, then
+stopped after 763 operations with no DHCP mode action and no service check.
+Restoration, owned retirement and the empty exit census were observed. The
+sealed local archive holds 23 originals under manifest SHA-256
+`6d387eca0d719ed0cc6d9bf4c34b35177162cf58c1397428b070787867e1c0a1`.
+
+VLAN 10 at HQ spans four switches. A continuity round reads them in turn and
+had one fixed 30-second window. The round spent 17 calls and 30,179 ms, and
+the window closed inside the fourth reading. The other three readings were
+authoritative. The record says `DEADLINE`, with that reading unexecuted and
+marked late. Nothing was observed about its forwarding. E11 and E12 have one
+HQ access switch and never needed this observation. Routed episodes had the
+same defect in SP-1 and already size their window per router.
+
+| Requirement | Acceptance evidence |
+| --- | --- |
+| A round over every switch of a component fits its window | An invocation that acquires DHCP leases gets 30 seconds per switch of the component, before the leases and before the service requests. The gate's total wait and the time reserved for other groups use the same function. The real observer and gate, at E14's measured cost per call, reproduce three readings and a cut under the fixed window and admit the path under the new one. |
+| Late or unknown still blocks | A round that cannot finish in the larger window refuses with `DEADLINE`. A fully read path that does not forward refuses after repeated rounds. |
+| Frozen HTTP authority is unchanged | Invocations without DHCP leases keep the fixed window. The scalable HTTP cost model and the C31 pin of 7,849 operations and 2,792 seconds keep their values and tests. |
+
+A static HTTP request across a component of this size keeps the fixed window
+and can meet the same limit. Changing it changes the pinned C31 cost, so it
+needs its own decision.
+
+The server's static readback listed gateway and DNS as unobservable in E14.
+E12 recorded the same two fields as unobservable and its product verified, so
+they did not cause this stop.
+
+The stage grant is unchanged. The worst added wait for one HQ component is
+90 seconds per episode, against 5,400 ordinary seconds and a projection of
+about 3,659. A new native measurement needs a new prospective authority: E14
+consumed the single attempt of `SERVER-PT-SP2-CAPACITY-RECOVERY-01`.

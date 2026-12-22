@@ -2117,6 +2117,7 @@ def _execute(
             device_names=deployed_names,
             continuity_observer=_trunk_continuity_observer(configuration_runtime),
             routed_observer=_routed_forwarding_observer(configuration_runtime),
+            continuity_per_switch=True,
         )
 
     if dhcp_lease_ids:
@@ -2255,6 +2256,7 @@ def _execute(
         device_names=deployed_names,
         continuity_observer=_trunk_continuity_observer(configuration_runtime),
         routed_observer=_routed_forwarding_observer(configuration_runtime),
+        continuity_per_switch=bool(dhcp_lease_ids),
     )
 
     # -- E4: the E6 application --------------------------------------------

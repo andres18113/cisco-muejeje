@@ -126,6 +126,12 @@ READINESS_SAMPLE_CALLS = 16
 READINESS_SAMPLE_ALLOWANCE = 6
 READINESS_EPISODE_CALLS = 30 * READINESS_SAMPLE_ALLOWANCE + 1
 #: One continuity episode: rounds over every switch of its component.
+#: An invocation that acquires DHCP leases gets this much PER SWITCH read, as
+#: routed episodes have per router: a round reads every switch in turn, and
+#: SP-2 E14 at a72ad36 spent 30.2 s without finishing the fourth switch of one
+#: component, so a fixed window refused DHCP for a path nobody had finished
+#: reading. Every other invocation keeps the fixed window, because the
+#: scalable HTTP cost model and the C31 charter pin are computed with it.
 CONTINUITY_GROUP_DEADLINE_SECONDS = 30.0
 CONTINUITY_MAX_ROUNDS = 31
 CONTINUITY_INTERVAL_SECONDS = 1.0
@@ -163,12 +169,23 @@ def _extension_within(available: float) -> float:
     )
 
 
+def continuity_window(requirement: ContinuityRequirement, *, per_switch: bool) -> float:
+    """Return one component's window: fixed, or the base window per switch."""
+    if not per_switch:
+        return CONTINUITY_GROUP_DEADLINE_SECONDS
+    return CONTINUITY_GROUP_DEADLINE_SECONDS * max(
+        1, len(requirement.component.switch_device_ids)
+    )
+
+
 def routed_window(requirement: RoutedRequirement) -> float:
     """Return one routed group's window: the base window per router it reads."""
     return ROUTED_GROUP_DEADLINE_SECONDS * max(1, len(requirement.device_ids))
 
 
-def readiness_limits(plan: AccessReadinessPlan) -> tuple[int, float]:
+def readiness_limits(
+    plan: AccessReadinessPlan, *, continuity_per_switch: bool = False
+) -> tuple[int, float]:
     """Derive the episode ceiling and total wait one plan may use.
 
     Every group may take its own full window and one narrowed window, so the
@@ -184,7 +201,10 @@ def readiness_limits(plan: AccessReadinessPlan) -> tuple[int, float]:
             EPISODES_PER_GROUP
             * (
                 len(plan.requirements) * READINESS_GROUP_DEADLINE_SECONDS
-                + len(plan.continuity) * CONTINUITY_GROUP_DEADLINE_SECONDS
+                + sum(
+                    continuity_window(item, per_switch=continuity_per_switch)
+                    for item in plan.continuity
+                )
                 + sum(routed_window(item) for item in plan.routed)
             ),
         ),
@@ -315,9 +335,13 @@ class ServiceAccessReadinessGate:
         max_groups: int | None = None,
         continuity_observer: TrunkContinuityObserver | None = None,
         routed_observer: RoutedForwardingObserver | None = None,
+        continuity_per_switch: bool = False,
     ) -> None:
         """Bind the gate to one derived plan without observing anything yet."""
-        derived_groups, derived_seconds = readiness_limits(plan)
+        derived_groups, derived_seconds = readiness_limits(
+            plan, continuity_per_switch=continuity_per_switch
+        )
+        self._continuity_per_switch = continuity_per_switch
         self._plan = plan
         self._observer = observer
         self._continuity_observer = continuity_observer
@@ -746,6 +770,10 @@ class ServiceAccessReadinessGate:
             )
         return remaining, ""
 
+    def _continuity_window(self, requirement: ContinuityRequirement) -> float:
+        """Return one component's window under this invocation's sizing."""
+        return continuity_window(requirement, per_switch=self._continuity_per_switch)
+
     def _owed_seconds(self, key: GroupKey) -> float:
         """Return the first windows still owed to every other unobserved group."""
         return (
@@ -755,8 +783,8 @@ class ServiceAccessReadinessGate:
                 if other != key and other not in self._results
             )
             + sum(
-                CONTINUITY_GROUP_DEADLINE_SECONDS
-                for other in self._continuity
+                self._continuity_window(requirement)
+                for other, requirement in self._continuity.items()
                 if other != key and other not in self._results
             )
             + sum(
@@ -931,7 +959,7 @@ class ServiceAccessReadinessGate:
             requirement.key,
             remaining,
             first=not narrowed,
-            window=CONTINUITY_GROUP_DEADLINE_SECONDS,
+            window=self._continuity_window(requirement),
         )
         if available <= 0:
             # Whatever is left is owed to other groups' first windows.
@@ -988,7 +1016,7 @@ class ServiceAccessReadinessGate:
                 settled=lambda round_: round_joins(component, names, round_, pairs),
                 remaining_seconds=remaining,
                 max_rounds=CONTINUITY_MAX_ROUNDS,
-                deadline_seconds=CONTINUITY_GROUP_DEADLINE_SECONDS,
+                deadline_seconds=self._continuity_window(requirement),
                 interval_seconds=CONTINUITY_INTERVAL_SECONDS,
                 sample_calls=READINESS_SAMPLE_CALLS,
                 episode_calls=(
@@ -1016,7 +1044,7 @@ class ServiceAccessReadinessGate:
                 None,
             )
         late = self._clock() - group_started >= min(
-            remaining, CONTINUITY_GROUP_DEADLINE_SECONDS
+            remaining, self._continuity_window(requirement)
         ) and not (observation.rounds and _joined_before_window(observation))
         verdicts = {
             (item.client_switch_id, item.host_switch_id): (
