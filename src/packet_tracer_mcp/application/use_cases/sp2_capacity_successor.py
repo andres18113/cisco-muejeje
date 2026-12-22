@@ -154,7 +154,7 @@ def grant_observation(
     )
     if opening is None:
         return "capacity_successor_grant_out_of_scope", None
-    elapsed = _elapsed(opening.get("opened_at_utc"), now)
+    elapsed = elapsed_lifecycle_seconds(opening.get("opened_at_utc"), now)
     if elapsed is None:
         return "capacity_successor_pre_lifecycle_unobserved", None
     if elapsed > LIFECYCLE_SECONDS_PER_SIDE:
@@ -162,7 +162,7 @@ def grant_observation(
     return "", elapsed
 
 
-def _elapsed(start: object, end: object) -> float | None:
+def elapsed_lifecycle_seconds(start: object, end: object) -> float | None:
     """Measure two ordered, timezone-aware ledger observations."""
     try:
         before = datetime.fromisoformat(str(start))
@@ -179,20 +179,26 @@ def _elapsed(start: object, end: object) -> float | None:
 
 
 def lifecycle_report(
-    records: Mapping[str, Mapping[str, object]], closed_at: datetime
+    records: Mapping[str, Mapping[str, object]],
+    closed_at: datetime,
+    *,
+    episode: int = 1,
+    operations_limit: int = STAGE_OPERATIONS,
+    seconds_limit: int = STAGE_SECONDS,
 ) -> dict[str, object]:
     """Derive an observed closing verdict without reducing the ledger's charge."""
-    opening = records["episode-0001-opening"]
+    stem = f"episode-{episode:04d}"
+    opening = records[stem + "-opening"]
     attempt = opening["attempt_ids"][0]
-    phase = f"episode-0001-{attempt}-qualification"
+    phase = f"{stem}-{attempt}-qualification"
     admission = records.get(phase + "-admission", {})
     result = records.get(phase + "-result", {})
     admitted_at = admission.get("admitted_at_utc")
     settled_at = result.get("recorded_at_utc")
-    before = _elapsed(opening.get("opened_at_utc"), admitted_at)
-    stage = _elapsed(admitted_at, settled_at)
-    after = _elapsed(settled_at, closed_at)
-    elapsed = _elapsed(opening.get("opened_at_utc"), closed_at)
+    before = elapsed_lifecycle_seconds(opening.get("opened_at_utc"), admitted_at)
+    stage = elapsed_lifecycle_seconds(admitted_at, settled_at)
+    after = elapsed_lifecycle_seconds(settled_at, closed_at)
+    elapsed = elapsed_lifecycle_seconds(opening.get("opened_at_utc"), closed_at)
     findings = []
     waiting = elapsed if not admission else None
     for name, duration in (
@@ -212,12 +218,12 @@ def lifecycle_report(
         or active < 0
     ):
         findings.append("qualification_duration_unobserved")
-    elif max(stage, active) > STAGE_SECONDS:
+    elif max(stage, active) > seconds_limit:
         findings.append("qualification_time_exceeded")
     operations = result.get("used_operations")
     if type(operations) is not int or operations <= 0:
         findings.append("qualification_operations_unobserved")
-    elif operations > STAGE_OPERATIONS:
+    elif operations > operations_limit:
         findings.append("qualification_operations_exceeded")
     if result.get("outcome") != "completed":
         findings.append("qualification_not_completed")

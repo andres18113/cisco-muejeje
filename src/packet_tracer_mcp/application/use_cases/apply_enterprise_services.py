@@ -60,6 +60,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationApplicationStatus,
     ConfigurationFailureCode,
     ConfigurationRuntimeContext,
+    DhcpRelayObservation,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
 )
@@ -114,6 +115,11 @@ from ...domain.enterprise.models.service_run_record import (
     generate_run_id,
 )
 from ...domain.enterprise.models.service_runtime import ServiceApplicationResult
+from ...domain.enterprise.services.dhcp_cohort_grant import ServerPtDhcpCohortGrant
+from ...domain.enterprise.services.dhcp_relay_effects import (
+    DhcpRelayEffectBinding,
+    admits_unknown_relay,
+)
 from ...domain.enterprise.services.routed_service_path import (
     RoutedPath,
 )
@@ -152,7 +158,10 @@ from ..ports.service_run_record import (
 )
 from .apply_configuration import ConfigurationApplicator, ConfigurationRuntime
 from .apply_services import ServiceApplicator, ServiceRuntime
-from .compose_enterprise_reference import compose_enterprise_reference
+from .compose_enterprise_reference import (
+    EnterpriseReferenceComposition,
+    compose_enterprise_reference,
+)
 from .execute_enterprise_reference import configuration_application_contradiction
 from .foundational_evidence import derive_service_foundational_statuses
 from .recover_dhcp_clients import (
@@ -166,6 +175,7 @@ from .service_access_readiness_gate import (
     ServiceAccessReadinessGate,
     TrunkContinuityObserver,
 )
+from .service_dhcp_cohort import match_dhcp_cohort, require_complete_dhcp_projection
 from .service_path_admission import dhcp_prelease_paths, path_admission
 
 #: The E5 row representations that mean "this action's effect is unknown".
@@ -246,6 +256,8 @@ class ServiceInvocationBinding:
     #: Only a governed qualification composes one, to run candidate evidence;
     #: the registered MCP tool never does, so it always uses the default.
     device_capability_catalog: Any = None
+    dhcp_cohort_grants: tuple[ServerPtDhcpCohortGrant, ...] = ()
+    dhcp_cohort_reader: DhcpCensusReader | None = None
 
 
 @dataclass
@@ -295,6 +307,12 @@ class _GatedConfigurationRuntime:
     def verify(self, expectations: Sequence[Any]) -> list[Any]:
         """Observe expectations; always permitted."""
         return self.inner.verify(expectations)
+
+    def observe_dhcp_relay(
+        self, device_name: str, interface: str
+    ) -> DhcpRelayObservation:
+        """Forward the scoped baseline read through the bound runtime."""
+        return self.inner.observe_dhcp_relay(device_name, interface)
 
     def wait_for_voice_access_forwarding(
         self, expectations: Sequence[Any]
@@ -1488,6 +1506,7 @@ def apply_enterprise_services(
         )
 
     # -- A5: lazily bind one observed session for both stages -------------
+    binding = None
     if session_factory is not None:
         try:
             binding = session_factory()
@@ -1625,18 +1644,38 @@ def apply_enterprise_services(
             "Recorded DHCP bindings do not match the deployed build: "
             + ", ".join(foreign_bindings),
         )
+
+    def compose(records: ServiceCapabilityRecords) -> EnterpriseReferenceComposition:
+        return compose_enterprise_reference(
+            intent,
+            packet_tracer_version=manifest.backend_version,
+            deployment_manifest=manifest,
+            services=True,
+            service_capabilities=records,
+            capability_catalog=device_capability_catalog,
+        )
+
+    composition = compose(capabilities)
+    cohort = None
+    if binding and binding.dhcp_cohort_grants and composition.issues:
+        try:
+            cohort = match_dhcp_cohort(
+                binding.dhcp_cohort_grants,
+                compose,
+                capabilities,
+                manifest,
+                transport_selection.channel,
+            )
+        except ValueError as exc:
+            return refuse(
+                "A7", ServiceEntryRefusal.CAPABILITY_UNKNOWN, _sanitized(str(exc))
+            )
+        if cohort is not None:
+            composition, capabilities = cohort.composition, cohort.capabilities
     run.record.capability_snapshot = CapabilitySnapshotSummary(
         packet_tracer_version=manifest.backend_version,
         catalog_hash=capability_snapshot_hash(capabilities),
         provenance_by_key=provenance_by_key(capabilities),
-    )
-    composition = compose_enterprise_reference(
-        intent,
-        packet_tracer_version=manifest.backend_version,
-        deployment_manifest=manifest,
-        services=True,
-        service_capabilities=capabilities,
-        capability_catalog=device_capability_catalog,
     )
     if device_capability_catalog is not None:
         # A governed qualification ran with its own device catalog, which may
@@ -1847,13 +1886,16 @@ def apply_enterprise_services(
     # The E5 applicator refuses an unsupported capability too, but only after
     # the stage record has advanced into E1. Deciding it here keeps the same
     # rule a typed admission refusal with nothing dispatched.
-    lacking = _e5_capability_gaps(configuration_plan, scope, composition.capabilities)
-    if lacking:
-        return refuse(
-            "A10",
-            ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-            _sanitized("E5 capability not supported: " + ", ".join(lacking)),
+    if cohort is None:
+        lacking = _e5_capability_gaps(
+            configuration_plan, scope, composition.capabilities
         )
+        if lacking:
+            return refuse(
+                "A10",
+                ServiceEntryRefusal.CAPABILITY_UNKNOWN,
+                _sanitized("E5 capability not supported: " + ", ".join(lacking)),
+            )
     actions_by_id = {item.id: item for item in configuration_plan.actions}
     semantic_ids = sorted(
         service_subject_ids
@@ -1889,6 +1931,31 @@ def apply_enterprise_services(
     models = {key: value.model for key, value in targets.items()}
 
     # -- A10: the E5 scope, its drift, and any retained result ------------
+    if cohort is not None:
+        try:
+            matched_relays = cohort.relays.validate_e5(
+                configuration_plan,
+                manifest,
+                environment_fingerprint,
+                action_ids=scope,
+                targets=targets,
+            )
+        except ValueError as exc:
+            return refuse(
+                "A10",
+                ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+                _sanitized(str(exc)),
+            )
+        lacking = _e5_capability_gaps(
+            configuration_plan, scope, composition.capabilities, matched_relays
+        )
+        if lacking:
+            return refuse(
+                "A10",
+                ServiceEntryRefusal.CAPABILITY_UNKNOWN,
+                _sanitized("E5 capability not supported: " + ", ".join(lacking)),
+            )
+
     excluded = {item.id for item in configuration_plan.actions} - scope
     conflicts, unreadable, endpoint_confirmed = _drift_conflicts(
         configuration_plan, scope, deployed_names, endpoint_observer, run
@@ -1954,8 +2021,25 @@ def apply_enterprise_services(
     )
 
     recovery = None
+    if cohort is not None:
+        assert binding is not None
+        try:
+            require_complete_dhcp_projection(
+                service_plan, selected_plan, cohort.relays.service_plan_hash
+            )
+            if binding.dhcp_cohort_reader is None:
+                raise ValueError(
+                    "The granted DHCP cohort has no fixed file-channel census reader."
+                )
+            dhcp_recovery_reader = binding.dhcp_cohort_reader
+        except ValueError as exc:
+            return refuse(
+                "A11",
+                ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+                _sanitized(str(exc)),
+            )
     if dhcp_recovery_reader is not None:
-        if effect_admission is None:
+        if effect_admission is None and cohort is None:
             return refuse(
                 "A11",
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
@@ -1984,7 +2068,8 @@ def apply_enterprise_services(
                 raise ValueError(
                     "The cohort has no admitted client acquisition capability."
                 )
-            run.limitations.append("dhcp_recovery:private_candidate")
+            if cohort is None:
+                run.limitations.append("dhcp_recovery:private_candidate")
         except ValueError as exc:
             return refuse("A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc))
 
@@ -2026,6 +2111,9 @@ def apply_enterprise_services(
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
+    if cohort is not None:
+        run.read("A11", "dhcp_cohort_grant", cohort.grant.grant_id)
+        run.read("A11", "dhcp_cohort_seal", cohort.grant.sealed_evidence_sha256)
     return _execute(
         run,
         runtimes=runtimes,
@@ -2050,6 +2138,7 @@ def apply_enterprise_services(
         message_nonce_factory=message_nonce_factory,
         routed_paths=routed_paths,
         recovery=recovery,
+        dhcp_relay_binding=cohort.relays if cohort is not None else None,
     )
 
 
@@ -2078,6 +2167,7 @@ def _execute(
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     routed_paths: Mapping[tuple[str, str], RoutedPath] | None = None,
     recovery: ProductDhcpRecovery | None = None,
+    dhcp_relay_binding: DhcpRelayEffectBinding | None = None,
 ) -> ServiceStageResult:
     """Run the effect stages, in order, behind the mutation gate.
 
@@ -2152,6 +2242,7 @@ def _execute(
             excluded_action_ids=sorted(excluded),
             retained_action_results=retained_action_results,
             pre_dhcp_readiness=pre_dhcp_readiness,
+            dhcp_relay_binding=dhcp_relay_binding,
         )
     except ServiceEffectHalted as exc:
         return _halted(
@@ -2821,6 +2912,7 @@ def _e5_capability_gaps(
     configuration_plan: Any,
     scope: set[str],
     capabilities: Mapping[str, Any],
+    matched_relays: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Name every in-scope E5 action whose required capability is not SUPPORTED.
 
@@ -2836,7 +2928,9 @@ def _e5_capability_gaps(
         model = models.get(action.device_id, "")
         profile = capabilities.get(model)
         status = getattr(profile, required, CapabilityStatus.UNKNOWN)
-        if status is not CapabilityStatus.SUPPORTED:
+        if status is not CapabilityStatus.SUPPORTED and not admits_unknown_relay(
+            action, status, matched_relays
+        ):
             lacking.append(f"{action.device_name}:{model}:{required}={status.value}")
     return sorted(set(lacking))
 

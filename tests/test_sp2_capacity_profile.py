@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -19,12 +20,18 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     stage_definition,
 )
+from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
+    ServiceRunRecord,
+)
 from packet_tracer_mcp.domain.enterprise.services.native_dhcp_policy import (
     native_policy_network,
     native_policy_within_scope,
 )
 from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
     packet_tracer_service_capabilities,
+)
+from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_product_evidence import (
+    verify_product_checks,
 )
 
 BUILD = "9.0.1.0858"
@@ -209,6 +216,9 @@ def test_capacity_hybrid_stage_verifies_every_selected_client_and_preserves_budg
         run.record.primary_failure,
     )
     assert set(product.facts["clients"]) == set(definition.selected_clients)
+    product_path = Path(product.facts["product_record_path"])
+    sealed = ServiceRunRecord.model_validate_json(product_path.read_bytes())
+    verify_product_checks(sealed, product.facts, capacity=True)
     assert all(
         set(row["checks"].values()) == {"verified"}
         for row in product.facts["clients"].values()

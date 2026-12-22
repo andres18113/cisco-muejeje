@@ -33,6 +33,7 @@ from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+    SP2_REGISTERED_CAMPAIGN,
     ExecutionPurpose,
     source_authority_findings,
 )
@@ -123,6 +124,7 @@ def test_each_campaign_names_its_purpose_and_fixed_limits():
         SP1_ROUTED_CAMPAIGN.campaign_id: SP1_ROUTED_CAMPAIGN,
         SP2_CAMPAIGN.campaign_id: SP2_CAMPAIGN,
         SP2_CAPACITY_RECOVERY_CAMPAIGN.campaign_id: SP2_CAPACITY_RECOVERY_CAMPAIGN,
+        SP2_REGISTERED_CAMPAIGN.campaign_id: SP2_REGISTERED_CAMPAIGN,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     }
     assert C31_CAMPAIGN.purpose is ExecutionPurpose.DELIVERY

@@ -1,16 +1,18 @@
-"""Assemble the private SP-2 capacity close from indexed observations."""
+"""Verify a governed SP-2 qualification and owned Windows exit."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ...application.use_cases import sp2_capacity_successor as successor
 from ...application.use_cases.server_pt_campaign_ledger import (
+    episode_name,
     ledger_record_findings,
     phase_record_name,
 )
@@ -28,6 +30,17 @@ _CENSUS_LIMIT = 16 * 1024
 _CENSUS_ROOT = PurePosixPath("data/services/sp2-governed")
 
 
+@dataclass(frozen=True)
+class CloseQualification:
+    """Exact stage and resource scope selected by the campaign authority."""
+
+    episode: int
+    stage: str
+    operations: int
+    seconds: int
+    before_limit_seconds: int
+
+
 def capacity_close_evidence(
     store: ServerPtCommissioningStore,
     records: Mapping[str, Mapping[str, Any]],
@@ -35,10 +48,41 @@ def capacity_close_evidence(
     charter_sha256: str,
     check_started_at: datetime,
 ) -> tuple[dict[str, object], list[str]]:
-    """Check the current attempt's qualification, retirement and captured census."""
+    """Check the original single private capacity episode's indexed evidence."""
+    recorded = records["episode-0001-opening"]
+    attempt = recorded["attempt_ids"][0]
+    opening = successor.bound_opening(
+        records, attempt, charter_sha256, campaign_id=store.campaign_id
+    )
+    if opening is None or any(not name.startswith("episode-0001-") for name in records):
+        return {}, [
+            "qualification_archive_unverified",
+            "retirement_unverified",
+            "exit_census_unverified",
+        ]
+    scope = CloseQualification(
+        1,
+        successor.PROFILE_ID,
+        successor.STAGE_OPERATIONS,
+        successor.STAGE_SECONDS,
+        successor.LIFECYCLE_SECONDS_PER_SIDE,
+    )
+    return qualification_close_evidence(
+        store, records, closing, opening, scope, check_started_at
+    )
+
+
+def qualification_close_evidence(
+    store: ServerPtCommissioningStore,
+    records: Mapping[str, Mapping[str, Any]],
+    closing: Mapping[str, Any],
+    opening: Mapping[str, Any],
+    scope: CloseQualification,
+    check_started_at: datetime,
+) -> tuple[dict[str, object], list[str]]:
+    """Check qualification, retirement and census against an admitted opening."""
     findings = []
     proof: dict[str, object] = {}
-    opening = records["episode-0001-opening"]
     attempt = opening["attempt_ids"][0]
     identity = {key: opening.get(key) for key in ("source_sha", "source_tree")}
     if any(
@@ -46,7 +90,7 @@ def capacity_close_evidence(
         for key, value in {
             **identity,
             "attempt_id": attempt,
-            "stage": successor.PROFILE_ID,
+            "stage": scope.stage,
         }.items()
     ):
         findings.append("closing_identity_unverified")
@@ -57,7 +101,7 @@ def capacity_close_evidence(
         findings.append("qualification_exit_unverified")
 
     try:
-        result = _qualification(store, records, attempt, charter_sha256)
+        result = _qualification(store, records, opening, scope, attempt)
     except (OSError, ValueError, KeyError, TypeError):
         result = None
         findings.append("qualification_archive_unverified")
@@ -90,17 +134,19 @@ def capacity_close_evidence(
 def _qualification(
     store: ServerPtCommissioningStore,
     records: Mapping[str, Mapping[str, Any]],
+    opening: Mapping[str, Any],
+    scope: CloseQualification,
     attempt: str,
-    charter_sha256: str,
 ) -> Mapping[str, Any]:
-    opening = successor.bound_opening(
-        records, attempt, charter_sha256, campaign_id=store.campaign_id
+    prefix = episode_name(scope.episode)
+    admission_name = phase_record_name(
+        scope.episode, attempt, "qualification", "admission"
     )
-    admission_name = phase_record_name(1, attempt, "qualification", "admission")
-    result_name = phase_record_name(1, attempt, "qualification", "result")
+    result_name = phase_record_name(scope.episode, attempt, "qualification", "result")
+    episode_records = {name for name in records if name.startswith(prefix + "-")}
     if (
-        opening is None
-        or set(records) != {"episode-0001-opening", admission_name, result_name}
+        records.get(prefix + "-opening") != opening
+        or episode_records != {prefix + "-opening", admission_name, result_name}
         or any(
             ledger_record_findings(name, row, records) for name, row in records.items()
         )
@@ -118,12 +164,12 @@ def _qualification(
         any(admission.get(key) != opening[key] for key in ("source_sha", "source_tree"))
         or admission["draws_protected"] is not False
         or (admission["granted_operations"], admission["granted_seconds"])
-        != (successor.STAGE_OPERATIONS, successor.STAGE_SECONDS)
+        != (scope.operations, scope.seconds)
         or (
             admission["before_qualification_seconds"],
             admission["before_limit_seconds"],
         )
-        != (before, successor.LIFECYCLE_SECONDS_PER_SIDE)
+        != (before, scope.before_limit_seconds)
         or result["outcome"] != "completed"
     ):
         raise ValueError("The qualification grant or result is incoherent.")
@@ -141,7 +187,7 @@ def _qualification(
             status["campaign_id"],
             status["stage"],
         )
-        != ("qualification", attempt, 1, store.campaign_id, successor.PROFILE_ID)
+        != ("qualification", attempt, scope.episode, store.campaign_id, scope.stage)
         or status["ledger_result"] != "recorded"
         or status["restoration_proven"] is not True
         or status["workspace_baseline_observed"] is not True
@@ -207,7 +253,7 @@ def _retirement(
             for key, value in identity.items()
         )
         or launch["created_by_campaign"] is not True
-        or launch["observed_product_version"] != successor.BUILD
+        or launch["observed_product_version"] != opening["build"]
         or not exit_record.get("process_census_readings")
         or not empty_retirement_mailbox(exit_record["mailbox_after_exit"])
         or exit_evidence_findings(

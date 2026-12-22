@@ -52,7 +52,9 @@ _MATCHED_FIELDS = (
 _SERVER_ADDRESS = SP2_MIXED_SERVER_IPV4
 
 
-def verify_product_checks(product: ServiceRunRecord, facts: Mapping[str, Any]) -> None:
+def verify_product_checks(
+    product: ServiceRunRecord, facts: Mapping[str, Any], *, capacity: bool = False
+) -> None:
     """Require an exact agreement between the qualification and durable product."""
     applied = product.service_result
     if (
@@ -90,10 +92,10 @@ def verify_product_checks(product: ServiceRunRecord, facts: Mapping[str, Any]) -
     prefix, separator, run_id = product.deployment_id.partition("/")
     if prefix != "qualification" or not separator or not run_id:
         raise ValueError("The durable product is not bound to its qualification run.")
-    parameters = sp2_mixed_run_parameters(run_id)
+    parameters = sp2_mixed_run_parameters(run_id, capacity=capacity)
     gateways = {
         f"{site['name'].lower()}-data": site["segments"][0]["gateway"]
-        for site in sp2_mixed_topology_intent()["sites"]
+        for site in sp2_mixed_topology_intent(capacity=capacity)["sites"]
     }
     for client in product.clients:
         subject = facts["clients"][client.deployed_name]

@@ -1,0 +1,225 @@
+"""Exact work order and phase scope for registered SP-2 acceptance."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+
+from ...domain.enterprise.models.service_qualification import (
+    SP2_CAPACITY_CLIENTS,
+    SP2_MIXED_CLIENTS,
+    QualificationStage,
+    RepositoryIdentity,
+    StageDefinition,
+    stage_definition,
+)
+from . import sp2_capacity_successor as capacity_successor
+
+CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01"
+ALIAS = "sp2-registered-acceptance"
+CHARTER_SHA256 = "9f5591871a702dd8ff371fb4e17cf2e2c6d8cd2d374b02f17c1d78ca07495a75"
+BUILD = "9.0.1.0858"
+CHANNEL = "file"
+PROFILE_VERSION = "1"
+LIFECYCLE_SECONDS_PER_SIDE = 600
+E12_MANIFEST_SHA256 = "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc"
+E14_MANIFEST_SHA256: str | None = None
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_LIFECYCLE_LIMITS = {
+    "before_seconds": LIFECYCLE_SECONDS_PER_SIDE,
+    "after_seconds": LIFECYCLE_SECONDS_PER_SIDE,
+}
+
+
+@dataclass(frozen=True)
+class PublicEpisode:
+    """One maintained qualification profile and its exact allocation."""
+
+    stage: QualificationStage
+    clients: tuple[str, ...]
+    operations: int
+    seconds: int
+    reserve_operations: int
+    reserve_seconds: int
+
+    @property
+    def allocated_seconds(self) -> int:
+        """Allow two distinct local lifecycle windows outside qualification."""
+        return self.seconds + 2 * LIFECYCLE_SECONDS_PER_SIDE
+
+    def matches(self, definition: StageDefinition) -> bool:
+        """Refuse a changed stage, selected cohort or protected stage budget."""
+        return (
+            definition.stage is self.stage
+            and definition == stage_definition(self.stage.value)
+            and definition.profile_id == self.stage.value
+            and definition.profile_version == PROFILE_VERSION
+            and definition.selected_clients == self.clients
+            and definition.allowed_channels == (CHANNEL,)
+            and (
+                definition.budget.max_operations,
+                definition.budget.max_seconds,
+                definition.reserve_operations,
+                definition.budget.reserve_seconds,
+            )
+            == (
+                self.operations,
+                self.seconds,
+                self.reserve_operations,
+                self.reserve_seconds,
+            )
+        )
+
+
+_EPISODES = {
+    1: PublicEpisode(
+        QualificationStage.SP2_PUBLIC_MIXED, SP2_MIXED_CLIENTS, 3200, 3600, 39, 420
+    ),
+    2: PublicEpisode(
+        QualificationStage.SP2_PUBLIC_CAPACITY,
+        SP2_CAPACITY_CLIENTS,
+        6000,
+        10800,
+        131,
+        5400,
+    ),
+}
+
+
+def episode_for(number: int) -> PublicEpisode | None:
+    """Return the work order's profile for episode one or two."""
+    return _EPISODES.get(number) if type(number) is int else None
+
+
+def pins() -> tuple[str, str] | None:
+    """Expose both fixed archive pins only when the E14 pin exists and is valid."""
+    e14 = E14_MANIFEST_SHA256
+    if (
+        not isinstance(e14, str)
+        or not _DIGEST.fullmatch(e14)
+        or e14 == E12_MANIFEST_SHA256
+    ):
+        return None
+    return E12_MANIFEST_SHA256, e14
+
+
+def attempt_id_for(episode: int) -> str | None:
+    """Derive one attempt per episode over the fixed work order and evidence."""
+    parents = pins()
+    if parents is None or episode_for(episode) is None:
+        return None
+    value = ":".join((CAMPAIGN_ID, CHARTER_SHA256, *parents, str(episode)))
+    return hashlib.sha256(value.encode("ascii")).hexdigest()[:32]
+
+
+def opening_scope_matches(opening: Mapping[str, object], episode: int) -> bool:
+    """Check the exact targets, permission, attempt and episode envelope."""
+    scope = episode_for(episode)
+    attempt = attempt_id_for(episode)
+    if scope is None or attempt is None:
+        return False
+    definition = stage_definition(scope.stage.value)
+    return (
+        definition is not None
+        and scope.matches(definition)
+        and opening.get("targets") == list(definition.fixture_names)
+        and opening.get("attempt_ids") == [attempt]
+        and opening.get("permitted_effects") == [f"qualification:{scope.stage.value}"]
+        and opening.get("allocated_operations") == scope.operations
+        and opening.get("allocated_seconds") == scope.allocated_seconds
+    )
+
+
+def source_checkpoint_matches(
+    source: RepositoryIdentity, opening: Mapping[str, object]
+) -> bool:
+    """Bind the clean published source and tree to this opening."""
+    return (
+        source.clean is True
+        and not source.error
+        and source.head == source.upstream_head == opening.get("source_sha")
+        and source.tree == opening.get("source_tree")
+    )
+
+
+def bound_opening(
+    records: Mapping[str, Mapping[str, object]], episode: int, attempt: str
+) -> Mapping[str, object] | None:
+    """Resolve the same active, pinned opening for launch and qualification."""
+    scope = episode_for(episode)
+    parents = pins()
+    if scope is None or parents is None:
+        return None
+    stem = f"episode-{episode:04d}"
+    opening = records.get(stem + "-opening")
+    if (
+        opening is None
+        or stem + "-closing" in records
+        or not opening_scope_matches(opening, episode)
+        or opening.get("kind") != "episode_opening"
+        or opening.get("episode") != episode
+        or opening.get("attempt_ids") != [attempt]
+        or opening.get("campaign_id") != CAMPAIGN_ID
+        or opening.get("execution_purpose") != "experimental"
+        or opening.get("charter_sha256") != CHARTER_SHA256
+        or opening.get("parent_manifest_sha256s") != list(parents)
+        or opening.get("profile_id") != scope.stage.value
+        or opening.get("profile_version") != PROFILE_VERSION
+        or (opening.get("build"), opening.get("channel")) != (BUILD, CHANNEL)
+        or opening.get("lifecycle_limits") != _LIFECYCLE_LIMITS
+        or type(opening.get("ci_run_id")) is not int
+        or opening["ci_run_id"] != 0
+        or opening.get("source_upstream_head") != opening.get("source_sha")
+        or not _DIGEST.fullmatch(str(opening.get("launch_reservation_sha256") or ""))
+    ):
+        return None
+    return opening
+
+
+def grant_observation(
+    records: Mapping[str, Mapping[str, object]],
+    *,
+    episode: int,
+    attempt_id: str,
+    phase: str,
+    operations: int,
+    seconds: float,
+    now: datetime,
+) -> tuple[str, float | None]:
+    """Admit exactly one qualification grant within its preflight window."""
+    scope = episode_for(episode)
+    opening = bound_opening(records, episode, attempt_id)
+    if (
+        scope is None
+        or opening is None
+        or (phase, operations, seconds)
+        != ("qualification", scope.operations, scope.seconds)
+    ):
+        return "sp2_public_grant_out_of_scope", None
+    elapsed = capacity_successor.elapsed_lifecycle_seconds(
+        opening.get("opened_at_utc"), now
+    )
+    if elapsed is None:
+        return "sp2_public_pre_lifecycle_unobserved", None
+    if elapsed > LIFECYCLE_SECONDS_PER_SIDE:
+        return "sp2_public_pre_lifecycle_exceeded", elapsed
+    return "", elapsed
+
+
+def lifecycle_report(
+    records: Mapping[str, Mapping[str, object]], episode: int, closed_at: datetime
+) -> dict[str, object]:
+    """Provide bounded preflight, qualification and postflight accounting to close."""
+    scope = episode_for(episode)
+    if scope is None:
+        raise ValueError("Public SP-2 episode is outside the work order.")
+    return capacity_successor.lifecycle_report(
+        records,
+        closed_at,
+        episode=episode,
+        operations_limit=scope.operations,
+        seconds_limit=scope.seconds,
+    )

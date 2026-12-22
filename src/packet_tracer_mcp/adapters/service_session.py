@@ -21,6 +21,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
+from time import sleep
 from typing import Any
 
 from ..application.ports.service_run_record import ServiceRunRecordPort
@@ -29,10 +30,12 @@ from ..application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
 )
+from ..application.use_cases.dhcp_recovery_census import compose_dhcp_census_reader
 from ..domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
 from ..domain.enterprise.models.deployment import EnvironmentFingerprint
 from ..domain.enterprise.models.service_entry import ServiceEffectClosure
 from ..domain.enterprise.models.service_run_record import SourceTreeIdentity
+from ..infrastructure.catalog.dhcp_cohort_grants import server_pt_dhcp_cohort_grants
 from ..infrastructure.execution.dhcp_lease_reader import reader_context
 from ..infrastructure.execution.endpoint_address_observer import (
     PacketTracerEndpointAddressObserver,
@@ -44,6 +47,9 @@ from ..infrastructure.execution.enterprise_service_runtime import (
     PacketTracerEnterpriseServiceRuntime,
 )
 from ..infrastructure.execution.secret_resolver import EnvironmentSecretResolver
+from ..infrastructure.execution.service_qualification_probes import (
+    PacketTracerDhcpCensusProbes,
+)
 from ..infrastructure.execution.transport_outcome import BridgeDispatchOutcome
 
 
@@ -139,6 +145,24 @@ def compose_service_session(
                 "channel": channel,
             }
         )
+        grants = server_pt_dhcp_cohort_grants()
+        census_reader = None
+        if grants and context is not None:
+
+            def census_dispatch(script: str, timeout: float) -> BridgeDispatchOutcome:
+                if bounds.wait_allowance is not None:
+                    timeout = min(timeout, bounds.wait_allowance())
+                if timeout <= 0:
+                    raise TimeoutError("DHCP census observation budget exhausted.")
+                return bound_dispatch_and_wait(script, timeout)
+
+            census_reader = compose_dhcp_census_reader(
+                PacketTracerDhcpCensusProbes(
+                    dispatch_and_wait=census_dispatch, lease_reader_context=context
+                ),
+                bounds.sleeper or sleep,
+                bounds.wait_allowance,
+            )
         endpoint_reader = PacketTracerEndpointAddressObserver(bound_send_and_wait)
         # One resolver per invocation: admission and the runtime resolve
         # through the same instance, and nothing outlives the call.
@@ -183,6 +207,8 @@ def compose_service_session(
             inventory_reader=inventory_reader,
             secret_resolver=secret_resolver,
             effect_admission=bounds.effect_admission,
+            dhcp_cohort_grants=grants,
+            dhcp_cohort_reader=census_reader,
         )
 
     return bind_session

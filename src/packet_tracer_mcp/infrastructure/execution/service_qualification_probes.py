@@ -411,7 +411,214 @@ def parse_probe_reading(step: str, outcome: DispatchOutcome) -> ProbeReading:
     return ProbeReading(step, outcome.dispatch, ResultFact.CORRELATED, True, payload)
 
 
-class PacketTracerQualificationProbes:
+class PacketTracerDhcpCensusProbes:
+    """Read DHCP census data through a caller's fixed transport."""
+
+    def __init__(
+        self,
+        *,
+        dispatch_and_wait: DispatchAndWait,
+        timeout_seconds: float = 10.0,
+        lease_reader_context: LeaseReaderContext | None = None,
+    ) -> None:
+        """Bind read-only probes and their lease reader provenance."""
+        self._dispatch_and_wait = dispatch_and_wait
+        self._timeout = timeout_seconds
+        self._lease_reader_context = lease_reader_context
+
+    def _read(
+        self, step: str, script: str, timeout_seconds: float | None = None
+    ) -> ProbeReading:
+        timeout = self._timeout
+        if timeout_seconds is not None:
+            timeout = max(0.0, min(timeout, float(timeout_seconds)))
+        return parse_probe_reading(
+            step, self._dispatch_and_wait(_wrap(step, script), timeout)
+        )
+
+    def read_dhcp_clients(self, clients: Sequence[tuple[str, str]]) -> ProbeReading:
+        """Read exact client ports, preserving raw mode/MAC/address/lease text."""
+        return self._read(
+            "dhcp_clients",
+            f"var __n={json.dumps([list(item) for item in clients])},__rows=[];"
+            "for(var __i=0;__i<__n.length;__i++){var __name=__n[__i][0],"
+            "__if=__n[__i][1],__d=null,__p=null,__mode=null,__mt='absent',"
+            "__mac='',__ip='',__mask='',__lease='',__error='';try{"
+            "__d=ipc.network().getDevice(__name);if(__d){for(var __j=0;"
+            "__j<__d.getPortCount();__j++){var __c=__d.getPortAt(__j);"
+            "if(__c&&String(__c.getName())===__if){__p=__c;break;}}}"
+            "if(__p){var __mv=__p.isDhcpClientOn();__mt=typeof __mv;"
+            "if(__mt==='boolean'){__mode=__mv;}__mac=String(__p.getMacAddress())"
+            ".substring(0,64);__ip=String(__p.getIpAddress()).substring(0,64);"
+            "__mask=String(__p.getSubnetMask()).substring(0,64);"
+            "var __cp=__d.getProcess('DhcpClient');var __data=__cp&&"
+            "__cp.getDataOfPort(__if);if(__data){__lease=String("
+            "__data.getLeaseTimeStr()).substring(0,64);}}}catch(__x){"
+            "__error=__er(__x);}__rows.push({device:__name,interface:__if,"
+            "found:!!__d,port_found:!!__p,mode:__mode,mode_type:__mt,mac:__mac,"
+            "ipv4:__ip,netmask:__mask,lease_time:__lease,error:__error});}"
+            "reportResult(JSON.stringify({clients:__rows}));",
+        )
+
+    def read_client_bindings(self, clients: Sequence[str]) -> ProbeReading:
+        """Read each client's port address and configured gateway and resolver.
+
+        The resolver comes from `DnsClient.getServerIp`, the getter measured
+        at 0850de3. The gateway getter is documented only on the `HostIp`
+        process, whose `getProcess('HostIp')` threw on PC-PT at 6e5e527; the
+        reference makes the `Process` suffix optional, so both documented
+        names are tried. Every getter runs in its own guard and reports its
+        own error, so one failing process never hides another's answer. An
+        absent process or getter is reported, never substituted. Read-only.
+        """
+        return self._read(
+            "client_bindings",
+            f"var __n={json.dumps([str(item) for item in clients])},__rows=[];"
+            "var __names=['HostIp','HostIpProcess'];"
+            "for(var __i=0;__i<__n.length;__i++){var __name=__n[__i],__d=null,"
+            "__p=null,__ip='',__mask='',__dns='',__dnsApi=false,__dnsError='',"
+            "__error='',__gws=[];try{__d=ipc.network().getDevice(__name);"
+            "if(__d){for(var __j=0;__j<__d.getPortCount();__j++){"
+            "var __c=__d.getPortAt(__j);if(__c&&String(__c.getName())==="
+            "'FastEthernet0'){__p=__c;break;}}if(__p){__ip=String("
+            "__p.getIpAddress()).substring(0,64);__mask=String("
+            "__p.getSubnetMask()).substring(0,64);}}}catch(__x){"
+            "__error=__er(__x);}if(__d){for(var __g=0;__g<__names.length;__g++){"
+            "var __row={process:__names[__g],found:false,api:false,value:'',"
+            "error:''};try{var __h=__d.getProcess(__names[__g]);__row.found=!!__h;"
+            "__row.api=!!(__h&&typeof __h.getDefaultGateway==='function');"
+            "if(__row.api){__row.value=String(__h.getDefaultGateway())"
+            ".substring(0,64);}}catch(__x){__row.error=__er(__x);}"
+            "__gws.push(__row);}try{var __k=__d.getProcess('DnsClient');"
+            "__dnsApi=!!(__k&&typeof __k.getServerIp==='function');if(__dnsApi){"
+            "__dns=String(__k.getServerIp()).substring(0,64);}}catch(__x){"
+            "__dnsError=__er(__x);}}__rows.push({device:__name,found:!!__d,"
+            "port_found:!!__p,ipv4:__ip,netmask:__mask,gateway_reads:__gws,"
+            "dns_api:__dnsApi,dns_server:__dns,dns_error:__dnsError,"
+            "error:__error});}"
+            "reportResult(JSON.stringify({clients:__rows}));",
+        )
+
+    def read_dhcp_server_policy(self, server: str, interface: str) -> ProbeReading:
+        """Read every physical pool and bounded global DHCP exclusion."""
+        return self._read(
+            "dhcp_server_policy",
+            f"var __dn={json.dumps(server)},__if={json.dumps(interface)};"
+            "var __d=ipc.network().getDevice(__dn);"
+            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
+            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);"
+            "var __enabled=null,__etype='absent',__count=0,__pools=[],"
+            "__tr=false,__excluded=0,__xs=[],__error='';if(__p){try{"
+            "var __ev=__p.isEnable();__etype=typeof __ev;"
+            "if(__etype==='boolean'){__enabled=__ev;}"
+            "var __n=__p.getPoolCount();if(typeof __n!=='number'||!isFinite(__n)||"
+            "__n<0||Math.floor(__n)!==__n){throw new Error('pool_count');}"
+            "__count=__n;__tr=__n>16;for(var __i=0;__i<Math.min(__n,16);__i++){"
+            "var __q=__p.getPoolAt(__i);if(!__q){throw new Error('pool_row');}"
+            "__pools.push({name:String(__q.getDhcpPoolName()).substring(0,64),"
+            "network:String(__q.getNetworkAddress()).substring(0,64),"
+            "mask:String(__q.getSubnetMask()).substring(0,64),"
+            "gateway:String(__q.getDefaultRouter()).substring(0,64),"
+            "dns:String(__q.getDnsServerIp()).substring(0,64),"
+            "start:String(__q.getStartIp()).substring(0,64),"
+            "end:String(__q.getEndIp()).substring(0,64),max:__q.getMaxUsers()});}"
+            "var __k=__p.getExcludedAddressCount();"
+            "if(typeof __k!=='number'||!isFinite(__k)||__k<0||"
+            "Math.floor(__k)!==__k||__k>16){throw new Error('excluded_count');}"
+            "__excluded=__k;for(var __j=0;__j<__k;__j++){"
+            "var __x=__p.getExcludedAddressAt(__j);"
+            "if(!__x){throw new Error('excluded_row');}"
+            "__xs.push({start:String(__x.first).substring(0,64),"
+            "end:String(__x.second).substring(0,64)});}}"
+            "catch(__z){__error=__er(__z);}}"
+            "reportResult(JSON.stringify({device:__dn,found:!!__d,"
+            "process_found:!!__p,interface:__if,enabled:__enabled,"
+            "enabled_type:__etype,pool_count:__count,pools:__pools,"
+            "truncated:__tr,excluded_count:__excluded,exclusions:__xs,"
+            "error:__error}));",
+        )
+
+    #: The largest explicit index window one calibration may request per pool.
+    #: It bounds the native loop before the script exists; it is not a claim
+    #: about how many leases a pool holds.
+    LEASE_CALIBRATION_MAX_WINDOW = 258
+
+    def read_dhcp_lease_calibration(
+        self,
+        server: str,
+        interface: str,
+        pools: Sequence[tuple[str, int]],
+    ) -> ProbeReading:
+        """Read an explicit `getLeaseAt` index window of every named pool.
+
+        Unlike `read_dhcp_table`, a null does not stop the scan: every index of
+        the window is read, so a row after a null, a throw at one index and a
+        repeated row are all observed rather than hidden by an assumed end.
+        Each index keeps its return kind, exception text and, for an object,
+        every documented field with its own `typeof`. `getMaxUsers` is read
+        as configuration beside the rows and never as a count.
+        """
+        requested = []
+        for name, window in pools:
+            if (
+                not isinstance(name, str)
+                or not name
+                or isinstance(window, bool)
+                or not isinstance(window, int)
+                or not 1 <= window <= self.LEASE_CALIBRATION_MAX_WINDOW
+            ):
+                raise ValueError("lease calibration window out of bounds")
+            requested.append([name, window])
+        if len(requested) > 64 or sum(window for _name, window in requested) > 1152:
+            raise ValueError("lease calibration work out of bounds")
+        reading = self._read(
+            "dhcp_lease_calibration",
+            f"var __dn={json.dumps(server)};var __if={json.dumps(interface)};"
+            f"var __req={json.dumps(requested)};var __d=ipc.network().getDevice(__dn);"
+            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
+            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);var __out=[];"
+            "var __fields=['ipAddress','macAddress','leaseTime','port'];"
+            "for(var __i=0;__i<__req.length;__i++){var __n=__req[__i][0],"
+            "__w=__req[__i][1],__q=null,__qe='';try{__q=__p?__p.getPool(__n):null;}"
+            "catch(__x){__qe=__er(__x);}var __e={requested:__n,found:!!__q,name:'',"
+            "max:null,max_type:'absent',window:__w,entries:[],error:__qe};if(__q){"
+            "try{__e.name=String(__q.getDhcpPoolName()).substring(0,64);}catch(__x){}"
+            "try{var __mx=__q.getMaxUsers();__e.max_type=typeof __mx;if(typeof __mx"
+            "==='number'&&isFinite(__mx)){__e.max=__mx;}}catch(__x){"
+            "__e.max_type='throw';}for(var __j=0;__j<__w;__j++){var __it={index:__j,"
+            # Only the index call can report `throw`; a returned row whose
+            # fields fail to read is `field_throw`, never a table end.
+            "return_kind:'',error:'',row:null},__r=null,__rd=false;"
+            "try{__r=__q.getLeaseAt(__j);__rd=true;}catch(__x){"
+            "__it.return_kind='throw';__it.error=__er(__x);}if(__rd){"
+            "if(__r===null){__it.return_kind='null';}else if(__r===undefined){"
+            "__it.return_kind='undefined';}else{__it.return_kind=typeof __r;"
+            "if(typeof __r==='object'){try{var __row={};"
+            "for(var __k=0;__k<__fields.length;"
+            "__k++){var __f=__fields[__k],__v=__r[__f];__row[__f+'_type']=typeof __v;"
+            "__row[__f]=(__f==='leaseTime'&&typeof __v==='number'&&isFinite(__v))"
+            "?__v:String(__v).substring(0,64);}__it.row=__row;}catch(__x){"
+            "__it.return_kind='field_throw';__it.error=__er(__x);__it.row=null;}}}}"
+            "__e.entries.push(__it);}}"
+            "__out.push(__e);}reportResult(JSON.stringify({device:__dn,interface:__if,"
+            "found:!!__d,process_found:!!__p,pools:__out,error:''}));",
+        )
+
+        if not reading.observed:
+            return reading
+        payload = dict(reading.payload)
+        pools = payload.get("pools")
+        if isinstance(pools, list):
+            payload["pools"] = [
+                decode_scan(pool, self._lease_reader_context)
+                if isinstance(pool, dict)
+                else pool
+                for pool in pools
+            ]
+        return replace(reading, payload=payload)
+
+
+class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
     """The Q0 engine and Q1/Q3 private probes for one run.
 
     The instance is bound to one run identity and to the invocation's counted
@@ -429,23 +636,15 @@ class PacketTracerQualificationProbes:
         lease_reader_context: LeaseReaderContext | None = None,
     ) -> None:
         """Bind the probes to one run and one fixed, counted channel."""
-        self._lease_reader_context = lease_reader_context
+        super().__init__(
+            dispatch_and_wait=dispatch_and_wait,
+            timeout_seconds=timeout_seconds,
+            lease_reader_context=lease_reader_context,
+        )
         self._run = json.dumps(run_id)
         self._nonce = json.dumps(nonce)
         self._marker_root = "MCPQ-" + nonce[:16]
-        self._dispatch_and_wait = dispatch_and_wait
         self._send = send
-        self._timeout = timeout_seconds
-
-    def _read(
-        self, step: str, script: str, timeout_seconds: float | None = None
-    ) -> ProbeReading:
-        timeout = self._timeout
-        if timeout_seconds is not None:
-            timeout = max(0.0, min(timeout, float(timeout_seconds)))
-        return parse_probe_reading(
-            step, self._dispatch_and_wait(_wrap(step, script), timeout)
-        )
 
     def _owned_bag(self) -> str:
         """Bind `__r` to this run's bag and `__own` to proven ownership.
@@ -1100,45 +1299,6 @@ class PacketTracerQualificationProbes:
             "pre_max:__pre,post_max:__post}));",
         )
 
-    def read_dhcp_server_policy(self, server: str, interface: str) -> ProbeReading:
-        """Read every physical pool and bounded global DHCP exclusion."""
-        return self._read(
-            "dhcp_server_policy",
-            f"var __dn={json.dumps(server)},__if={json.dumps(interface)};"
-            "var __d=ipc.network().getDevice(__dn);"
-            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
-            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);"
-            "var __enabled=null,__etype='absent',__count=0,__pools=[],"
-            "__tr=false,__excluded=0,__xs=[],__error='';if(__p){try{"
-            "var __ev=__p.isEnable();__etype=typeof __ev;"
-            "if(__etype==='boolean'){__enabled=__ev;}"
-            "var __n=__p.getPoolCount();if(typeof __n!=='number'||!isFinite(__n)||"
-            "__n<0||Math.floor(__n)!==__n){throw new Error('pool_count');}"
-            "__count=__n;__tr=__n>16;for(var __i=0;__i<Math.min(__n,16);__i++){"
-            "var __q=__p.getPoolAt(__i);if(!__q){throw new Error('pool_row');}"
-            "__pools.push({name:String(__q.getDhcpPoolName()).substring(0,64),"
-            "network:String(__q.getNetworkAddress()).substring(0,64),"
-            "mask:String(__q.getSubnetMask()).substring(0,64),"
-            "gateway:String(__q.getDefaultRouter()).substring(0,64),"
-            "dns:String(__q.getDnsServerIp()).substring(0,64),"
-            "start:String(__q.getStartIp()).substring(0,64),"
-            "end:String(__q.getEndIp()).substring(0,64),max:__q.getMaxUsers()});}"
-            "var __k=__p.getExcludedAddressCount();"
-            "if(typeof __k!=='number'||!isFinite(__k)||__k<0||"
-            "Math.floor(__k)!==__k||__k>16){throw new Error('excluded_count');}"
-            "__excluded=__k;for(var __j=0;__j<__k;__j++){"
-            "var __x=__p.getExcludedAddressAt(__j);"
-            "if(!__x){throw new Error('excluded_row');}"
-            "__xs.push({start:String(__x.first).substring(0,64),"
-            "end:String(__x.second).substring(0,64)});}}"
-            "catch(__z){__error=__er(__z);}}"
-            "reportResult(JSON.stringify({device:__dn,found:!!__d,"
-            "process_found:!!__p,interface:__if,enabled:__enabled,"
-            "enabled_type:__etype,pool_count:__count,pools:__pools,"
-            "truncated:__tr,excluded_count:__excluded,exclusions:__xs,"
-            "error:__error}));",
-        )
-
     def _native_pool_address_probe(
         self, step: str, server: str, interface: str, value: str
     ) -> ProbeReading:
@@ -1384,69 +1544,6 @@ class PacketTracerQualificationProbes:
             "pre_mode:__pre,post_mode:__post}));",
         )
 
-    def read_dhcp_clients(self, clients: Sequence[tuple[str, str]]) -> ProbeReading:
-        """Read exact client ports, preserving raw mode/MAC/address/lease text."""
-        return self._read(
-            "dhcp_clients",
-            f"var __n={json.dumps([list(item) for item in clients])},__rows=[];"
-            "for(var __i=0;__i<__n.length;__i++){var __name=__n[__i][0],"
-            "__if=__n[__i][1],__d=null,__p=null,__mode=null,__mt='absent',"
-            "__mac='',__ip='',__mask='',__lease='',__error='';try{"
-            "__d=ipc.network().getDevice(__name);if(__d){for(var __j=0;"
-            "__j<__d.getPortCount();__j++){var __c=__d.getPortAt(__j);"
-            "if(__c&&String(__c.getName())===__if){__p=__c;break;}}}"
-            "if(__p){var __mv=__p.isDhcpClientOn();__mt=typeof __mv;"
-            "if(__mt==='boolean'){__mode=__mv;}__mac=String(__p.getMacAddress())"
-            ".substring(0,64);__ip=String(__p.getIpAddress()).substring(0,64);"
-            "__mask=String(__p.getSubnetMask()).substring(0,64);"
-            "var __cp=__d.getProcess('DhcpClient');var __data=__cp&&"
-            "__cp.getDataOfPort(__if);if(__data){__lease=String("
-            "__data.getLeaseTimeStr()).substring(0,64);}}}catch(__x){"
-            "__error=__er(__x);}__rows.push({device:__name,interface:__if,"
-            "found:!!__d,port_found:!!__p,mode:__mode,mode_type:__mt,mac:__mac,"
-            "ipv4:__ip,netmask:__mask,lease_time:__lease,error:__error});}"
-            "reportResult(JSON.stringify({clients:__rows}));",
-        )
-
-    def read_client_bindings(self, clients: Sequence[str]) -> ProbeReading:
-        """Read each client's port address and configured gateway and resolver.
-
-        The resolver comes from `DnsClient.getServerIp`, the getter measured
-        at 0850de3. The gateway getter is documented only on the `HostIp`
-        process, whose `getProcess('HostIp')` threw on PC-PT at 6e5e527; the
-        reference makes the `Process` suffix optional, so both documented
-        names are tried. Every getter runs in its own guard and reports its
-        own error, so one failing process never hides another's answer. An
-        absent process or getter is reported, never substituted. Read-only.
-        """
-        return self._read(
-            "client_bindings",
-            f"var __n={json.dumps([str(item) for item in clients])},__rows=[];"
-            "var __names=['HostIp','HostIpProcess'];"
-            "for(var __i=0;__i<__n.length;__i++){var __name=__n[__i],__d=null,"
-            "__p=null,__ip='',__mask='',__dns='',__dnsApi=false,__dnsError='',"
-            "__error='',__gws=[];try{__d=ipc.network().getDevice(__name);"
-            "if(__d){for(var __j=0;__j<__d.getPortCount();__j++){"
-            "var __c=__d.getPortAt(__j);if(__c&&String(__c.getName())==="
-            "'FastEthernet0'){__p=__c;break;}}if(__p){__ip=String("
-            "__p.getIpAddress()).substring(0,64);__mask=String("
-            "__p.getSubnetMask()).substring(0,64);}}}catch(__x){"
-            "__error=__er(__x);}if(__d){for(var __g=0;__g<__names.length;__g++){"
-            "var __row={process:__names[__g],found:false,api:false,value:'',"
-            "error:''};try{var __h=__d.getProcess(__names[__g]);__row.found=!!__h;"
-            "__row.api=!!(__h&&typeof __h.getDefaultGateway==='function');"
-            "if(__row.api){__row.value=String(__h.getDefaultGateway())"
-            ".substring(0,64);}}catch(__x){__row.error=__er(__x);}"
-            "__gws.push(__row);}try{var __k=__d.getProcess('DnsClient');"
-            "__dnsApi=!!(__k&&typeof __k.getServerIp==='function');if(__dnsApi){"
-            "__dns=String(__k.getServerIp()).substring(0,64);}}catch(__x){"
-            "__dnsError=__er(__x);}}__rows.push({device:__name,found:!!__d,"
-            "port_found:!!__p,ipv4:__ip,netmask:__mask,gateway_reads:__gws,"
-            "dns_api:__dnsApi,dns_server:__dns,dns_error:__dnsError,"
-            "error:__error});}"
-            "reportResult(JSON.stringify({clients:__rows}));",
-        )
-
     def read_dhcp_table(
         self, server: str, interface: str, pool_name: str
     ) -> ProbeReading:
@@ -1468,85 +1565,6 @@ class PacketTracerQualificationProbes:
             "__q.getDhcpPoolName()).substring(0,64):'',rows:__rows,"
             "termination:__term,error:__error}));",
         )
-
-    #: The largest explicit index window one calibration may request per pool.
-    #: It bounds the native loop before the script exists; it is not a claim
-    #: about how many leases a pool holds.
-    LEASE_CALIBRATION_MAX_WINDOW = 258
-
-    def read_dhcp_lease_calibration(
-        self,
-        server: str,
-        interface: str,
-        pools: Sequence[tuple[str, int]],
-    ) -> ProbeReading:
-        """Read an explicit `getLeaseAt` index window of every named pool.
-
-        Unlike `read_dhcp_table`, a null does not stop the scan: every index of
-        the window is read, so a row after a null, a throw at one index and a
-        repeated row are all observed rather than hidden by an assumed end.
-        Each index keeps its return kind, exception text and, for an object,
-        every documented field with its own `typeof`. `getMaxUsers` is read
-        as configuration beside the rows and never as a count.
-        """
-        requested = []
-        for name, window in pools:
-            if (
-                not isinstance(name, str)
-                or not name
-                or isinstance(window, bool)
-                or not isinstance(window, int)
-                or not 1 <= window <= self.LEASE_CALIBRATION_MAX_WINDOW
-            ):
-                raise ValueError("lease calibration window out of bounds")
-            requested.append([name, window])
-        if len(requested) > 64 or sum(window for _name, window in requested) > 1152:
-            raise ValueError("lease calibration work out of bounds")
-        reading = self._read(
-            "dhcp_lease_calibration",
-            f"var __dn={json.dumps(server)};var __if={json.dumps(interface)};"
-            f"var __req={json.dumps(requested)};var __d=ipc.network().getDevice(__dn);"
-            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
-            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);var __out=[];"
-            "var __fields=['ipAddress','macAddress','leaseTime','port'];"
-            "for(var __i=0;__i<__req.length;__i++){var __n=__req[__i][0],"
-            "__w=__req[__i][1],__q=null,__qe='';try{__q=__p?__p.getPool(__n):null;}"
-            "catch(__x){__qe=__er(__x);}var __e={requested:__n,found:!!__q,name:'',"
-            "max:null,max_type:'absent',window:__w,entries:[],error:__qe};if(__q){"
-            "try{__e.name=String(__q.getDhcpPoolName()).substring(0,64);}catch(__x){}"
-            "try{var __mx=__q.getMaxUsers();__e.max_type=typeof __mx;if(typeof __mx"
-            "==='number'&&isFinite(__mx)){__e.max=__mx;}}catch(__x){"
-            "__e.max_type='throw';}for(var __j=0;__j<__w;__j++){var __it={index:__j,"
-            # Only the index call can report `throw`; a returned row whose
-            # fields fail to read is `field_throw`, never a table end.
-            "return_kind:'',error:'',row:null},__r=null,__rd=false;"
-            "try{__r=__q.getLeaseAt(__j);__rd=true;}catch(__x){"
-            "__it.return_kind='throw';__it.error=__er(__x);}if(__rd){"
-            "if(__r===null){__it.return_kind='null';}else if(__r===undefined){"
-            "__it.return_kind='undefined';}else{__it.return_kind=typeof __r;"
-            "if(typeof __r==='object'){try{var __row={};"
-            "for(var __k=0;__k<__fields.length;"
-            "__k++){var __f=__fields[__k],__v=__r[__f];__row[__f+'_type']=typeof __v;"
-            "__row[__f]=(__f==='leaseTime'&&typeof __v==='number'&&isFinite(__v))"
-            "?__v:String(__v).substring(0,64);}__it.row=__row;}catch(__x){"
-            "__it.return_kind='field_throw';__it.error=__er(__x);__it.row=null;}}}}"
-            "__e.entries.push(__it);}}"
-            "__out.push(__e);}reportResult(JSON.stringify({device:__dn,interface:__if,"
-            "found:!!__d,process_found:!!__p,pools:__out,error:''}));",
-        )
-
-        if not reading.observed:
-            return reading
-        payload = dict(reading.payload)
-        pools = payload.get("pools")
-        if isinstance(pools, list):
-            payload["pools"] = [
-                decode_scan(pool, self._lease_reader_context)
-                if isinstance(pool, dict)
-                else pool
-                for pool in pools
-            ]
-        return replace(reading, payload=payload)
 
     def register_dhcp_observers(
         self, clients: Sequence[tuple[str, str]]

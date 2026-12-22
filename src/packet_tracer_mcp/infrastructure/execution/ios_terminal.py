@@ -989,15 +989,38 @@ def parse_show_ip_interface(value: str) -> InterfaceStatusRow | None:
     )
 
 
-def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
-    """Parse complete helper lines; absence of a line is unreadable."""
+def parse_show_ip_interface_helpers(
+    value: str, *, require_exact_section: bool = False
+) -> DhcpRelayHelperRow | None:
+    """Parse helper lines, optionally requiring one unambiguous interface section."""
     interface = parse_show_ip_interface(value)
     if interface is None:
         return None
-    lines = re.findall(
-        r"(?im)^\s*Helper address(?:es)? (?:is|are) (?P<value>[^\n]+?)\s*$",
-        normalize_terminal_output(value),
+    normalized = normalize_terminal_output(value)
+    if require_exact_section:
+        if ios_rejection_reason(normalized) is not None:
+            return None
+        normalized = "\n".join(line.lstrip() for line in normalized.splitlines())
+    matches = list(
+        re.finditer(
+            r"(?im)^\s*Helper address(?:es)? (?:is|are) (?P<value>[^\n]+?)\s*$",
+            normalized,
+        )
     )
+    if require_exact_section:
+        headers = list(_SVI_STATE.finditer(normalized))
+        helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
+        continuation = re.search(
+            r"(?m)^[ \t]*(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b", normalized
+        )
+        if (
+            len(headers) != 1
+            or any(match.start() < headers[0].end() for match in matches)
+            or len(helper_lines) != len(matches)
+            or continuation is not None
+        ):
+            return None
+    lines = [match.group("value") for match in matches]
     if not lines:
         return None
     if len(lines) == 1 and lines[0].strip().casefold() == "not set":

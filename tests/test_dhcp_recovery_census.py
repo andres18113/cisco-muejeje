@@ -8,10 +8,15 @@ from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
 )
 from packet_tracer_mcp.application.use_cases.dhcp_recovery_census import (
     DhcpRecoveryCensusTarget,
+    compose_dhcp_census_reader,
 )
 from packet_tracer_mcp.domain.enterprise.models.execution import (
     DispatchFact,
     ResultFact,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
+    SP2_ACQUISITION_SAMPLES,
+    SP2_ACQUISITION_WAIT_SECONDS,
 )
 from packet_tracer_mcp.domain.enterprise.services.service_qualification_evidence import (
     ProbeReading,
@@ -97,3 +102,63 @@ def test_correlated_composite_read_rejects_a_mismatched_client_port(deployed_coh
 
     assert sample.readings[name].observed is False
     assert sample.readings[name].cause == "client_interface_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("index", "budget", "waits", "causes"),
+    [
+        (1, 10_000, SP2_ACQUISITION_SAMPLES - 1, ()),
+        (1, 0, 0, ("dhcp_recovery_passive_window_budget",)),
+        (2, 10_000, 0, ()),
+    ],
+)
+def test_passive_window_is_bounded_and_only_precedes_first_start(
+    deployed_cohort, index, budget, waits, causes
+):
+    """Pending addresses may settle within only the initial passive window."""
+    _contract, _names, _server, target = deployed_cohort
+    name, port = target.clients[0]
+    pauses = []
+    samples = []
+
+    class PendingProbes:
+        def read_dhcp_clients(self, clients):
+            assert clients == target.clients
+            samples.append(clients)
+            return self.read_other(
+                payload={
+                    "clients": [
+                        {
+                            "device": name,
+                            "interface": port,
+                            "found": True,
+                            "port_found": True,
+                            "mode_type": "boolean",
+                            "mode": True,
+                            "mac": "0011.2233.4455",
+                            "ipv4": "0.0.0.0",
+                            "netmask": "0.0.0.0",
+                            "lease_time": "",
+                        }
+                    ]
+                }
+            )
+
+        def read_other(self, *_args, payload=None):
+            return ProbeReading(
+                "observation",
+                DispatchFact.ACCEPTED,
+                ResultFact.CORRELATED,
+                True,
+                payload or {},
+            )
+
+        read_client_bindings = read_dhcp_server_policy = read_dhcp_lease_calibration = (
+            read_other
+        )
+
+    reader = compose_dhcp_census_reader(PendingProbes(), pauses.append, lambda: budget)
+    sample, _ = reader(target, index)
+    assert len(samples) == waits + 1
+    assert pauses == [SP2_ACQUISITION_WAIT_SECONDS] * waits
+    assert sample.index == index and sample.read_causes == causes

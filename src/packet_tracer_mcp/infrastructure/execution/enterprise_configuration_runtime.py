@@ -36,6 +36,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
     ConfigurationFailureCode,
     ConvergenceReport,
+    DhcpRelayObservation,
     FieldVerificationStatus,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
@@ -3462,45 +3463,37 @@ class PacketTracerEnterpriseConfigurationRuntime:
             convergence=convergence,
         )
 
-    def _verify_dhcp_relay(
-        self, expectation: VerificationExpectation
-    ) -> RuntimeVerification:
-        """Require one fresh complete exact-interface helper reading."""
-        interface = str(expectation.expected["interface"])
-        server_address = str(expectation.expected["server_address"])
-        unreadable = FieldVerificationStatus.UNOBSERVABLE
+    def observe_dhcp_relay(
+        self, device_name: str, interface: str
+    ) -> DhcpRelayObservation:
+        """Read the complete helper baseline for a scoped relay effect."""
+        return self._read_dhcp_relay(device_name, interface, require_exact_section=True)
+
+    def _read_dhcp_relay(
+        self, device_name: str, interface: str, *, require_exact_section: bool = False
+    ) -> DhcpRelayObservation:
         try:
             show = self._ios.execute(
-                expectation.device_name,
+                device_name,
                 OperationalQueryId.SHOW_IP_INTERFACE_HELPER,
                 interface=interface,
             )
         except Exception:
-            return RuntimeVerification(
-                expectation_id=expectation.id,
-                status=ActionExecutionStatus.UNOBSERVABLE,
-                evidence_method="fresh_show_ip_interface_helper",
-                fields={"interface": unreadable, "server_address": unreadable},
-                message="relay_read_failed",
-            )
+            return DhcpRelayObservation(cause="relay_read_failed")
         attributed = (
             show.executed
             and show.fresh_output_observed
             and show.output_complete
-            and show.observed_device_name == expectation.device_name
+            and show.observed_device_name == device_name
             and show.device_identity_provenance
             == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
         )
         if not attributed:
-            return RuntimeVerification(
-                expectation_id=expectation.id,
-                status=ActionExecutionStatus.UNOBSERVABLE,
-                evidence_method="fresh_show_ip_interface_helper",
+            return DhcpRelayObservation(
                 fresh_evidence=show.fresh_output_observed,
-                fields={"interface": unreadable, "server_address": unreadable},
                 # Bounded capture facts, so a negative names which condition
                 # failed; no raw terminal text enters the record here.
-                message=(
+                cause=(
                     "relay_read_not_attributed_complete_fresh:"
                     f"executed={show.executed};"
                     f"fresh={show.fresh_output_observed};"
@@ -3509,21 +3502,43 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     f"pages={show.pager_pages_captured};"
                     f"truncated={show.truncated_by_pager};"
                     f"identity={show.device_identity_provenance};"
-                    f"device_match={show.observed_device_name == expectation.device_name}"
+                    f"device_match={show.observed_device_name == device_name}"
                 ),
             )
-        row = parse_show_ip_interface_helpers(show.output)
+        row = parse_show_ip_interface_helpers(
+            show.output, require_exact_section=require_exact_section
+        )
         if row is None:
+            return DhcpRelayObservation(
+                fresh_evidence=True, cause="relay_helper_unreadable"
+            )
+        return DhcpRelayObservation(
+            addresses=row.addresses,
+            matching_interface=self._same_interface(row.interface, interface),
+            fresh_evidence=True,
+        )
+
+    def _verify_dhcp_relay(
+        self, expectation: VerificationExpectation
+    ) -> RuntimeVerification:
+        """Require one fresh complete exact-interface helper reading."""
+        observation = self._read_dhcp_relay(
+            expectation.device_name, str(expectation.expected["interface"])
+        )
+        if observation.addresses is None:
+            unreadable = FieldVerificationStatus.UNOBSERVABLE
             return RuntimeVerification(
                 expectation_id=expectation.id,
                 status=ActionExecutionStatus.UNOBSERVABLE,
                 evidence_method="fresh_show_ip_interface_helper",
-                fresh_evidence=True,
+                fresh_evidence=observation.fresh_evidence,
                 fields={"interface": unreadable, "server_address": unreadable},
-                message="relay_helper_unreadable",
+                message=observation.cause,
             )
-        matching_interface = self._same_interface(row.interface, interface)
-        matching_helper = row.addresses == (server_address,)
+        matching_interface = observation.matching_interface
+        matching_helper = observation.addresses == (
+            str(expectation.expected["server_address"]),
+        )
         fields = {
             "interface": (
                 FieldVerificationStatus.VERIFIED
