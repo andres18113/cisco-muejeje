@@ -29,6 +29,7 @@ def _sha(raw: bytes) -> str:
 
 
 def _records() -> dict[str, dict]:
+    """Return one consistent E14-shaped stop."""
     return {
         OPENING: {
             "kind": "episode_opening",
@@ -168,3 +169,28 @@ def test_the_seal_is_the_one_the_campaign_pins(tmp_path):
         capacity_predecessor_refusal(tmp_path, "SERVER-PT-SP2-CAPACITY-SUCCESSOR-01")
         == ""
     )
+
+
+def test_e15_is_read_from_its_own_archive_and_campaign(tmp_path):
+    """The third recovery accepts E15's stop and never E14's in its place."""
+    third = "SERVER-PT-SP2-CAPACITY-RECOVERY-03"
+    second = "SERVER-PT-SP2-CAPACITY-RECOVERY-02"
+    e14 = _seal(tmp_path, _records())
+    assert restored_stopped_parent_refusal(tmp_path, e14, third) == UNVERIFIED
+
+    e15_root = tmp_path / ARCHIVE.parent / "e15-stopped"
+    (tmp_path / ARCHIVE).rename(e15_root)
+    assert restored_stopped_parent_refusal(tmp_path, e14, third) == UNVERIFIED
+
+    first = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
+    records = {name.replace(first, second): value for name, value in _records().items()}
+    records[OPENING.replace(first, second)]["campaign_id"] = second
+    records[CLOSING.replace(first, second)]["exit_census_sha256"] = _sha(
+        json.dumps(records[CENSUS]).encode()
+    )
+    other = tmp_path / "e15"
+    pin = _seal(other, records)
+    (other / ARCHIVE).rename(other / ARCHIVE.parent / "e15-stopped")
+    assert restored_stopped_parent_refusal(other, pin, third) == ""
+    assert restored_stopped_parent_refusal(other, pin) == UNVERIFIED
+    assert capacity_predecessor_refusal(other, third) == UNVERIFIED

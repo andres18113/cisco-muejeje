@@ -77,6 +77,7 @@ from ...application.use_cases.server_pt_campaign import (
     SP1_ROUTED_CAMPAIGN,
     SP2_CAMPAIGN,
     SP2_CAPACITY_CONTINUITY_CAMPAIGN,
+    SP2_CAPACITY_ENABLE_CAMPAIGN,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
@@ -1788,6 +1789,7 @@ def _parser() -> argparse.ArgumentParser:
             capacity_successor.SUCCESSOR_ALIAS,
             capacity_successor.RECOVERY_ALIAS,
             capacity_successor.CONTINUITY_ALIAS,
+            capacity_successor.ENABLE_ALIAS,
             registered.ALIAS,
         ),
         default="",
@@ -2048,6 +2050,9 @@ def _campaign_main(
         charter_sha256 = campaign.charter_sha256
     elif args.campaign == capacity_successor.CONTINUITY_ALIAS:
         campaign = SP2_CAPACITY_CONTINUITY_CAMPAIGN
+        charter_sha256 = campaign.charter_sha256
+    elif args.campaign == capacity_successor.ENABLE_ALIAS:
+        campaign = SP2_CAPACITY_ENABLE_CAMPAIGN
         charter_sha256 = campaign.charter_sha256
     elif args.campaign == registered.ALIAS:
         campaign = SP2_REGISTERED_CAMPAIGN

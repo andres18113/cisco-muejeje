@@ -1,4 +1,4 @@
-"""Verify the sealed stopped capacity attempts, E13 and E14."""
+"""Verify the sealed stopped capacity attempts, E13 to E15."""
 
 from __future__ import annotations
 
@@ -23,10 +23,20 @@ _MEMBER_LIMIT = 256 * 1024
 _CAMPAIGN = "SERVER-PT-SP2-CAPACITY-SUCCESSOR-01"
 _STAGE = "SP2-CAPACITY-PRODUCT"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_E14_ARCHIVE = Path("data/services/sp2-evidence-archive/e14-stopped")
-_E14_MANIFEST = "MANIFEST.sha256"
-_E14_CAMPAIGN = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
-_E14_MEMBER_LIMIT = 4 * 1024 * 1024
+_RESTORED_MANIFEST = "MANIFEST.sha256"
+_RESTORED_MEMBER_LIMIT = 4 * 1024 * 1024
+#: Each campaign that follows a restored stop: its archive and the stopped
+#: campaign whose ledger that archive must hold.
+_RESTORED_STOPS = {
+    capacity_successor.CONTINUITY_CAMPAIGN_ID: (
+        Path("data/services/sp2-evidence-archive/e14-stopped"),
+        capacity_successor.RECOVERY_CAMPAIGN_ID,
+    ),
+    capacity_successor.ENABLE_CAMPAIGN_ID: (
+        Path("data/services/sp2-evidence-archive/e15-stopped"),
+        capacity_successor.CONTINUITY_CAMPAIGN_ID,
+    ),
+}
 
 
 def capacity_predecessor_refusal(governed_root: Path, campaign_id: str) -> str:
@@ -34,28 +44,31 @@ def capacity_predecessor_refusal(governed_root: Path, campaign_id: str) -> str:
     pin = capacity_successor.stopped_parent_pin(campaign_id)
     if pin is None:
         return ""
-    if campaign_id == capacity_successor.CONTINUITY_CAMPAIGN_ID:
-        return restored_stopped_parent_refusal(governed_root, pin)
+    if campaign_id in _RESTORED_STOPS:
+        return restored_stopped_parent_refusal(governed_root, pin, campaign_id)
     return stopped_capacity_parent_refusal(governed_root, pin)
 
 
 def restored_stopped_parent_refusal(
-    governed_root: Path, expected_manifest_sha256: str
+    governed_root: Path,
+    expected_manifest_sha256: str,
+    campaign_id: str = capacity_successor.CONTINUITY_CAMPAIGN_ID,
 ) -> str:
-    """Return an empty string only for the sealed, cleanly closed E14 stop."""
+    """Return an empty string only for the sealed, cleanly closed predecessor."""
     if not isinstance(expected_manifest_sha256, str) or not _SHA256.fullmatch(
         expected_manifest_sha256
     ):
         return "capacity_restored_parent_unpinned"
     try:
         root = governed_root.resolve(strict=True)
-        archive = resolve_within(root, *_E14_ARCHIVE.parts)
-        if archive != root / _E14_ARCHIVE:
-            raise ValueError("The fixed E14 archive is redirected.")
-        manifest = _read_regular(archive / _E14_MANIFEST, _MANIFEST_LIMIT)
+        fixed_archive, stopped_campaign = _RESTORED_STOPS[campaign_id]
+        archive = resolve_within(root, *fixed_archive.parts)
+        if archive != root / fixed_archive:
+            raise ValueError("The fixed stopped archive is redirected.")
+        manifest = _read_regular(archive / _RESTORED_MANIFEST, _MANIFEST_LIMIT)
         if _sha(manifest) != expected_manifest_sha256:
-            raise ValueError("The E14 manifest differs from its reviewed digest.")
-        _verify_restored_stop(_read_seal(archive, manifest))
+            raise ValueError("The stopped manifest differs from its reviewed digest.")
+        _verify_restored_stop(_read_seal(archive, manifest), stopped_campaign)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return "capacity_restored_parent_unverified"
     return ""
@@ -74,29 +87,29 @@ def _read_seal(archive: Path, manifest: bytes) -> dict[str, bytes]:
             or PurePosixPath(name).as_posix() != name
             or name in members
         ):
-            raise ValueError("Invalid E14 manifest row.")
+            raise ValueError("Invalid stopped manifest row.")
         path = resolve_within(archive, *parts)
-        raw = _read_regular(archive.joinpath(*parts), _E14_MEMBER_LIMIT)
+        raw = _read_regular(archive.joinpath(*parts), _RESTORED_MEMBER_LIMIT)
         if path != archive.joinpath(*parts) or _sha(raw) != digest:
-            raise ValueError("An E14 member differs from its manifest.")
+            raise ValueError("A stopped member differs from its manifest.")
         members[name] = raw
     present = {
         path.relative_to(archive).as_posix()
         for path in archive.rglob("*")
         if path.is_symlink() or not path.is_dir()
     }
-    if present != {*members, _E14_MANIFEST}:
-        raise ValueError("The E14 archive holds files outside its manifest.")
+    if present != {*members, _RESTORED_MANIFEST}:
+        raise ValueError("The stopped archive holds files outside its manifest.")
     return members
 
 
-def _verify_restored_stop(members: dict[str, bytes]) -> None:
+def _verify_restored_stop(members: dict[str, bytes], campaign: str) -> None:
     """Check a settled stop with proven restoration, exit and empty census."""
-    store = f"data/commissioning/{_E14_CAMPAIGN}"
+    store = f"data/commissioning/{campaign}"
     opening = _object(members[f"{store}/ledger/episode-0001-opening.json"])
     (attempt,) = opening["attempt_ids"]
     source = {key: opening[key] for key in ("source_sha", "source_tree")}
-    _require(opening, kind="episode_opening", campaign_id=_E14_CAMPAIGN, episode=1)
+    _require(opening, kind="episode_opening", campaign_id=campaign, episode=1)
     result = _object(
         members[f"{store}/ledger/episode-0001-{attempt}-qualification-result.json"]
     )
@@ -144,7 +157,7 @@ def _verify_restored_stop(members: dict[str, bytes]) -> None:
         _utc(closing["closed_at_utc"]),
     ]
     if times != sorted(times):
-        raise ValueError("The E14 closing observations are out of order.")
+        raise ValueError("The closing observations are out of order.")
 
 
 def stopped_capacity_parent_refusal(

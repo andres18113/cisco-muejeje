@@ -468,3 +468,17 @@ The sealed local archive has manifest SHA-256
 
 This changes no window, stage budget or grant. The attempt is spent. Another
 one needs a new charter approved by the operator.
+
+### Third recovery
+
+Risk L. The operator approved one more attempt on 2026-12-21 with the same
+fixture, limits and normal-close rule, naming product commit
+`180b84586219ab002bed54e789d50f90cc8377e8`. A spent campaign derives no
+second attempt, so `SERVER-PT-SP2-CAPACITY-RECOVERY-03` needs its own pinned
+charter and therefore a later commit.
+
+| Requirement | Acceptance |
+| --- | --- |
+| The executing commit measures the approved product | Its source difference from `180b845` is limited to campaign registration and stopped-parent verification. Planning, generation, configuration, readiness, terminal, recovery and evidence modules are identical. |
+| E15 precedes the attempt | The parent verifier reads E15's own archive and campaign. E14's seal in its place, an altered member or another campaign's ledger refuses. |
+| Earlier campaigns keep their identity | The E14 and E15 attempt identifiers still derive to their recorded values. |

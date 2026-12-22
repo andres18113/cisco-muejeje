@@ -21,6 +21,7 @@ from ...domain.enterprise.models.service_qualification import RepositoryIdentity
 from . import sp2_registered_acceptance as registered
 from .sp2_capacity_successor import (
     CONTINUITY_CAMPAIGN_ID,
+    ENABLE_CAMPAIGN_ID,
     RECOVERY_CAMPAIGN_ID,
     SUCCESSOR_CAMPAIGN_ID,
 )
@@ -169,6 +170,16 @@ SP2_CAPACITY_CONTINUITY_CAMPAIGN = ServerPtCampaign(
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
 )
+SP2_CAPACITY_ENABLE_CAMPAIGN = ServerPtCampaign(
+    campaign_id=ENABLE_CAMPAIGN_ID,
+    charter_sha256="147ddeaa2581d998fbc796c1ba8301ec05a1c1a9470b48fd4f1ad61dac185a5d",
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-capacity-recovery-03-",
+    authorization_prefix="SERVER-PT-SP2-CAPACITY-RECOVERY-03-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+)
 SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
     campaign_id=registered.CAMPAIGN_ID,
     charter_sha256=registered.CHARTER_SHA256,
@@ -189,6 +200,7 @@ AUTONOMOUS_CAMPAIGN_IDS = frozenset(
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id,
         SP2_CAPACITY_RECOVERY_CAMPAIGN.campaign_id,
         SP2_CAPACITY_CONTINUITY_CAMPAIGN.campaign_id,
+        SP2_CAPACITY_ENABLE_CAMPAIGN.campaign_id,
         SP2_REGISTERED_CAMPAIGN.campaign_id,
     }
 )
@@ -204,6 +216,7 @@ CAMPAIGNS = {
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
         SP2_CAPACITY_RECOVERY_CAMPAIGN,
         SP2_CAPACITY_CONTINUITY_CAMPAIGN,
+        SP2_CAPACITY_ENABLE_CAMPAIGN,
         SP2_REGISTERED_CAMPAIGN,
     )
 }
