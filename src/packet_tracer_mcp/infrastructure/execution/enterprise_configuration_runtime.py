@@ -86,6 +86,7 @@ from .ios_terminal import (
     DeviceIdentityProvenance,
     IosCommandResult,
     OperationalQueryId,
+    console_excerpt,
     parse_serial_controller,
     parse_show_interfaces_trunk,
     parse_show_ip_dhcp_pool,
@@ -3466,12 +3467,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
     def observe_dhcp_relay(
         self, device_name: str, interface: str
     ) -> DhcpRelayObservation:
-        """Read the complete helper baseline for a scoped relay effect."""
-        return self._read_dhcp_relay(device_name, interface, require_exact_section=True)
-
-    def _read_dhcp_relay(
-        self, device_name: str, interface: str, *, require_exact_section: bool = False
-    ) -> DhcpRelayObservation:
         """Read the helper set once; the executor owns every bounded repeat."""
         try:
             show = self._ios.execute(
@@ -3507,24 +3502,29 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     f"stage={_relay_read_stage(show)}"
                 ),
             )
-        row = parse_show_ip_interface_helpers(
-            show.output, require_exact_section=require_exact_section
-        )
+        row = parse_show_ip_interface_helpers(show.output)
         if row is None:
+            # The console text is this device's own complete answer. Without
+            # it a record cannot show which rule the answer failed.
             return DhcpRelayObservation(
-                fresh_evidence=True, cause="relay_helper_unreadable"
+                fresh_evidence=True,
+                cause="relay_helper_unreadable:console=" + console_excerpt(show.output),
             )
+        matching = self._same_interface(row.interface, interface)
         return DhcpRelayObservation(
             addresses=row.addresses,
-            matching_interface=self._same_interface(row.interface, interface),
+            matching_interface=matching,
             fresh_evidence=True,
+            cause=""
+            if matching
+            else "relay_interface_unproven:console=" + console_excerpt(show.output),
         )
 
     def _verify_dhcp_relay(
         self, expectation: VerificationExpectation
     ) -> RuntimeVerification:
         """Require one fresh complete exact-interface helper reading."""
-        observation = self._read_dhcp_relay(
+        observation = self.observe_dhcp_relay(
             expectation.device_name, str(expectation.expected["interface"])
         )
         if observation.addresses is None:

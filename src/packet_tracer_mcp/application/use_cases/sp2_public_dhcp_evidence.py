@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from ipaddress import IPv4Address
 
@@ -191,11 +191,10 @@ def _frame_leases(
     context: LeaseReaderContext,
 ) -> tuple[dict[str, tuple[str, str]], set[str], set[str]]:
     pool_name = pool.effective_pool_name
-    inventory = sorted(pools)
     if (
         not context.admitted
         or snapshot.get("pool_name") != pool_name
-        or snapshot.get("inventory") != inventory
+        or not _lists_exactly(snapshot.get("inventory"), pools)
         or snapshot.get("inventory_error") != ""
         or snapshot.get("error") != ""
         or not all(
@@ -208,7 +207,7 @@ def _frame_leases(
     rows = _scan_rows(snapshot, first, _FIRST, pool, context)
     others = [_object(item) for item in _array(snapshot.get("competing"))]
     names = [item.get("pool_name") for item in others]
-    if names != [name for name in inventory if name != pool_name]:
+    if not _lists_exactly(names, pools.keys() - {pool_name}):
         raise ValueError("The lease trace is missing a competing physical pool.")
     references = {
         item["pool_name"]: (i, item)
@@ -321,7 +320,7 @@ def _policy_matches(
         and policy.get("interface") == pool.interface
         and policy.get("pool_name") == pool.effective_pool_name
         and policy.get("pool_count") == len(pools)
-        and policy.get("pool_names") == sorted(pools)
+        and _lists_exactly(policy.get("pool_names"), pools)
         and policy.get("logical_pool_present") is (pool.pool_name in pools)
         and policy.get("network") == pool.network
         and policy.get("mask") == pool.netmask
@@ -336,6 +335,18 @@ def _policy_matches(
             for start, end in observed_exclusions
         )
         and sorted(observed_exclusions) == sorted(_host_exclusions(pools))
+    )
+
+
+def _lists_exactly(value: object, names: Collection[str]) -> bool:
+    """Whether a native listing names each pool once, in whatever order.
+
+    Packet Tracer lists pools in its own order, which carries no meaning here.
+    """
+    return (
+        isinstance(value, list)
+        and all(isinstance(name, str) for name in value)
+        and sorted(value) == sorted(names)
     )
 
 

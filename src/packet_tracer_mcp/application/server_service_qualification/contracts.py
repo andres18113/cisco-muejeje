@@ -308,7 +308,7 @@ class CampaignQualificationAuthority:
     def waives_publication(self) -> bool:
         """Apply the registered charter's published-source requirement."""
         return self.campaign_id not in {
-            registered.CAMPAIGN_ID,
+            *registered.CAMPAIGN_IDS,
             capacity_successor.ENTRY_CAMPAIGN_ID,
         }
 

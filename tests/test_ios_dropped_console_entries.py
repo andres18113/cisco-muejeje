@@ -558,13 +558,10 @@ def test_no_erasure_length_or_blank_prompt_hides_a_second_helper(
         assert row.status is not ActionExecutionStatus.VERIFIED, repr(noise)
 
 
-@pytest.mark.parametrize("exact", [False, True])
 @pytest.mark.parametrize("leftover", ["-", " --", "--Mor", "R1#", "%SYS text", "x"])
-def test_a_helper_that_is_not_on_its_own_row_makes_the_answer_unreadable(
-    leftover, exact
-):
+def test_a_helper_that_is_not_on_its_own_row_makes_the_answer_unreadable(leftover):
     """The parser refuses what it cannot read instead of leaving it out."""
     page = _PAGE_1 + f"{leftover}  Helper address is 10.72.0.99\n"
 
-    assert parse_show_ip_interface_helpers(_PAGE_1, require_exact_section=exact)
-    assert parse_show_ip_interface_helpers(page, require_exact_section=exact) is None
+    assert parse_show_ip_interface_helpers(_PAGE_1)
+    assert parse_show_ip_interface_helpers(page) is None

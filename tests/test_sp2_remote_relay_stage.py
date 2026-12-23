@@ -130,6 +130,8 @@ class _RelayCampus(RoutedCampusTerminal):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.helpers = {}
+        #: Helpers that existed before this run; a new one is added to them.
+        self.preexisting_helpers = {}
         self.wrong_helper = ""
 
     def _apply_ios(self, router, payload):
@@ -154,13 +156,7 @@ class _RelayCampus(RoutedCampusTerminal):
         interface = command.removeprefix("show ip interface ")
         router = self.routers[device]
         address, mask = router.interfaces.get(interface, ("", ""))
-        helper = self.wrong_helper or self.helpers.get((device, interface), "")
-        prefix = ip_interface(f"{address}/{mask}").network.prefixlen if address else 0
-        table = (
-            f"{interface} is up, line protocol is up\n"
-            f"  Internet address is {address}/{prefix}\n"
-            f"  Helper address is {helper or 'not set'}"
-        )
+        table = self._helper_table(device, interface, address, mask)
         prompt = f"{device}#"
         self.events.append(f"ios_read:{device}:{command}")
         return json.dumps(
@@ -175,6 +171,28 @@ class _RelayCampus(RoutedCampusTerminal):
                 "owner_candidate_names": [device],
                 "device_count": len(self.inventory),
             }
+        )
+
+    def _helper_table(self, device, interface, address, mask):
+        """Print the helpers only while the port has an address, as IOS does."""
+        if not address:
+            return (
+                f"{interface} is administratively down, "
+                "line protocol is down (disabled)\n"
+                "  Internet protocol processing disabled"
+            )
+        subject = (device, interface)
+        existing = self.preexisting_helpers.get(subject, "")
+        applied = self.wrong_helper or self.helpers.get(subject, "")
+        helpers = list(dict.fromkeys(item for item in (existing, applied) if item))
+        lines = [f"  Helper address is {item}" for item in helpers]
+        prefix = ip_interface(f"{address}/{mask}").network.prefixlen
+        return "\n".join(
+            (
+                f"{interface} is up, line protocol is up",
+                f"  Internet address is {address}/{prefix}",
+                *(lines or ["  Helper address is not set"]),
+            )
         )
 
 

@@ -567,7 +567,9 @@ const dhcpServerProcess = (dev) => {
       return Object.keys(state.pools).length;
     },
     getPoolAt: (index) => {
-      const name = Object.keys(state.pools).sort()[index];
+      // PT 9.0.1.0858 listed pools in creation order in both sealed SP-2
+      // runs, not alphabetically.
+      const name = Object.keys(state.pools)[index];
       return name === undefined ? null : dhcpPool(dev, state.pools[name]);
     },
     getPool: (name) => {

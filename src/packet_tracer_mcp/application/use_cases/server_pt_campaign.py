@@ -206,12 +206,23 @@ SP2_CAPACITY_ENTRY_CAMPAIGN = ServerPtCampaign(
     forced_retirement_authorized=False,
     publication_required=True,
 )
+SP2_REGISTERED_STOPPED_CAMPAIGN = ServerPtCampaign(
+    campaign_id=registered.STOPPED_CAMPAIGN_ID,
+    charter_sha256=registered.STOPPED_CHARTER_SHA256,
+    purpose=ExecutionPurpose.EXPERIMENTAL,
+    deployment_prefix="server-pt-sp2-registered-acceptance-",
+    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
+    complete_attempt_limit=None,
+    acceptance_cost_pin=None,
+    forced_retirement_authorized=False,
+    publication_required=True,
+)
 SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
     campaign_id=registered.CAMPAIGN_ID,
     charter_sha256=registered.CHARTER_SHA256,
     purpose=ExecutionPurpose.EXPERIMENTAL,
-    deployment_prefix="server-pt-sp2-registered-acceptance-",
-    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
+    deployment_prefix="server-pt-sp2-registered-acceptance-02-",
+    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02-",
     complete_attempt_limit=None,
     acceptance_cost_pin=None,
     forced_retirement_authorized=False,
@@ -248,6 +259,7 @@ CAMPAIGNS = {
         SP2_CAPACITY_ENABLE_CAMPAIGN,
         SP2_CAPACITY_CONSOLE_CAMPAIGN,
         SP2_CAPACITY_ENTRY_CAMPAIGN,
+        SP2_REGISTERED_STOPPED_CAMPAIGN,
         SP2_REGISTERED_CAMPAIGN,
     )
 }

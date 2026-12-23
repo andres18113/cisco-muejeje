@@ -112,6 +112,7 @@ SP2_CAPACITY_SUCCESSOR_ALLOWANCE = CampaignAllowance(
 )
 SP2_REGISTERED_ALLOWANCE = CampaignAllowance(10_200, 17_400, 1_000, 600)
 _ALLOWANCES = {
+    registered.STOPPED_CAMPAIGN_ID: SP2_REGISTERED_ALLOWANCE,
     registered.CAMPAIGN_ID: SP2_REGISTERED_ALLOWANCE,
     capacity_successor.SUCCESSOR_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
     capacity_successor.RECOVERY_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
@@ -296,7 +297,7 @@ def ledger_totals(
                 0.0, (_time(closing.get("closed_at_utc")) - opened).total_seconds()
             )
             if (
-                opening.get("campaign_id") == registered.CAMPAIGN_ID
+                opening.get("campaign_id") in registered.CAMPAIGN_IDS
                 and closing.get("outcome") != "completed"
             ):
                 charge = max(charge, _count(opening.get("allocated_operations")))

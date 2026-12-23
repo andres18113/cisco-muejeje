@@ -211,7 +211,12 @@ class RuntimeConfigurationTarget(BaseModel):
 
 @dataclass(frozen=True)
 class DhcpRelayObservation:
-    """One IOS helper read. An empty tuple is observed absence."""
+    """One IOS helper read. An empty tuple means the port shows no helper.
+
+    IOS hides a configured helper while its port has no IP address, so an
+    empty tuple before addressing does not prove an empty configuration. The
+    read after configuration requires exactly the expected helper.
+    """
 
     addresses: tuple[str, ...] | None = None
     matching_interface: bool = False

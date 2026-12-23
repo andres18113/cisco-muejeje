@@ -655,3 +655,60 @@ order:
   previously named E14, which stopped. The campaign has never been opened.
 
 Both registered episodes remain unverified until separately authorized LIVE runs.
+
+### E19 stop on the registered path
+
+E19, the one episode 1 attempt of `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01`, ran
+at `60d4a0d2c5eff42333821fab65ac173167cfb116` and stopped before any
+configuration write, after 183 operations and 276 s. The DHCP relay baseline of
+`BR1-EDGE-RTR-01:GigabitEthernet0/2` and `BR2-EDGE-RTR-01:GigabitEthernet0/1`
+returned `relay_helper_unreadable` and the handler refused with
+`e5_contradiction`. No client reached DHCP acquisition. Restoration, normal exit
+and an empty final census were proven. The sealed manifest is
+`1d784544a728f88f1fe865697ef8120eb23cd4784d4fa57aff7328cd0d104e02`.
+
+What the record proves:
+
+- Both reads were executed, fresh, complete and attributed to their router.
+- In the final census both ports were `unassigned` and administratively down.
+  All three routers answered completely, so lost console input does not explain
+  the stop.
+- `sp2_mixed_final_inventory_incomplete` followed from the refusal: no client had
+  an address and the two named pools did not exist.
+
+Not proven: that an unaddressed port prints `Internet protocol processing
+disabled` and no helper row. The console text was not kept. The parser rule below
+rests on that documented IOS form, so a different native answer still refuses.
+
+Only the registered path has a relay binding, so no private run made this read.
+Comparing both paths found every check that only the registered one runs:
+
+| Registered-only check | State before this change |
+| --- | --- |
+| Grant match, relay binding, complete projection, default catalogs | Passed natively in E19 |
+| Relay baseline before the first write | Failed in E19 |
+| Durable record check, `sp2_public_record_findings` | Never reached natively. Rejects the sealed E12 and E18 products |
+| Default service polling interval, 0.25 s instead of 8 s | No effect on success: all 130 sealed HTTP fetches succeeded on their first inspection. Bounded by the same 8 s window |
+
+The third row was a second defect. The check required pool names in alphabetical
+order. Packet Tracer listed `serverPool`, `BR2_DATA`, `BR1_DATA`, the creation
+order, in both sealed runs. The simulator sorted its pools, so no test failed.
+The next registered run would have served every client and then been rejected.
+
+| Spec | Requirement | Acceptance check |
+| --- | --- | --- |
+| R1 | A port shows no helper only when one whole section of the exact interface holds its state row and the disabled statement alone. Log lines and the closing prompt may stand beside it. | Parser cases for cut, altered, repeated, mixed and foreign answers; the registered handler passes with unaddressed ports |
+| R2 | The read after configuration accepts exactly the expected helper. A helper hidden before addressing stops the run before any service effect. | Handler test with a hidden helper; continuation-row test |
+| R3 | An unreadable helper answer keeps at most about 700 characters of console text, with credentials removed. | Durable record and redaction tests |
+| R4 | Pool listings must name each pool once, in any order. | Workflow test with missing, repeated and foreign pools; both sealed products pass a local replay |
+| R5 | A new campaign, `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02`, has its own charter, ledger and attempts. The first keeps its records and accounting, and no command can open it. | Registered authority tests |
+
+R2 also closed a gap: the read after configuration ignored a second helper on a
+continuation row and reported `verified`. Baseline and readback now share one
+strict reader.
+
+A hidden helper is found only after E5 has written. IOS offers no attributed read
+of it before addressing that this project has qualified, and the owned fixture is
+disposable. The run then fails and withholds the clients behind that router.
+
+Both registered profiles remain unverified. No LIVE run is authorized.

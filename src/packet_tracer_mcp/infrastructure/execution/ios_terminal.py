@@ -543,7 +543,11 @@ class InterfaceStatusRow:
 
 @dataclass(frozen=True)
 class DhcpRelayHelperRow:
-    """All helper addresses read on one exact IOS interface."""
+    """All helper addresses IOS shows on one exact interface.
+
+    A port without IP processing shows none, whatever its configuration holds.
+    Only a read taken once the port is addressed proves the configured set.
+    """
 
     interface: str
     addresses: tuple[str, ...]
@@ -1004,18 +1008,36 @@ def parse_show_ip_interface(value: str) -> InterfaceStatusRow | None:
     )
 
 
-def parse_show_ip_interface_helpers(
-    value: str, *, require_exact_section: bool = False
-) -> DhcpRelayHelperRow | None:
-    """Parse helper lines, optionally requiring one unambiguous interface section."""
+_IP_PROCESSING_DISABLED = "internet protocol processing disabled"
+_STATE_ROW_END = re.compile(r"[ \t]*(?:\([^()\n]*\))?[ \t]*")
+_PROMPT_ROW = re.compile(r"[^\s>#]+[>#]")
+
+
+def _states_only_ip_disabled(section: str) -> bool:
+    """Whether the text after an interface state is that statement alone.
+
+    IOS prints it in place of every other field. Any further row means the
+    answer is cut, mixed or not the one this reader knows. Only log lines and
+    the prompt that closes the answer may stand beside it.
+    """
+    end_of_state, *rest = section.split("\n")
+    rows = [row.strip() for row in rest if row.strip() and not is_ios_syslog(row)]
+    while rows and _PROMPT_ROW.fullmatch(rows[-1]):
+        rows.pop()
+    return bool(_STATE_ROW_END.fullmatch(end_of_state)) and [
+        row.casefold() for row in rows
+    ] == [_IP_PROCESSING_DISABLED]
+
+
+def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
+    """Read every helper of one unambiguous interface section, or None."""
     interface = parse_show_ip_interface(value)
     if interface is None:
         return None
     normalized = normalize_terminal_output(value)
-    if require_exact_section:
-        if ios_rejection_reason(normalized) is not None:
-            return None
-        normalized = "\n".join(line.lstrip() for line in normalized.splitlines())
+    if ios_rejection_reason(normalized) is not None:
+        return None
+    normalized = "\n".join(line.lstrip() for line in normalized.splitlines())
     matches = list(
         re.finditer(
             r"(?im)^\s*Helper address(?:es)? (?:is|are) (?P<value>[^\n]+?)\s*$",
@@ -1026,21 +1048,20 @@ def parse_show_ip_interface_helpers(
     # read. Leaving it out would report an incomplete set as the whole one.
     if len(re.findall(r"(?i)Helper address", normalized)) != len(matches):
         return None
-    if require_exact_section:
-        headers = list(_SVI_STATE.finditer(normalized))
-        helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
-        continuation = re.search(
-            r"(?m)^[ \t]*(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b", normalized
-        )
-        if (
-            len(headers) != 1
-            or any(match.start() < headers[0].end() for match in matches)
-            or len(helper_lines) != len(matches)
-            or continuation is not None
-        ):
-            return None
+    headers = list(_SVI_STATE.finditer(normalized))
+    helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
+    continuation = re.search(r"(?m)^[ \t]*(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b", normalized)
+    if (
+        len(headers) != 1
+        or any(match.start() < headers[0].end() for match in matches)
+        or len(helper_lines) != len(matches)
+        or continuation is not None
+    ):
+        return None
     lines = [match.group("value") for match in matches]
     if not lines:
+        if _states_only_ip_disabled(normalized[headers[0].end() :]):
+            return DhcpRelayHelperRow(interface.interface, ())
         return None
     if len(lines) == 1 and lines[0].strip().casefold() == "not set":
         return DhcpRelayHelperRow(interface.interface, ())
@@ -1051,6 +1072,30 @@ def parse_show_ip_interface_helpers(
         except ipaddress.AddressValueError:
             return None
     return DhcpRelayHelperRow(interface.interface, tuple(addresses))
+
+
+_CONSOLE_SECRET = re.compile(
+    r"(?i)\b(password|passwd|secret|community|key|key-string|pre-share)\b[^\n]*"
+)
+_CONSOLE_EXCERPT_HEAD = 500
+_CONSOLE_EXCERPT_TAIL = 200
+
+
+def console_excerpt(value: str) -> str:
+    """Return bounded, printable console text for a record of an unread answer.
+
+    Text after a credential keyword is removed before the cut, so no cut can
+    leave part of a value behind. Row breaks and control bytes are escaped.
+    """
+    text = _CONSOLE_SECRET.sub(r"\1 <redacted>", normalize_terminal_output(value))
+    text = json.dumps(text)[1:-1]
+    omitted = len(text) - _CONSOLE_EXCERPT_HEAD - _CONSOLE_EXCERPT_TAIL
+    if omitted > 0:
+        text = (
+            f"{text[:_CONSOLE_EXCERPT_HEAD]}<{omitted} omitted>"
+            f"{text[-_CONSOLE_EXCERPT_TAIL:]}"
+        )
+    return text
 
 
 def parse_show_ip_interface_brief(value: str) -> list[InterfaceStatusRow]:

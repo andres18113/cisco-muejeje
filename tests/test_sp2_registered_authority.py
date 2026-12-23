@@ -23,6 +23,7 @@ from packet_tracer_mcp.application.server_service_qualification.contracts import
 )
 from packet_tracer_mcp.application.use_cases import sp2_registered_acceptance as policy
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
+    CAMPAIGNS,
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
     source_authority_findings,
@@ -57,10 +58,8 @@ from tests.service_qualification_engine import (
     simulated_boundaries,
 )
 
-CHARTER = (
-    Path(__file__).resolve().parents[1]
-    / "docs/reference/server-pt/assignments/Prompt_SP2_Registered_Acceptance.md"
-)
+CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
+CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_02.md"
 TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
@@ -104,6 +103,56 @@ def test_tracked_charter_campaign_and_fixed_profiles():
     e12, e18 = policy.pins()
     assert (e12, e18) == (policy.E12_MANIFEST_SHA256, policy.CAPACITY_MANIFEST_SHA256)
     assert e18 in CHARTER.read_text(encoding="utf-8")
+
+
+def test_the_stopped_campaign_keeps_its_records_and_opens_nothing(capsys):
+    """E19 spent the first campaign: its charter and charge hold, its alias is gone."""
+    stopped = CAMPAIGNS[policy.STOPPED_CAMPAIGN_ID]
+    original = CHARTERS / "Prompt_SP2_Registered_Acceptance.md"
+    assert stopped.charter_sha256 == policy.STOPPED_CHARTER_SHA256
+    assert (
+        hashlib.sha256(original.read_bytes()).hexdigest()
+        == policy.STOPPED_CHARTER_SHA256
+    )
+    assert allowance_for(stopped.campaign_id) == allowance_for(policy.CAMPAIGN_ID)
+    # The attempt E19 used, as its sealed manifest names it.
+    assert policy.attempt_id_for(1) != "2e1ab18960e4cdce9694f1bd9ec466b7"
+    assert stopped.authorization_prefix != SP2_REGISTERED_CAMPAIGN.authorization_prefix
+    for number in (1, 2):
+        definition = stage_definition(policy.episode_for(number).stage.value)
+        assert not campaign_admits_stage(stopped.campaign_id, definition)
+    assert stopped not in commissioning._CAMPAIGNS.values()
+    for main in (commissioning.main, qualification.main):
+        with pytest.raises(SystemExit):
+            main(["--campaign", "sp2-registered-acceptance"], environ={})
+        assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("campaign_id", sorted(policy.CAMPAIGN_IDS))
+def test_a_stopped_registered_episode_keeps_its_full_charge(campaign_id):
+    """Neither campaign may fund later work from an attempt that stopped."""
+    opened = datetime(2026, 12, 23, 22, 40, tzinfo=UTC)
+    records = {
+        "episode-0001-opening": {
+            "kind": "episode_opening",
+            "campaign_id": campaign_id,
+            "episode": 1,
+            "opened_at_utc": opened.isoformat(),
+            "allocated_operations": 3200,
+            "allocated_seconds": 4800,
+        },
+        "episode-0001-closing": {
+            "kind": "episode_closing",
+            "episode": 1,
+            "closed_at_utc": (opened + timedelta(seconds=300)).isoformat(),
+            "outcome": "stopped",
+        },
+    }
+    totals = ledger_totals(
+        records, allowance_for(campaign_id), opened + timedelta(seconds=400)
+    )
+    assert totals.ordinary_operations_left == 9_200 - 3_200
+    assert totals.ordinary_seconds_left == 16_800 - 4_800
 
 
 def test_public_experiment_admits_local_verification_and_refuses_ci_claims():

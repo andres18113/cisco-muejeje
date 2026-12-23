@@ -21,7 +21,10 @@ from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
 from packet_tracer_mcp.adapters.mcp import service_tools
 from packet_tracer_mcp.adapters.service_session import SessionControls
 from packet_tracer_mcp.application.use_cases import apply_enterprise_services as entry
-from packet_tracer_mcp.domain.enterprise.models.configuration import ConfigureDhcpRelay
+from packet_tracer_mcp.domain.enterprise.models.configuration import (
+    ConfigureDhcpRelay,
+    ConfigureRoutedInterface,
+)
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
@@ -153,7 +156,12 @@ def _run(
         for item in contract.configuration_plan.actions
         if isinstance(item, ConfigureDhcpRelay)
     ]
-    _set_relay_baseline(campus, relays, relay_baseline)
+    gateways = {
+        (item.device_name, item.interface): (item.ipv4, item.netmask)
+        for item in contract.configuration_plan.actions
+        if isinstance(item, ConfigureRoutedInterface)
+    }
+    _set_relay_baseline(campus, relays, gateways, relay_baseline)
     store = ServiceRunRecordStore(tmp_path / "product")
     transcript = []
     pick_calls = []
@@ -282,9 +290,22 @@ def _run(
         engine.close()
 
 
-def _set_relay_baseline(campus, relays, state):
-    """Model the output before a setter can overwrite the second helper."""
+def _set_relay_baseline(campus, relays, gateways, state):
+    """Model the output before a setter can overwrite the second helper.
+
+    `absent` is a new router: its ports have no address, so IOS prints no
+    helper line at all. Every other state but `hidden` starts addressed.
+    """
     if state == "absent":
+        return
+    if state == "hidden":
+        relay = relays[-1]
+        campus.preexisting_helpers[(relay.device_name, relay.interface)] = "192.0.2.99"
+        return
+    for item in relays:
+        subject = (item.device_name, item.interface)
+        campus.routers[item.device_name].interfaces[item.interface] = gateways[subject]
+    if state == "addressed":
         return
     if state == "expected":
         campus.helpers.update(
@@ -369,7 +390,54 @@ def test_preexisting_relay_conflict_blocks_every_effect(
     assert result["refusal_code"] == "e5_contradiction"
 
 
-@pytest.mark.parametrize("state", ["absent", "expected"])
+@pytest.mark.parametrize(
+    ("state", "cause"),
+    [
+        ("unreadable", "relay_helper_unreadable"),
+        ("wrong_interface", "relay_interface_unproven"),
+    ],
+)
+def test_an_unreadable_baseline_keeps_the_console_text(
+    tmp_path, monkeypatch, cohort, state, cause
+):
+    """The durable record must show what the router printed (E19 did not)."""
+    _contract, _clients, grant = cohort
+    result, record, _transcript, _campus, _snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), relay_baseline=state
+    )
+    [error] = record.configuration_result.preflight_errors
+    assert cause in error
+    assert "line protocol is up" in error
+    assert "Internet address is" in error
+    assert result["refusal_code"] == "e5_contradiction"
+
+
+def test_a_helper_hidden_until_addressing_stops_before_services(
+    tmp_path, monkeypatch, cohort
+):
+    """The read after configuration must find the expected helper alone."""
+    _contract, clients, grant = cohort
+    result, record, transcript, _campus, snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), relay_baseline="hidden"
+    )
+    failed = [
+        item
+        for item in record.configuration_result.verification_results
+        if item.evidence_method == "fresh_show_ip_interface_helper"
+        and item.status.value == "failed"
+    ]
+    assert len(failed) == 1
+    assert record.service_result is None
+    assert result["status"] != "verified"
+    assert result["refusal_code"] == "e5_contradiction"
+    assert not any("var results=[]" in script for script in transcript)
+    # The three clients behind that router keep their mode; no service is set.
+    setters = snapshot["dhcp_setter_calls"]
+    assert setters.pop("configurePcIpDhcp") == len(clients) - 3
+    assert not any(setters.values())
+
+
+@pytest.mark.parametrize("state", ["absent", "addressed", "expected"])
 def test_both_attributed_relay_reads_precede_e5(tmp_path, monkeypatch, cohort, state):
     """An empty or already-correct pair admits the actual registered effect path."""
     contract, _clients, grant = cohort

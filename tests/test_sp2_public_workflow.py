@@ -1,5 +1,6 @@
 """Exercise both SP-2 system profiles on the counted simulated file channel."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +24,9 @@ from packet_tracer_mcp.application.use_cases.qualify_server_services import (
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
+)
+from packet_tracer_mcp.application.use_cases.sp2_public_acceptance import (
+    sp2_public_record_findings,
 )
 from packet_tracer_mcp.application.use_cases.sp2_public_forwarding_evidence import (
     forwarding_subjects_match,
@@ -225,6 +229,46 @@ class _PublicChannel:
         return self._call("send", script)
 
 
+def _assert_pool_listings_are_exact(record, contract, manifest, capacity):
+    """Take the native order as it comes; refuse a missing, doubled or foreign pool."""
+    native = ["serverPool", "BR2_DATA", "BR1_DATA"]
+
+    def findings(field, change):
+        def visit(value):
+            if isinstance(value, list):
+                return [visit(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            visited = {key: visit(item) for key, item in value.items()}
+            for key in ("native_policy_json", "server_policy_json", "group_trace_json"):
+                if isinstance(visited.get(key), str) and visited[key]:
+                    visited[key] = json.dumps(visit(json.loads(visited[key])))
+            if field in visited:
+                assert visited[field] == native
+                visited[field] = change(list(native))
+            return visited
+
+        changed = record.model_dump(mode="json")
+        changed["service_result"] = visit(changed["service_result"])
+        return sp2_public_record_findings(
+            ServiceRunRecord.model_validate(changed),
+            manifest,
+            contract.configuration_plan,
+            contract.service_plan,
+            capacity=capacity,
+        )
+
+    refused = ("client_evidence_incomplete_or_conflicting",)
+    for field in ("pool_names", "inventory"):
+        assert findings(field, sorted) == ()
+        assert findings(field, lambda names: names[:-1]) == refused
+        assert findings(field, lambda names: [*names[:-1], names[0]]) == refused
+        assert findings(field, lambda names: [*names, names[0]]) == refused
+        assert findings(field, lambda names: [*names[:-1], "OTHER"]) == refused
+        assert findings(field, lambda names: [*names[:-1], None]) == refused
+        assert findings(field, lambda names: ",".join(names)) == refused
+
+
 def _assert_starts_need_their_own_forwarding(record, contract, manifest):
     """Accept a started relayed client only with a forwarding row for it."""
     rows = [
@@ -399,6 +443,7 @@ def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
             )
         ], record.primary_failure
         product, terminal = record.measurements
+        assert "entry_surface" in product.facts, record.primary_failure
         assert product.facts["entry_surface"] == "registered_mcp_product"
         assert product.facts["product_device_catalog_injected"] is False
         path = Path(product.facts["product_record_path"])
@@ -456,5 +501,6 @@ def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
             )
             assert set(terminal.facts["client_readings"]) == set(clients)
             _assert_starts_need_their_own_forwarding(durable, contract, manifest)
+            _assert_pool_listings_are_exact(durable, contract, manifest, capacity)
     finally:
         engine.close()

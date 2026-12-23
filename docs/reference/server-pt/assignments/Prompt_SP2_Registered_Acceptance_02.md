@@ -1,0 +1,85 @@
+# SP-2 registered product acceptance
+
+Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02`. This work order defines
+the native acceptance across the ordinary four-input MCP handler and default
+catalogs for the two measured multi-site Server-PT policies.
+
+It follows `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01`, whose one episode 1
+attempt (E19) stopped before any configuration write. That attempt is spent
+and its records are unchanged. The sealed manifest is
+`1d784544a728f88f1fe865697ef8120eb23cd4784d4fa57aff7328cd0d104e02`.
+This campaign has its own ledger, allowance and attempts.
+
+This document grants no attempt by itself. The operator must approve each
+episode, naming the exact commit, the digest of this file and the operation
+and time limits below.
+
+## Evidence and scope
+
+Activate this work order only after the maintained verifiers accept the
+sealed E12 mixed record and the sealed E18 capacity record, and each
+default grant names the matching seal. E18 is the completed run of
+`SERVER-PT-SP2-CAPACITY-RECOVERY-05`, manifest SHA-256
+`4b4eea88964c5290604d54a6c46b3792cd70e8429d3566fa473487eca34ad697`.
+Both local archives must match the compiled evidence references. Use build
+`9.0.1.0858` and the existing fixed `file` channel with the exact published
+source and tree, passing local affected checks, and the checkout-local
+process identity. Use fresh disposable laboratories, one at a time, with a
+revalidated empty baseline and a durable owned launch before effects.
+Hosted CI can run alongside these experimental attempts. Record its result
+separately for delivery.
+
+| Episode | Topology and selected clients | Maximum qualification operations | Maximum qualification seconds |
+| --- | --- | ---: | ---: |
+| 1 | DHCP-02, 5 HQ, 3 BR1 and 3 BR2 on one Server-PT | 3,200 | 3,600 |
+| 2 | DHCP-03, 36 HQ, 13 BR1 and 5 BR2 on one Server-PT | 6,000 | 10,800 |
+
+Each declared scope is one native `serverPool` and two routed named pools
+on the same process. Use one attempt per episode. A failed or ambiguous
+attempt settles as incomplete and consumes its recorded allowance. A
+different state or a changed effect requires prospective review under its
+own attempt. Unknown outcomes can be recorded and safely retired without
+replaying the uncertain operation.
+
+Use the registered `pt_apply_enterprise_services` handler with exactly
+its existing four arguments. Both device and service capability catalogs
+must use their production defaults. The default service catalog admission
+may only select the exact, complete policy supported by the corresponding
+native archive. Record the exact matched grant, sealed source and effective
+catalog identity with the durable, reloaded product outcome.
+
+## Resources and cleanup
+
+Keep 600 seconds per side for local opening and retirement around each
+qualification. Allocate 9,200 ordinary operations and 16,800 ordinary
+seconds across both episodes, plus 1,000 operations and 600 seconds of
+protected campaign cleanup. Respect each profile's existing protected
+stage budget. The campaign ceiling is 10,200 operations and 17,400 seconds.
+Keep accounting for all attempts, including refusals and incomplete
+restoration.
+
+The owned session may be created, configured, restored and gracefully
+retired. The exact disposable document's save prompt may be discarded
+through the maintained retirement guard. Force termination and effects
+against an unverified process, build, mailbox or workspace are outside
+this grant. Preserve original records and a fresh process, mailbox and
+coordination census after each exit.
+
+## Acceptance
+
+For each simultaneous cohort, verify every selected PC's DHCP mode, IP,
+mask, gateway and DNS, exact IP/MAC/physical-port/pool attribution, unique
+leases and at least two valid stable observations. Require one authority
+per segment, intended pool ranges and exclusions, matching relay policy,
+and forward and return routing. From each client verify the first HTTP
+request by IP, DNS with the DHCP-provided resolver and HTTP by name, with
+the observed targets and marker. Verify cleanup and reload the durable
+result cited by the handler.
+
+Exercise conflicting authorities, wrong pools, duplicated identities,
+misconfigured relay and unknown acquisition outcomes in the appropriate
+controlled tests. Preserve their refusals and bounded effects. A helper
+baseline that cannot be read stops the episode before the first write and
+keeps the bounded console text that explains it. Publish the
+summary, hashes, scope and code. Keep native originals local. Additional
+demand, addressing, builds and channels require their own qualification.
