@@ -59,6 +59,29 @@ what is displayed, never what is verified.
 - Keep the task's local handoff current, so a fresh session can continue from it
   instead of repeating the investigation.
 
+## Preventing repeated failures
+
+These rules come from the
+[SP-2 post-mortem](docs/engineering/postmortems/sp2-2026-12.md).
+
+1. **Define valid before refusing.** Before adding or tightening a check, write
+   the accepted and the refused cases as tests. Run old and new code on both.
+   Input that the old code read correctly must still be read, unless a numbered
+   spec says otherwise. Unknown wording is not damage.
+2. **Fix the class, not the example.** Name the kind of fault and test all its
+   variants. After a second stop at the same step, stop patching and find the
+   cause first.
+3. **Make every stop explain itself.** A refusal records what was read, without
+   secrets, before the next attempt. Never fix from an unrecorded answer.
+4. **Use the real path first.** Run the smallest profile on the path users run
+   before a larger or private one. A simulator follows native evidence, and an
+   assumption without a native capture is labelled as one.
+5. **Bound review.** One review of the finished diff, and one narrow repeat after
+   a substantial fix. If the repeat finds the same class again, return to the spec.
+6. **Protect the goal.** Fix now what can affect the next run. Record the rest.
+7. **Measure time.** After each LIVE episode, report its minutes by phase and the
+   largest avoidable part. Before one, state its expected duration.
+
 ## Repository and layers
 
 This MCP server plans and validates Cisco Packet Tracer topologies, generates

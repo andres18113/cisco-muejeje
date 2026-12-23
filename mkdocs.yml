@@ -78,6 +78,7 @@ nav:
   - Internals:
       - Architecture: architecture.md
       - Engineering Standards: engineering/standards.md
+      - SP-2 Post-Mortem: engineering/postmortems/sp2-2026-12.md
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
       - Module Dependency Review: engineering/change-briefs/module-dependency-boundaries.md
       - Namespace Migration Brief: engineering/change-briefs/namespace-migration.md
