@@ -813,11 +813,12 @@ def _has_active_pager(value: str) -> bool:
     return has_active_pager(value)
 
 
-# One console row. A state that could span rows would let a cut header take the
-# state, and every field below it, from the next interface.
+# One console row whose state holds no digit. A state that could span rows, or
+# hold another interface name, would let a cut header take the state and every
+# field below it from the next interface.
 _SVI_STATE = re.compile(
     r"(?im)^(?P<interface>[A-Za-z][A-Za-z0-9/.-]*)[ \t]+is[ \t]+"
-    r"(?P<admin>[^,\n]+),[ \t]*line protocol is[ \t]+(?P<protocol>\S+)",
+    r"(?P<admin>[^,\n\d]+),[ \t]*line protocol is[ \t]+(?P<protocol>\S+)",
 )
 _SVI_ADDRESS = re.compile(
     r"(?im)^\s*Internet address is\s+(?P<address>\d+\.\d+\.\d+\.\d+)/(?P<prefix>\d+)"
@@ -1031,27 +1032,54 @@ def _states_only_ip_disabled(section: str) -> bool:
     ] == [_IP_PROCESSING_DISABLED]
 
 
-# Any row that starts with an interface name, whole or cut, opens a section.
-_SECTION_START = re.compile(r"(?m)^[ \t]*[A-Za-z][A-Za-z-]*\d[\d/.:]*(?=\s|$)")
-_DOTTED_NUMBER = re.compile(r"\d\.\d")
+# An interface name that starts a row, or that states something anywhere in it,
+# opens a section. IOS 15 also starts plain rows with the word "IPv4".
+_SECTION_NAME = r"(?<![A-Za-z])(?!IPv[46]\b)[A-Za-z][A-Za-z-]*\d[\d/.:]*"
+_SECTION_START = re.compile(rf"^\s*{_SECTION_NAME}(?=\s|$)|{_SECTION_NAME}(?=\s+is\b)")
+_LINE_STATE = re.compile(r"(?i)line\s+protocol\s+is\b")
+_IP_PROCESSING = re.compile(r"(?i)internet\s*protocol\b|protocol\s+processing")
+# Digits that may belong to an address: not the end of a word such as "IPv4".
+_LOOSE_NUMBER = re.compile(r"(?<![A-Za-z\d])\d|\d\.\d")
 _IPV4_TEXT = r"(?:\d{1,3}\.){3}\d{1,3}"
-_LABELLED_ADDRESS_ROW = re.compile(
-    rf"[A-Za-z][A-Za-z ,-]*\b(?:is|are|address)\s+{_IPV4_TEXT}(?:/\d{{1,2}})?"
+_LABELLED_NUMBER_ROW = re.compile(
+    r"[A-Za-z][A-Za-z ,-]*\b(?:is|are)\s+\d+(?:\s+[A-Za-z]+)?"
+    rf"|[A-Za-z][A-Za-z ,-]*\b(?:is|are|address)\s+{_IPV4_TEXT}(?:/\d{{1,2}})?"
     rf"|[A-Za-z][A-Za-z ]*\bjoined:(?:\s+{_IPV4_TEXT})+"
 )
 
 
-def _has_unlabelled_address(section: str) -> bool:
-    """Whether a row holds address digits that no IOS label explains.
+# A log message or a prompt may be glued to leftover terminal text. Neither is
+# part of the answer, and both hold digits of their own.
+_CONSOLE_NOISE = re.compile(
+    r"%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$"
+    r"|(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_-]*[>#]"
+)
+
+
+def _answer_rows(text: str) -> list[str]:
+    """Return the rows of an answer without log messages and prompts."""
+    return [_CONSOLE_NOISE.sub("", row).strip() for row in text.split("\n")]
+
+
+def _has_unlabelled_number(section: str) -> bool:
+    """Whether a row holds digits that no IOS label explains.
 
     IOS prints a further helper alone on its row, and a pager redraw may leave
-    part of its marker before it. Such a row is a possible second helper.
+    part of its marker before it or remove part of the address. Such a row is a
+    possible second helper.
     """
     return any(
-        _DOTTED_NUMBER.search(row)
-        and not is_ios_syslog(row)
-        and not _LABELLED_ADDRESS_ROW.fullmatch(row.strip())
-        for row in section.split("\n")
+        _LOOSE_NUMBER.search(row) and not _LABELLED_NUMBER_ROW.fullmatch(row)
+        for row in _answer_rows(section)
+    )
+
+
+def _holds_one_section(answer: str) -> bool:
+    """Whether the answer states one interface, counting damaged headers."""
+    rows = _answer_rows(answer)
+    return all(
+        sum(len(pattern.findall(row)) for row in rows) == 1
+        for pattern in (_SECTION_START, _LINE_STATE)
     )
 
 
@@ -1080,10 +1108,10 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
         len(headers) != 1
         or any(match.start() < headers[0].end() for match in matches)
         or len(helper_lines) != len(matches)
-        or len(_SECTION_START.findall(normalized)) != 1
-        or _has_unlabelled_address(normalized[headers[0].end() :])
+        or not _holds_one_section(normalized)
+        or _has_unlabelled_number(normalized[headers[0].end() :])
         # IOS prints this statement in place of a helper row, never beside one.
-        or (matches and re.search(r"(?i)Internet protocol\b", normalized))
+        or (matches and _IP_PROCESSING.search(normalized))
     ):
         return None
     lines = [match.group("value") for match in matches]
@@ -1102,19 +1130,25 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
     return DhcpRelayHelperRow(interface.interface, tuple(addresses))
 
 
-# The only console text a record may keep: the words of `show ip interface`. A
-# list of credential keywords cannot be complete, and a value wrapped onto the
-# next row carries no keyword at all.
-_EXCERPT_SUBJECTS = frozenset(
-    "internet helper broadcast secondary address mtu directed multicast".split()
-    + "outgoing inbound proxy local security split icmp ip router".split()
+# The only console text a record may keep: statements of `show ip interface`,
+# up to their first unknown word. A list of credential keywords cannot be
+# complete, and a value wrapped onto the next row carries no keyword at all. A
+# single known word is not enough, because a credential can be a common word.
+_EXCERPT_STATEMENTS = re.compile(
+    r"(?i)(?:internet (?:address|protocol)|broadcast address|secondary address"
+    r"|address determined|mtu is|helper address(?:es)?|directed broadcast"
+    r"|multicast reserved|outgoing access|inbound access|proxy arp|local proxy"
+    r"|security level|split horizon|icmp (?:redirects|unreachables|mask)"
+    r"|ip fast) "
 )
-_EXCERPT_WORDS = _EXCERPT_SUBJECTS | frozenset(
+_EXCERPT_WORDS = frozenset(
     "is are not set protocol processing disabled enabled up down line".split()
     + "administratively connected notconnect determined by setup command".split()
-    + "non-volatile memory bytes addresses forwarding access list arp".split()
+    + "non-volatile memory bytes address addresses forwarding access".split()
     + "level default horizon redirects unreachables mask replies always".split()
     + "never sent fast switching reserved groups joined interface - --".split()
+    + "internet helper broadcast secondary mtu directed multicast list".split()
+    + "outgoing inbound proxy arp local security split icmp ip".split()
     + ["--more--"]
 )
 _EXCERPT_INTERFACE = (
@@ -1124,7 +1158,7 @@ _EXCERPT_INTERFACE = (
 _EXCERPT_VALUE = re.compile(
     rf"(?i){_EXCERPT_INTERFACE}|{_IPV4_TEXT}(?:/\d{{1,2}})?",
 )
-_EXCERPT_ROW_START = re.compile(rf"(?i){_EXCERPT_INTERFACE}(?=\s|$)")
+_EXCERPT_ROW_START = re.compile(rf"(?i){_EXCERPT_INTERFACE} is ")
 _EXCERPT_ECHO = re.compile(
     rf"(?i)(?:[^\s>#]+[>#])?\s*(show ip interface {_EXCERPT_INTERFACE})"
 )
@@ -1136,11 +1170,19 @@ _CONSOLE_EXCERPT_HEAD = 500
 _CONSOLE_EXCERPT_TAIL = 200
 
 
-def _excerpt_word(match: re.Match[str]) -> str:
-    word = match.group()
-    if word.casefold() in _EXCERPT_WORDS or _EXCERPT_VALUE.fullmatch(word):
-        return word
-    return f"<{len(word)}>"
+def _excerpt_words(row: str) -> str:
+    """Keep the words of a statement up to its first unknown one."""
+    known = True
+
+    def keep(match: re.Match[str]) -> str:
+        nonlocal known
+        word = match.group()
+        known = known and bool(
+            word.casefold() in _EXCERPT_WORDS or _EXCERPT_VALUE.fullmatch(word)
+        )
+        return word if known else f"<{len(word)}>"
+
+    return re.sub(r"[^\s,():]+", keep, row)
 
 
 def _excerpt_row(row: str) -> str:
@@ -1153,17 +1195,17 @@ def _excerpt_row(row: str) -> str:
     for known in (_EXCERPT_LOG, _EXCERPT_REJECTION):
         if found := known.match(row):
             return f"{found.group()}<{len(row) - found.end()} characters>"
-    first = re.split(r"[\s,():]", row, maxsplit=1)[0].casefold()
-    if first in _EXCERPT_SUBJECTS or _EXCERPT_ROW_START.match(row):
-        return re.sub(r"[^\s,():]+", _excerpt_word, row)
+    row = " ".join(row.split())
+    if _EXCERPT_STATEMENTS.match(row) or _EXCERPT_ROW_START.match(row):
+        return _excerpt_words(row)
     return f"<{len(row)} characters>"
 
 
 def console_excerpt(value: str) -> str:
     """Return bounded, printable console text for a record of an unread answer.
 
-    Only text this command is known to print is kept. Every other word or row
-    is replaced by its length, so no configuration text enters a record.
+    Only statements this command is known to print are kept. Any other text is
+    replaced by its length, so no configuration text enters a record.
     """
     rows = normalize_terminal_output(value).split("\n")
     text = json.dumps("\n".join(map(_excerpt_row, rows)))[1:-1]

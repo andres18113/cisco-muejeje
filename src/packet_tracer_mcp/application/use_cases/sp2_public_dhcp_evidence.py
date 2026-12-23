@@ -121,9 +121,7 @@ def lease_group_matches(
             if not _policy_matches(frame.get("server_policy_json"), pool, pools):
                 return False
             tables = _frame_leases(snapshot, first if i else None, pool, pools, context)
-            _require_planned_rows(
-                tables, leases, pools, stable=i >= len(frames) - max(readings)
-            )
+            _require_planned_rows(tables, leases, pools)
             rows = tables[pool.effective_pool_name]
             clients = _array(snapshot.get("clients"))
             by_id = {
@@ -244,22 +242,20 @@ def _require_planned_rows(
     tables: Mapping[str, Mapping[str, tuple[str, str]]],
     leases: Mapping[str, Sequence[LeaseSubject]],
     pools: Mapping[str, ConfigureServerDhcpPool],
-    *,
-    stable: bool,
 ) -> None:
     """Refuse a lease row that is repeated, misplaced or held by no planned client.
 
-    A client may still change its address before the stable samples. Within them
-    each row must be the lease that client was verified with.
+    A row may still show an earlier address of its client: each client settles
+    at its own sample, and one of another pool may settle after this scan. The
+    stable samples of this group are compared with each client separately.
     """
     addresses, macs = set(), set()
     for name, rows in tables.items():
-        owners = {(item.mac, item.port): item.ipv4 for item in leases[name]}
+        owners = {(item.mac, item.port) for item in leases[name]}
         for address, owner in rows.items():
             if (
                 owner not in owners
                 or not _is_grantable(address, pools[name])
-                or (stable and owners[owner] != address)
                 or address in addresses
                 or owner[0] in macs
             ):

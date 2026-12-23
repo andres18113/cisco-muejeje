@@ -78,6 +78,15 @@ def _addressed_checks():
             checks, lease["client_ipv4"], f"{prefix}.{int(first) + taken[pool]}"
         )
         taken[pool] += 1
+        for row in (
+            checks[1]["clients"][name]["lease"],
+            *(
+                item["observed"]
+                for item in checks[0]["service_result"]["verification_results"]
+                if item["observed"].get("client_mac") == lease["client_mac"]
+            ),
+        ):
+            row["client_netmask"] = f"255.255.255.{_POLICIES[pool][1]}"
     return checks
 
 
@@ -149,6 +158,7 @@ def _scan(pool, leases):
 
 def _server():
     return {
+        "device": "HQ-DEFAULT-DNS-01",
         "found": True,
         "process_found": True,
         "interface": "FastEthernet0",
@@ -227,6 +237,7 @@ def _documents():
         RESULT: {
             "attempt_id": ATTEMPT,
             "phase": "qualification",
+            "episode": 1,
             "outcome": "completed",
             "used_operations": 2221,
             "active_seconds": 4333.7,
@@ -248,6 +259,11 @@ def _documents():
             "created_at": "2026-12-12T14:02:00+00:00",
             "completed_at": "2026-12-12T14:06:00+00:00",
             "authorization": {
+                "stage": STAGE,
+                "channel": "file",
+                "build": _BUILD,
+                "max_operations": stage.budget.max_operations,
+                "max_seconds": stage.budget.max_seconds,
                 "attempt_id": ATTEMPT,
                 "process_id": launch["pid"],
                 "process_path": launch["process_path"],
@@ -295,8 +311,16 @@ def _documents():
                     "facts": {
                         "complete": True,
                         "client_readings": {
-                            row["device"]: row | {"observed": True, "mode": True}
-                            for row in census
+                            name: {
+                                "client": name,
+                                "observed": True,
+                                "mode": True,
+                                "ipv4": lease["client_ipv4"],
+                                "mac": lease["client_mac"],
+                                "netmask": lease["client_netmask"],
+                                "cause": "",
+                            }
+                            for name, lease in leases.items()
                         },
                         "scans": scans,
                         "server_read": "observed",
@@ -336,6 +360,8 @@ def _documents():
         },
         CLOSING: {
             "kind": "episode_closing",
+            "episode": 1,
+            "exit_disposition": "exited",
             "attempt_id": ATTEMPT,
             "outcome": "completed",
             "qualification_outcome": "completed",
@@ -415,6 +441,9 @@ def test_a_complete_clean_capacity_run_is_accepted(tmp_path):
         (CENSUS, {"processes": [{"pid": 1}]}),
         (CLOSING, {"cleanup_state": "unverified"}),
         (CLOSING, {"retirement_exit": 1}),
+        (CLOSING, {"episode": 2}),
+        (CLOSING, {"exit_disposition": "forced"}),
+        (RESULT, {"episode": 2}),
         (CLOSING, {"exit_census_sha256": "0" * 64}),
         (CLOSING, {"process_exit_sha256": "0" * 64}),
         (CLOSING, {"mailbox_at_close": {"error": "", "pending_count": 1}}),
@@ -479,6 +508,46 @@ def _unplanned_lease_everywhere(documents):
         documents[name] = _readdressed(documents[name], "10.80.1.17", "10.80.1.60")
 
 
+def _first_reading(documents, **changes):
+    _final(documents)["client_readings"]["HQ-DEFAULT-PC-01"] |= changes
+
+
+def _wrong_netmask(documents):
+    _first_reading(documents, netmask="255.0.0.0")
+
+
+def _foreign_reading(documents):
+    _first_reading(documents, client="BR2-DEFAULT-PC-05")
+
+
+def _failed_reading(documents):
+    _first_reading(documents, cause="unread")
+
+
+def _foreign_server(documents):
+    _final(documents)["server"]["device"] = "FOREIGN"
+
+
+def _foreign_server_port(documents):
+    _final(documents)["server"]["interface"] = "FastEthernet1"
+
+
+def _failed_termination(documents):
+    _final(documents)["scans"]["BR1_DATA"]["termination"] = "error"
+
+
+def _foreign_client_port(documents):
+    scan = _final(documents)["scans"]["BR1_DATA"]
+    scan["rows"][0]["port"] = scan["entries"][0]["row"]["port"] = "FastEthernet9"
+
+
+def _record_field(section, **changes):
+    def change(documents):
+        documents[RECORD][section] |= changes
+
+    return change
+
+
 def _missing_server_pool(documents):
     _final(documents)["server"]["pools"].pop()
 
@@ -527,6 +596,18 @@ def _unsupported(documents):
         _missing_client,
         _foreign_final_address,
         _unplanned_lease_everywhere,
+        _wrong_netmask,
+        _foreign_reading,
+        _failed_reading,
+        _foreign_server,
+        _foreign_server_port,
+        _failed_termination,
+        _foreign_client_port,
+        _record_field("authorization", max_seconds=1),
+        _record_field("authorization", max_operations=1),
+        _record_field("authorization", channel="http"),
+        _record_field("budget", max_operations=1),
+        _record_field("budget", max_seconds=1),
         _missing_server_pool,
         _changed_server_pool,
         _disabled_server,

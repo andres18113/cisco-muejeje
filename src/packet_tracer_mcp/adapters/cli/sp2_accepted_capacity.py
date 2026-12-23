@@ -20,13 +20,17 @@ from ...domain.enterprise.models.service_entry import (
 )
 from ...domain.enterprise.models.service_qualification import (
     SP2_CAPACITY_CLIENTS,
+    SP2_MIXED_SERVER,
     QualificationRecord,
     QualificationStage,
     promotion_evidence_refusal,
     stage_definition,
 )
 from ...domain.enterprise.models.service_run_record import ServiceRunRecord
-from ...domain.enterprise.services.dhcp_cohort_policy import DhcpPoolScope
+from ...domain.enterprise.services.dhcp_cohort_policy import (
+    DhcpCohortScope,
+    DhcpPoolScope,
+)
 from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 from ...infrastructure.catalog.dhcp_cohort_grants import server_pt_dhcp_cohort_grants
 from ...infrastructure.execution.dhcp_lease_reader import (
@@ -96,7 +100,13 @@ def _verify_accepted(archive: SealedArchive) -> None:
         draws_protected=False,
     )
     result = archive.mapping(f"{ledger}-{attempt}-qualification-result.json")
-    _require(result, attempt_id=attempt, phase="qualification", outcome="completed")
+    _require(
+        result,
+        attempt_id=attempt,
+        episode=1,
+        phase="qualification",
+        outcome="completed",
+    )
     status_name = f"{store}/{attempt}/qualification-status.json"
     status = archive.mapping(status_name)
     _require(
@@ -122,8 +132,18 @@ def _verify_accepted(archive: SealedArchive) -> None:
     record = QualificationRecord.model_validate_json(
         _source(archive, store, attempt, "qualification-record")
     )
+    _require(
+        dict(record.authorization),
+        attempt_id=attempt,
+        stage=_STAGE.value,
+        channel="file",
+        build=successor.BUILD,
+        max_operations=stage.budget.max_operations,
+        max_seconds=stage.budget.max_seconds,
+    )
     if (
-        record.authorization.get("attempt_id") != attempt
+        (record.budget.max_operations, record.budget.max_seconds)
+        != (stage.budget.max_operations, stage.budget.max_seconds)
         or record.source.executed_tree != source["source_tree"]
         or record.run_id != status["run_id"]
         or record.budget.used_operations != result["used_operations"]
@@ -148,15 +168,15 @@ def _verify_accepted(archive: SealedArchive) -> None:
         record.run_id,
     )
     final = facts["M-SP2-CAPACITY-FINAL"]
-    pools = _capacity_pools()
+    scope = _capacity_scope()
     _verify_final_tables(
         final,
-        pools,
+        scope,
         LeaseReaderContext(
             source["source_sha"], source["source_tree"], successor.BUILD, "file"
         ),
     )
-    _verify_leases(facts["M-SP2-CAPACITY-PRODUCT"], final, pools)
+    _verify_leases(facts["M-SP2-CAPACITY-PRODUCT"], final, scope)
     _verify_retirement(archive, store, attempt, source, record)
 
 
@@ -200,20 +220,20 @@ def _verify_product(
     verify_product_checks(product, facts, capacity=True)
 
 
-def _capacity_pools() -> dict[str, DhcpPoolScope]:
-    """Return the reviewed pool policies of the 54-client grant."""
+def _capacity_scope() -> DhcpCohortScope:
+    """Return the reviewed server and pool policies of the 54-client grant."""
     [scope] = [
         grant.scope
         for grant in server_pt_dhcp_cohort_grants()
         if sum(pool.max_users for pool in grant.scope.pools)
         == len(SP2_CAPACITY_CLIENTS)
     ]
-    return {pool.name: pool for pool in scope.pools}
+    return scope
 
 
 def _verify_final_tables(
     final: Mapping[str, Any],
-    pools: Mapping[str, DhcpPoolScope],
+    scope: DhcpCohortScope,
     context: LeaseReaderContext,
 ) -> None:
     """Require the exact planned pools and one whole raw table for each.
@@ -222,6 +242,7 @@ def _verify_final_tables(
     rows and the same confirmed end.
     """
     server, scans = final["server"], final["scans"]
+    pools = {pool.name: pool for pool in scope.pools}
     listed = {
         item["name"]: tuple(
             item[key]
@@ -252,6 +273,8 @@ def _verify_final_tables(
     if (
         final["complete"] is not True
         or final["server_read"] != "observed"
+        or (server["device"], server["interface"])
+        != (SP2_MIXED_SERVER, scope.server_interface)
         or not all(server[key] is True for key in ("found", "process_found", "enabled"))
         or server["error"] != ""
         or server["truncated"] is not False
@@ -262,6 +285,7 @@ def _verify_final_tables(
         raise ValueError("The final server inventory is not the planned one.")
     for name, scan in scans.items():
         window = pools[name].max_users + 2
+        ports = {port for _model, port, _count in pools[name].client_ports}
         decoded = decode_scan(
             {"entries": scan["entries"], "window": window, "scan_error": ""}, context
         )
@@ -269,9 +293,12 @@ def _verify_final_tables(
             scan["pool"] != name
             or scan["observed"] is not True
             or scan["cause"] != ""
+            or scan["termination"] != "throw"
             or (scan["capacity"], scan["window"]) != (window - 2, window)
             or scan["reader_provenance"] != context.as_facts()
             or decoded["scan_error"]
+            or decoded["termination"] != "end_throw"
+            or not {row["port"] for row in decoded["rows"]} <= ports
             or scan["end_observation"]
             != {
                 key: decoded[key]
@@ -310,18 +337,26 @@ def _in_pool(value: str, pool: DhcpPoolScope) -> bool:
 def _verify_leases(
     product: Mapping[str, Any],
     final: Mapping[str, Any],
-    pools: Mapping[str, DhcpPoolScope],
+    scope: DhcpCohortScope,
 ) -> None:
     """Match every client to its verified lease, one server row and an earlier read."""
     readings = final["client_readings"]
     if set(readings) != set(SP2_CAPACITY_CLIENTS):
         raise ValueError("The final census does not cover the capacity cohort.")
+    pools = {pool.name: pool for pool in scope.pools}
     observed = {}
     for name, row in readings.items():
-        if row["observed"] is not True or row["mode"] is not True:
+        pool = pools[_POOLS[name.partition("-")[0]]]
+        if (
+            row["client"] != name
+            or row["observed"] is not True
+            or row["mode"] is not True
+            or row["cause"] != ""
+            or row["netmask"] != pool.netmask
+        ):
             raise ValueError("A final client reading is not an observed DHCP lease.")
         observed[name] = (
-            _POOLS[name.partition("-")[0]],
+            pool.name,
             row["ipv4"],
             normalized_mac(row["mac"]),
         )
@@ -334,7 +369,7 @@ def _verify_leases(
             normalized_mac(lease["client_mac"]),
         )
     if observed != verified or not all(
-        _in_pool(ip, pools[pool]) for pool, ip, _ in observed.values()
+        _in_pool(ip, pools[name]) for name, ip, _ in observed.values()
     ):
         raise ValueError("A final lease differs from the verified or planned one.")
     rows = [
@@ -390,6 +425,8 @@ def _verify_retirement(
         closing,
         **source,
         kind="episode_closing",
+        episode=1,
+        exit_disposition="exited",
         attempt_id=attempt,
         outcome="completed",
         qualification_outcome="completed",

@@ -328,7 +328,20 @@ def _assert_every_lease_row_is_planned(record, contract, manifest, capacity):
     def fixed(**values):
         return lambda tables: values
 
+    def exchange(leader, tables):
+        """Show two planned clients of another pool with exchanged addresses."""
+        if leader != "BR1_DATA":
+            return False
+        first, second = tables["serverPool"][:2]
+        first["ipAddress"], second["ipAddress"] = (
+            second["ipAddress"],
+            first["ipAddress"],
+        )
+        return True
+
     assert findings(lambda leader, tables: True) == (3, ())
+    # A client of another pool may still settle after this group was read.
+    assert findings(exchange) == (1, ())
     refused = (1, ("client_evidence_incomplete_or_conflicting",))
     for change in (
         # The same lease in two competing tables.
@@ -342,6 +355,78 @@ def _assert_every_lease_row_is_planned(record, contract, manifest, capacity):
         replace_in("BR1_DATA", "serverPool", fixed(port="FastEthernet9")),
     ):
         assert findings(change) == refused
+
+
+def _assert_clients_may_settle_at_different_samples(
+    record, contract, manifest, capacity
+):
+    """Two clients exchange addresses after the sample where the rest are stable."""
+    changed = record.model_dump(mode="json")
+    rows = changed["service_result"]["verification_results"]
+    [leader] = [
+        row
+        for row in rows
+        if row["observed"].get("group_trace_json")
+        and row["observed"]["effective_pool_name"] == "BR1_DATA"
+    ]
+    group = [
+        row
+        for row in rows
+        if row["observed"].get("group_trace_ref") == leader["expectation_id"]
+        and row["observed"].get("client_readings_json")
+    ]
+    late = {
+        row["observed"]["client_ipv4"]: other["observed"]["client_ipv4"]
+        for row, other in (group[:2], group[1::-1])
+    }
+    assert len(late) == 2 and len(group) > 2
+    frames = json.loads(leader["observed"]["group_trace_json"])
+    early = json.loads(json.dumps(frames[0]))
+    snapshot = early["lease_snapshot"]
+    for entry in snapshot["entries"]:
+        if entry.get("row"):
+            address = entry["row"]["ipAddress"]
+            entry["row"]["ipAddress"] = late.get(address, address)
+    for client in snapshot["clients"]:
+        client["ipv4"] = late.get(client["ipv4"], client["ipv4"])
+    # The former first frame is no longer the one that later frames refer to.
+    full = frames[0]["lease_snapshot"]
+    for frame in frames[1:]:
+        current = frame["lease_snapshot"]
+        for scan, source in zip(
+            (current, *current["competing"]),
+            (full, *full["competing"]),
+            strict=True,
+        ):
+            if "entries_ref" in scan:
+                del scan["entries_ref"], scan["entries_sha256"]
+                scan["entries"] = source["entries"]
+    leader["observed"]["group_trace_json"] = json.dumps([early, *frames])
+    for row in group:
+        values = row["observed"]
+        readings = json.loads(values["client_readings_json"])
+        assert len(readings) == values["samples"] == values["stable_samples"]
+        for reading in readings:
+            reading["sample"] += 1
+        first = {**readings[0], "sample": 1}
+        first["ipv4"] = late.get(first["ipv4"], first["ipv4"])
+        values["client_readings_json"] = json.dumps([first, *readings])
+        values["samples"] += 1
+        values["stable_samples"] += values["client_ipv4"] not in late
+
+    def findings():
+        return sp2_public_record_findings(
+            ServiceRunRecord.model_validate(changed),
+            manifest,
+            contract.configuration_plan,
+            contract.service_plan,
+            capacity=capacity,
+        )
+
+    assert findings() == ()
+    # A client that claims the early sample as stable contradicts its row.
+    group[0]["observed"]["stable_samples"] += 1
+    assert findings() == ("client_evidence_incomplete_or_conflicting",)
 
 
 def _assert_starts_need_their_own_forwarding(record, contract, manifest):
@@ -578,5 +663,8 @@ def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
             _assert_starts_need_their_own_forwarding(durable, contract, manifest)
             _assert_pool_listings_are_exact(durable, contract, manifest, capacity)
             _assert_every_lease_row_is_planned(durable, contract, manifest, capacity)
+            _assert_clients_may_settle_at_different_samples(
+                durable, contract, manifest, capacity
+            )
     finally:
         engine.close()

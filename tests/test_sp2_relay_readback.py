@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 
 import pytest
@@ -238,6 +239,7 @@ def test_an_unreadable_answer_keeps_bounded_console_text():
         "%PARSER-5-CFGLOG_LOGGEDCMD: logged command:username bob fakeSecret",
         "fakeSecret",
         "Internet fakeSecret",
+        "Internet address is 192.0.2.1 password fakeSecret",
     ],
 )
 def test_no_configuration_text_reaches_a_diagnostic(leak):
@@ -247,8 +249,26 @@ def test_no_configuration_text_reaches_a_diagnostic(leak):
     assert "fakeSecret" not in console_excerpt(leak)
 
 
+@pytest.mark.parametrize(
+    "leak",
+    [
+        "ip ftp password enabled",
+        "username bob secret 0\nenabled",
+        "username bob secret 0\naddress",
+        "Internet address is 192.0.2.1 password enabled",
+        "GigabitEthernet0/2 is up, line protocol is up password enabled",
+        "router ospf address enabled",
+    ],
+)
+def test_a_credential_that_is_an_interface_word_is_not_kept(leak):
+    """Only a whole known statement shows its words, up to the first strange one."""
+    kept = console_excerpt(leak)
+    assert "enabled" not in kept
+    assert not kept.endswith("address")
+
+
 @pytest.mark.parametrize("remnant", ["-", " -", "--", "ore--", " --More--", "x"])
-@pytest.mark.parametrize("address", ["192.0.2.99", ".0.2.99", "2.99"])
+@pytest.mark.parametrize("address", ["192.0.2.99", ".0.2.99", "2.99", ".99", "99"])
 def test_a_pager_remnant_never_hides_a_continued_helper(remnant, address):
     """A redraw can leave part of its marker before the second helper."""
     text = _output().replace(
@@ -271,10 +291,91 @@ def test_every_labelled_address_row_stays_readable():
         "  Secondary address 198.18.161.1/29\n"
         "  Multicast reserved groups joined: 224.0.0.5 224.0.0.6\n"
         "%OSPF-5-ADJCHG: Process 1, Nbr 192.0.2.7 on Gig0/0 from LOADING to FULL\n"
+        "  Outgoing access list is 101\n"
+        "  MTU is 1500 bytes\n"
         "  Proxy ARP is enabled\nR1#",
     )
     row = parse_show_ip_interface_helpers(text)
     assert row is not None and row.addresses == ("192.0.2.10",)
+
+
+@pytest.mark.parametrize(
+    "noise",
+    [
+        "--Mor%SYS-5-CONFIG_I: Configured from console by console",
+        "--BR1-EDGE-RTR-01#",
+        "--More--BR1-EDGE-RTR-01#--Mor",
+        "BR1-EDGE-RTR-01#",
+    ],
+)
+def test_console_noise_glued_to_a_remnant_is_not_a_helper(noise):
+    """The digits of a log message or prompt are not part of the answer."""
+    text = _output("192.0.2.10").replace("\nR1#", f"\n{noise}\nR1#")
+    row = parse_show_ip_interface_helpers(text)
+    assert row is not None and row.addresses == ("192.0.2.10",)
+    for hidden in ("-      192.0.2.99 " + noise, noise.split("%")[0] + "  .99"):
+        damaged = text.replace(noise, hidden)
+        assert parse_show_ip_interface_helpers(damaged) is None
+
+
+def test_a_long_damaged_row_is_judged_quickly():
+    """No pattern may backtrack over a long row."""
+    started = time.perf_counter()
+    for row in ("x" * 20_000, "x-" * 5_000, "Internet " * 2_000):
+        text = _output("192.0.2.10").replace("\nR1#", f"\n{row}\nR1#")
+        assert parse_show_ip_interface_helpers(text) is not None
+        console_excerpt(text)
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("helper", ["is 192.0.2.10", "is not set"])
+def test_a_full_ios_15_answer_is_readable(helper):
+    """The documented rows of a router's answer never count as damage."""
+    text = (
+        "R1#show ip interface FastEthernet0/0.10\n"
+        "FastEthernet0/0.10 is up, line protocol is up (connected)\n"
+        "  Internet address is 198.18.160.1/29\n"
+        "  Broadcast address is 255.255.255.255\n"
+        "  Address determined by setup command\n"
+        "  MTU is 1500 bytes\n"
+        f"  Helper address {helper}\n"
+        "  Directed broadcast forwarding is disabled\n"
+        "  Multicast reserved groups joined: 224.0.0.9\n"
+        "  Outgoing access list is not set\n"
+        "  Inbound  access list is 101\n"
+        "  Proxy ARP is enabled\n"
+        "  Local Proxy ARP is disabled\n"
+        "  Security level is default\n"
+        "  Split horizon is enabled\n"
+        "  ICMP redirects are always sent\n"
+        "  ICMP unreachables are always sent\n"
+        "  ICMP mask replies are never sent\n"
+        "  IP fast switching is disabled\n"
+        "  IP fast switching on the same interface is disabled\n"
+        "  IP Flow switching is disabled\n"
+        "  IP CEF switching is enabled\n"
+        "  IP CEF switching turbo vector\n"
+        "  IP multicast fast switching is disabled\n"
+        "  IP route-cache flags are Fast, CEF\n"
+        "  Router Discovery is disabled\n"
+        "  IP output packet accounting is disabled\n"
+        "  IP access violation accounting is disabled\n"
+        "  TCP/IP header compression is disabled\n"
+        "  RTP/IP header compression is disabled\n"
+        "  Probe proxy name replies are disabled\n"
+        "  Policy routing is disabled\n"
+        "  Network address translation is disabled\n"
+        "  BGP Policy Mapping is disabled\n"
+        "  Input features: MCI Check\n"
+        "  IPv4 WCCP Redirect outbound is disabled\n"
+        "  IPv4 WCCP Redirect inbound is disabled\n"
+        "  IPv4 WCCP Redirect exclude is disabled\n"
+        "%LINEPROTO-5-UPDOWN: Line protocol on Interface Vlan1, changed state to up\n"
+        "R1#"
+    )
+    row = parse_show_ip_interface_helpers(text)
+    expected = () if "not" in helper else ("192.0.2.10",)
+    assert row is not None and row.addresses == expected
 
 
 _CUT_HEADER = "GigabitEthernet0/2 is admini\n"
@@ -290,7 +391,28 @@ def test_a_cut_header_never_takes_the_next_interface():
     assert link is not None and link.interface == "GigabitEthernet0/1"
 
 
-@pytest.mark.parametrize("cut", [_CUT_HEADER, "GigabitEthernet0/2\n", "Vlan10 is\n"])
+def test_a_header_joined_to_a_cut_one_is_unreadable():
+    """Two headers on one row must not give one interface the other's state."""
+    text = "GigabitEthernet0/2 is admini" + _UNADDRESSED.split("\n", 1)[1].replace(
+        "t0/2", "t0/1"
+    )
+    assert parse_show_ip_interface_helpers(text) is None
+    assert parse_show_ip_interface(text) is None
+    assert parse_ethernet_link_mode(text) is None
+
+
+@pytest.mark.parametrize(
+    "cut",
+    [
+        _CUT_HEADER,
+        "GigabitEthernet0/2\n",
+        "Vlan10 is\n",
+        "- GigabitEthernet0/2 is up, line protocol is up\n",
+        "ore-- GigabitEthernet0/2 is up, line protocol is up\n",
+        "- 0/2 is up, line protocol is up\n",
+        "- is up, line protocol is up\n",
+    ],
+)
 def test_a_cut_foreign_header_after_the_section_is_unreadable(cut):
     """Rows below a cut header may belong to the interface it names."""
     text = _output().replace("\nR1#", f"\n{cut}  Helper address is 192.0.2.10\nR1#")
@@ -304,6 +426,9 @@ def test_a_cut_foreign_header_after_the_section_is_unreadable(cut):
         "  Internet protocol processing disabled",
         "  Internet protocol processing disab",
         "- Internet protocol processing disabled",
+        "  Internet  protocol processing disabled",
+        "  Internet protocol   processing disabled",
+        "-nternet protocol processing disabled",
     ],
 )
 def test_a_helper_beside_disabled_processing_is_unreadable(helper, statement):

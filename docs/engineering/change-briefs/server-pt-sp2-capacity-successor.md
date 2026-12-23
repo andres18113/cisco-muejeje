@@ -699,7 +699,7 @@ The next registered run would have served every client and then been rejected.
 | --- | --- | --- |
 | R1 | A port shows no helper only when one whole section of the exact interface holds its state row and the disabled statement alone. Log lines and the closing prompt may stand beside it. | Parser cases for cut, altered, repeated, mixed and foreign answers; the registered handler passes with unaddressed ports |
 | R2 | The read after configuration accepts exactly the expected helper. A helper hidden before addressing stops the run before any service effect. | Handler test with a hidden helper; continuation-row test |
-| R3 | An unreadable helper answer keeps at most about 700 characters: only words that `show ip interface` is known to print. Every other word or row is replaced by its length. | Durable record test; credentials with, without and after a keyword never appear |
+| R3 | An unreadable helper answer keeps at most about 700 characters: only statements that `show ip interface` is known to print, up to their first unknown word. All other text is replaced by its length. | Durable record test; credentials with, without and after a keyword never appear |
 | R4 | Pool listings must name each pool once, in any order. | Workflow test with missing, repeated and foreign pools; both sealed products pass a local replay |
 | R5 | A new campaign, `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02`, has its own charter, ledger and attempts. The first keeps its records and accounting, and no command can open it. | Registered authority tests |
 
@@ -720,14 +720,21 @@ confirmed by a test that failed before its fix.
 
 | Spec | Requirement | Acceptance check |
 | --- | --- | --- |
-| R6 | After the interface state, a row with address digits must be a labelled IOS row or a log line. A pager remnant cannot hide a second helper. | Remnant and cut-address cases; labelled rows stay readable |
-| R7 | An interface state is one console row, and an answer holds one section. A cut header cannot take the state or helper of another interface. This also corrects the shared `show ip interface` and `show interfaces` readers. | Cut headers before and after the section |
+| R6 | After the interface state, a row with a loose number must be a labelled IOS row, a log line or the prompt. A pager remnant cannot hide a second helper, whole or cut. | Remnant and cut-address cases; a full documented IOS 15 answer stays readable |
+| R7 | An interface state is one console row, and an answer holds one section, counting damaged headers. A cut header cannot take the state or helper of another interface. This also corrects the shared `show ip interface` and `show interfaces` readers. | Cut headers before and after the section |
 | R8 | A helper row beside any `Internet protocol` statement about processing is unreadable. | Baseline and readback cases |
-| R9 | In every frame, each lease row of every pool belongs to one planned client of that pool, inside its range, once. In the stable samples it is the lease that client was verified with. | Repeated, foreign, misplaced and relabelled rows refuse; all 390 rows of the sealed E12 and E18 products pass |
-| R10 | The capacity parent proves the exact planned pools, one whole raw scan for each, final leases equal to the verified ones, the exact grant and attempt, and an empty mailbox after exit and at close. | Contradictory archives refuse; the sealed E18 archive passes |
+| R9 | In every frame, each lease row of every pool belongs to one planned client of that pool, inside its range, once. The stable samples of a client equal its verified lease; an earlier sample, or a scan of another group, may show an earlier address. | Repeated, foreign, misplaced and relabelled rows refuse; clients that settle at different samples pass; all 390 rows of the sealed E12 and E18 products pass |
+| R10 | The capacity parent proves the exact planned pools, one whole raw scan for each, final leases equal to the verified ones, the exact server, ports, masks, grant and attempt, and an empty mailbox after exit and at close. | Contradictory archives refuse; the sealed E18 archive passes |
 
 R3 was replaced: a list of credential keywords missed SNMPv3 values and any value
 wrapped onto the next row.
 
 The trunk evidence keeps the raw `show interfaces trunk` text by its own contract.
 It was not changed.
+
+A second review of `9fc8585..e00da08` found close variants of these defects and one
+false refusal: R9 first applied the longest stability window of a group to every
+client, so a valid run whose clients settled at different samples would have been
+refused after its only attempt. Checking the opposite risk also showed that the R7
+section count read the IOS 15 word `IPv4` as an interface. All were reproduced
+before their fix. The specs above state the corrected rules.
