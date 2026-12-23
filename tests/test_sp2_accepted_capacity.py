@@ -42,6 +42,7 @@ RESULT = f"{LEDGER}-{ATTEMPT}-qualification-result.json"
 CLOSING = f"{LEDGER}-closing.json"
 STATUS = f"{STORE}/{ATTEMPT}/qualification-status.json"
 EXIT = f"{STORE}/{ATTEMPT}/process-exit.json"
+ADMISSION = f"{LEDGER}-{ATTEMPT}-qualification-admission.json"
 CENSUS = f"data/services/sp2-governed/{ATTEMPT}/exit-census.json"
 RECORD = f"data/services/qualification/sp2-capacity-product/{_RUN}.json"
 PRODUCT = (
@@ -49,16 +50,145 @@ PRODUCT = (
 )
 
 
+#: Name, network, mask, gateway, first and last address, and size of each pool.
+_POLICIES = {
+    "serverPool": ("10.80.1.0", "192", "10.80.1.1", "10.80.1.16", "10.80.1.51", 36),
+    "BR2_DATA": ("10.80.33.64", "224", "10.80.33.65", "10.80.33.75", "10.80.33.79", 5),
+    "BR1_DATA": ("10.80.16.0", "224", "10.80.16.1", "10.80.16.2", "10.80.16.14", 13),
+}
+
+
+def _readdressed(document, old, new):
+    """Replace one address wherever it appears, also in embedded JSON text."""
+    text = json.dumps(document)
+    for quote in ('"', '\\"'):
+        text = text.replace(f"{quote}{old}{quote}", f"{quote}{new}{quote}")
+    return json.loads(text)
+
+
+def _addressed_checks():
+    """Give every synthetic client the next address of its planned pool."""
+    checks = list(_checks_fixture(capacity=True))
+    taken = dict.fromkeys(_POLICIES, 0)
+    for name in SP2_CAPACITY_CLIENTS:
+        lease = checks[1]["clients"][name]["lease"]
+        pool = lease["effective_pool_name"]
+        prefix, _, first = _POLICIES[pool][3].rpartition(".")
+        checks = _readdressed(
+            checks, lease["client_ipv4"], f"{prefix}.{int(first) + taken[pool]}"
+        )
+        taken[pool] += 1
+    return checks
+
+
+def _scan(pool, leases):
+    """Build one complete native table: its rows and two reads past the end."""
+    size = _POLICIES[pool][-1]
+    assert len(leases) == size
+    entries = [
+        {
+            "index": index,
+            "return_kind": "object",
+            "error": "",
+            "row": {
+                "ipAddress": ip,
+                "ipAddress_type": "string",
+                "macAddress": mac,
+                "macAddress_type": "string",
+                "leaseTime": 86400000,
+                "leaseTime_type": "number",
+                "port": "FastEthernet0",
+                "port_type": "string",
+            },
+        }
+        for index, (ip, mac) in enumerate(leases)
+    ] + [
+        {
+            "index": index,
+            "return_kind": "throw",
+            "error": "invalid vector subscript",
+            "row": None,
+            "end_semantics": "observed_native_index_end",
+        }
+        for index in (size, size + 1)
+    ]
+    return {
+        "pool": pool,
+        "observed": True,
+        "cause": "",
+        "capacity": size,
+        "window": size + 2,
+        "termination": "throw",
+        "rows": [
+            {
+                "index": index,
+                "ip": ip,
+                "mac": mac,
+                "lease_time": 86400000.0,
+                "port": "FastEthernet0",
+            }
+            for index, (ip, mac) in enumerate(leases)
+        ],
+        "entries": entries,
+        "reader_provenance": {
+            "backend": "packet_tracer",
+            **_IDENTITY,
+            "build": _BUILD,
+            "channel": "file",
+            "reader_contract": "getLeaseAt-index-and-fields-v2",
+            "convention": "repeated_exact_index_exception_observed_prefix",
+            "limitation": "not_universal_absence_exhaustion_or_renewal",
+        },
+        "end_observation": {
+            "first_end_index": size,
+            "confirming_index": size + 1,
+            "scan_error": "",
+        },
+    }
+
+
+def _server():
+    return {
+        "found": True,
+        "process_found": True,
+        "interface": "FastEthernet0",
+        "enabled": True,
+        "enabled_type": "boolean",
+        "pool_count": 3,
+        "pools": [
+            {
+                "name": name,
+                "network": network,
+                "mask": f"255.255.255.{mask}",
+                "gateway": gateway,
+                "dns": "10.80.1.10",
+                "start": start,
+                "end": end,
+                "max": size,
+            }
+            for name, (network, mask, gateway, start, end, size) in _POLICIES.items()
+        ],
+        "truncated": False,
+        "error": "",
+    }
+
+
 def _documents():
     """Describe one completed run, its cleanup and all 54 clients."""
     stage = stage_definition(STAGE)
-    product, facts = _checks_fixture(capacity=True)
+    product, facts = _addressed_checks()
     leases = {name: facts["clients"][name]["lease"] for name in SP2_CAPACITY_CLIENTS}
-    scans = {}
-    for lease in leases.values():
-        scans.setdefault(lease["effective_pool_name"], {"rows": []})["rows"].append(
-            {"ip": lease["client_ipv4"], "mac": lease["client_mac"]}
+    scans = {
+        pool: _scan(
+            pool,
+            [
+                (lease["client_ipv4"], lease["client_mac"])
+                for lease in leases.values()
+                if lease["effective_pool_name"] == pool
+            ],
         )
+        for pool in _POLICIES
+    }
     census = [
         {"device": name, "ipv4": row["client_ipv4"], "mac": row["client_mac"]}
         for name, row in leases.items()
@@ -84,8 +214,13 @@ def _documents():
             "channel": "file",
             **_IDENTITY,
         },
-        f"{LEDGER}-{ATTEMPT}-qualification-admission.json": {
+        ADMISSION: {
+            "kind": "phase_admission",
+            "phase": "qualification",
+            "episode": 1,
+            "attempt_id": ATTEMPT,
             "granted_operations": stage.budget.max_operations,
+            "granted_seconds": float(stage.budget.max_seconds),
             "draws_protected": False,
             **_IDENTITY,
         },
@@ -164,6 +299,8 @@ def _documents():
                             for row in census
                         },
                         "scans": scans,
+                        "server_read": "observed",
+                        "server": _server(),
                     },
                 },
             ],
@@ -206,6 +343,8 @@ def _documents():
             "cleanup_state": "verified_clean",
             "retirement_exit": 0,
             "unsettled_phases": [],
+            "mailbox_at_close": {"error": "", "pending_count": 0},
+            "process_exit_path": EXIT,
             "exit_census_path": CENSUS,
             "closed_at_utc": "2026-12-12T14:11:00+00:00",
             **_IDENTITY,
@@ -224,6 +363,7 @@ def _write(root: Path, documents) -> str:
         return path
 
     documents[CLOSING].setdefault("exit_census_sha256", _sha(_bytes(documents[CENSUS])))
+    documents[CLOSING].setdefault("process_exit_sha256", _sha(_bytes(documents[EXIT])))
     for name, document in documents.items():
         write(name, document)
     for kind, name in (("qualification-record", RECORD), ("product-record", PRODUCT)):
@@ -256,6 +396,11 @@ def test_a_complete_clean_capacity_run_is_accepted(tmp_path):
         (OPENING, {"campaign_id": "SERVER-PT-SP2-CAPACITY-RECOVERY-04"}),
         (OPENING, {"charter_sha256": "0" * 64}),
         (OPENING, {"build": "9.0.0.0810"}),
+        (ADMISSION, {"granted_seconds": 1.0}),
+        (ADMISSION, {"granted_seconds": 10_801.0}),
+        (ADMISSION, {"attempt_id": "b" * 32}),
+        (ADMISSION, {"phase": "retirement"}),
+        (ADMISSION, {"episode": 2}),
         (RESULT, {"outcome": "stopped"}),
         (RESULT, {"used_operations": 2222}),
         (RESULT, {"active_seconds": 10_801}),
@@ -265,11 +410,16 @@ def test_a_complete_clean_capacity_run_is_accepted(tmp_path):
         (PRODUCT, {"status": "partial"}),
         (PRODUCT, {"e5_effect_uncertain": True}),
         (EXIT, {"disposition": "still_running"}),
+        (EXIT, {"mailbox_after_exit": {"error": "", "pending_count": 1}}),
         (EXIT, {"observed_at_utc": "2026-12-12T14:01:00+00:00"}),
         (CENSUS, {"processes": [{"pid": 1}]}),
         (CLOSING, {"cleanup_state": "unverified"}),
         (CLOSING, {"retirement_exit": 1}),
         (CLOSING, {"exit_census_sha256": "0" * 64}),
+        (CLOSING, {"process_exit_sha256": "0" * 64}),
+        (CLOSING, {"mailbox_at_close": {"error": "", "pending_count": 1}}),
+        (CLOSING, {"mailbox_at_close": {"error": "unread", "pending_count": 0}}),
+        (CLOSING, {"mailbox_at_close": {}}),
     ],
 )
 def test_a_resealed_contradiction_refuses(tmp_path, name, change):
@@ -314,6 +464,55 @@ def _missing_client(documents):
     _final(documents)["client_readings"].pop(SP2_CAPACITY_CLIENTS[-1])
 
 
+def _foreign_final_address(documents):
+    """Change every final reading together; only the product keeps the lease."""
+    old, new = "10.80.1.16", "192.0.2.123"
+    facts = documents[RECORD]["measurements"][0]["facts"]
+    facts["recovery_censuses"] = _readdressed(facts["recovery_censuses"], old, new)
+    final = documents[RECORD]["measurements"][1]
+    final["facts"] = _readdressed(final["facts"], old, new)
+
+
+def _unplanned_lease_everywhere(documents):
+    """Every reading agrees on an address that the pool may not lease."""
+    for name in (RECORD, PRODUCT):
+        documents[name] = _readdressed(documents[name], "10.80.1.17", "10.80.1.60")
+
+
+def _missing_server_pool(documents):
+    _final(documents)["server"]["pools"].pop()
+
+
+def _changed_server_pool(documents):
+    _final(documents)["server"]["pools"][0]["end"] = "10.80.1.60"
+
+
+def _disabled_server(documents):
+    _final(documents)["server"]["enabled"] = False
+
+
+def _foreign_empty_scan(documents):
+    scans = _final(documents)["scans"]
+    scans["OTHER"] = scans["BR2_DATA"] | {"pool": "OTHER", "rows": [], "entries": []}
+
+
+def _unobserved_scan(documents):
+    _final(documents)["scans"]["BR1_DATA"] |= {"observed": False, "entries": []}
+
+
+def _scan_without_entries(documents):
+    _final(documents)["scans"]["BR1_DATA"]["entries"] = []
+
+
+def _scan_without_end(documents):
+    _final(documents)["scans"]["BR1_DATA"]["entries"][-1]["error"] = "timeout"
+
+
+def _scan_from_another_source(documents):
+    scan = _final(documents)["scans"]["BR1_DATA"]
+    scan["reader_provenance"]["source_sha"] = "0" * 40
+
+
 def _unsupported(documents):
     documents[RECORD]["measurements"][1]["conclusion"] = "contradicted_in_sample"
 
@@ -326,6 +525,16 @@ def _unsupported(documents):
         _duplicate_address,
         _changed_lease,
         _missing_client,
+        _foreign_final_address,
+        _unplanned_lease_everywhere,
+        _missing_server_pool,
+        _changed_server_pool,
+        _disabled_server,
+        _foreign_empty_scan,
+        _unobserved_scan,
+        _scan_without_entries,
+        _scan_without_end,
+        _scan_from_another_source,
         _unsupported,
     ],
 )

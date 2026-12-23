@@ -44,18 +44,22 @@ def lease_identity(
         or not mac
     ):
         return None
+    address = str(observed.get("client_ipv4"))
+    return (address, mac) if _is_grantable(address, pool) else None
+
+
+def _is_grantable(value: str, pool: ConfigureServerDhcpPool) -> bool:
+    """Whether the pool may lease this address under its planned policy."""
     try:
-        address = IPv4Address(str(observed.get("client_ipv4")))
-        if IPv4Address(pool.lease_start) <= address <= IPv4Address(pool.lease_end) and (
-            not any(
-                IPv4Address(item.start) <= address <= IPv4Address(item.end)
-                for item in pool.excluded_ranges
-            )
-        ):
-            return str(address), mac
+        address = IPv4Address(value)
     except ValueError:
-        pass
-    return None
+        return False
+    return IPv4Address(pool.lease_start) <= address <= IPv4Address(
+        pool.lease_end
+    ) and not any(
+        IPv4Address(item.start) <= address <= IPv4Address(item.end)
+        for item in pool.excluded_ranges
+    )
 
 
 def authority_matches(
@@ -86,12 +90,17 @@ def authority_matches(
 
 
 def lease_group_matches(
-    subjects: Sequence[LeaseSubject],
+    leases: Mapping[str, Sequence[LeaseSubject]],
     pool: ConfigureServerDhcpPool,
     pools: Mapping[str, ConfigureServerDhcpPool],
     context: LeaseReaderContext,
 ) -> bool:
-    """Resolve each shared scan once and rejoin each stable client to its rows."""
+    """Resolve each shared scan once and rejoin each stable client to its rows.
+
+    `leases` names every verified client by its pool, because each frame also
+    holds the tables of the other pools.
+    """
+    subjects = leases[pool.effective_pool_name]
     leaders = [
         item.row for item in subjects if item.row.observed.get("group_trace_json")
     ]
@@ -111,9 +120,11 @@ def lease_group_matches(
             snapshot = _object(frame.get("lease_snapshot"))
             if not _policy_matches(frame.get("server_policy_json"), pool, pools):
                 return False
-            rows, competing_ips, competing_macs = _frame_leases(
-                snapshot, first if i else None, pool, pools, context
+            tables = _frame_leases(snapshot, first if i else None, pool, pools, context)
+            _require_planned_rows(
+                tables, leases, pools, stable=i >= len(frames) - max(readings)
             )
+            rows = tables[pool.effective_pool_name]
             clients = _array(snapshot.get("clients"))
             by_id = {
                 _object(client).get("expectation_id"): client for client in clients
@@ -137,11 +148,9 @@ def lease_group_matches(
                         for key in ("found", "port_found", "mode")
                     )
                     or rows.get(subject.ipv4) != (subject.mac, subject.port)
-                    or subject.ipv4 in competing_ips
-                    or subject.mac in competing_macs
                 ):
                     return False
-    except (ValueError, TypeError, IndexError):
+    except (ValueError, TypeError, IndexError, KeyError):
         return False
     return True
 
@@ -189,7 +198,8 @@ def _frame_leases(
     pool: ConfigureServerDhcpPool,
     pools: Mapping[str, ConfigureServerDhcpPool],
     context: LeaseReaderContext,
-) -> tuple[dict[str, tuple[str, str]], set[str], set[str]]:
+) -> dict[str, dict[str, tuple[str, str]]]:
+    """Decode the table of every pool in one frame, by pool and address."""
     pool_name = pool.effective_pool_name
     if (
         not context.admitted
@@ -204,7 +214,7 @@ def _frame_leases(
         or not _reader_matches(snapshot, first, context)
     ):
         raise ValueError("The lease trace does not identify the granted pool set.")
-    rows = _scan_rows(snapshot, first, _FIRST, pool, context)
+    tables = {pool_name: _scan_rows(snapshot, first, _FIRST, pool, context)}
     others = [_object(item) for item in _array(snapshot.get("competing"))]
     names = [item.get("pool_name") for item in others]
     if not _lists_exactly(names, pools.keys() - {pool_name}):
@@ -213,7 +223,6 @@ def _frame_leases(
         item["pool_name"]: (i, item)
         for i, item in enumerate(_array(first.get("competing")) if first else [])
     }
-    competing_ips, competing_macs = set(), set()
     for name, scan in zip(names, others, strict=True):
         index, reference = references.get(name, (-1, None))
         if (
@@ -225,12 +234,38 @@ def _frame_leases(
             )
         ):
             raise ValueError("A competing lease scan has different provenance.")
-        competing = _scan_rows(
+        tables[name] = _scan_rows(
             scan, reference, f"{_FIRST}.competing[{index}]", pools[name], context
         )
-        competing_ips.update(competing)
-        competing_macs.update(mac for mac, _port in competing.values())
-    return rows, competing_ips, competing_macs
+    return tables
+
+
+def _require_planned_rows(
+    tables: Mapping[str, Mapping[str, tuple[str, str]]],
+    leases: Mapping[str, Sequence[LeaseSubject]],
+    pools: Mapping[str, ConfigureServerDhcpPool],
+    *,
+    stable: bool,
+) -> None:
+    """Refuse a lease row that is repeated, misplaced or held by no planned client.
+
+    A client may still change its address before the stable samples. Within them
+    each row must be the lease that client was verified with.
+    """
+    addresses, macs = set(), set()
+    for name, rows in tables.items():
+        owners = {(item.mac, item.port): item.ipv4 for item in leases[name]}
+        for address, owner in rows.items():
+            if (
+                owner not in owners
+                or not _is_grantable(address, pools[name])
+                or (stable and owners[owner] != address)
+                or address in addresses
+                or owner[0] in macs
+            ):
+                raise ValueError("A lease table holds a row outside the plan.")
+            addresses.add(address)
+            macs.add(owner[0])
 
 
 def _reader_matches(

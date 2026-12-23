@@ -1,5 +1,6 @@
 """Exercise both SP-2 system profiles on the counted simulated file channel."""
 
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -269,6 +270,80 @@ def _assert_pool_listings_are_exact(record, contract, manifest, capacity):
         assert findings(field, lambda names: ",".join(names)) == refused
 
 
+def _assert_every_lease_row_is_planned(record, contract, manifest, capacity):
+    """Each table may hold only its own planned clients, each one once."""
+
+    def findings(change):
+        changed = record.model_dump(mode="json")
+        touched = 0
+        for row in changed["service_result"]["verification_results"]:
+            text = row["observed"].get("group_trace_json")
+            if not text:
+                continue
+            frames = json.loads(text)
+            first = frames[0]["lease_snapshot"]
+            tables = {
+                scan["pool_name"]: [
+                    entry["row"] for entry in scan["entries"] if entry.get("row")
+                ]
+                for scan in (first, *first["competing"])
+            }
+            touched += bool(change(first["pool_name"], tables))
+            digests = {
+                scan["pool_name"]: hashlib.sha256(
+                    json.dumps(
+                        scan["entries"], sort_keys=True, separators=(",", ":")
+                    ).encode("utf-8")
+                ).hexdigest()
+                for scan in (first, *first["competing"])
+            }
+            for frame in frames[1:]:
+                snapshot = frame["lease_snapshot"]
+                for scan in (snapshot, *snapshot["competing"]):
+                    if "entries_sha256" in scan:
+                        scan["entries_sha256"] = digests[scan["pool_name"]]
+            row["observed"]["group_trace_json"] = json.dumps(frames)
+        return touched, sp2_public_record_findings(
+            ServiceRunRecord.model_validate(changed),
+            manifest,
+            contract.configuration_plan,
+            contract.service_plan,
+            capacity=capacity,
+        )
+
+    def replace_in(owner, target, make):
+        def change(leader, tables):
+            if leader != owner or not tables[target]:
+                return False
+            tables[target][0].update(make(tables))
+            return True
+
+        return change
+
+    keys = ("ipAddress", "macAddress", "port")
+
+    def copy_of(pool, *names):
+        return lambda tables: {key: tables[pool][0][key] for key in names}
+
+    def fixed(**values):
+        return lambda tables: values
+
+    assert findings(lambda leader, tables: True) == (3, ())
+    refused = (1, ("client_evidence_incomplete_or_conflicting",))
+    for change in (
+        # The same lease in two competing tables.
+        replace_in("BR1_DATA", "serverPool", copy_of("BR2_DATA", *keys)),
+        # One address or one client in two competing tables.
+        replace_in("BR1_DATA", "serverPool", copy_of("BR2_DATA", "ipAddress")),
+        replace_in("BR1_DATA", "serverPool", copy_of("BR2_DATA", "macAddress")),
+        # An address, a client or a port that the plan does not hold.
+        replace_in("BR1_DATA", "serverPool", fixed(ipAddress="192.0.2.123")),
+        replace_in("BR1_DATA", "serverPool", fixed(macAddress="00D0.0000.FFFE")),
+        replace_in("BR1_DATA", "serverPool", fixed(port="FastEthernet9")),
+    ):
+        assert findings(change) == refused
+
+
 def _assert_starts_need_their_own_forwarding(record, contract, manifest):
     """Accept a started relayed client only with a forwarding row for it."""
     rows = [
@@ -502,5 +577,6 @@ def test_public_system_workflow(tmp_path, monkeypatch, stage, fault):
             assert set(terminal.facts["client_readings"]) == set(clients)
             _assert_starts_need_their_own_forwarding(durable, contract, manifest)
             _assert_pool_listings_are_exact(durable, contract, manifest, capacity)
+            _assert_every_lease_row_is_planned(durable, contract, manifest, capacity)
     finally:
         engine.close()

@@ -20,6 +20,9 @@ from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
     DeviceIdentityProvenance,
     IosCommandResult,
     OperationalQueryId,
+    console_excerpt,
+    parse_ethernet_link_mode,
+    parse_show_ip_interface,
     parse_show_ip_interface_helpers,
 )
 
@@ -199,21 +202,117 @@ def test_stale_incomplete_or_foreign_helper_is_unobservable(attributes):
 
 
 def test_an_unreadable_answer_keeps_bounded_console_text():
-    """The record names what the console printed, without secrets or controls."""
+    """The record shows the known interface rows and only the size of others."""
     text = (
         "R1#show ip interface FastEthernet0/0.10\n"
         "username admin secret 5 $1$hidden\n"
-        "FastEthernet0/0.10 is up, line protocol is up\x07\n" + "x" * 5000 + "TAIL\nR1#"
+        "FastEthernet0/0.10 is up, line protocol is up\n"
+        "  Internet protocol processing suspended\n" + "\x07" + "x" * 4999 + "\n"
+        "  Helper address is 192.0.2.10 -\nR1#"
     )
     row = _verify(replace(_readback(), output=text))
 
     assert row.status is ActionExecutionStatus.UNOBSERVABLE
     assert row.message.startswith("relay_helper_unreadable")
+    assert "show ip interface FastEthernet0/0.10" in row.message
     assert "FastEthernet0/0.10 is up, line protocol is up" in row.message
-    assert "TAIL" in row.message
-    assert "$1$hidden" not in row.message
+    assert "Internet protocol processing <9>" in row.message
+    assert "Helper address is 192.0.2.10 -" in row.message
+    assert "<5000 characters>" in row.message
+    assert "hidden" not in row.message and "xx" not in row.message
     assert "\x07" not in row.message and "\n" not in row.message
     assert len(row.message) <= 1000
+
+
+@pytest.mark.parametrize(
+    "leak",
+    [
+        "snmp-server user bob group v3 auth sha fakeSecret priv aes 128 fakeSecret",
+        "username bob secret 0\nfakeSecret",
+        "username bob secret 0\n fakeSecret#",
+        "enable secret 5\n$1$fakeSecret",
+        "crypto isakmp key 6\nfakeSecret address 192.0.2.1",
+        "snmp-server host 192.0.2.1 fakeSecret",
+        "R1(config)#tacacs-server host 192.0.2.1 key fakeSecret",
+        "Password: fakeSecret",
+        "%PARSER-5-CFGLOG_LOGGEDCMD: logged command:username bob fakeSecret",
+        "fakeSecret",
+        "Internet fakeSecret",
+    ],
+)
+def test_no_configuration_text_reaches_a_diagnostic(leak):
+    """Text outside the known vocabulary of this command is never kept."""
+    text = _output("192.0.2.10").replace("\nR1#", f"\n{leak}\nR1#")
+    assert "fakeSecret" not in console_excerpt(text)
+    assert "fakeSecret" not in console_excerpt(leak)
+
+
+@pytest.mark.parametrize("remnant", ["-", " -", "--", "ore--", " --More--", "x"])
+@pytest.mark.parametrize("address", ["192.0.2.99", ".0.2.99", "2.99"])
+def test_a_pager_remnant_never_hides_a_continued_helper(remnant, address):
+    """A redraw can leave part of its marker before the second helper."""
+    text = _output().replace(
+        "\nR1#",
+        "\n  Helper addresses are 192.0.2.10\n"
+        f"{remnant}                       {address}\nR1#",
+    )
+    assert parse_show_ip_interface_helpers(text) is None
+    single = _output("192.0.2.10").replace(
+        "\nR1#", f"\n{remnant}          {address}\nR1#"
+    )
+    assert parse_show_ip_interface_helpers(single) is None
+
+
+def test_every_labelled_address_row_stays_readable():
+    """Known rows with addresses are not taken for a continued helper."""
+    text = _output("192.0.2.10").replace(
+        "\nR1#",
+        "\n  Broadcast address is 255.255.255.255\n"
+        "  Secondary address 198.18.161.1/29\n"
+        "  Multicast reserved groups joined: 224.0.0.5 224.0.0.6\n"
+        "%OSPF-5-ADJCHG: Process 1, Nbr 192.0.2.7 on Gig0/0 from LOADING to FULL\n"
+        "  Proxy ARP is enabled\nR1#",
+    )
+    row = parse_show_ip_interface_helpers(text)
+    assert row is not None and row.addresses == ("192.0.2.10",)
+
+
+_CUT_HEADER = "GigabitEthernet0/2 is admini\n"
+
+
+def test_a_cut_header_never_takes_the_next_interface():
+    """The state of one interface cannot be completed by another section."""
+    text = _CUT_HEADER + _UNADDRESSED.split("\n", 1)[1].replace("t0/2", "t0/1")
+    assert parse_show_ip_interface_helpers(text) is None
+    row = parse_show_ip_interface(text)
+    assert row is not None and row.interface == "GigabitEthernet0/1"
+    link = parse_ethernet_link_mode(text)
+    assert link is not None and link.interface == "GigabitEthernet0/1"
+
+
+@pytest.mark.parametrize("cut", [_CUT_HEADER, "GigabitEthernet0/2\n", "Vlan10 is\n"])
+def test_a_cut_foreign_header_after_the_section_is_unreadable(cut):
+    """Rows below a cut header may belong to the interface it names."""
+    text = _output().replace("\nR1#", f"\n{cut}  Helper address is 192.0.2.10\nR1#")
+    assert parse_show_ip_interface_helpers(text) is None
+
+
+@pytest.mark.parametrize("helper", ["192.0.2.10", "not set"])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "  Internet protocol processing disabled",
+        "  Internet protocol processing disab",
+        "- Internet protocol processing disabled",
+    ],
+)
+def test_a_helper_beside_disabled_processing_is_unreadable(helper, statement):
+    """IOS prints that statement in place of a helper row, never beside one."""
+    text = _output(helper).replace("\nR1#", f"\n{statement}\nR1#")
+    assert parse_show_ip_interface_helpers(text) is None
+    assert _verify(replace(_readback(), output=text)).status is (
+        ActionExecutionStatus.UNOBSERVABLE
+    )
 
 
 def test_a_port_that_stays_unaddressed_never_verifies_its_helper():

@@ -351,8 +351,7 @@ def _client_evidence_matches(
         len(seen_ips) == len(record.clients)
         and leases.keys() == pools.keys()
         and all(
-            lease_group_matches(subjects, pools[name], pools, context)
-            for name, subjects in leases.items()
+            lease_group_matches(leases, pool, pools, context) for pool in pools.values()
         )
     )
 

@@ -813,9 +813,11 @@ def _has_active_pager(value: str) -> bool:
     return has_active_pager(value)
 
 
+# One console row. A state that could span rows would let a cut header take the
+# state, and every field below it, from the next interface.
 _SVI_STATE = re.compile(
-    r"(?im)^(?P<interface>[A-Za-z][A-Za-z0-9/.-]*)\s+is\s+(?P<admin>[^,]+),\s*"
-    r"line protocol is\s+(?P<protocol>\S+)",
+    r"(?im)^(?P<interface>[A-Za-z][A-Za-z0-9/.-]*)[ \t]+is[ \t]+"
+    r"(?P<admin>[^,\n]+),[ \t]*line protocol is[ \t]+(?P<protocol>\S+)",
 )
 _SVI_ADDRESS = re.compile(
     r"(?im)^\s*Internet address is\s+(?P<address>\d+\.\d+\.\d+\.\d+)/(?P<prefix>\d+)"
@@ -1029,6 +1031,30 @@ def _states_only_ip_disabled(section: str) -> bool:
     ] == [_IP_PROCESSING_DISABLED]
 
 
+# Any row that starts with an interface name, whole or cut, opens a section.
+_SECTION_START = re.compile(r"(?m)^[ \t]*[A-Za-z][A-Za-z-]*\d[\d/.:]*(?=\s|$)")
+_DOTTED_NUMBER = re.compile(r"\d\.\d")
+_IPV4_TEXT = r"(?:\d{1,3}\.){3}\d{1,3}"
+_LABELLED_ADDRESS_ROW = re.compile(
+    rf"[A-Za-z][A-Za-z ,-]*\b(?:is|are|address)\s+{_IPV4_TEXT}(?:/\d{{1,2}})?"
+    rf"|[A-Za-z][A-Za-z ]*\bjoined:(?:\s+{_IPV4_TEXT})+"
+)
+
+
+def _has_unlabelled_address(section: str) -> bool:
+    """Whether a row holds address digits that no IOS label explains.
+
+    IOS prints a further helper alone on its row, and a pager redraw may leave
+    part of its marker before it. Such a row is a possible second helper.
+    """
+    return any(
+        _DOTTED_NUMBER.search(row)
+        and not is_ios_syslog(row)
+        and not _LABELLED_ADDRESS_ROW.fullmatch(row.strip())
+        for row in section.split("\n")
+    )
+
+
 def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
     """Read every helper of one unambiguous interface section, or None."""
     interface = parse_show_ip_interface(value)
@@ -1050,12 +1076,14 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
         return None
     headers = list(_SVI_STATE.finditer(normalized))
     helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
-    continuation = re.search(r"(?m)^[ \t]*(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b", normalized)
     if (
         len(headers) != 1
         or any(match.start() < headers[0].end() for match in matches)
         or len(helper_lines) != len(matches)
-        or continuation is not None
+        or len(_SECTION_START.findall(normalized)) != 1
+        or _has_unlabelled_address(normalized[headers[0].end() :])
+        # IOS prints this statement in place of a helper row, never beside one.
+        or (matches and re.search(r"(?i)Internet protocol\b", normalized))
     ):
         return None
     lines = [match.group("value") for match in matches]
@@ -1074,21 +1102,71 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
     return DhcpRelayHelperRow(interface.interface, tuple(addresses))
 
 
-_CONSOLE_SECRET = re.compile(
-    r"(?i)\b(password|passwd|secret|community|key|key-string|pre-share)\b[^\n]*"
+# The only console text a record may keep: the words of `show ip interface`. A
+# list of credential keywords cannot be complete, and a value wrapped onto the
+# next row carries no keyword at all.
+_EXCERPT_SUBJECTS = frozenset(
+    "internet helper broadcast secondary address mtu directed multicast".split()
+    + "outgoing inbound proxy local security split icmp ip router".split()
+)
+_EXCERPT_WORDS = _EXCERPT_SUBJECTS | frozenset(
+    "is are not set protocol processing disabled enabled up down line".split()
+    + "administratively connected notconnect determined by setup command".split()
+    + "non-volatile memory bytes addresses forwarding access list arp".split()
+    + "level default horizon redirects unreachables mask replies always".split()
+    + "never sent fast switching reserved groups joined interface - --".split()
+    + ["--more--"]
+)
+_EXCERPT_INTERFACE = (
+    r"(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|Ethernet|Serial|Vlan"
+    r"|Loopback|Tunnel|Port-channel)\d[\d/.:]*"
+)
+_EXCERPT_VALUE = re.compile(
+    rf"(?i){_EXCERPT_INTERFACE}|{_IPV4_TEXT}(?:/\d{{1,2}})?",
+)
+_EXCERPT_ROW_START = re.compile(rf"(?i){_EXCERPT_INTERFACE}(?=\s|$)")
+_EXCERPT_ECHO = re.compile(
+    rf"(?i)(?:[^\s>#]+[>#])?\s*(show ip interface {_EXCERPT_INTERFACE})"
+)
+_EXCERPT_LOG = re.compile(r"%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:")
+_EXCERPT_REJECTION = re.compile(
+    r"(?i)% ?(?:Invalid input|Incomplete command|Ambiguous command)"
 )
 _CONSOLE_EXCERPT_HEAD = 500
 _CONSOLE_EXCERPT_TAIL = 200
 
 
+def _excerpt_word(match: re.Match[str]) -> str:
+    word = match.group()
+    if word.casefold() in _EXCERPT_WORDS or _EXCERPT_VALUE.fullmatch(word):
+        return word
+    return f"<{len(word)}>"
+
+
+def _excerpt_row(row: str) -> str:
+    """Return one console row, or its size when its text is not recognized."""
+    row = row.strip()
+    if not row:
+        return ""
+    if echo := _EXCERPT_ECHO.fullmatch(row):
+        return f"<prompt>{echo.group(1)}"
+    for known in (_EXCERPT_LOG, _EXCERPT_REJECTION):
+        if found := known.match(row):
+            return f"{found.group()}<{len(row) - found.end()} characters>"
+    first = re.split(r"[\s,():]", row, maxsplit=1)[0].casefold()
+    if first in _EXCERPT_SUBJECTS or _EXCERPT_ROW_START.match(row):
+        return re.sub(r"[^\s,():]+", _excerpt_word, row)
+    return f"<{len(row)} characters>"
+
+
 def console_excerpt(value: str) -> str:
     """Return bounded, printable console text for a record of an unread answer.
 
-    Text after a credential keyword is removed before the cut, so no cut can
-    leave part of a value behind. Row breaks and control bytes are escaped.
+    Only text this command is known to print is kept. Every other word or row
+    is replaced by its length, so no configuration text enters a record.
     """
-    text = _CONSOLE_SECRET.sub(r"\1 <redacted>", normalize_terminal_output(value))
-    text = json.dumps(text)[1:-1]
+    rows = normalize_terminal_output(value).split("\n")
+    text = json.dumps("\n".join(map(_excerpt_row, rows)))[1:-1]
     omitted = len(text) - _CONSOLE_EXCERPT_HEAD - _CONSOLE_EXCERPT_TAIL
     if omitted > 0:
         text = (

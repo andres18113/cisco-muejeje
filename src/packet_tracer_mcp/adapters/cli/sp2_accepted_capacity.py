@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
 
 from ...application.use_cases import sp2_capacity_successor as successor
 from ...application.use_cases.server_pt_campaign import SP2_CAPACITY_ENTRY_CAMPAIGN
-from ...application.use_cases.server_pt_process_evidence import exit_evidence_findings
+from ...application.use_cases.server_pt_process_evidence import (
+    empty_retirement_mailbox,
+    exit_evidence_findings,
+)
 from ...domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
     ServiceRunStatus,
@@ -22,7 +26,13 @@ from ...domain.enterprise.models.service_qualification import (
     stage_definition,
 )
 from ...domain.enterprise.models.service_run_record import ServiceRunRecord
+from ...domain.enterprise.services.dhcp_cohort_policy import DhcpPoolScope
 from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
+from ...infrastructure.catalog.dhcp_cohort_grants import server_pt_dhcp_cohort_grants
+from ...infrastructure.execution.dhcp_lease_reader import (
+    LeaseReaderContext,
+    decode_scan,
+)
 from ...infrastructure.persistence.sp2_capacity_history import (
     LOCAL_ARCHIVE,
     SealedArchive,
@@ -77,7 +87,12 @@ def _verify_accepted(archive: SealedArchive) -> None:
     _require(
         admission,
         **source,
+        kind="phase_admission",
+        phase="qualification",
+        episode=1,
+        attempt_id=attempt,
         granted_operations=stage.budget.max_operations,
+        granted_seconds=float(stage.budget.max_seconds),
         draws_protected=False,
     )
     result = archive.mapping(f"{ledger}-{attempt}-qualification-result.json")
@@ -132,7 +147,16 @@ def _verify_accepted(archive: SealedArchive) -> None:
         source,
         record.run_id,
     )
-    _verify_leases(facts["M-SP2-CAPACITY-PRODUCT"], facts["M-SP2-CAPACITY-FINAL"])
+    final = facts["M-SP2-CAPACITY-FINAL"]
+    pools = _capacity_pools()
+    _verify_final_tables(
+        final,
+        pools,
+        LeaseReaderContext(
+            source["source_sha"], source["source_tree"], successor.BUILD, "file"
+        ),
+    )
+    _verify_leases(facts["M-SP2-CAPACITY-PRODUCT"], final, pools)
     _verify_retirement(archive, store, attempt, source, record)
 
 
@@ -176,8 +200,119 @@ def _verify_product(
     verify_product_checks(product, facts, capacity=True)
 
 
-def _verify_leases(product: Mapping[str, Any], final: Mapping[str, Any]) -> None:
-    """Match every client to one server row and to an earlier equal reading."""
+def _capacity_pools() -> dict[str, DhcpPoolScope]:
+    """Return the reviewed pool policies of the 54-client grant."""
+    [scope] = [
+        grant.scope
+        for grant in server_pt_dhcp_cohort_grants()
+        if sum(pool.max_users for pool in grant.scope.pools)
+        == len(SP2_CAPACITY_CLIENTS)
+    ]
+    return {pool.name: pool for pool in scope.pools}
+
+
+def _verify_final_tables(
+    final: Mapping[str, Any],
+    pools: Mapping[str, DhcpPoolScope],
+    context: LeaseReaderContext,
+) -> None:
+    """Require the exact planned pools and one whole raw table for each.
+
+    The derived rows count only when the indexed native entries give the same
+    rows and the same confirmed end.
+    """
+    server, scans = final["server"], final["scans"]
+    listed = {
+        item["name"]: tuple(
+            item[key]
+            for key in (
+                "network",
+                "mask",
+                "gateway",
+                "dns",
+                "start",
+                "end",
+                "max",
+            )
+        )
+        for item in server["pools"]
+    }
+    planned = {
+        name: (
+            pool.network,
+            pool.netmask,
+            pool.gateway,
+            pool.dns_server,
+            pool.lease_start,
+            pool.lease_end,
+            pool.max_users,
+        )
+        for name, pool in pools.items()
+    }
+    if (
+        final["complete"] is not True
+        or final["server_read"] != "observed"
+        or not all(server[key] is True for key in ("found", "process_found", "enabled"))
+        or server["error"] != ""
+        or server["truncated"] is not False
+        or not server["pool_count"] == len(server["pools"]) == len(pools)
+        or listed != planned
+        or scans.keys() != pools.keys()
+    ):
+        raise ValueError("The final server inventory is not the planned one.")
+    for name, scan in scans.items():
+        window = pools[name].max_users + 2
+        decoded = decode_scan(
+            {"entries": scan["entries"], "window": window, "scan_error": ""}, context
+        )
+        if (
+            scan["pool"] != name
+            or scan["observed"] is not True
+            or scan["cause"] != ""
+            or (scan["capacity"], scan["window"]) != (window - 2, window)
+            or scan["reader_provenance"] != context.as_facts()
+            or decoded["scan_error"]
+            or scan["end_observation"]
+            != {
+                key: decoded[key]
+                for key in ("first_end_index", "confirming_index", "scan_error")
+            }
+            or [
+                (row["index"], row["ip"], row["mac"], row["lease_time"], row["port"])
+                for row in scan["rows"]
+            ]
+            != [
+                (
+                    index,
+                    row["ipAddress"],
+                    row["macAddress"],
+                    row["leaseTime"],
+                    row["port"],
+                )
+                for index, row in zip(
+                    decoded["row_indices"], decoded["rows"], strict=True
+                )
+            ]
+        ):
+            raise ValueError("A final lease table is not one whole native scan.")
+
+
+def _in_pool(value: str, pool: DhcpPoolScope) -> bool:
+    address = IPv4Address(value)
+    return IPv4Address(pool.lease_start) <= address <= IPv4Address(
+        pool.lease_end
+    ) and not any(
+        IPv4Address(first) <= address <= IPv4Address(last)
+        for first, last in pool.excluded_ranges
+    )
+
+
+def _verify_leases(
+    product: Mapping[str, Any],
+    final: Mapping[str, Any],
+    pools: Mapping[str, DhcpPoolScope],
+) -> None:
+    """Match every client to its verified lease, one server row and an earlier read."""
     readings = final["client_readings"]
     if set(readings) != set(SP2_CAPACITY_CLIENTS):
         raise ValueError("The final census does not cover the capacity cohort.")
@@ -190,6 +325,18 @@ def _verify_leases(product: Mapping[str, Any], final: Mapping[str, Any]) -> None
             row["ipv4"],
             normalized_mac(row["mac"]),
         )
+    verified = {}
+    for name in observed:
+        lease = product["clients"][name]["lease"]
+        verified[name] = (
+            lease["effective_pool_name"],
+            lease["client_ipv4"],
+            normalized_mac(lease["client_mac"]),
+        )
+    if observed != verified or not all(
+        _in_pool(ip, pools[pool]) for pool, ip, _ in observed.values()
+    ):
+        raise ValueError("A final lease differs from the verified or planned one.")
     rows = [
         (pool, row["ip"], normalized_mac(row["mac"]))
         for pool, scan in final["scans"].items()
@@ -217,7 +364,8 @@ def _verify_retirement(
     record: QualificationRecord,
 ) -> None:
     launch = archive.mapping(f"{store}/{attempt}/process-launch.json")
-    exit_record = archive.mapping(f"{store}/{attempt}/process-exit.json")
+    exit_path = f"{store}/{attempt}/process-exit.json"
+    exit_record = archive.mapping(exit_path)
     _require(
         launch,
         **source,
@@ -249,9 +397,16 @@ def _verify_retirement(
         cleanup_state="verified_clean",
         retirement_exit=0,
         unsettled_phases=[],
+        process_exit_path=exit_path,
+        process_exit_sha256=digest(archive.read(exit_path)),
         exit_census_path=census_path,
         exit_census_sha256=digest(archive.read(census_path)),
     )
+    if not all(
+        empty_retirement_mailbox(reading)
+        for reading in (exit_record["mailbox_after_exit"], closing["mailbox_at_close"])
+    ):
+        raise ValueError("The capacity run closed with undelivered mailbox work.")
     if (
         record.authorization.get("process_id"),
         record.authorization.get("process_path"),
