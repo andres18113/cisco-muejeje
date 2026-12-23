@@ -1013,7 +1013,19 @@ def parse_show_ip_interface(value: str) -> InterfaceStatusRow | None:
 
 _IP_PROCESSING_DISABLED = "internet protocol processing disabled"
 _STATE_ROW_END = re.compile(r"[ \t]*(?:\([^()\n]*\))?[ \t]*")
-_PROMPT_ROW = re.compile(r"[^\s>#]+[>#]")
+# A log message, with any timestamp before it, or a prompt may stand anywhere on
+# the console. Neither is part of the answer, and both hold digits of their own.
+_CONSOLE_NOISE = re.compile(
+    r"(?:(?<!\S)|(?<=[>#]))(?:\d+:\s+)?[*.]?(?:[A-Z][a-z]{2}\s+\d+,?\s+(?:\d{4}\s+)?)?"
+    r"(?:\d+:\d\d:\d\d(?:\.\d+)?|\d+[wdy]\d+[dhw])(?:\s+[A-Z]{2,5})?:\s+"
+    r"%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$"
+    r"|%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$"
+    r"|(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_-]*[>#]"
+)
+
+
+def _without_console_noise(row: str) -> str:
+    return _CONSOLE_NOISE.sub("", row).strip()
 
 
 def _states_only_ip_disabled(section: str) -> bool:
@@ -1024,9 +1036,9 @@ def _states_only_ip_disabled(section: str) -> bool:
     the prompt that closes the answer may stand beside it.
     """
     end_of_state, *rest = section.split("\n")
-    rows = [row.strip() for row in rest if row.strip() and not is_ios_syslog(row)]
-    while rows and _PROMPT_ROW.fullmatch(rows[-1]):
-        rows.pop()
+    # A row that is more than noise counts whole, so nothing glued to the
+    # statement is overlooked.
+    rows = [row.strip() for row in rest if _without_console_noise(row)]
     return bool(_STATE_ROW_END.fullmatch(end_of_state)) and [
         row.casefold() for row in rows
     ] == [_IP_PROCESSING_DISABLED]
@@ -1038,45 +1050,31 @@ _SECTION_NAME = r"(?<![A-Za-z])(?!IPv[46]\b)[A-Za-z][A-Za-z-]*\d[\d/.:]*"
 _SECTION_START = re.compile(rf"^\s*{_SECTION_NAME}(?=\s|$)|{_SECTION_NAME}(?=\s+is\b)")
 _LINE_STATE = re.compile(r"(?i)line\s+protocol\s+is\b")
 _IP_PROCESSING = re.compile(r"(?i)internet\s*protocol\b|protocol\s+processing")
-# Digits that may belong to an address: not the end of a word such as "IPv4".
-_LOOSE_NUMBER = re.compile(r"(?<![A-Za-z\d])\d|\d\.\d")
-_IPV4_TEXT = r"(?:\d{1,3}\.){3}\d{1,3}"
-_LABELLED_NUMBER_ROW = re.compile(
-    r"[A-Za-z][A-Za-z ,-]*\b(?:is|are)\s+\d+(?:\s+[A-Za-z]+)?"
-    rf"|[A-Za-z][A-Za-z ,-]*\b(?:is|are|address)\s+{_IPV4_TEXT}(?:/\d{{1,2}})?"
-    rf"|[A-Za-z][A-Za-z ]*\bjoined:(?:\s+{_IPV4_TEXT})+"
-)
+_LETTERS = re.compile(r"[A-Za-z]+")
 
 
-# A log message or a prompt may be glued to leftover terminal text. Neither is
-# part of the answer, and both hold digits of their own.
-_CONSOLE_NOISE = re.compile(
-    r"%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$"
-    r"|(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_-]*[>#]"
-)
+def _is_marker_text(row: str) -> bool:
+    """Whether every word of a row can be left over from a `--More--` marker."""
+    return all(
+        len(word) == 1 or word.casefold() in "more" for word in _LETTERS.findall(row)
+    )
 
 
-def _answer_rows(text: str) -> list[str]:
-    """Return the rows of an answer without log messages and prompts."""
-    return [_CONSOLE_NOISE.sub("", row).strip() for row in text.split("\n")]
+def _may_hide_a_helper(rows: list[str]) -> bool:
+    """Whether a row is a bare number that can be a further helper.
 
-
-def _has_unlabelled_number(section: str) -> bool:
-    """Whether a row holds digits that no IOS label explains.
-
-    IOS prints a further helper alone on its row, and a pager redraw may leave
-    part of its marker before it or remove part of the address. Such a row is a
-    possible second helper.
+    IOS prints a further helper alone on its row. A pager redraw may leave part
+    of its marker before it or remove part of the address. A number inside a
+    statement is not one, even when this reader does not know the statement.
     """
     return any(
-        _LOOSE_NUMBER.search(row) and not _LABELLED_NUMBER_ROW.fullmatch(row)
-        for row in _answer_rows(section)
+        any(char.isdigit() for char in row) and _is_marker_text(row) for row in rows
     )
 
 
 def _holds_one_section(answer: str) -> bool:
     """Whether the answer states one interface, counting damaged headers."""
-    rows = _answer_rows(answer)
+    rows = [_without_console_noise(row) for row in answer.split("\n")]
     return all(
         sum(len(pattern.findall(row)) for row in rows) == 1
         for pattern in (_SECTION_START, _LINE_STATE)
@@ -1094,7 +1092,8 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
     normalized = "\n".join(line.lstrip() for line in normalized.splitlines())
     matches = list(
         re.finditer(
-            r"(?im)^\s*Helper address(?:es)? (?:is|are) (?P<value>[^\n]+?)\s*$",
+            r"(?im)^\s*Helper address(?P<plural>es)? (?:is|are) "
+            r"(?P<value>[^\n]+?)\s*$",
             normalized,
         )
     )
@@ -1104,12 +1103,26 @@ def parse_show_ip_interface_helpers(value: str) -> DhcpRelayHelperRow | None:
         return None
     headers = list(_SVI_STATE.finditer(normalized))
     helper_lines = re.findall(r"(?im)^[ \t]*Helper\b", normalized)
+    rows = [
+        row
+        for row in map(
+            _without_console_noise,
+            normalized[headers[0].end() if headers else 0 :].split("\n")[1:],
+        )
+        if row
+    ]
     if (
         len(headers) != 1
         or any(match.start() < headers[0].end() for match in matches)
         or len(helper_lines) != len(matches)
         or not _holds_one_section(normalized)
-        or _has_unlabelled_number(normalized[headers[0].end() :])
+        or _may_hide_a_helper(rows)
+        # A list of helpers that ends the answer, or ends at the pager, was cut.
+        or (
+            len(matches) == 1
+            and matches[0].group("plural")
+            and (_is_marker_text(rows[-1]) or rows[-1].startswith("Helper"))
+        )
         # IOS prints this statement in place of a helper row, never beside one.
         or (matches and _IP_PROCESSING.search(normalized))
     ):
@@ -1155,6 +1168,7 @@ _EXCERPT_INTERFACE = (
     r"(?:FastEthernet|GigabitEthernet|TenGigabitEthernet|Ethernet|Serial|Vlan"
     r"|Loopback|Tunnel|Port-channel)\d[\d/.:]*"
 )
+_IPV4_TEXT = r"(?:\d{1,3}\.){3}\d{1,3}"
 _EXCERPT_VALUE = re.compile(
     rf"(?i){_EXCERPT_INTERFACE}|{_IPV4_TEXT}(?:/\d{{1,2}})?",
 )

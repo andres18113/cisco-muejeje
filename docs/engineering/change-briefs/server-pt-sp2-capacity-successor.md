@@ -720,7 +720,7 @@ confirmed by a test that failed before its fix.
 
 | Spec | Requirement | Acceptance check |
 | --- | --- | --- |
-| R6 | After the interface state, a row with a loose number must be a labelled IOS row, a log line or the prompt. A pager remnant cannot hide a second helper, whole or cut. | Remnant and cut-address cases; a full documented IOS 15 answer stays readable |
+| R6 | A row is a possible further helper only when it holds a number and every word in it can be left over from the pager marker. A plural helper list with one address was cut when it ends the answer or ends at the pager. Statements, log messages with or without a timestamp, and prompts never make an answer unreadable. | `test_sp2_relay_answer_corpus.py`: 765 valid answers read, 846 damaged ones refused |
 | R7 | An interface state is one console row, and an answer holds one section, counting damaged headers. A cut header cannot take the state or helper of another interface. This also corrects the shared `show ip interface` and `show interfaces` readers. | Cut headers before and after the section |
 | R8 | A helper row beside any `Internet protocol` statement about processing is unreadable. | Baseline and readback cases |
 | R9 | In every frame, each lease row of every pool belongs to one planned client of that pool, inside its range, once. The stable samples of a client equal its verified lease; an earlier sample, or a scan of another group, may show an earlier address. | Repeated, foreign, misplaced and relabelled rows refuse; clients that settle at different samples pass; all 390 rows of the sealed E12 and E18 products pass |
@@ -738,3 +738,10 @@ client, so a valid run whose clients settled at different samples would have bee
 refused after its only attempt. Checking the opposite risk also showed that the R7
 section count read the IOS 15 word `IPv4` as an interface. All were reproduced
 before their fix. The specs above state the corrected rules.
+
+A third, narrow review and a comparison with the previous code showed that R6
+still refused valid answers with an unknown statement or a timestamped log. R6 now
+refuses only evidence of damage. Of the 765 valid answers, `9fc8585` read 723 and
+the corrected reader reads all. The rows follow the documented IOS form: no native
+capture of a complete answer exists, so the LIVE result remains unproven. R9 gave
+the verdict of the previous code in 156 variations of the sealed traces.
