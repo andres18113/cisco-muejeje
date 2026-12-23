@@ -38,6 +38,27 @@ Prefer sibling worktrees of `Cisco-MCP` when creating future worktrees so parent
 instruction inheritance is explicit. Never relocate, delete, or rewrite another
 worktree, environment, or unpublished work as incidental cleanup.
 
+## Reading this repository within a context budget
+
+Several files here cannot be read whole without crowding out the work. Limit
+what is displayed, never what is verified.
+
+- Find the symbol with `grep -n`, then read that range, normally under 150
+  lines. This applies above all to `ios_terminal.py`,
+  `enterprise_service_runtime.py`, `enterprise_configuration_runtime.py`,
+  `apply_enterprise_services.py`, `server_pt_commissioning.py`,
+  `service_qualification.py` and their tests.
+- In `docs/engineering/change-briefs/`, list the headings first and read only
+  the section for the current task.
+- Qualification and product records under `data/` hold megabytes of nested
+  JSON. Extract named fields with a short script and cut long values.
+- Write suite, gate, MkDocs, Codex and Windows output to a log. Display the exit
+  status, the totals and the failures.
+- Run long suites as independent shards in one step. Run Git for a Windows
+  checkout with Windows Git, not through `/mnt/c`.
+- Keep the task's local handoff current, so a fresh session can continue from it
+  instead of repeating the investigation.
+
 ## Repository and layers
 
 This MCP server plans and validates Cisco Packet Tracer topologies, generates

@@ -10,3 +10,7 @@
   cannot be observed, report instruction loading as pending.
 - Plans and task lists are transient aids. The versioned change brief required
   by the imported standard is the durable M/L design and traceability record.
+- Apply the context budget in `AGENTS.md` to every tool: give `Read` an
+  `offset` and `limit`, and filter `Bash` output. Parallel calls count together.
+- Run `/context` between phases. At about 60%, update the handoff, then suggest
+  `/clear` and a new session that starts from it.
