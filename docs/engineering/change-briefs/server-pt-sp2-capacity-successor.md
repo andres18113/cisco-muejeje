@@ -1010,9 +1010,9 @@ censuses, because its campaign is closed and its evidence format holds them.
 | Lease reply and server subject | S11, S12 | Done |
 | Verification evidence at opening and grant | S13 | Done |
 | Client rows on refusals | S14 | Done |
-| Short reads and kept refusals | S15, S16 | Done offline |
+| Short reads and kept refusals | S15, S16 | Done, observed in E26 and E27 |
 | Public documents and docstring describe the granted cohorts | Audit section 6 | Done |
-| Campaign -06 | S17 | Registered, no episode opened |
+| Campaign -06 | S17 | Done: E26 and E27 passed |
 
 ### Offline evidence
 
@@ -1037,9 +1037,9 @@ The previous code, `41ad399`, was run on the same cases.
   change, so a run is not expected to be noticeably faster.
 - **Contradictions.** A substituted server produced each line of the table above.
   Seven deliberate faults in the new rules each made at least one test fail.
-- **Pending.** The short read has not run on Packet Tracer. It uses the same
-  `getLeaseAt` call, fields and end rule as the complete scan, and starts at a later
-  index.
+- **Native check.** The short read uses the same `getLeaseAt` call, fields and end
+  rule as the complete scan, and starts at a later index. It first ran on Packet
+  Tracer in E26.
 
 ### Narrow Codex repeat
 
@@ -1063,3 +1063,43 @@ correction began with a failing test.
 | A waiting client changes its MAC, and the census that follows misses another client | Kept: that census decides the new identity, and the final census must show every recovered client |
 
 The review ended with these corrections; it was not repeated.
+
+### E26 and E27: both profiles passed on the corrected code
+
+Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-06` ran on 2026-12-24 at commit
+`4b939ef260bff5f239fa354e4059de1c9375b5eb`, tree
+`4e6c6e7d24931fe60c4f760e8ec0396ceafe181f`, on build `9.0.1.0858` over the `file`
+channel. Each episode had one attempt.
+
+| Episode | Clients | Service checks verified | Complete censuses | Short reads | Operations | Sealed manifest |
+| --- | --- | --- | --- | --- | --- | --- |
+| E26 | 11 | 93 of 93 | 2 | 10 | 886 | `3ab929a51897ea98f4b5fc228113e3e9ff18898133a2e416e420b28d1447d9c0` |
+| E27 | 54 | 437 of 437 | 2 | 53 | 2,369 | `84ee79a08505bb8d999505bd7c902a403ca725554a7d71576c86e0cfef75ab55` |
+
+- Every client held its lease at the first reading after its start. No short read
+  needed a complete census to decide, so that fallback has only offline evidence.
+- Both workspaces were restored and both Packet Tracer processes closed normally.
+- The counts are service checks. In each run the configuration stage as a whole was
+  `PARTIAL`, as in E24 and E25: the gateway and DNS of the server's static address
+  cannot be read back (one check), and the checks outside the authorized scope were
+  skipped (7 in E26, 10 in E27).
+
+| Phase | E26 | E27 |
+| --- | --- | --- |
+| Configuration | 153 s | 197 s |
+| Evidence and settling before the first start | 86 s | 71 s |
+| Client recovery | 139 s | 658 s |
+| Service checks and release | 129 s | 453 s |
+| Whole episode, with launch and close | 10 min 53 s | 27 min 4 s |
+
+Recovery took 688 s in E25 and 658 s in E27. The 10 s after each start, 540 s for 54
+clients, are the largest part and are required by S8. The short read reduces the
+work on the server and not that wait.
+
+Before these runs one Windows test failed: it expected all seven sealed openings, and
+the Windows checkout holds part of the archive. Commit `4b939ef` corrected the test,
+and every check was repeated on that commit: Linux 9,821 passed and 23 skipped,
+Windows 2,419 passed, 12 skipped and 2 deselected.
+
+Known and left as it was: one contradictory relay stops every service, and the
+mailbox reader assumes that a rename makes a reply complete.
