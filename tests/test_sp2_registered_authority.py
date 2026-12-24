@@ -59,7 +59,7 @@ from tests.service_qualification_engine import (
 )
 
 CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
-CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_03.md"
+CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_04.md"
 TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
@@ -106,27 +106,37 @@ def test_tracked_charter_campaign_and_fixed_profiles():
 
 
 @pytest.mark.parametrize(
-    ("number", "charter", "prefix", "alias", "spent_attempt"),
+    ("number", "charter", "prefix", "alias", "spent_attempts"),
     [
-        # The attempts are the ones the sealed E19 and E20 manifests name.
+        # The attempts are the ones the sealed E19 to E22 manifests name.
         (
             "01",
             "Prompt_SP2_Registered_Acceptance.md",
             "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
             "sp2-registered-acceptance",
-            "2e1ab18960e4cdce9694f1bd9ec466b7",
+            ("2e1ab18960e4cdce9694f1bd9ec466b7",),
         ),
         (
             "02",
             "Prompt_SP2_Registered_Acceptance_02.md",
             "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02-",
             "sp2-registered-acceptance-02",
-            "59d9c269fd947d61a494afb8a06417b9",
+            ("59d9c269fd947d61a494afb8a06417b9",),
+        ),
+        (
+            "03",
+            "Prompt_SP2_Registered_Acceptance_03.md",
+            "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-03-",
+            "sp2-registered-acceptance-03",
+            (
+                "485ced654473113e06ca73f5f5891820",
+                "8c223c25f5902d9fc0164af751027f47",
+            ),
         ),
     ],
 )
 def test_a_stopped_campaign_keeps_its_records_and_opens_nothing(
-    capsys, number, charter, prefix, alias, spent_attempt
+    capsys, number, charter, prefix, alias, spent_attempts
 ):
     """Its charter, prefix and charge hold; its alias is gone."""
     campaign_id = f"SERVER-PT-SP2-REGISTERED-ACCEPTANCE-{number}"
@@ -139,7 +149,9 @@ def test_a_stopped_campaign_keeps_its_records_and_opens_nothing(
     assert stopped.authorization_prefix == prefix
     assert stopped.deployment_prefix == prefix.lower()
     assert allowance_for(campaign_id) == allowance_for(policy.CAMPAIGN_ID)
-    assert policy.attempt_id_for(1) != spent_attempt
+    assert {policy.attempt_id_for(1), policy.attempt_id_for(2)}.isdisjoint(
+        spent_attempts
+    )
     assert stopped.authorization_prefix != SP2_REGISTERED_CAMPAIGN.authorization_prefix
     for episode in (1, 2):
         definition = stage_definition(policy.episode_for(episode).stage.value)

@@ -428,6 +428,9 @@ def _run(
         "dhcp_native_max_behavior": "resize_candidate",
         "dhcp_mode_acquires": True,
         "dhcp_retry_on_server_enable": True,
+        # Native clients leave the asking state for link-local (sealed E18).
+        "dhcp_failure_address": "169.254.31.42",
+        "dhcp_mode_acquire_after_evals": 2,
         "dhcp_client_pools": _client_pools(capacity=capacity),
         "dns_server_stub": True,
         # Measured on 9.0.1.0858 (e1-e6): a read past the rows throws.

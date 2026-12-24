@@ -2806,6 +2806,10 @@ SP2_ELIGIBLE_ACQUISITION_ARMS: dict[str, str] = {
 #: acquisition cadence of the product's groups.
 SP2_ACQUISITION_SAMPLES = 13
 SP2_ACQUISITION_WAIT_SECONDS = 10.0
+#: Samples of the wait for DHCP-on clients to stop asking before any pool
+#: exists: at most 300 s at the same cadence. How long the native fallback to
+#: link-local takes is not measured; every wait is recorded.
+SP2_SETTLING_SAMPLES = 31
 #: The precondition reads (clients, server, pools), each arm's typed effect
 #: and verification, and three reads per window sample, with headroom.
 SP2_ACQUISITION_ARMS_OPERATIONS = 200

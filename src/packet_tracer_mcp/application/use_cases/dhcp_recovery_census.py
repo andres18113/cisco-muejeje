@@ -14,6 +14,7 @@ from ...domain.enterprise.models.service_plan import (
 from ...domain.enterprise.models.service_qualification import (
     SP2_ACQUISITION_SAMPLES,
     SP2_ACQUISITION_WAIT_SECONDS,
+    SP2_SETTLING_SAMPLES,
 )
 from ...domain.enterprise.services.dhcp_lease_evidence import (
     client_readings,
@@ -25,6 +26,9 @@ from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
     acquisition_client_state,
 )
+
+#: The census index that precedes every server DHCP effect.
+SETTLING_INDEX = 0
 
 
 class DhcpCensusProbes(Protocol):
@@ -165,17 +169,85 @@ class DhcpRecoveryCensusTarget:
             ),
         ), server.payload if server.observed else None
 
+    def assemble_clients(self, reading: ProbeReading) -> AcquisitionSample:
+        """Evaluate only the clients, before any server effect exists."""
+        return AcquisitionSample(
+            index=SETTLING_INDEX,
+            readings=client_readings(
+                reading.payload,
+                tuple(name for name, _port in self.clients),
+                interfaces=dict(self.clients),
+            )
+            if reading.observed
+            else {},
+            bindings=None,
+            scans={},
+            read_causes=() if reading.observed else (f"clients:{reading.cause}",),
+        )
+
+    def still_asking(self, sample: AcquisitionSample) -> tuple[str, ...]:
+        """Name each client that may still request an address, or is unknown.
+
+        A client with any address, or outside DHCP mode, sends no request that
+        a new pool could answer. An unread client is not evidence of that.
+        """
+        return tuple(
+            name
+            for name, _port in self.clients
+            if acquisition_client_state(sample.readings.get(name))
+            in {"no_address", "unobserved"}
+        )
+
+
+def settle_clients(
+    target: DhcpRecoveryCensusTarget,
+    observe: Callable[[], ProbeReading],
+    wait: Callable[[float], bool],
+) -> AcquisitionSample:
+    """Read the clients until none is asking, within one finite window.
+
+    `wait` pauses once and returns whether the whole pause was granted.
+    """
+    waited = 0.0
+    sample = target.assemble_clients(observe())
+    for _ in range(SP2_SETTLING_SAMPLES - 1):
+        if not target.still_asking(sample):
+            break
+        if not wait(SP2_ACQUISITION_WAIT_SECONDS):
+            return replace(
+                sample,
+                wait_seconds=waited,
+                read_causes=(*sample.read_causes, "dhcp_settling_window_budget"),
+            )
+        waited += SP2_ACQUISITION_WAIT_SECONDS
+        sample = target.assemble_clients(observe())
+    return replace(sample, wait_seconds=waited)
+
 
 def compose_dhcp_census_reader(
     probes: DhcpCensusProbes,
     sleep: Callable[[float], None],
     wait_allowance: Callable[[], float] | None = None,
 ) -> Callable[[DhcpRecoveryCensusTarget, int], tuple[AcquisitionSample, object]]:
-    """Bind read-only census calls with one bounded passive acquisition window."""
+    """Bind read-only census calls with their two bounded passive windows.
+
+    Index `SETTLING_INDEX` reads only the clients, before any server effect.
+    Index 1 is the first complete census, before the first possible start.
+    """
 
     def read(
         target: DhcpRecoveryCensusTarget, index: int
     ) -> tuple[AcquisitionSample, object]:
+        def wait(seconds: float) -> bool:
+            if wait_allowance is not None and wait_allowance() < seconds:
+                return False
+            sleep(seconds)
+            return True
+
+        if index == SETTLING_INDEX:
+            clients = target.reads(probes)["clients"]
+            return settle_clients(target, clients, wait), None
+
         def observe() -> tuple[AcquisitionSample, object]:
             return target.assemble(
                 index, {name: call() for name, call in target.reads(probes).items()}
@@ -190,11 +262,10 @@ def compose_dhcp_census_reader(
                     for item in sample.readings.values()
                 ):
                     break
-                if wait_allowance is not None and wait_allowance() < interval:
+                if not wait(interval):
                     return replace(
                         sample, read_causes=("dhcp_recovery_passive_window_budget",)
                     ), server
-                sleep(interval)
                 sample, server = observe()
         return sample, server
 

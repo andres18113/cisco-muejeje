@@ -99,7 +99,11 @@ from ....domain.enterprise.services.sp2_eligible_acquisition import (
 from ....domain.enterprise.services.topology_identity import compute_topology_hashes
 from ...use_cases.apply_configuration import ConfigurationApplicator
 from ...use_cases.apply_services import ServiceApplicator
-from ...use_cases.dhcp_recovery_census import DhcpRecoveryCensusTarget
+from ...use_cases.dhcp_recovery_census import (
+    SETTLING_INDEX,
+    DhcpRecoveryCensusTarget,
+    settle_clients,
+)
 from ..contracts import Q3ProductContract
 from ..execution import Execution
 from ..fixtures import diagnostic_start
@@ -1426,7 +1430,21 @@ def _read_product_recovery_census(
     index: int,
     frames: list[dict[str, Any]],
 ) -> tuple[AcquisitionSample, object]:
-    """Let DHCP-on clients settle before the first possible start."""
+    """Let DHCP-on clients settle before the pools and before the first start."""
+    if index == SETTLING_INDEX:
+
+        def observe() -> ProbeReading:
+            with execution.ledger.purpose_of("sp2:eligible:settling:clients"):
+                return target.reads(execution.probes)["clients"]()
+
+        def wait(seconds: float) -> bool:
+            if execution.stopped:
+                return False
+            return execution.ledger.wait(seconds, execution.run.boundaries.sleep) >= (
+                seconds
+            )
+
+        return settle_clients(target, observe, wait), None
     sample, server = _read_recovery_census(execution, target, len(frames) + 1, frames)
     if index != 1:
         return sample, server

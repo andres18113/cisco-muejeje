@@ -33,6 +33,10 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     ServiceVerificationKind,
 )
+from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
+    SP2_ACQUISITION_WAIT_SECONDS,
+    SP2_SETTLING_SAMPLES,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
     SourceTreeIdentity,
 )
@@ -117,6 +121,8 @@ def _run(
     wrong_interface=False,
     acquisition_throws=False,
     relay_baseline="absent",
+    asks_forever=False,
+    engine_config=None,
 ):
     require_node()
     contract, clients, _grant = cohort
@@ -180,8 +186,7 @@ def _run(
         service_tools, "ImportIsolationPreflight", lambda _root: IsolationPreflight()
     )
     real_session = service_tools.compose_service_session
-    engine = NodeEngine(
-        tmp_path,
+    options = dict(
         terminals=True,
         dhcp_default_pool="native",
         default_pool_realigns_on_address=True,
@@ -189,13 +194,15 @@ def _run(
         dhcp_native_max_behavior="resize_candidate",
         dhcp_mode_acquires=True,
         dhcp_retry_on_server_enable=not protected,
-        dhcp_failure_address="169.254.31.42" if protected else "",
-        dhcp_mode_acquire_after_evals=2 if protected else 0,
+        # Native clients leave the asking state for link-local (sealed E18).
+        dhcp_failure_address="" if asks_forever else "169.254.31.42",
+        dhcp_mode_acquire_after_evals=2,
         dhcp_acquire_throws=acquisition_throws,
         dhcp_client_pools=clients,
         dns_server_stub=True,
         dhcp_table_end="native",
     )
+    engine = NodeEngine(tmp_path, **options | (engine_config or {}))
     try:
         for target in contract.inventory:
             engine.seed_device(target.device_name, target.model)
@@ -506,7 +513,9 @@ def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
             )
         )
     ]
-    assert steps == [
+    settling, census = steps[:1], steps[1:]
+    assert settling == ["dhcp_clients"]
+    assert census == [
         "dhcp_clients",
         "client_bindings",
         "dhcp_server_policy",
@@ -597,6 +606,87 @@ def test_grant_refusal_dispatches_nothing(tmp_path, monkeypatch, cohort, case):
         "configureIosDevice" in script or "var results=[]" in script
         for script in transcript
     )
+
+
+def _events(record, phase):
+    return [row for row in record.operational_readiness if row.get("phase") == phase]
+
+
+#: The clients are still asking when the pools would appear without a wait.
+_FAST_CONFIGURATION = {
+    "dhcp_mode_acquire_after_evals": 30,
+    "dhcp_asking_clients_collide_on_enable": True,
+}
+
+
+def test_clients_still_asking_settle_before_any_pool_exists(
+    tmp_path, monkeypatch, cohort
+):
+    """With fast configuration, waiting prevents the E22 repeated addresses."""
+    _contract, clients, grant = cohort
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (grant,),
+        protected=True,
+        engine_config=_FAST_CONFIGURATION,
+    )
+    assert result["status"] == "verified", result["blocked_reason"]
+    [settled] = _events(record, "dhcp_settling")
+    assert settled["event"] == "clients_settled"
+    assert settled["states"] == {"link_local": len(clients)}
+    assert settled["waited_seconds"] > 0
+    assert len(snapshot["dhcp_runs"]) == len(clients)
+
+
+def test_without_the_wait_the_refusal_names_the_repeated_addresses(
+    tmp_path, monkeypatch, cohort
+):
+    """The previous order reproduces E22, and its record now explains the stop."""
+    _contract, _clients, grant = cohort
+    monkeypatch.setattr(entry, "settle_dhcp_clients", lambda *_args, **_kwargs: "")
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (grant,),
+        protected=True,
+        engine_config=_FAST_CONFIGURATION,
+    )
+    assert result["status"] != "verified"
+    assert not snapshot["dhcp_runs"]
+    [refusal] = _events(record, "dhcp_recovery")
+    assert refusal["event"] == "shared_refusal"
+    assert refusal["refused_scans"]
+    for scan in refusal["refused_scans"].values():
+        assert scan["cause"] == "backend_scan_refused"
+        assert scan["scan_error"] == "duplicate_or_conflicting_lease_identity"
+        repeated = [row["ip"] for row in scan["repeated_rows"]]
+        assert repeated and all(repeated.count(ip) == 2 for ip in repeated)
+
+
+def test_a_client_that_never_settles_stops_before_the_first_service_effect(
+    tmp_path, monkeypatch, cohort
+):
+    """No pool, no server start and no client start follow an endless request."""
+    _contract, clients, grant = cohort
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path, monkeypatch, cohort, (grant,), protected=True, asks_forever=True
+    )
+    assert result["status"] == "unknown"
+    assert result["blocked_reason"].startswith("dhcp_clients_not_settled:11:")
+    [event] = _events(record, "dhcp_settling")
+    assert event["states"] == {"no_address": len(clients)}
+    assert set(event["asking"]) == set(clients)
+    assert event["waited_seconds"] == (
+        (SP2_SETTLING_SAMPLES - 1) * SP2_ACQUISITION_WAIT_SECONDS
+    )
+    assert record.service_result is None
+    assert not snapshot["dhcp_runs"]
+    assert not any(
+        row["effect"] != "clientMode" for row in snapshot["dhcp_timeline"]
+    ), snapshot["dhcp_timeline"]
 
 
 def test_unknown_recovery_start_withholds_later_starts_and_requests(

@@ -245,7 +245,8 @@ def test_shared_census_contradiction_after_a_known_start_stops_later_starts(
         if marker not in script or not outcome.body:
             return outcome
         reads += 1
-        if reads != 2:
+        # The clients are also read once before the pools exist.
+        if reads != (3 if changed == "mac" else 2):
             return outcome
         payload = json.loads(outcome.body)
         if changed == "mac":

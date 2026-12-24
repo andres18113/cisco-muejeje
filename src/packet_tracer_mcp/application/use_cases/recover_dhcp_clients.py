@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -24,11 +25,12 @@ from ...domain.enterprise.models.service_plan import (
 from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
+    acquisition_client_state,
 )
 from ...domain.enterprise.services.sp2_eligible_acquisition import (
     classify_recovery_clients,
 )
-from .dhcp_recovery_census import DhcpRecoveryCensusTarget
+from .dhcp_recovery_census import SETTLING_INDEX, DhcpRecoveryCensusTarget
 
 DhcpCensusReader = Callable[
     [DhcpRecoveryCensusTarget, int], tuple[AcquisitionSample, object]
@@ -141,6 +143,63 @@ def _recovery_action(
     )
 
 
+def settle_dhcp_clients(
+    target: DhcpRecoveryCensusTarget,
+    *,
+    read_census: DhcpCensusReader,
+    persist: Callable[[dict], bool],
+) -> str:
+    """Return why no server DHCP effect may be sent yet, or "" when one may.
+
+    Clients that are still asking when the pools appear all request at once, and
+    Packet Tracer then leased one address to two clients (E22). Clients that gave
+    up do not ask again by themselves (E18), so each one can be started alone.
+    """
+    try:
+        sample, _server = read_census(target, SETTLING_INDEX)
+    except Exception as exc:
+        persist({"event": "clients_unobserved", "exception": type(exc).__name__})
+        return f"dhcp_clients_unobserved:{type(exc).__name__}"
+    asking = target.still_asking(sample)
+    states = Counter(
+        acquisition_client_state(sample.readings.get(name))
+        for name, _port in target.clients
+    )
+    persisted = persist(
+        {
+            "event": "clients_not_settled" if asking else "clients_settled",
+            "waited_seconds": sample.wait_seconds,
+            "states": dict(sorted(states.items())),
+            "asking": list(asking),
+            "causes": list(sample.read_causes),
+        }
+    )
+    if asking:
+        return f"dhcp_clients_not_settled:{len(asking)}:{asking[0]}"
+    return "" if persisted else "dhcp_settling_unpersisted"
+
+
+def _refused_scans(sample: AcquisitionSample) -> dict[str, dict]:
+    """Name why each unread pool was refused and which rows share an identity."""
+    refused = {}
+    for pool, scan in sample.scans.items():
+        if scan.observed:
+            continue
+        addresses = Counter(row.ip for row in scan.rows)
+        macs = Counter(normalized_mac(row.mac) for row in scan.rows)
+        refused[pool] = {
+            "cause": scan.cause,
+            "scan_error": str(scan.end_observation.get("scan_error") or ""),
+            "rows": len(scan.rows),
+            "repeated_rows": [
+                {"index": row.index, "ip": row.ip, "mac": row.mac}
+                for row in scan.rows
+                if addresses[row.ip] > 1 or macs[normalized_mac(row.mac)] > 1
+            ],
+        }
+    return refused
+
+
 def recover_dhcp_clients(
     target: DhcpRecoveryCensusTarget,
     clients: Mapping[str, DhcpRecoveryClient],
@@ -200,6 +259,7 @@ def recover_dhcp_clients(
                     "event": "shared_refusal",
                     "sample": sample.index,
                     "causes": causes,
+                    "refused_scans": _refused_scans(sample),
                 }
             )
             return DhcpRecoveryResult(

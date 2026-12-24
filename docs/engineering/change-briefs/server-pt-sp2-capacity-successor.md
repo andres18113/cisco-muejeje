@@ -823,12 +823,38 @@ that worked was never a requirement; the slow check produced it by accident. E21
 is valid, but its clients took the same unordered path as E22 and were not
 started by the product.
 
-Specs for the next change, not implemented:
+Specs for the next change:
 
 | Spec | Requirement | Acceptance check |
 | --- | --- | --- |
-| S5 | No server DHCP effect is sent while a selected client is still asking for an address. The product waits, with read-only checks and a finite bound, until each one reports link-local, and then starts them one at a time. A client that never settles stops the run before the first service effect. | Simulator with fast configuration: concurrent requests produce repeated addresses without the wait and none with it; the E12, E18 and E20 order is unchanged |
+| S5 | No server DHCP effect is sent while a selected client is still asking for an address. The product waits, with read-only checks and a finite bound, until none is asking: each one reports link-local, already has an address, or is not in DHCP mode. It then starts the link-local clients one at a time. A client that never settles stops the run before the first service effect. | Simulator with fast configuration: concurrent requests produce repeated addresses without the wait and none with it; the E12, E18 and E20 order is unchanged |
 | S6 | A refused lease scan records the specific reason and the conflicting rows in the durable record, not only `backend_scan_refused`. | Replay of the E22 scan names the repeated addresses |
+| S7 | A new campaign, `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-04`, has its own charter, prefix, ledger and allowance. Campaign -03 stays registered with its full charge and cannot be opened. | Authority tests for the four campaigns |
 
 The 11-client registered profile is verified in E21. The 54-client registered
 profile is unverified, so SP-2 is not complete.
+
+#### Settled clients before the pools
+
+S5, S6 and S7 are implemented. No native run has used them yet.
+
+- **Wait.** Before the first service effect the product reads only the clients,
+  every 10 s, for at most 300 s. An unread client counts as asking. The record
+  keeps the time waited and the state counts. The fallback time to link-local has
+  no native measurement. The sealed slow runs only bound it, below the 425 s to
+  790 s between configuration and service start, so 300 s is an assumption that
+  the next 11-client run measures.
+- **Why link-local is safe.** In the sealed E18 record all 54 clients were
+  link-local at the first census, and each product start then added exactly one
+  lease. A link-local client did not ask again by itself.
+- **Old and new order.** With clients still asking, the simulator repeats
+  addresses in the previous order and stops as E22 did. With the wait it verifies
+  every client. With clients that already settled, the only difference is one
+  more client read.
+- **Changed simulators.** Two shared harnesses left a waiting client without an
+  address for ever. They now fall back to link-local, as E18 recorded. Their
+  assertions about the outcome did not change. The endless request is now the
+  refusal case.
+- **Refused scan.** On the sealed E22 table the new record names
+  `duplicate_or_conflicting_lease_identity` and the six rows that share
+  `10.80.1.23`, `10.80.1.34` and `10.80.1.44`.

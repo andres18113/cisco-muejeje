@@ -169,6 +169,7 @@ from .recover_dhcp_clients import (
     DhcpRecoveryResult,
     ProductDhcpRecovery,
     recover_dhcp_clients,
+    settle_dhcp_clients,
 )
 from .service_access_readiness_gate import (
     AccessForwardingObserver,
@@ -2377,6 +2378,37 @@ def _execute(
             deployed_names=deployed_names,
             models=models,
         )
+    if recovery is not None:
+
+        def persist_settling(event: dict) -> bool:
+            run.record.operational_readiness.append({"phase": "dhcp_settling", **event})
+            run.transition(ServiceStage.SERVICE_APPLY, outcome="dhcp_settling")
+            return run.gate.open
+
+        unsettled = settle_dhcp_clients(
+            recovery.target,
+            read_census=recovery.read_census,
+            persist=persist_settling,
+        )
+        if unsettled:
+            run.record.operational_readiness = [
+                *run.record.operational_readiness,
+                *readiness_gate.rows(),
+            ]
+            return _halted(
+                run,
+                detail=unsettled,
+                stage=ServiceStage.SERVICE_APPLY,
+                packet_tracer_version=packet_tracer_version,
+                transport=transport,
+                deployment_id=deployment_id,
+                configuration_result=configuration_result,
+                service_plan=service_plan,
+                eligible=eligible,
+                ineligible=ineligible,
+                deployed_names=deployed_names,
+                models=models,
+            )
     # One fresh nonce per message, bound into a copy of the plan and written
     # ahead with the stage record, so an earlier run's message can never
     # satisfy this run's rows and the compiled plan's hash is untouched.

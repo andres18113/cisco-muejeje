@@ -65,6 +65,10 @@ Behaviour switches (`config`) select the engine facts under test:
 - `dhcp_mode_acquire_after_evals`: with `dhcp_mode_acquires`, the background
   acquisition completes only after this many later script evaluations, the
   slow relayed acquisition SP-2 e4 left unobserved in its two fixed samples;
+- `dhcp_asking_clients_collide_on_enable`: clients whose background acquisition
+  is still pending when the server is enabled request together, and each second
+  one of a pool is leased the address of the one before it, as sealed E22
+  recorded for three pairs; it is a scenario, not a measured allocation rule;
 - `dhcp_mode_reassert_acquires`: with `dhcp_mode_acquires`, whether putting a
   port that is already in DHCP mode into DHCP mode again starts another
   acquisition. False models the hypothesis that only an off-to-on transition
@@ -156,6 +160,7 @@ const config = Object.assign({
   dhcp_mode_acquires: false, dhcp_failure_address: '',
   dhcp_mode_acquire_after_evals: 0, server_gateway_dropped: false,
   dhcp_mode_reassert_acquires: true,
+  dhcp_asking_clients_collide_on_enable: false,
   dhcp_retry_on_server_enable: false,
   pc2_mode_on_server_enable: false,
   dhcp_native_start_behavior: 'change',
@@ -527,6 +532,20 @@ const dhcpServerProcess = (dev) => {
       dhcpSetterCalls.setEnable++;
       dhcpTimeline.push({effect: 'setEnable', value: !!value});
       state.enabled = !!value;
+      if (value && config.dhcp_asking_clients_collide_on_enable) {
+        const previous = {};
+        for (const {dev: client, port} of pendingAcquisitions.splice(0)) {
+          const name = (config.dhcp_client_pools || {})[client.name];
+          const pool = state.pools[name];
+          if (pool && previous[name]) {
+            pool.leases.push({...previous[name], macAddress: port.mac, port: port.name});
+            port.ip = previous[name].ipAddress; port.mask = pool.mask;
+            previous[name] = null;
+          } else if (acquire(client, port) && pool) {
+            previous[name] = pool.leases.find((row) => row.macAddress === port.mac);
+          }
+        }
+      }
       if (value && (config.dhcp_retry_on_server_enable
           || (config.dhcp_retry_on_server_enable_clients || []).length)) {
         for (const client of devices.filter((item) => item.model === 'PC-PT')) {
