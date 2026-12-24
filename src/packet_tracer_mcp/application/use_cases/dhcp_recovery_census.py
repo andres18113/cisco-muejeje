@@ -401,7 +401,8 @@ def settle_clients(
 ) -> AcquisitionSample:
     """Read the clients until none is asking, within one finite window.
 
-    `wait` pauses once and returns whether the whole pause was granted.
+    `wait` pauses once and returns whether the whole pause was granted. The
+    result holds the last reading, and the earlier ones as `superseded`.
     """
 
     def read() -> AcquisitionSample:
@@ -412,24 +413,24 @@ def settle_clients(
         )[0]
 
     waited = 0.0
-    sample = read()
-    for _ in range(SP2_SETTLING_SAMPLES - 1):
-        if not target.still_asking(sample):
-            break
+    samples = [read()]
+    causes: tuple[str, ...] = ()
+    while len(samples) < SP2_SETTLING_SAMPLES and target.still_asking(samples[-1]):
         try:
             if not wait(SP2_ACQUISITION_WAIT_SECONDS):
-                return replace(
-                    sample,
-                    wait_seconds=waited,
-                    read_causes=(*sample.read_causes, "dhcp_settling_window_budget"),
-                )
+                causes = ("dhcp_settling_window_budget",)
+                break
             waited += SP2_ACQUISITION_WAIT_SECONDS
-            latest = read()
+            samples.append(read())
         except Exception as exc:
-            seen = replace(sample, wait_seconds=waited)
-            raise _after((seen,), exc) from exc
-        sample = latest
-    return replace(sample, wait_seconds=waited)
+            raise _after(tuple(samples), exc) from exc
+    *earlier, last = samples
+    return replace(
+        last,
+        wait_seconds=waited,
+        read_causes=(*last.read_causes, *causes),
+        superseded=tuple(earlier),
+    )
 
 
 @dataclass(frozen=True)

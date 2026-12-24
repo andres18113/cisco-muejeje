@@ -203,7 +203,9 @@ def settle_dhcp_clients(
             "states": _client_states(target, sample),
             "asking": list(asking),
             "causes": list(sample.read_causes),
-            **(reading_evidence(sample) if asking else {}),
+            "observed": [
+                reading_evidence(item) for item in (*sample.superseded, sample)
+            ],
         }
     )
     if asking:

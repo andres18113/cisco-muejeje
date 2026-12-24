@@ -9,10 +9,12 @@ becomes a fault or a rule here, not one more example.
 
 import random
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 import pytest
 
+from packet_tracer_mcp.application.use_cases import apply_enterprise_services as entry
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureDhcpRelay,
     SetEndpointDhcp,
@@ -31,11 +33,14 @@ from packet_tracer_mcp.infrastructure.execution import enterprise_service_runtim
 from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
     PacketTracerEnterpriseConfigurationRuntime,
 )
+from packet_tracer_mcp.infrastructure.execution.service_qualification_probes import (
+    PacketTracerDhcpCensusProbes as Probes,
+)
 from tests import test_public_dhcp_cohort as public
 from tests.test_public_dhcp_cohort import cohort  # noqa: F401
 
 BLOCKS = 20
-SEEDS_PER_BLOCK = 15
+SEEDS_PER_BLOCK = 20
 #: A bridge call can end without an answer, so its effect is not known.
 UNKNOWN_ROW = {
     "applied": False,
@@ -63,6 +68,11 @@ class _Faults:
     failed: list[str] = field(default_factory=list)
     starts_throw: bool = False
     lost_sample: int = 0
+    asks_forever: bool = False
+    #: Readings of the clients before the first effect that lose a row.
+    cut_readings: set[int] = field(default_factory=set)
+    #: The reading before the first effect that ends without an answer.
+    silent_reading: int = 0
 
     @property
     def unsettled(self):
@@ -92,12 +102,18 @@ def _faults(seed, actions):
     faults.starts_throw = pick.random() < 0.25
     if pick.random() < 0.35:
         faults.lost_sample = pick.randint(1, 3)
+    if pick.random() < 0.35:
+        faults.asks_forever = pick.random() < 0.4
+        faults.cut_readings = set(pick.sample(range(1, 7), pick.randint(0, 3)))
+        if pick.random() < 0.5:
+            faults.silent_reading = pick.randint(1, 6)
     return faults
 
 
 def _run(tmp_path, monkeypatch, cohort, faults):  # noqa: F811
     """Run the public tool with these faults; name the ones that were reached."""
     reached = set()
+    settling, received = [], []
 
     def contradict(campus, *_arguments):
         for relay in faults.relays:
@@ -133,6 +149,29 @@ def _run(tmp_path, monkeypatch, cohort, faults):  # noqa: F811
                 reached.add("lost lease")
         return found
 
+    settle, read_clients = entry.settle_dhcp_clients, Probes.read_dhcp_clients
+
+    def watched(*arguments, **options):
+        settling.append(True)
+        try:
+            return settle(*arguments, **options)
+        finally:
+            settling.clear()
+
+    def read(self, clients):
+        if not settling:
+            return read_clients(self, clients)
+        if len(received) + 1 == faults.silent_reading:
+            reached.add("silent reading")
+            raise TimeoutError
+        reply = read_clients(self, clients)
+        if len(received) + 1 in faults.cut_readings:
+            reply.payload["clients"].pop()
+        received.append(deepcopy(reply.payload["clients"]))
+        return reply
+
+    monkeypatch.setattr(entry, "settle_dhcp_clients", watched)
+    monkeypatch.setattr(Probes, "read_dhcp_clients", read)
     monkeypatch.setattr(public, "_set_relay_baseline", contradict)
     monkeypatch.setattr(
         PacketTracerEnterpriseConfigurationRuntime, "apply_actions", unsettled
@@ -145,14 +184,17 @@ def _run(tmp_path, monkeypatch, cohort, faults):  # noqa: F811
         (cohort[2],),
         protected=True,
         acquisition_throws=faults.starts_throw,
+        asks_forever=faults.asks_forever,
     )
-    return result, record, snapshot, reached
+    if faults.asks_forever and received:
+        reached.add("asks forever")
+    return result, record, snapshot, reached, received
 
 
 def _broken_rules(cohort, faults, outcome):  # noqa: F811
     """Return one sentence for each rule that this run broke."""
     contract, clients, _grant = cohort
-    result, record, snapshot, reached = outcome
+    result, record, snapshot, reached, received = outcome
     modes = [
         item
         for item in contract.configuration_plan.actions
@@ -194,10 +236,22 @@ def _broken_rules(cohort, faults, outcome):  # noqa: F811
         rule(not started, "a client was started after a failed action")
         rule(record.service_result is None, "a service changed after a failed action")
 
+    if reached & {"silent reading", "asks forever"}:
+        rule(not started, "a client was started before every client had settled")
+        rule(record.service_result is None, "a service changed before that too")
+    kept = [
+        reading["reads"]["clients"]["payload"]["clients"]
+        for event in record.operational_readiness
+        if event.get("phase") == "dhcp_settling"
+        for reading in event.get("observed", [])
+        if "clients" in reading.get("reads", {})
+    ]
+    rule(kept == received, "a reading before the first effect is not in the record")
+
     pairs = {
-        (item.client_device_id, item.service_id)
-        for item in contract.service_plan.verification_expectations
-        if item.client_device_id
+        (client, service.id)
+        for service in contract.service_plan.services
+        for client in service.client_device_ids
     }
     shown = {
         (client.client_device_id, service): list(entry.checks)
@@ -222,7 +276,9 @@ def _broken_rules(cohort, faults, outcome):  # noqa: F811
             passed or refused or causes[client] - {True},
             f"{client} {service} is not verified and its client names no cause",
         )
-        if refused or client not in behind:
+        # A refusal before the services never named the clients of a relay.
+        contained = record.refusal_code.value in ("none", "effect_halted")
+        if not contained or client not in behind:
             continue
         cause = f"dhcp_relay_failed:{behind[client]}"
         rule(
@@ -230,14 +286,14 @@ def _broken_rules(cohort, faults, outcome):  # noqa: F811
             f"{client} {service} does not name its relay",
         )
     if not reached and not faults.starts_throw and len(behind) < len(modes):
-        kept = [
+        others = [
             check
             for (client, _service), checks in shown.items()
             for check in checks
             if client not in behind
         ]
         rule(
-            kept and all(check.status is verified for check in kept),
+            others and all(check.status is verified for check in others),
             "a client outside the failed segments lost its result",
         )
     return broken
@@ -270,6 +326,9 @@ def test_the_generated_faults_cover_each_kind(cohort):  # noqa: F811
             or faults.failed
             or faults.starts_throw
             or faults.lost_sample
+            or faults.asks_forever
+            or faults.cut_readings
+            or faults.silent_reading
         )
         kinds["no fault"] += alone and not relays
         kinds["one relay"] += alone and relays == 1
@@ -278,5 +337,8 @@ def test_the_generated_faults_cover_each_kind(cohort):  # noqa: F811
         kinds["relay and missing result"] += bool(relays and faults.missing)
         kinds["relay and failed starts"] += bool(relays and faults.starts_throw)
         kinds["relay and failed action"] += bool(relays and faults.failed)
+        kinds["relay and never settled"] += bool(relays and faults.asks_forever)
+        kinds["relay and silent reading"] += bool(relays and faults.silent_reading)
+        kinds["cut readings"] += bool(faults.cut_readings)
         kinds["lost lease"] += bool(faults.lost_sample and not faults.unsettled)
     assert min(kinds.values()) >= 5, kinds

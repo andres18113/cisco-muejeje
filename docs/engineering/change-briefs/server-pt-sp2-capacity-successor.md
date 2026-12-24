@@ -1223,8 +1223,8 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 | ID | Requirement | Acceptance |
 | --- | --- | --- |
 | S28 | Recovery keeps its rules for generated faults, slow clients and changed leases. | `tests/test_dhcp_recovery_invariants.py`, 400 cases |
-| S29 | The registered handler keeps its rules for generated relay, configuration, start and lease faults: a run with a fault is never `verified`, nothing starts after an unknown or failed action, a failed relay reaches only its own clients and is their cause, every selected pair is in the record, and every client that is not verified names a cause. | `tests/test_dhcp_run_invariants.py`, 300 cases |
-| S30 | Another window never costs the answer to the save prompt or the reason of a refusal. A refusal that proves that nothing was clicked is read again, at most three times, with every check. A click, an error or any other refusal is never repeated. Each reading stays in the record. | All 27 sequences of three readings, with three answers each |
+| S29 | The registered handler keeps its rules for generated relay, configuration, start and lease faults: a run with a fault is never `verified`, nothing starts after an unknown or failed action, a failed relay reaches only its own clients and is their cause, every selected pair is in the record, every client that is not verified names a cause, and every reading of the clients before the first effect is in the record. | `tests/test_dhcp_run_invariants.py`, 400 cases |
+| S30 | Another window never costs the answer to the save prompt or the reason of a refusal. Within one retirement command, a refusal caused by another window, before any click, is read again, at most three times, with every check. A click, an error or any other refusal is not repeated by that command. A second command of the operator sends no other close, and may answer only when the record proves that nothing was clicked. Each reading stays in the record. | All 27 sequences of three readings, with three answers each, and `tests/test_save_prompt_resume.py` |
 | S31 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-08` repeats both profiles after the review. Campaign -07 stopped, keeps its charge and cannot be opened. | Authority tests for the eight campaigns |
 
 ### Tasks
@@ -1234,7 +1234,7 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 | Generated rules for recovery and for the handler | S28, S29 | Implemented |
 | Save prompt | S30 | Implemented; LIVE pending |
 | Campaign -08 | S31 | Implemented; LIVE pending |
-| One bounded review | S1 to S31 | Pending |
+| One bounded review | S1 to S31 | FAIL on `acc15ad`; its three findings are closed by the rules |
 
 ### Log
 
@@ -1255,3 +1255,23 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 - A first form of one rule of S29 asked each blocked check for its own cause. The
   contract does not: a DNS or HTTP check that the client's own lease blocks is
   explained by the lease check of the same client. The rule asks each client instead.
+- The bounded review of `acc15ad` returned FAIL with three blocking findings, inside the
+  fault model:
+  - R1 (S21, S22): when the wait before the first effect was interrupted, only the last
+    reading was kept. The record now holds every reading of that wait. In the sealed
+    runs it takes 6 to 8 readings of the clients.
+  - R2 (S24, S29): when that wait failed after a relay had failed, the clients behind
+    the relay lost its cause. The withheld clients now belong to the run, so every
+    ending uses them.
+  - R3 (S30): a second retirement command may answer a prompt after a refusal of the
+    first. The code is unchanged: this is the earlier behaviour, it has its own test,
+    and it only follows a record that proves that nothing was clicked. The text of S30
+    was too broad and now says so. This corrects a requirement and not the code.
+- The generator of S29 had two gaps, which hid R1 and R2: it had no faults in that wait,
+  and it skipped the relay rule on every refused run. With both closed it breaks in all
+  20 blocks on `acc15ad` and in none now. By the method, this replaces another review.
+  No reviewer has seen these corrections.
+- Kept as limits of the generator of S28, found by the review with other seeds: its
+  oracle treats an address that only one of two readers shows as confirmed, it counts a
+  value that the reader never delivered, and it searches the record as a whole and not
+  each reading.

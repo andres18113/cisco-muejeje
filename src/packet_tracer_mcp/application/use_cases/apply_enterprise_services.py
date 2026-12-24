@@ -423,6 +423,8 @@ class _Run:
     #: The compiled plan and the manifest it targets, once both are known.
     #: A refusal lists its clients from here.
     selection: tuple[ServicePlan, DeploymentManifest] | None = None
+    #: The clients behind a failed relay, with that relay as the cause.
+    withheld_clients: Mapping[str, str] = field(default_factory=dict)
 
     def read(self, step: str, subject: str, outcome: str = "") -> None:
         """Record one directed admission read, in the order it happened."""
@@ -1239,6 +1241,7 @@ def _client_rows(
     ineligible: dict[str, list[str]] | None = None,
     metrics: ClientRowAssemblyMetrics | None = None,
     refusal: ServiceEntryRefusal = ServiceEntryRefusal.NONE,
+    withheld: Mapping[str, str] | None = None,
 ) -> list[ClientServiceOutcome]:
     """Assemble one row per selected client per service it was selected for.
 
@@ -1248,7 +1251,10 @@ def _client_rows(
     missing from a response reads as a client that was fine. `refusal` is written
     on every pair, because a service may plan no check for its clients. It is also
     the cause of every check, unless the run had already started its effects.
+    `withheld` names the failed relay of each client behind one (S24). It stays
+    the cause of their checks, whatever stopped the run later.
     """
+    withheld = withheld or {}
     refused = refusal not in (ServiceEntryRefusal.NONE, *_REFUSED_AFTER_EFFECTS)
     rows_by_expectation = {
         item.expectation_id: item
@@ -1283,6 +1289,22 @@ def _client_rows(
                 if metrics is not None:
                     metrics.check_lookups += 1
                 row = rows_by_expectation.get(expectation.id)
+                if (
+                    row is None
+                    and client_id in withheld
+                    and service.id not in ineligible
+                ):
+                    checks.append(
+                        ClientCheckRow(
+                            expectation_id=expectation.id,
+                            kind=expectation.kind,
+                            required=expectation.required,
+                            status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                            cause=withheld[client_id],
+                            failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                        )
+                    )
+                    continue
                 if row is None:
                     checks.append(
                         ClientCheckRow(
@@ -2433,6 +2455,7 @@ def _execute(
         if contradiction
         else {}
     )
+    run.withheld_clients = withheld_clients
     run.limitations.extend(
         f"e5_contradiction_contained:{cause}"
         for cause in sorted(set(withheld_clients.values()))
@@ -2698,6 +2721,7 @@ def _finish(
         models,
         ineligible,
         refusal=refusal_code,
+        withheld=run.withheld_clients,
     )
     services = _service_outcomes(service_plan, service_result, eligible, ineligible)
     status = (
@@ -2810,6 +2834,7 @@ def _halted(
         models,
         ineligible,
         refusal=ServiceEntryRefusal.EFFECT_HALTED,
+        withheld=run.withheld_clients,
     )
     services = _service_outcomes(service_plan, None, eligible, ineligible)
     run.record.clients = clients
