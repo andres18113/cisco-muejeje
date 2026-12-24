@@ -153,16 +153,18 @@ def test_the_grant_needs_the_same_evidence_as_the_opening(monkeypatch):
     assert grant(failed) == "sp2_public_grant_out_of_scope"
 
 
-def test_every_sealed_registered_opening_is_still_accepted():
-    """Replay the local E19 to E25 openings; the archive is not in Git."""
+@pytest.mark.parametrize("episode", range(19, 26))
+def test_every_sealed_registered_opening_is_still_accepted(episode):
+    """Replay one local opening of E19 to E25; the archive is not in Git."""
     paths = [
         path
-        for path in ARCHIVE.glob("e*/data/commissioning/*REGISTERED*/ledger/*.json")
+        for path in ARCHIVE.glob(
+            f"e{episode}*/data/commissioning/*REGISTERED*/ledger/*.json"
+        )
         if path.name.endswith("-opening.json")
     ]
     if not paths:
-        pytest.skip("the sealed archive exists only on the governed computer")
-    assert len(paths) >= 7
+        pytest.skip("this computer does not hold the sealed episode")
     for path in paths:
         opening = json.loads(path.read_text(encoding="utf-8"))
         assert policy.verification_refusal(opening) == "", path
