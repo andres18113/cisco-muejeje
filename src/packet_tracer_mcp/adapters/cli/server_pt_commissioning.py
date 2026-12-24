@@ -239,6 +239,13 @@ RETIREMENT_EXIT_WAIT_SECONDS = 30.0
 #: as `--progress-bar-server`) are given to exit before the census is judged.
 RETIREMENT_HELPER_WAIT_SECONDS = 30.0
 _RETIREMENT_POLL_SECONDS = 1.0
+#: Fresh readings of the save prompt while other windows keep changing.
+_SAVE_PROMPT_ATTEMPTS = 3
+#: Refusals decided before the prompt was touched, because of other windows.
+_SAVE_PROMPT_UNTOUCHED = (
+    ["window_set_changed"],
+    ["save_prompt_window_set_unexpected"],
+)
 #: How far wall and monotonic time may disagree between two readings before
 #: the wall clock is taken to have stepped and no exit bound is claimed.
 _CLOCK_TOLERANCE_SECONDS = 1.0
@@ -1434,6 +1441,43 @@ def _answer_owned_save_prompt(
     signature,
     start_ticks: int,
     coordination: tuple[FileCampaignCoordinator, CampaignClaim] | None = None,
+) -> dict[str, object]:
+    """Answer No to the owned prompt, and read again if other windows change.
+
+    An unexpected window is refused before the helper is called, and the helper
+    compares the windows before it touches the prompt. Both refusals prove that
+    nothing was clicked, so only they are read again, with every check. Each
+    earlier refusal stays in the record, and so do the windows seen after the
+    last one.
+    """
+    earlier: list[dict[str, object]] = []
+    while True:
+        record = _answer_save_prompt_once(
+            control, pid, launch, document, signature, start_ticks, coordination
+        )
+        changed = (
+            record["sent"] is False
+            and not record.get("error")
+            and record["modal_visible"] is True
+            and record.get("refusal") in _SAVE_PROMPT_UNTOUCHED
+        )
+        if not changed or len(earlier) == _SAVE_PROMPT_ATTEMPTS - 1:
+            break
+        earlier.append(record)
+        _retirement_sleep(_RETIREMENT_POLL_SECONDS)
+    if changed:
+        record["window_census_after"] = _census_record(control.windows(pid))
+    return {**record, "earlier_answers": earlier}
+
+
+def _answer_save_prompt_once(
+    control,
+    pid: int,
+    launch: Mapping[str, object],
+    document,
+    signature,
+    start_ticks: int,
+    coordination: tuple[FileCampaignCoordinator, CampaignClaim] | None,
 ) -> dict[str, object]:
     """Answer No only for a freshly identified prompt of the owned document."""
     census = control.windows(pid)

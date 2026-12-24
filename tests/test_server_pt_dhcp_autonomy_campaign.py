@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -361,6 +362,95 @@ def test_retirement_answer_uses_fresh_owned_prompt_and_process_identity():
         "Any unsaved changes will be lost. Do you want to save your work?"
     )
     assert system.present is False
+
+
+@pytest.mark.parametrize("answer", ["sent", "error", "dialog_identity_changed"])
+@pytest.mark.parametrize("readings", product(("quiet", "extra", "moves"), repeat=3))
+def test_other_windows_never_cost_the_answer_or_the_reason(
+    monkeypatch, readings, answer
+):
+    """Generate what other windows do at each of the three readings.
+
+    `extra` shows one more window in the census, and `moves` shows it only before
+    the click. Both prove that nothing was clicked. Episode E28 stopped on the
+    second, and its record could not say which window had changed.
+    """
+    monkeypatch.setattr(server_pt_commissioning, "_retirement_sleep", lambda _: None)
+    system = _FakeOS()
+    system.on_close = "modal"
+    assert system.close_window(
+        PID,
+        DOCUMENT.handle,
+        DOCUMENT.identity_digest,
+        set_digest=visible_set_digest((DOCUMENT, LOG)),
+        start_ticks=START_TICKS,
+    ).sent
+    prompt = _window(
+        5555,
+        "Exit -- Cisco Packet Tracer",
+        owner=DOCUMENT.handle,
+        class_name="Qt687QWindowIcon",
+    )
+    system.windows_of[PID][-1] = prompt
+    quiet, census = list(system.windows_of[PID]), system.windows
+    hint = _window(7000, "Hint")
+    taken, clicks = [], []
+
+    def windows(pid):
+        state = readings[len(taken)] if len(taken) < 3 else "quiet"
+        system.windows_of[PID] = [*quiet, *([hint] if state == "extra" else [])]
+        taken.append(state)
+        return census(pid)
+
+    def answer_no(pid, handle, _document, _digest, *, set_digest, start_ticks):
+        assert taken[-1] != "extra"
+        if taken[-1] == "moves":
+            system.windows_of[PID] = [*quiet, hint]
+        if system._changed(pid, set_digest, start_ticks):
+            return SavePromptResponse(pid, handle, refusal="window_set_changed")
+        clicks.append(answer)
+        if answer == "sent":
+            return SavePromptResponse(pid, handle, sent=True, button="No")
+        if answer == "error":
+            return SavePromptResponse(pid, handle, error="helper_timeout")
+        return SavePromptResponse(pid, handle, refusal=answer)
+
+    system.windows = windows
+    system.answer_owned_save_prompt_no = answer_no
+    result = server_pt_commissioning._answer_owned_save_prompt(
+        system,
+        PID,
+        {
+            "pid": PID,
+            "process_path": PATH,
+            "process_incarnation": INCARNATION,
+            "observed_command_line": COMMAND_LINE,
+            "observed_main_window_title": "Cisco Packet Tracer",
+        },
+        DOCUMENT,
+        SIGNATURE,
+        START_TICKS,
+    )
+    reasons = {
+        "extra": ["save_prompt_window_set_unexpected"],
+        "moves": ["window_set_changed"],
+    }
+    calm = readings.index("quiet") if "quiet" in readings else None
+    # A quiet reading is asked once, and its answer is never asked again.
+    assert len(clicks) == (calm is not None)
+    assert result["sent"] is (calm is not None and answer == "sent")
+    before = readings[:2] if calm is None else readings[:calm]
+    assert [row["refusal"] for row in result["earlier_answers"]] == [
+        reasons[state] for state in before
+    ]
+    if calm is None:
+        assert result["refusal"] == reasons[readings[2]]
+        # The record shows the windows after the last refusal too.
+        assert len(result["window_census_after"]["windows"]) == len(quiet)
+    elif answer == "error":
+        assert result["error"] == "helper_timeout"
+    elif answer != "sent":
+        assert result["refusal"] == [answer]
 
 
 @pytest.mark.parametrize(

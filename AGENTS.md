@@ -13,9 +13,9 @@ that the current file was read.
 
 The mandatory engineering standard is
 [`docs/engineering/standards.md`](docs/engineering/standards.md). It defines the
-Organic Driven Development (ODD), S/M/L risk classification, proportional change brief,
-coding and architecture rules, verification order, evidence semantics, and
-review boundary. It is incorporated here by reference.
+quality method, S/M/L risk classification, proportional change brief, coding and
+architecture rules, verification order, evidence semantics, and review boundary. It is
+incorporated here by reference.
 
 Classify risk and record the change design before implementation. Risk may rise
 when new facts emerge; it may not be lowered to avoid a control. Stay within the
@@ -61,26 +61,26 @@ what is displayed, never what is verified.
 
 ## Preventing repeated failures
 
-These rules come from the
-[SP-2 post-mortem](docs/engineering/postmortems/sp2-2026-12.md).
+These rules come from two post-mortems, of
+[23 December](docs/engineering/postmortems/sp2-2026-12.md) and
+[24 December](docs/engineering/postmortems/sp2-reviews-2026-12-24.md). The method in
+the engineering standard applies them.
 
-1. **Define valid before refusing.** Before adding or tightening a check, write
-   the accepted and the refused cases as tests. Run old and new code on both.
-   Input that the old code read correctly must still be read, unless a numbered
-   spec says otherwise. Unknown wording is not damage.
-2. **Fix the class, not the example.** Name the kind of fault and test all its
-   variants. After a second stop at the same step, stop patching and find the
-   cause first.
-3. **Make every stop explain itself.** A refusal records what was read, without
-   secrets, before the next attempt. Never fix from an unrecorded answer.
-4. **Use the real path first.** Run the smallest profile on the path users run
-   before a larger or private one. A simulator follows native evidence, and an
-   assumption without a native capture is labelled as one.
-5. **Bound review.** One review of the finished diff, and one narrow repeat after
-   a substantial fix. If the repeat finds the same class again, return to the spec.
-6. **Protect the goal.** Fix now what can affect the next run. Record the rest.
-7. **Measure time.** After each LIVE episode, report its minutes by phase and the
-   largest avoidable part. Before one, state its expected duration.
+1. **Rules before examples.** Write what must always hold and what must stay accepted
+   as executable rules, with generated faults. A finding becomes a rule or a generated
+   fault, shown to fail on the version that had it. Input that the old code read
+   correctly must still be read, and unknown wording is not damage.
+2. **Remove before adding.** After a second finding in one component, stop correcting
+   it. Simplify it, or propose to withdraw the feature. Compare the measured gain of an
+   optimization with the states that it adds.
+3. **Make every stop explain itself.** Keep the whole reading behind a refusal, without
+   secrets. Never fix from an unrecorded answer, and never claim that a search was
+   complete without naming what it covered.
+4. **LIVE comes last.** It starts after the review, on the path that users run, and on
+   a computer that does nothing else. State the expected duration before it and the
+   minutes by phase after it.
+5. **Stop at the second FAIL.** Report the cause and the options to the user before
+   any other correction, review or LIVE run.
 
 ## Repository and layers
 

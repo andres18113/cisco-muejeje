@@ -35,34 +35,46 @@ based on the official
 [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md)
 and [Claude Code memory guide](https://docs.anthropic.com/en/docs/claude-code/memory).
 
-## Organic Driven Development and risk
+## Quality method and risk
 
-The method is Organic Driven Development (ODD): the process grows with the real
-size of a change, and a step that protects neither time, cost nor quality is
-removed instead of performed. It follows the workflow published by
-[Gentle-AI](https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/usage.md),
-without its tools. The steps are:
+Quality is defined before the code, as rules that a machine checks. The process grows
+with the real risk of a change, and a step that protects neither time, cost nor quality
+is removed. The steps are:
 
-1. **Authorize.** Decide whether the request authorizes a change. An explanation
-   or investigation stays read-only.
-2. **Explore.** Read the existing code and requirements in proportion.
-3. **Resolve uncertainty.** Ask only for real product decisions.
-4. **Classify.** Work is small when it is understood, its risk is contained, and
-   it could be resumed from the request and the diff. Otherwise it is large.
-   Counts of files or tests never decide this.
-5. **Track.** Small work leaves no document. Large work gets one, before its
-   first write.
-6. **Implement task by task.** Where a deterministic test and a clear expected
-   outcome exist, observe the test fail first. For existing behavior a change
-   touches, compare the result with the previous code.
-7. **Close.** Report the verified outcome, every failed or pending check, and
-   the next step.
+1. **Authorize.** Decide whether the request authorizes a change. An explanation or
+   investigation stays read-only. Ask only for real product decisions.
+2. **Bound it.** Write the outcome, what must stay accepted, and the fault model: the
+   faults that count, each with its source, a native record or a stated reason. Name
+   what is out of scope. For small work this is one sentence.
+3. **Make the rules executable.** Before the code, write tests of what must always
+   hold. Where inputs or their order vary, generate them. The rules must fail on the
+   old version and must reach every kind of result.
+4. **Choose the smallest design.** Prefer the change that removes states. An
+   optimization needs a measured gain that is worth what it adds.
+5. **Implement in small deliveries.** Compare changed behavior with the previous code.
+6. **Review once, before LIVE.** Only large work needs it. A finding blocks when a
+   reproduced input inside the fault model breaks a written rule. Anything else is
+   recorded and does not block. Whether a new kind of fault enters the model is a
+   decision of the user when it changes the scope.
+7. **Correct through the rules.** Each blocking finding extends the generator or the
+   rules, which must find it on the reviewed version. This replaces another review.
+   After a second FAIL, stop and report the options to the user.
+8. **LIVE last, then close.** Run it once for a delivery, with nothing else on the
+   computer. Report the outcome, every failed or pending check, and the next step.
+
+The work is done when the rules hold on generated input, no blocking finding is open,
+the local checks pass on the exact commit and the authorized LIVE run passed. It is not
+done because a reviewer found nothing, and it is not undone by an input outside the
+fault model.
+
+Work is small when it is understood, its risk is contained, and it could be resumed
+from the request and the diff. Counts of files or tests never decide this. Small work
+leaves no document.
 
 For work in progress, record the base SHA, whether the tree is dirty, the
 focused checks and their results. Local iteration can use an uncommitted tree.
 Run the affected checks when closing an increment and reserve the complete
-delivery gate, suite, exact-commit CI and independent audit for the delivery
-candidate. Hosted CI is never a precondition for a LIVE attempt, whatever its
+delivery gate, suite and exact-commit CI for the delivery candidate. Hosted CI is never a precondition for a LIVE attempt, whatever its
 state: the passing local checks named below authorize the source. Record the clean
 commit and tree, the passing affected checks and observations from the target
 host. LIVE authorization, identity, evidence, and cleanup controls apply to
@@ -101,7 +113,8 @@ acceptance check for an outcome.
 
 After the implementation point, validate applicable levels from focused to
 broader scope, self-review the entire diff, complete acceptance traceability,
-run CI on the exact delivery commit, and request independent audit. A
+and run CI on the exact delivery commit. Large work also needs the one bounded
+review of the method above. A
 non-applicable level needs a reason. Tests and expected results derive from the
 requirements, not from incidental implementation behavior. Pure documentation
 changes do not need invented unit tests.
@@ -204,8 +217,9 @@ Behavioral bugs require a reproducible regression; write RED first especially at
 critical boundaries or when the cause is ambiguous. Do not manufacture RED for
 a change with no behavior.
 
-Self-review is mandatory but is not independent audit. Delivery status is
-`READY_FOR_REVIEW`; only an independent reviewer can provide final approval.
+Self-review is mandatory and does not replace the bounded review of large work. State
+plainly what no reviewer has seen. The user gives the final approval and decides the
+merge.
 
 ## Executable controls and human review
 
@@ -272,7 +286,7 @@ authorize a source edit, a mechanical-migration exemption, or LIVE behavior.
 
 ## Reference basis
 
-The repository's use of ODD and its S/M/L tailoring are project decisions,
+The repository's quality method and its S/M/L tailoring are project decisions,
 not requirements quoted from ISO. They are informed by the following official
 sources, using the published editions current when this standard was written:
 

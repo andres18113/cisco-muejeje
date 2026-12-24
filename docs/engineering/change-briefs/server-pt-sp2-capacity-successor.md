@@ -1186,3 +1186,72 @@ check keeps the cause `not_executed`, as before.
   its result, as before, with its hardware address pinned.
 - Kept as it is: `docs/reference/final-muejeje/Final-Muejeje.md` names an account, and
   its hash is pinned in five files. S26 leaves pinned documents unchanged.
+
+## Completion under the bounded method
+
+The [post-mortem](../postmortems/sp2-reviews-2026-12-24.md) found that the reviews had
+no limit and that each correction answered one example. This section bounds what is
+left. Base: `dfd5076`. Risk L. It changes no rule of S1 to S27.
+
+**Outcome.** The registered handler configures and verifies DHCP, DNS and HTTP for the
+two measured policies (11 and 54 clients) on build `9.0.1.0858`. When it cannot, it
+stops before an effect that depends on the failure, and its record says why.
+
+### Fault model
+
+Only these faults count for this delivery.
+
+| Fault | Source |
+| --- | --- |
+| A client is slow to get its address, or never gets one | E14 to E23 |
+| A client shows link-local or `0.0.0.0` while it asks | Sealed readings of E14 to E22 |
+| Two clients hold one address, or a table row belongs to another device | E22 |
+| A reply is missing, cut, repeated or unreadable | E20 |
+| A bridge call ends without an answer, so its effect is not known | Bridge timeout contract |
+| A relay has another helper, or its helper cannot be read | Relay reader episodes before E19 |
+| A lease changes or disappears after it was confirmed | Stated: DHCP leases expire and can move |
+| A window of Packet Tracer appears or changes while the save prompt is open | E28 |
+
+Out of scope: a person who edits the laboratory during a run, a changed Packet Tracer
+build, a modified local record or tool, other channels, and larger or different
+policies.
+
+A review finding blocks only when a reproduced input inside this table breaks S1 to S31.
+
+### Specs
+
+| ID | Requirement | Acceptance |
+| --- | --- | --- |
+| S28 | Recovery keeps its rules for generated faults, slow clients and changed leases. | `tests/test_dhcp_recovery_invariants.py`, 400 cases |
+| S29 | The registered handler keeps its rules for generated relay, configuration, start and lease faults: a run with a fault is never `verified`, nothing starts after an unknown or failed action, a failed relay reaches only its own clients and is their cause, every selected pair is in the record, and every client that is not verified names a cause. | `tests/test_dhcp_run_invariants.py`, 300 cases |
+| S30 | Another window never costs the answer to the save prompt or the reason of a refusal. A refusal that proves that nothing was clicked is read again, at most three times, with every check. A click, an error or any other refusal is never repeated. Each reading stays in the record. | All 27 sequences of three readings, with three answers each |
+| S31 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-08` repeats both profiles after the review. Campaign -07 stopped, keeps its charge and cannot be opened. | Authority tests for the eight campaigns |
+
+### Tasks
+
+| Task | Specs | State |
+| --- | --- | --- |
+| Generated rules for recovery and for the handler | S28, S29 | Implemented |
+| Save prompt | S30 | Implemented; LIVE pending |
+| Campaign -08 | S31 | Implemented; LIVE pending |
+| One bounded review | S1 to S31 | Pending |
+
+### Log
+
+- The operator asked for a post-mortem instead of another correction, allowed a new
+  method, and then approved this plan: record the exit of E28, extend the generated
+  rules, one bounded review, and both episodes once.
+- E28 (episode 1 of campaign -07, 11 clients, `dfd5076`) verified 93 of 93 service
+  checks and restored the laboratory. Its retirement refused with `window_set_changed`.
+  Packet Tracer was absent when it was read again, and nobody observed its exit. The
+  maintained command closed the episode as `stopped`, with `retirement_unverified` and
+  `exit_census_unverified`. Sealed manifest
+  `ca603f51a9334a1aad796e2540d6b675e3ee27d7089d9907dbf029ab2b1752ca`. Episode 2 was
+  not opened.
+- The record of E28 cannot name the window that changed, so S30 does not depend on it.
+  Every other sealed run that kept a save prompt answered it at the first reading.
+- The rules of S29 found the defects N2, N3 and N7 on `9621748` without their examples,
+  and broke in all 20 blocks on `9621748` and `d316147`. No case breaks them now.
+- A first form of one rule of S29 asked each blocked check for its own cause. The
+  contract does not: a DNS or HTTP check that the client's own lease blocks is
+  explained by the lease check of the same client. The rule asks each client instead.
