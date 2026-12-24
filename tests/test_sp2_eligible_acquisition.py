@@ -9,6 +9,9 @@ from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     MeasurementConclusion,
 )
 from packet_tracer_mcp.domain.enterprise.services.dhcp_lease_evidence import LeaseRow
+from packet_tracer_mcp.domain.enterprise.services.qualification_terminal_evidence import (
+    SP2_MIXED_SUBJECT,
+)
 from tests.test_sp2_acquisition_discriminator import (
     CLIENT_POOLS,
     LEASES,
@@ -101,7 +104,7 @@ def test_product_recovery_classifies_every_client_without_experimental_arms():
     readings[missing] = replace(readings[missing], observed=False)
 
     census = _rules().classify_recovery_clients(
-        CLIENT_POOLS, replace(sample, readings=readings), SERVER
+        CLIENT_POOLS, replace(sample, readings=readings), SERVER, SP2_MIXED_SUBJECT
     )
 
     assert census.holds, census.causes
@@ -121,7 +124,10 @@ def test_assigned_observer_requires_the_exact_physical_lease_port():
     scans[pool] = _scan(pool, replace(assigned, port="FastEthernet1"))
 
     census = _rules().classify_recovery_clients(
-        CLIENT_POOLS, replace(sample, readings=readings, scans=scans), SERVER
+        CLIENT_POOLS,
+        replace(sample, readings=readings, scans=scans),
+        SERVER,
+        SP2_MIXED_SUBJECT,
     )
 
     assert not census.holds
@@ -136,7 +142,10 @@ def test_an_excluded_observers_duplicate_mac_is_still_a_shared_contradiction():
     target = "HQ-DEFAULT-PC-02"
     readings[OBSERVER] = replace(readings[OBSERVER], mac=MACS[target])
     cohort = _rules().eligible_cohort(
-        ARMS, CLIENT_POOLS, replace(sample, readings=readings), SERVER
+        ARMS,
+        CLIENT_POOLS,
+        replace(sample, readings=readings),
+        SERVER,
     )
     assert not cohort.holds
     assert any("duplicate_mac" in cause for cause in cohort.causes)
@@ -149,7 +158,10 @@ def test_an_unknown_client_is_not_eligible_or_an_assigned_observer():
     readings = dict(sample.readings)
     readings[name] = replace(readings[name], observed=False)
     cohort = _rules().eligible_cohort(
-        ARMS, CLIENT_POOLS, replace(sample, readings=readings), SERVER
+        ARMS,
+        CLIENT_POOLS,
+        replace(sample, readings=readings),
+        SERVER,
     )
     assert name not in cohort.eligible
     assert cohort.observations[name] == "unobserved"

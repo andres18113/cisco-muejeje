@@ -17,6 +17,7 @@ from .dhcp_lease_evidence import (
     TERMINATION_NULL,
     TERMINATION_THROW,
     AddressRange,
+    DhcpServerSubject,
     LeaseScan,
     normalized_mac,
 )
@@ -194,16 +195,23 @@ def sp2_mixed_scan_complete(
     )
 
 
+#: The fixture server port that every private SP-2 profile requires.
+SP2_MIXED_SUBJECT = DhcpServerSubject(SP2_MIXED_SERVER, "FastEthernet0")
+
+
 def sp2_mixed_server_complete(server: object, pools: Sequence[str]) -> bool:
-    """Whether the final read saw the enabled process with exactly its pools."""
+    """Whether the final read saw the fixture's process with exactly its pools."""
+    return dhcp_server_complete(server, SP2_MIXED_SUBJECT, pools)
+
+
+def dhcp_server_complete(
+    server: object, subject: DhcpServerSubject, pools: Sequence[str]
+) -> bool:
+    """Whether this port's process was read enabled with exactly these pools."""
     rows = server.get("pools") if isinstance(server, Mapping) else None
     return bool(
         isinstance(server, Mapping)
-        and server.get("device") == SP2_MIXED_SERVER
-        and server.get("interface") == "FastEthernet0"
-        and server.get("found") is True
-        and server.get("process_found") is True
-        and server.get("error") == ""
+        and not subject.mismatch(server)
         and server.get("truncated") is False
         and server.get("enabled") is True
         and isinstance(rows, list)

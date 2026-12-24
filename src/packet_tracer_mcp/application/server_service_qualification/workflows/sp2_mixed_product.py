@@ -73,6 +73,9 @@ from ....domain.enterprise.services.dhcp_lease_evidence import (
     scans_by_pool,
     unobserved_scans,
 )
+from ....domain.enterprise.services.qualification_terminal_evidence import (
+    SP2_MIXED_SUBJECT,
+)
 from ....domain.enterprise.services.service_compiler import service_plan_semantic_hash
 from ....domain.enterprise.services.service_diagnostic_profiles import (
     sp2_acquisition_reassert_plan,
@@ -904,7 +907,9 @@ def _precondition_assessment(
         else unobserved_scans(run.pools, lease_read.cause)
     )
     server = server_read.payload if server_read.observed else None
-    precondition = acquisition_precondition(clients, readings, server, scans, run.pools)
+    precondition = acquisition_precondition(
+        clients, readings, server, scans, run.pools, SP2_MIXED_SUBJECT
+    )
     effects = _product_effects_known(product)
     accepted = mixed.conclusion is MeasurementConclusion.SUPPORTED_IN_SAMPLE
     causes = list(precondition.causes)

@@ -19,8 +19,10 @@ from .dhcp_lease_evidence import (
     ROW_REPEATED,
     ROW_WRONG_MAC,
     ROW_WRONG_PORT,
+    DhcpServerSubject,
     normalized_mac,
 )
+from .qualification_terminal_evidence import SP2_MIXED_SUBJECT
 from .service_qualification_evidence import Assessment
 from .sp2_acquisition_discriminator import (
     ARM_CONTROL,
@@ -136,7 +138,7 @@ def eligible_cohort(
         }
     ):
         return EligibleCohort((), {}, ("eligible_arm_binding_invalid",))
-    cohort = classify_recovery_clients(pools, sample, server)
+    cohort = classify_recovery_clients(pools, sample, server, SP2_MIXED_SUBJECT)
     if not require_comparisons or any(
         state == "not_evaluated:shared_policy" for state in cohort.observations.values()
     ):
@@ -153,6 +155,7 @@ def classify_recovery_clients(
     pools: Mapping[str, ConfigureServerDhcpPool],
     sample: AcquisitionSample,
     server: object,
+    subject: DhcpServerSubject,
 ) -> EligibleCohort:
     """Classify intended clients from the plan and a complete server census.
 
@@ -168,7 +171,7 @@ def classify_recovery_clients(
         return EligibleCohort(
             (), {name: "not_evaluated:shared_policy" for name in pools}, tuple(causes)
         )
-    shared = acquisition_precondition((), {}, server, sample.scans, names)
+    shared = acquisition_precondition((), {}, server, sample.scans, names, subject)
     causes.extend(shared.causes)
     causes.extend(sample.read_causes)
     macs = Counter(

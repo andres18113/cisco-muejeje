@@ -40,14 +40,15 @@ from .dhcp_lease_evidence import (
     TERMINATION_THROW,
     AddressRange,
     ClientReading,
+    DhcpServerSubject,
     LeaseScan,
     addressing_of,
     normalized_mac,
     row_status,
 )
 from .qualification_terminal_evidence import (
+    dhcp_server_complete,
     sp2_mixed_bindings_usable,
-    sp2_mixed_server_complete,
 )
 from .service_qualification_evidence import Assessment
 
@@ -137,11 +138,12 @@ def acquisition_precondition(
     server: object,
     scans: Mapping[str, LeaseScan],
     pools: Sequence[str],
+    subject: DhcpServerSubject,
 ) -> AcquisitionPrecondition:
     """Decide whether every client is a link-local DHCP client of a ready server.
 
     Each client must be read in DHCP mode with a 169.254/16 address and mask;
-    the server must be read enabled with exactly the planned physical pools;
+    the `subject` port must be read enabled with exactly the planned pools;
     every pool must be scanned and hold no row for any client's MAC. A client
     that already holds a lease, an unread client or pool, or a server in any
     other state does not reproduce episode 8, so no arm may run.
@@ -152,7 +154,7 @@ def acquisition_precondition(
         states[name] = acquisition_client_state(readings.get(name))
         if states[name] != "link_local":
             causes.append(f"client_not_link_local:{name}:{states[name]}")
-    if not sp2_mixed_server_complete(server, pools):
+    if not dhcp_server_complete(server, subject, pools):
         causes.append("server_not_enabled_on_planned_pools")
     for pool in pools:
         scan = scans.get(pool)

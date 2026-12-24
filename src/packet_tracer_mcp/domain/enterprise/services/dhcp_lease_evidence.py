@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..models.service_qualification import MeasurementConclusion
@@ -382,6 +382,81 @@ def scans_by_pool(payload: object, pools: Sequence[str]) -> dict[str, LeaseScan]
         )
         for name in pools
     }
+
+
+@dataclass(frozen=True)
+class DhcpServerSubject:
+    """The one deployed server port whose DHCP process a reading must describe."""
+
+    device: str
+    interface: str
+
+    def mismatch(self, payload: object) -> str:
+        """Name why a reply does not describe this port's process, or return ""."""
+        if not isinstance(payload, Mapping):
+            return "reply_malformed"
+        for name, expected in (
+            ("device", self.device),
+            ("interface", self.interface),
+            ("found", True),
+            ("process_found", True),
+            ("error", ""),
+        ):
+            value = payload.get(name)
+            if type(value) is not type(expected) or value != expected:
+                return f"reply_{name}_mismatch:{str(value)[:64]}"
+        return ""
+
+
+@dataclass(frozen=True)
+class LeaseTableRequest:
+    """The exact window requested from one pool, and its planned capacity."""
+
+    pool: str
+    window: int
+    capacity: int
+
+
+def lease_reply_mismatch(
+    payload: object, subject: DhcpServerSubject, pools: Iterable[str]
+) -> str:
+    """Name why a lease reply does not answer for this server's requested pools."""
+    if cause := subject.mismatch(payload):
+        return cause
+    entries = payload.get("pools") if isinstance(payload, Mapping) else None
+    if not isinstance(entries, list):
+        return "reply_pools_malformed"
+    requested = set(pools)
+    for item in entries:
+        name = item.get("requested") if isinstance(item, Mapping) else None
+        if not isinstance(name, str) or name not in requested:
+            return f"reply_pool_not_requested:{str(name)[:64]}"
+    return ""
+
+
+def requested_scans(
+    payload: object,
+    subject: DhcpServerSubject,
+    requests: Sequence[LeaseTableRequest],
+) -> dict[str, LeaseScan]:
+    """Classify each requested pool, refusing a reply about anything else.
+
+    A refused scan keeps the rows that were read, so the record can name them.
+    """
+    pools = tuple(item.pool for item in requests)
+    scans = scans_by_pool(payload, pools)
+    foreign = lease_reply_mismatch(payload, subject, pools)
+    for item in requests:
+        scan = scans[item.pool]
+        cause = foreign
+        if not cause and scan.observed and scan.termination != TERMINATION_POOL_ABSENT:
+            if scan.window != item.window:
+                cause = f"scan_window_mismatch:{scan.window}:{item.window}"
+            elif scan.capacity != item.capacity:
+                cause = f"scan_capacity_mismatch:{scan.capacity}:{item.capacity}"
+        if cause:
+            scans[item.pool] = _indexed(replace(scan, observed=False, cause=cause))
+    return scans
 
 
 def unobserved_scans(pools: Sequence[str], cause: str) -> dict[str, LeaseScan]:

@@ -31,6 +31,9 @@ from packet_tracer_mcp.domain.enterprise.services.dhcp_lease_evidence import (
     LeaseRow,
     classify_lease_scan,
 )
+from packet_tracer_mcp.domain.enterprise.services.qualification_terminal_evidence import (
+    SP2_MIXED_SUBJECT,
+)
 from packet_tracer_mcp.domain.enterprise.services.service_diagnostic_profiles import (
     sp2_acquisition_reassert_plan,
     sp2_acquisition_start_plan,
@@ -376,6 +379,7 @@ def _precondition(readings=None, server=SERVER, scans=None):
         server,
         sample.scans if scans is None else scans,
         POOL_NAMES,
+        SP2_MIXED_SUBJECT,
     )
 
 

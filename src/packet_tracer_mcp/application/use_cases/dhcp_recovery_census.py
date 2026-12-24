@@ -19,8 +19,10 @@ from ...domain.enterprise.models.service_qualification import (
 )
 from ...domain.enterprise.services.dhcp_lease_evidence import (
     ClientReading,
+    DhcpServerSubject,
+    LeaseTableRequest,
     client_readings,
-    scans_by_pool,
+    requested_scans,
     unobserved_scans,
 )
 from ...domain.enterprise.services.service_qualification_evidence import ProbeReading
@@ -64,6 +66,23 @@ class DhcpRecoveryCensusTarget:
     clients: tuple[tuple[str, str], ...]
     pool_windows: tuple[tuple[str, int], ...]
     client_pools: Mapping[str, ConfigureServerDhcpPool]
+
+    @property
+    def subject(self) -> DhcpServerSubject:
+        """The server port that every policy and lease reply must describe."""
+        return DhcpServerSubject(self.server, self.interface)
+
+    @property
+    def table_requests(self) -> tuple[LeaseTableRequest, ...]:
+        """Each requested window with the capacity planned for its pool."""
+        capacity = {
+            item.effective_pool_name: item.max_users
+            for item in self.client_pools.values()
+        }
+        return tuple(
+            LeaseTableRequest(pool, window, capacity[pool])
+            for pool, window in self.pool_windows
+        )
 
     @classmethod
     def from_plan(
@@ -165,7 +184,7 @@ class DhcpRecoveryCensusTarget:
             if clients.observed
             else {},
             bindings=bindings.payload.get("clients") if bindings.observed else None,
-            scans=scans_by_pool(leases.payload, pools)
+            scans=requested_scans(leases.payload, self.subject, self.table_requests)
             if leases.observed
             else unobserved_scans(pools, leases.cause),
             read_causes=tuple(

@@ -233,7 +233,9 @@ def recover_dhcp_clients(
             return DhcpRecoveryResult(
                 dict.fromkeys(lease_ids, "dhcp_recovery_census_unobserved")
             )
-        cohort = classify_recovery_clients(target.client_pools, sample, server)
+        cohort = classify_recovery_clients(
+            target.client_pools, sample, server, target.subject
+        )
         pending_lease_rows = set()
         contradictions = []
         for name, client in clients.items():

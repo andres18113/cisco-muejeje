@@ -937,3 +937,77 @@ What the two runs establish, and what they do not:
 
 S5 to S10 are met. Both registered SP-2 profiles are verified. Delivery is pending:
 hosted CI on the delivery commit and an independent audit.
+
+## Corrections after the independent audit
+
+Risk L. Base `41ad399e94ad2d87426060eecd8f917f9a48ecfe`, clean, on
+`feature/server-pt-goal-foundations`. The audit accepted the E24 and E25 evidence
+and failed the delivery code on five findings, B1 to B5. This section holds their
+specs. The four public inputs, the grants, the catalogs, the sealed archives and
+the closed campaigns do not change.
+
+### Specs
+
+| Spec | Requirement | Accepted | Refused |
+| --- | --- | --- | --- |
+| S11 (B1) | A lease reply proves something only about the server, port, process, pools, windows and capacities that were requested. | The planned server and port, both found, no error, each requested pool once, its requested window and its planned capacity. Every E12 and E18 census reply. | Another server or port, a missing device or process, an error, a pool that was not requested, a missing or repeated pool, a shorter or longer window, a capacity that is missing or differs from the plan. |
+| S12 (B2) | Recovery compares the observed policy with the server and port bound to its target. The private qualification still requires its own fixture server and `FastEthernet0`. | Any deployed server name, when the target and the observation agree. | A policy from a server or port that is not the target. For the qualification, any name but its fixture. |
+| S13 (B3) | A registered episode opens, and its grant is admitted, only with one verification record for the exact source SHA and tree, in which `linux_affected`, `windows_affected` and `quality_gate` are present and every listed check has exit 0 and a SHA-256 log digest. | The openings of E19 to E25. Extra descriptive fields. For other campaigns, any non-empty `tests_run`, as before. | An empty list, plain names, two records, another SHA or tree, a missing check, a non-zero or non-integer exit, a missing or malformed digest. |
+| S14 (B5) | A refusal after the plan is known keeps one row for each selected client and service with the refusal code. Before that, or when the plan exceeds the reporting budget, the record says that the clients are not listed, and why. | Refusals at A8, A9, A10 and A11. | A refused record with no client rows and no reason. |
+| S15 (B4) | Recovery reads the complete cohort before the first start and after the last one. Between two starts it reads a fixed amount for each start. Anything that this short read does not confirm is decided by a complete census before another start. | See below. | See below. |
+| S16 (S6) | A lease scan refused in the first passive window, or a short read that was not confirmed, stays in the durable record when a later census is clean. A clean later census still allows the run to continue. | Refused, then clean: recorded, and recovery continues. | Refused at the end of the window: stops, as before. |
+| S17 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-06` has its own charter, prefix, ledger and allowance. Campaign -05 passed, stays registered with its full charge and cannot be opened. | Authority tests for the six campaigns | A second attempt of -05 |
+
+S1 to S10 stay in force.
+
+### Design of S15
+
+Measured before the design, in the sealed native censuses. E12 holds 12 complete
+censuses and E18 holds 55, so 65 starts are observed. In each of them exactly one
+row was added, at the end of one table. No earlier row changed, and no client other
+than the started one changed. Reading past the end gave the same error at every
+index. This is an observation on build `9.0.1.0858`, not a documented rule, so the
+short read checks it each time instead of assuming it.
+
+The short read between two starts takes:
+
+- the started client and the next one: mode, MAC, port, address and binding;
+- the complete server policy: enabled state, every pool and every exclusion;
+- from each pool, the last known row and the indices after it: two, or three for
+  the pool of the started client.
+
+It confirms only this state: the policy is the planned one, each last known row is
+the same, no pool has a new row except one for the started client, that row has its
+pinned MAC, its port and an address that no known row has, and the next client is
+still link-local with the MAC of the last complete census and without a lease. The
+same classifier that judges a complete census judges the two clients.
+
+| Contradiction after a start | Detected |
+| --- | --- |
+| Server disabled, or a pool or exclusion changed | Next short read |
+| A lease for any other client, in any pool | Next short read, because the table is longer |
+| A lease removed or moved | Next short read, because the last row or the length differs |
+| One address or MAC leased twice | Next short read, against every known row |
+| The started or the next client changed identity | Next short read |
+| An earlier row changed in place, or an earlier client changed identity without a lease change | Final complete census, before any dependent check |
+
+The last line is the only delay against the previous design. It can allow further
+starts, each with its own evidence, and never a verified result: recovery returns
+only after a complete census that follows the last start.
+
+S8 is unchanged: one start outstanding, at least 10 s before the next reading, at
+most 6 readings for an exchange, and no start after an unknown result. For N clients
+that all need a start, the reads are 2 complete censuses and N - 1 short ones when
+each exchange ends at its first reading. The private capacity profile keeps complete
+censuses, because its campaign is closed and its evidence format holds them.
+
+### Tasks
+
+| Task | Specs | State |
+| --- | --- | --- |
+| Lease reply and server subject | S11, S12 | Pending |
+| Verification evidence at opening and grant | S13 | Pending |
+| Client rows on refusals | S14 | Pending |
+| Short reads and kept refusals | S15, S16 | Pending |
+| Public documents and docstring describe the granted cohorts | Audit section 6 | Pending |
+| Campaign -06 | S17 | Pending |
