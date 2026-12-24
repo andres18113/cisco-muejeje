@@ -523,6 +523,8 @@ def capture_terminal_routers(
     contract: Q3ProductContract,
     routers: tuple[str, ...],
     purpose: str,
+    *,
+    reader_method: str = "capture_routed_text",
 ) -> tuple[list[Any], bool]:
     """Capture each router's terminal text through the composed product reader.
 
@@ -533,7 +535,7 @@ def capture_terminal_routers(
     reader = execution.run.boundaries.native_product_runtimes(
         execution.bound, contract.inventory
     ).configuration
-    capture = getattr(reader, "capture_routed_text", None)
+    capture = getattr(reader, reader_method, None)
     with execution.ledger.purpose_of(purpose):
         rows = (
             list(

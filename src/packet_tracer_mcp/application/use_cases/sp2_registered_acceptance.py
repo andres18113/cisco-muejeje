@@ -18,7 +18,7 @@ from ...domain.enterprise.models.service_qualification import (
 )
 from . import sp2_capacity_successor as capacity_successor
 
-#: These campaigns spent their attempts (E19, E20, and E21 with E22). They stay
+#: These campaigns spent their attempts (E19, E20, E21 with E22, and E23). They stay
 #: registered so that their records keep their accounting; no command line can
 #: open them again.
 STOPPED_CHARTERS: Mapping[str, str] = {
@@ -31,10 +31,13 @@ STOPPED_CHARTERS: Mapping[str, str] = {
     "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-03": (
         "9b7796719c09de813959f1659ad88f76d80793d9003fb1916a8f3ddb3406dd2f"
     ),
+    "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-04": (
+        "dd286ac7659846d076f12615503ed269263456737a5728281c05ec0796e1d101"
+    ),
 }
-CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-04"
-ALIAS = "sp2-registered-acceptance-04"
-CHARTER_SHA256 = "dd286ac7659846d076f12615503ed269263456737a5728281c05ec0796e1d101"
+CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-05"
+ALIAS = "sp2-registered-acceptance-05"
+CHARTER_SHA256 = "bd70e1776f87804401b4dc983a2de80176c523ae2ada21f318d52bd7ebe67212"
 CAMPAIGN_IDS = frozenset({*STOPPED_CHARTERS, CAMPAIGN_ID})
 BUILD = "9.0.1.0858"
 CHANNEL = "file"

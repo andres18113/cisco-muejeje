@@ -36,6 +36,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_ACQUISITION_WAIT_SECONDS,
     SP2_SETTLING_SAMPLES,
+    SP2_START_SAMPLES,
 )
 from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
     SourceTreeIdentity,
@@ -664,6 +665,71 @@ def test_without_the_wait_the_refusal_names_the_repeated_addresses(
         assert scan["scan_error"] == "duplicate_or_conflicting_lease_identity"
         repeated = [row["ip"] for row in scan["repeated_rows"]]
         assert repeated and all(repeated.count(ip) == 2 for ip in repeated)
+
+
+def _recovery_run(tmp_path, monkeypatch, cohort, **config):
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (cohort[2],),
+        protected=True,
+        engine_config=config,
+    )
+    return result, _events(record, "dhcp_recovery"), snapshot
+
+
+@pytest.mark.parametrize(("evaluations", "samples"), [(0, 1), (6, 3)])
+def test_the_next_client_starts_only_after_the_last_one_holds_its_lease(
+    tmp_path, monkeypatch, cohort, evaluations, samples
+):
+    """A slow exchange delays the next start and changes nothing else."""
+    _contract, clients, _grant = cohort
+    result, events, snapshot = _recovery_run(
+        tmp_path, monkeypatch, cohort, dhcp_run_acquire_after_evals=evaluations
+    )
+    assert result["status"] == "verified", result["blocked_reason"]
+    assert [row["event"] for row in events] == [
+        "start_intent",
+        "start_outcome",
+        "start_settled",
+    ] * len(clients)
+    settled = events[2::3]
+    assert {row["state"] for row in settled} == {"assigned_observer"}
+    assert {row["samples"] for row in settled} == {samples}
+    assert len({row["ipv4"] for row in settled}) == len(clients)
+    assert len(snapshot["dhcp_runs"]) == len(clients)
+
+
+def test_a_start_that_stays_open_withholds_every_later_start(
+    tmp_path, monkeypatch, cohort
+):
+    """While one client is still asking, no other client may ask."""
+    result, events, snapshot = _recovery_run(
+        tmp_path, monkeypatch, cohort, dhcp_run_acquire_after_evals=100_000
+    )
+    assert result["status"] != "verified"
+    assert len(snapshot["dhcp_runs"]) == 1
+    assert [row["event"] for row in events] == [
+        "start_intent",
+        "start_outcome",
+        "start_unsettled",
+    ]
+    assert events[-1]["state"] == "ineligible:no_address"
+    assert events[-1]["samples"] == SP2_START_SAMPLES
+
+
+def test_a_failed_client_does_not_withhold_the_others(tmp_path, monkeypatch, cohort):
+    """Back on link-local with no lease row, its exchange is over."""
+    _contract, clients, _grant = cohort
+    failed = next(iter(clients))
+    result, events, snapshot = _recovery_run(
+        tmp_path, monkeypatch, cohort, dhcp_run_failed_client=failed
+    )
+    assert result["status"] != "verified"
+    assert len(snapshot["dhcp_runs"]) == len(clients)
+    states = [row["state"] for row in events if row["event"] == "start_settled"]
+    assert sorted(states) == ["assigned_observer"] * (len(clients) - 1) + ["eligible"]
 
 
 def test_a_client_that_never_settles_stops_before_the_first_service_effect(

@@ -11,6 +11,7 @@ from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
 from packet_tracer_mcp.application.use_cases.dhcp_recovery_census import (
     SETTLING_INDEX,
     DhcpRecoveryCensusTarget,
+    StartPaceBudgetExhausted,
     compose_dhcp_census_reader,
 )
 from packet_tracer_mcp.application.use_cases.recover_dhcp_clients import (
@@ -116,7 +117,7 @@ def test_correlated_composite_read_rejects_a_mismatched_client_port(deployed_coh
     [
         (1, 10_000, SP2_ACQUISITION_SAMPLES - 1, ()),
         (1, 0, 0, ("dhcp_recovery_passive_window_budget",)),
-        (2, 10_000, 0, ()),
+        (2, 10_000, 1, ()),
     ],
 )
 def test_passive_window_is_bounded_and_only_precedes_first_start(
@@ -166,7 +167,8 @@ def test_passive_window_is_bounded_and_only_precedes_first_start(
 
     reader = compose_dhcp_census_reader(PendingProbes(), pauses.append, lambda: budget)
     sample, _ = reader(target, index)
-    assert len(samples) == waits + 1
+    # A later census is spaced from the start before it and read once.
+    assert len(samples) == (waits + 1 if index == 1 else 1)
     assert pauses == [SP2_ACQUISITION_WAIT_SECONDS] * waits
     assert sample.index == index and sample.read_causes == causes
 
@@ -175,6 +177,16 @@ ASKING = {"ipv4": "0.0.0.0", "netmask": "0.0.0.0"}
 LINK_LOCAL = {"ipv4": "169.254.31.42", "netmask": "255.255.0.0"}
 LEASED = {"ipv4": "10.80.1.23", "netmask": "255.255.255.0"}
 _FULL_WAIT = SP2_SETTLING_SAMPLES - 1
+
+
+def test_a_census_that_cannot_be_spaced_from_a_start_reads_nothing(deployed_cohort):
+    """Without the pause no read is sent, and the reason keeps its own name."""
+    target = deployed_cohort[3]
+    reader = compose_dhcp_census_reader(
+        object(), lambda _seconds: pytest.fail("unfunded pause"), lambda: 0
+    )
+    with pytest.raises(StartPaceBudgetExhausted):
+        reader(target, 2)
 
 
 def _settle(target, phases, budget=10_000):
@@ -254,8 +266,9 @@ def test_a_client_that_is_not_asking_lets_the_server_effects_start(
         ([ASKING], 10_000, _FULL_WAIT, 1, []),
         ([ASKING], 0, 0, 1, ["dhcp_settling_window_budget"]),
         ([None], 10_000, _FULL_WAIT, None, ["clients:"]),
+        ([{**ASKING, "ipv4": "undefined"}], 10_000, _FULL_WAIT, 1, []),
     ],
-    ids=["always_asking", "no_budget", "never_read"],
+    ids=["always_asking", "no_budget", "never_read", "not_an_address"],
 )
 def test_an_asking_or_unread_client_stops_with_its_state_recorded(
     deployed_cohort, phases, budget, waits, asking, causes

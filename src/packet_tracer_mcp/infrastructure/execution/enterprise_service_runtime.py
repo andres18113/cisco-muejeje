@@ -5358,6 +5358,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 claim_level=claim,
                 cause="incomplete_window",
                 message="The DNS command window was still incomplete at the deadline.",
+                observed={"incomplete_window": window[-400:]},
             )
         # The window is read once, before either expectation is applied, so
         # the admissibility policy cannot differ between the two directions.

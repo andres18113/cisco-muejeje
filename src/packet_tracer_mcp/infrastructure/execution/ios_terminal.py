@@ -101,6 +101,9 @@ class IosQualificationQueryId(_NamedStrEnum):
     # entiende con texto que igual se parsea, asi que registrarlo como read-back
     # de producto antes de medirlo seria afirmar una forma adivinada.
     SHOW_POWER_INLINE = "qualification_show_power_inline"
+    #: Raw evidence for a run whose clients hold leases but get no answer (E23).
+    #: No capture has measured its output, so nothing parses it.
+    SHOW_ARP = "qualification_show_arp"
 
 
 class TrunkQueryClassification(_NamedStrEnum):
@@ -290,6 +293,7 @@ _QUALIFICATION_COMMANDS = {
     # establecido en este build, y la tabla global ya trae una fila por puerto:
     # la atribucion exacta sale de la fila parseada, no de un comando adivinado.
     IosQualificationQueryId.SHOW_POWER_INLINE: "show power inline",
+    IosQualificationQueryId.SHOW_ARP: "show arp",
 }
 _PRIVILEGED_QUERIES = {
     OperationalQueryId.SHOW_EPHONE,

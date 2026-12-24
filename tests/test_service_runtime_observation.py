@@ -1565,6 +1565,7 @@ def test_an_incomplete_window_is_inconclusive_in_both_directions(negative):
 
     assert row.observation is ObservationFact.INCONCLUSIVE
     assert row.cause == "incomplete_window"
+    assert "ping web.e6.example.local" in row.observed["incomplete_window"]
 
 
 def test_an_unreadable_window_still_ends_the_poll():

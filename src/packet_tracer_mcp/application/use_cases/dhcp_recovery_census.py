@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from ipaddress import IPv4Address
 from typing import Protocol
 
 from ...domain.enterprise.models.service_plan import (
@@ -17,6 +18,7 @@ from ...domain.enterprise.models.service_qualification import (
     SP2_SETTLING_SAMPLES,
 )
 from ...domain.enterprise.services.dhcp_lease_evidence import (
+    ClientReading,
     client_readings,
     scans_by_pool,
     unobserved_scans,
@@ -29,6 +31,10 @@ from ...domain.enterprise.services.sp2_acquisition_discriminator import (
 
 #: The census index that precedes every server DHCP effect.
 SETTLING_INDEX = 0
+
+
+class StartPaceBudgetExhausted(Exception):
+    """The census after a start could not be spaced from it, so none was read."""
 
 
 class DhcpCensusProbes(Protocol):
@@ -188,15 +194,27 @@ class DhcpRecoveryCensusTarget:
     def still_asking(self, sample: AcquisitionSample) -> tuple[str, ...]:
         """Name each client that may still request an address, or is unknown.
 
-        A client with any address, or outside DHCP mode, sends no request that
-        a new pool could answer. An unread client is not evidence of that.
+        A client with a readable address, or outside DHCP mode, sends no request
+        that a new pool could answer. An unread client, or text that is not an
+        address, is not evidence of that.
         """
         return tuple(
             name
             for name, _port in self.clients
-            if acquisition_client_state(sample.readings.get(name))
-            in {"no_address", "unobserved"}
+            if _may_be_asking(sample.readings.get(name))
         )
+
+
+def _may_be_asking(reading: ClientReading | None) -> bool:
+    state = acquisition_client_state(reading)
+    if reading is None or state in {"no_address", "unobserved"}:
+        return True
+    if state != "not_link_local":
+        return False
+    try:
+        return IPv4Address(reading.ipv4).is_unspecified
+    except ValueError:
+        return True
 
 
 def settle_clients(
@@ -232,7 +250,8 @@ def compose_dhcp_census_reader(
     """Bind read-only census calls with their two bounded passive windows.
 
     Index `SETTLING_INDEX` reads only the clients, before any server effect.
-    Index 1 is the first complete census, before the first possible start.
+    Index 1 is the first complete census, before the first possible start. Each
+    later one follows a possible start, so it is read one interval after it.
     """
 
     def read(
@@ -253,6 +272,8 @@ def compose_dhcp_census_reader(
                 index, {name: call() for name, call in target.reads(probes).items()}
             )
 
+        if index > 1 and not wait(SP2_ACQUISITION_WAIT_SECONDS):
+            raise StartPaceBudgetExhausted
         sample, server = observe()
         if index == 1:
             interval = SP2_ACQUISITION_WAIT_SECONDS

@@ -22,6 +22,7 @@ from ...domain.enterprise.models.service_plan import (
     ServiceVerificationExpectation,
     ServiceVerificationKind,
 )
+from ...domain.enterprise.models.service_qualification import SP2_START_SAMPLES
 from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
@@ -210,11 +211,17 @@ def recover_dhcp_clients(
     apply_actions: Callable[[Sequence[AcquireDhcpLease]], list[RuntimeActionMutation]],
     nonce: Callable[[], str],
 ) -> DhcpRecoveryResult:
-    """Resolve or start each member once, with write-ahead and no blind retry."""
+    """Resolve or start each member once, with write-ahead and no blind retry.
+
+    One start is outstanding at a time: the next client waits until a later
+    census shows the started one holding its lease, or back on link-local with
+    no lease row after `SP2_START_SAMPLES` censuses.
+    """
     blocked: dict[str, str] = {}
     pending = dict(clients)
     expected_macs: dict[str, str] = {}
     started: set[str] = set()
+    outstanding, samples = "", 0
     lease_ids = tuple(client.lease.id for client in clients.values())
     index = 0
     while True:
@@ -268,6 +275,35 @@ def recover_dhcp_clients(
                     "dhcp_recovery_shared_refusal",
                 )
             )
+        if outstanding:
+            samples += 1
+            state = cohort.observations[outstanding]
+            held = state == "assigned_observer"
+            if not held and samples < SP2_START_SAMPLES:
+                continue
+            # Eligible again: link-local with no lease row, so its exchange ended.
+            ended = held or state == "eligible"
+            reading = sample.readings.get(outstanding)
+            persisted = persist(
+                {
+                    "event": "start_settled" if ended else "start_unsettled",
+                    "sample": sample.index,
+                    "expectation_id": clients[outstanding].lease.id,
+                    "state": state,
+                    "samples": samples,
+                    "ipv4": reading.ipv4 if reading else "",
+                }
+            )
+            if not ended or not persisted:
+                cause = (
+                    "dhcp_recovery_start_unsettled"
+                    if persisted
+                    else "dhcp_recovery_settling_unpersisted"
+                )
+                for client in pending.values():
+                    blocked[client.lease.id] = cause
+                break
+            outstanding = ""
         eligible = set(cohort.eligible)
         for name in tuple(pending):
             if name in eligible:
@@ -348,6 +384,7 @@ def recover_dhcp_clients(
             )
         if outcome == "dispatched":
             started.add(name)
+            outstanding, samples = name, 0
         if (
             outcome == "refused"
             and row is not None

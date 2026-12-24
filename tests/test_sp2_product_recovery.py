@@ -50,6 +50,7 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
     record = ServiceRunRecord.model_validate_json(
         Path(product.facts["product_record_path"]).read_bytes()
     )
+    assert "router_arp" not in run.measurement(f"M-SP2-{stage}-FINAL").facts
     if stage == "MIXED":
         verify_product_checks(record, product.facts)
     events = [
@@ -57,11 +58,13 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
         for row in record.operational_readiness
         if row.get("phase") == "dhcp_recovery"
     ]
-    assert [row["event"] for row in events] == ["start_intent", "start_outcome"] * len(
-        clients
-    )
-    assert len({row["action"]["nonce"] for row in events[::2]}) == len(clients)
-    assert all(row["outcome"] == "dispatched" for row in events[1::2])
+    assert [row["event"] for row in events] == [
+        "start_intent",
+        "start_outcome",
+        "start_settled",
+    ] * len(clients)
+    assert len({row["action"]["nonce"] for row in events[::3]}) == len(clients)
+    assert all(row["outcome"] == "dispatched" for row in events[1::3])
     assert len(
         [item for item in run.record.engine_residue if item.startswith("claim:")]
     ) == len(clients)
@@ -99,6 +102,10 @@ def test_unknown_recovery_stops_starts_and_dependent_requests(tmp_path):
         "verified" not in client["checks"].values()
         for client in product.facts["clients"].values()
     )
+    arp = run.measurement("M-SP2-MIXED-FINAL").facts["router_arp"]
+    assert {row["query"] for row in arp} == {"qualification_show_arp"}
+    assert len({row["device"] for row in arp}) == len(arp) == 3
+    assert all("show arp" in row["output"] for row in arp)
 
 
 def test_unpersisted_recovery_intent_stops_before_dispatch(tmp_path):

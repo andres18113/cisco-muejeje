@@ -287,6 +287,7 @@ def observe_sp2_terminal(
                 == (interface,)
                 for name, interface in run.census_target.clients
             )
+        router_arp: list[object] = []
         product_measurement = next(
             (
                 item
@@ -295,6 +296,20 @@ def observe_sp2_terminal(
             ),
             None,
         )
+        if (
+            acceptance
+            and product_measurement
+            and product_measurement.conclusion
+            is not MeasurementConclusion.SUPPORTED_IN_SAMPLE
+        ):
+            # Leases alone do not explain a client that gets no answer (E23).
+            router_arp, _available = capture_terminal_routers(
+                execution,
+                contract,
+                SP2_MIXED_ROUTERS,
+                f"sp2:{label}:final:router-arp",
+                reader_method="capture_arp_text",
+            )
         if (
             acceptance
             and complete
@@ -322,6 +337,7 @@ def observe_sp2_terminal(
                 facts={
                     "routers": routers,
                     "router_capture_available": capture_available,
+                    **({"router_arp": router_arp} if router_arp else {}),
                     "client_bindings": bindings,
                     "client_binding_read": binding_read.cause
                     if not binding_read.observed

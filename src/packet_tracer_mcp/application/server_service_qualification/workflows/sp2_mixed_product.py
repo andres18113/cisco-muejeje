@@ -102,6 +102,7 @@ from ...use_cases.apply_services import ServiceApplicator
 from ...use_cases.dhcp_recovery_census import (
     SETTLING_INDEX,
     DhcpRecoveryCensusTarget,
+    StartPaceBudgetExhausted,
     settle_clients,
 )
 from ..contracts import Q3ProductContract
@@ -1431,20 +1432,21 @@ def _read_product_recovery_census(
     frames: list[dict[str, Any]],
 ) -> tuple[AcquisitionSample, object]:
     """Let DHCP-on clients settle before the pools and before the first start."""
+
+    def wait(seconds: float) -> bool:
+        if execution.stopped:
+            return False
+        return execution.ledger.wait(seconds, execution.run.boundaries.sleep) >= seconds
+
     if index == SETTLING_INDEX:
 
         def observe() -> ProbeReading:
             with execution.ledger.purpose_of("sp2:eligible:settling:clients"):
                 return target.reads(execution.probes)["clients"]()
 
-        def wait(seconds: float) -> bool:
-            if execution.stopped:
-                return False
-            return execution.ledger.wait(seconds, execution.run.boundaries.sleep) >= (
-                seconds
-            )
-
         return settle_clients(target, observe, wait), None
+    if index != 1 and not wait(SP2_ACQUISITION_WAIT_SECONDS):
+        raise StartPaceBudgetExhausted
     sample, server = _read_recovery_census(execution, target, len(frames) + 1, frames)
     if index != 1:
         return sample, server

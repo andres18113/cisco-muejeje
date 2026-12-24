@@ -59,7 +59,7 @@ from tests.service_qualification_engine import (
 )
 
 CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
-CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_04.md"
+CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_05.md"
 TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
@@ -108,7 +108,7 @@ def test_tracked_charter_campaign_and_fixed_profiles():
 @pytest.mark.parametrize(
     ("number", "charter", "prefix", "alias", "spent_attempts"),
     [
-        # The attempts are the ones the sealed E19 to E22 manifests name.
+        # The attempts are the ones the sealed E19 to E23 manifests name.
         (
             "01",
             "Prompt_SP2_Registered_Acceptance.md",
@@ -132,6 +132,13 @@ def test_tracked_charter_campaign_and_fixed_profiles():
                 "485ced654473113e06ca73f5f5891820",
                 "8c223c25f5902d9fc0164af751027f47",
             ),
+        ),
+        (
+            "04",
+            "Prompt_SP2_Registered_Acceptance_04.md",
+            "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-04-",
+            "sp2-registered-acceptance-04",
+            ("7342714312681270c23b11c82a2f5dbd",),
         ),
     ],
 )

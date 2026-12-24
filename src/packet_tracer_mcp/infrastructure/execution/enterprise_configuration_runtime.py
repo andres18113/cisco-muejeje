@@ -85,6 +85,7 @@ from .ios_terminal import (
     ControlledIosExecutor,
     DeviceIdentityProvenance,
     IosCommandResult,
+    IosQualificationQueryId,
     OperationalQueryId,
     console_excerpt,
     parse_serial_controller,
@@ -1718,16 +1719,50 @@ class PacketTracerEnterpriseConfigurationRuntime:
         capture shares one window. A read that could not start is kept, with
         why, rather than dropped.
         """
+        return self._capture_text(
+            devices,
+            (
+                OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+                OperationalQueryId.SHOW_IP_ROUTE,
+            ),
+            sample_calls=sample_calls,
+            deadline_seconds=deadline_seconds,
+        )
+
+    def capture_arp_text(
+        self,
+        devices: Sequence[str],
+        *,
+        sample_calls: int,
+        deadline_seconds: float,
+    ) -> tuple[dict[str, Any], ...]:
+        """Keep each router's raw ARP table under the same capture bounds.
+
+        Diagnostic text for a failed run only: the query is an unqualified
+        candidate, so no verdict may depend on it.
+        """
+        return self._capture_text(
+            devices,
+            (IosQualificationQueryId.SHOW_ARP,),
+            sample_calls=sample_calls,
+            deadline_seconds=deadline_seconds,
+        )
+
+    def _capture_text(
+        self,
+        devices: Sequence[str],
+        queries: Sequence[OperationalQueryId | IosQualificationQueryId],
+        *,
+        sample_calls: int,
+        deadline_seconds: float,
+    ) -> tuple[dict[str, Any], ...]:
+        """Run each query once per device and keep the text with its provenance."""
         if isinstance(sample_calls, bool) or not isinstance(sample_calls, int):
             raise ValueError("capture sample_calls must be an int")
         if sample_calls < 1:
             raise ValueError("capture sample_calls must be positive")
         deadline = self._clock() + max(0.0, float(deadline_seconds))
         rows: list[dict[str, Any]] = []
-        queries = (
-            OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
-            OperationalQueryId.SHOW_IP_ROUTE,
-        )
         for name in (str(item) for item in devices):
             for query in queries:
                 if self._forwarding_channel.stopped or self._clock() >= deadline:
@@ -1743,7 +1778,11 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     continue
                 self._forwarding_channel.open(calls=sample_calls, deadline=deadline)
                 before = self._forwarding_channel.calls
-                result = self._forwarding_ios.execute(name, query)
+                result = (
+                    self._forwarding_ios.qualify(name, query)
+                    if isinstance(query, IosQualificationQueryId)
+                    else self._forwarding_ios.execute(name, query)
+                )
                 rows.append(
                     {
                         "device": name,

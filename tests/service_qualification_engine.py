@@ -69,6 +69,10 @@ Behaviour switches (`config`) select the engine facts under test:
   is still pending when the server is enabled request together, and each second
   one of a pool is leased the address of the one before it, as sealed E22
   recorded for three pairs; it is a scenario, not a measured allocation rule;
+- `dhcp_run_acquire_after_evals`: an explicit client start asks, without an
+  address, for this many later evaluations before its exchange completes;
+- `dhcp_run_failed_client`: the one client whose explicit start gets no answer,
+  so it keeps the address it had;
 - `dhcp_mode_reassert_acquires`: with `dhcp_mode_acquires`, whether putting a
   port that is already in DHCP mode into DHCP mode again starts another
   acquisition. False models the hypothesis that only an off-to-on transition
@@ -161,6 +165,7 @@ const config = Object.assign({
   dhcp_mode_acquire_after_evals: 0, server_gateway_dropped: false,
   dhcp_mode_reassert_acquires: true,
   dhcp_asking_clients_collide_on_enable: false,
+  dhcp_run_acquire_after_evals: 0, dhcp_run_failed_client: '',
   dhcp_retry_on_server_enable: false,
   pc2_mode_on_server_enable: false,
   dhcp_native_start_behavior: 'change',
@@ -693,7 +698,13 @@ const dhcpClientProcess = (dev) => ({
     const port = dev.ports.find((item) => item.name === String(portName));
     dhcpRuns.push({device: dev.name, port: String(portName)});
     if (!port) { throw new Error('dhcp client port missing'); }
-    acquire(dev, port);
+    if (dev.name === config.dhcp_run_failed_client) { return; }
+    if (Number(config.dhcp_run_acquire_after_evals) > 0) {
+      port.ip = '0.0.0.0'; port.mask = '0.0.0.0';
+      pendingAcquisitions.push({dev, port, remaining: Number(config.dhcp_run_acquire_after_evals)});
+    } else {
+      acquire(dev, port);
+    }
     if (config.dhcp_disable_server_after_acquire) {
       for (const server of devices.filter((item) => item.model === 'Server-PT')) {
         dhcpState(server).enabled = false;

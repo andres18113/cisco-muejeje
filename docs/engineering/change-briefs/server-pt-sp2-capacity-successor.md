@@ -836,7 +836,7 @@ profile is unverified, so SP-2 is not complete.
 
 #### Settled clients before the pools
 
-S5, S6 and S7 are implemented. No native run has used them yet.
+S5, S6 and S7 are implemented. E23, below, is their first native run.
 
 - **Wait.** Before the first service effect the product reads only the clients,
   every 10 s, for at most 300 s. An unread client counts as asking. The record
@@ -858,3 +858,43 @@ S5, S6 and S7 are implemented. No native run has used them yet.
 - **Refused scan.** On the sealed E22 table the new record names
   `duplicate_or_conflicting_lease_identity` and the six rows that share
   `10.80.1.23`, `10.80.1.34` and `10.80.1.44`.
+
+### E23 stop and one start at a time
+
+E23 ran 11 clients at `867a86e996e8ebb6e4de479337696db9a993695d` under campaign
+-04. It used 913 operations and 499 s. Restoration, normal exit and an empty final
+census were proven. Sealed manifest
+`a0b32dc5bfac75d421ea20283ed5cee8f3e5351b6e79f7a2844c4603f3d142e9`.
+
+The settling wait worked: all 11 clients were link-local after 70 s. All 11 were
+started and held correct leases, gateways and DNS servers. `BR1-DEFAULT-PC-02` and
+`BR2-DEFAULT-PC-02` then got no answer to HTTP by IP or to DNS, in separate phases.
+The other nine clients passed every check.
+
+| Run | Shortest time between two starts | Clients without an answer |
+| --- | ---: | --- |
+| E12, 11 clients | 8.8 s | None |
+| E18, 54 clients | 8.8 s | None |
+| E20, 11 clients | 8.7 s | None (one unreadable reply) |
+| E21, 11 clients | No product starts | None |
+| E23, 11 clients | 1.3 s | The middle client of each branch |
+
+The start loop never waited for the previous exchange to end. The affected clients
+are the only ones whose relay served a start just before and just after theirs.
+E20 used the same addresses and order and passed. This supports overlapping starts
+as the cause and does not prove it: E23 kept neither the DNS text nor any ARP table.
+
+| Spec | Requirement | Acceptance check |
+| --- | --- | --- |
+| S8 | One client start is outstanding at a time. Each census after a start is at least 10 s after it. The next client starts only when the last one holds its lease, or is link-local again with no lease row after 6 censuses. While an exchange stays open, no other client starts. | Tests for an immediate, a slow, a failed and an endless exchange |
+| S9 | A client with a lease and no answer is explained by the record: the unfinished DNS text is kept, and when the product is not verified the terminal keeps each router's raw ARP table. No verdict depends on that table. | A stopped run keeps the ARP rows; a passing run sends no extra read |
+| S10 | Campaign -05 has its own charter, prefix, ledger and allowance. Campaign -04 stays registered with its full charge and cannot be opened. | Authority tests for the five campaigns |
+
+Codex reviewed the diff once, read-only. It found no way for starts to overlap
+under S8. Two findings were corrected: text that is not an address no longer counts
+as settled, and a census that cannot be spaced from a start now reads nothing. Two
+were kept as limits: the 300 s settling bound counts pauses and not reads, and a
+lease scan refused during the first passive window is not recorded when a later
+census is clean. For 54 clients the pauses alone can reach 3,660 s of the 5,400 s
+ordinary budget. A run in which many clients fail can therefore exhaust the budget,
+and it then stops without another start.
