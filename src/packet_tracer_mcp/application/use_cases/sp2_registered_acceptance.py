@@ -47,6 +47,8 @@ E12_MANIFEST_SHA256 = "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c8
 CAPACITY_MANIFEST_SHA256: str | None = (
     "4b4eea88964c5290604d54a6c46b3792cd70e8429d3566fa473487eca34ad697"
 )
+#: The local checks that must pass on the exact source before an episode opens.
+REQUIRED_CHECKS = ("linux_affected", "windows_affected", "quality_gate")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _LIFECYCLE_LIMITS = {
     "before_seconds": LIFECYCLE_SECONDS_PER_SIDE,
@@ -153,6 +155,31 @@ def opening_scope_matches(opening: Mapping[str, object], episode: int) -> bool:
     )
 
 
+def verification_refusal(opening: Mapping[str, object]) -> str:
+    """Name why the opening does not prove its source passed the local checks."""
+    records = opening.get("tests_run")
+    if not isinstance(records, list) or len(records) != 1:
+        return "verification_not_one_record"
+    record = records[0]
+    if not isinstance(record, Mapping):
+        return "verification_malformed"
+    for field, source in (("sha", "source_sha"), ("tree", "source_tree")):
+        if not record.get(field) or record[field] != opening.get(source):
+            return f"verification_{field}_mismatch"
+    checks = record.get("local_checks")
+    if not isinstance(checks, Mapping):
+        return "verification_checks_malformed"
+    for name in (*REQUIRED_CHECKS, *checks):
+        check = checks.get(name)
+        if not isinstance(check, Mapping):
+            return f"verification_check_missing:{name}"
+        if type(check.get("exit")) is not int or check["exit"] != 0:
+            return f"verification_check_failed:{name}"
+        if not _DIGEST.fullmatch(str(check.get("log_sha256") or "")):
+            return f"verification_log_unidentified:{name}"
+    return ""
+
+
 def source_checkpoint_matches(
     source: RepositoryIdentity, opening: Mapping[str, object]
 ) -> bool:
@@ -183,6 +210,7 @@ def bound_opening(
         opening is None
         or (stem + "-closing" in records) != historical
         or not opening_scope_matches(opening, episode)
+        or verification_refusal(opening)
         or opening.get("kind") != "episode_opening"
         or opening.get("episode") != episode
         or opening.get("attempt_ids") != [attempt]

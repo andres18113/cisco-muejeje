@@ -684,6 +684,9 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                         }
                     )
                     return 2
+                if reason := registered.verification_refusal(opening):
+                    _print({"outcome": "refused", "reason": reason})
+                    return 2
                 opening.update(
                     parent_manifest_sha256s=list(parents),
                     profile_id=profile.stage.value,

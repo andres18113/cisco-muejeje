@@ -57,6 +57,7 @@ from tests.service_qualification_engine import (
     request_args,
     simulated_boundaries,
 )
+from tests.test_sp2_registered_verification import verification
 
 CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
 CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_05.md"
@@ -342,7 +343,7 @@ def _open(root, episode, *, charter=CHARTER, change=None):
         "permitted_effects": [f"qualification:{scope.stage.value}"],
         "allocated_operations": scope.operations,
         "allocated_seconds": scope.allocated_seconds,
-        "tests_run": ["offline"],
+        "tests_run": [verification(SOURCE.head, SOURCE.tree)],
     }
     opening.update(change or {})
     plan = root / "episode-plan.json"

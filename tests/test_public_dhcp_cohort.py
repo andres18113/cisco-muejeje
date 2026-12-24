@@ -25,6 +25,9 @@ from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureDhcpRelay,
     ConfigureRoutedInterface,
 )
+from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    ActionExecutionStatus,
+)
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
@@ -539,6 +542,35 @@ def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
     assert server_pt_dhcp_cohort_grants() == defaults
 
 
+def _assert_refusal_accounts_for_clients(record, result, cohort):
+    """List each selected client with the reason, or say why it is not listed (S14)."""
+    contract, clients, _grant = cohort
+    step, code = record.admission.refusals[-1].step, record.refusal_code
+    if step == "A7":
+        assert record.clients == []
+        assert record.limitations == ["clients_not_listed:refused_before_selection"]
+        return
+    expected = {
+        (client, service.id)
+        for service in contract.service_plan.services
+        for client in service.client_device_ids
+    }
+    rows = [
+        (client.client_device_id, identifier, outcome)
+        for client in record.clients
+        for identifier, outcome in client.results.items()
+    ]
+    assert {(client, identifier) for client, identifier, _outcome in rows} == expected
+    assert record.selected_clients == [item.client_device_id for item in record.clients]
+    assert all(item.deployed_name and item.model for item in record.clients)
+    for _client, _service, outcome in rows:
+        assert outcome.status is ActionExecutionStatus.SKIPPED
+        assert {check.cause for check in outcome.checks} <= {
+            f"run_refused:{code.value}"
+        }
+    assert len(result["clients"]) == len(record.clients) == len(clients)
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -600,6 +632,7 @@ def test_grant_refusal_dispatches_nothing(tmp_path, monkeypatch, cohort, case):
     assert result["status"] == "refused"
     steps = {"target": "A10", "narrow_e6": "A11", "no_reader": "A11"}
     assert record.admission.refusals[-1].step == steps.get(case, "A7")
+    _assert_refusal_accounts_for_clients(record, result, cohort)
     assert record.configuration_result is None
     assert record.service_result is None
     assert not campus.helpers

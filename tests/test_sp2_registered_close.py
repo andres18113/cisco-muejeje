@@ -22,6 +22,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
 from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
+from tests.test_sp2_registered_verification import verification
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 CHARTER = (
@@ -32,6 +33,7 @@ PRIOR = (
     REPOSITORY / "docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01"
     "/e10/store/cc423f961af6c86f4917687541af4133"
 )
+
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 SOURCE = {"source_sha": "a" * 40, "source_tree": "b" * 40}
 
@@ -106,6 +108,7 @@ class _Campaign:
                 "ci_run_id": 0,
                 "source_upstream_head": SOURCE["source_sha"],
                 "launch_reservation_sha256": "c" * 64,
+                "tests_run": [verification(*SOURCE.values())],
                 "attempt_ids": [self.attempt],
                 "targets": list(definition.fixture_names),
                 "permitted_effects": [f"qualification:{self.profile.stage.value}"],

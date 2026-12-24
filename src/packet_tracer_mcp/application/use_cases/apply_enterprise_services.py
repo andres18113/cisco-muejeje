@@ -395,6 +395,11 @@ class _GatedServiceRuntime:
         return self.inner.verify(expectation)
 
 
+#: Why a refused run lists no client.
+CLIENTS_NOT_SELECTED = "clients_not_listed:refused_before_selection"
+CLIENTS_OVER_BUDGET = "clients_not_listed:reporting_budget_exceeded"
+
+
 @dataclass
 class _Run:
     """Everything one invocation accumulates, in one place."""
@@ -412,6 +417,9 @@ class _Run:
     persist_error: str = ""
     record_conflicted: bool = False
     limitations: list[str] = field(default_factory=list)
+    #: The compiled plan and the manifest it targets, once both are known.
+    #: A refusal lists its clients from here.
+    selection: tuple[ServicePlan, DeploymentManifest] | None = None
 
     def read(self, step: str, subject: str, outcome: str = "") -> None:
         """Record one directed admission read, in the order it happened."""
@@ -478,6 +486,27 @@ class _Run:
         self.persisted_stage = stage
 
 
+def _list_refused_clients(run: _Run, code: ServiceEntryRefusal) -> None:
+    """Record every selected client as refused, or why none can be listed."""
+    if run.selection is None:
+        if CLIENTS_OVER_BUDGET not in run.limitations:
+            run.limitations.append(CLIENTS_NOT_SELECTED)
+    else:
+        plan, manifest = run.selection
+        run.record.clients = _client_rows(
+            plan,
+            None,
+            plan.services,
+            {item.semantic_device_id: item.deployed_name for item in manifest.bindings},
+            {item.semantic_device_id: item.model for item in manifest.bindings},
+            refusal=code,
+        )
+        run.record.selected_clients = run.record.selected_clients or [
+            item.client_device_id for item in run.record.clients
+        ]
+    run.record.limitations = list(run.limitations)
+
+
 def _refused(
     run: _Run,
     *,
@@ -498,6 +527,7 @@ def _refused(
     # The record states the stage the response reports: the write-ahead
     # ADMISSION record when A6 wrote one, otherwise none.
     run.record.persisted_stage = run.persisted_stage
+    _list_refused_clients(run, code)
     # R-ENTRY-06: a refusal after A2 always tries to leave a record. An
     # unbound one still says a run was asked for and refused, which is a
     # fact worth keeping; if the store cannot take it the response says
@@ -521,6 +551,7 @@ def _refused(
         persisted_stage=run.persisted_stage,
         record_path=run.record_path,
         persist_error=run.persist_error,
+        clients=run.record.clients,
         limitations=list(run.limitations),
         duration_ms=int((monotonic() - run.started) * 1000),
     )
@@ -1138,14 +1169,17 @@ def _client_rows(
     models: dict[str, str],
     ineligible: dict[str, list[str]] | None = None,
     metrics: ClientRowAssemblyMetrics | None = None,
+    refusal: ServiceEntryRefusal = ServiceEntryRefusal.NONE,
 ) -> list[ClientServiceOutcome]:
     """Assemble one row per selected client per service it was selected for.
 
     R-COV-01 expressed in code: the aggregation walks the SELECTED clients, not
     the rows that happen to exist. A client whose service was skipped, blocked
     or never observed still appears, with the reason, because a client silently
-    missing from a response reads as a client that was fine.
+    missing from a response reads as a client that was fine. When admission
+    refused the run, `refusal` is the reason of every row.
     """
+    refused = refusal is not ServiceEntryRefusal.NONE
     rows_by_expectation = {
         item.expectation_id: item
         for item in (service_result.verification_results if service_result else [])
@@ -1189,6 +1223,8 @@ def _client_rows(
                             cause=(
                                 "service_ineligible"
                                 if service.id in ineligible
+                                else f"run_refused:{refusal.value}"
+                                if refused
                                 else "not_executed"
                             ),
                             limitations=(
@@ -1218,7 +1254,7 @@ def _client_rows(
                 service_type=service.service_type,
                 status=(
                     ActionExecutionStatus.SKIPPED
-                    if service.id in ineligible
+                    if service.id in ineligible or refused
                     else _aggregate_required(checks)
                 ),
                 required=service.required,
@@ -1718,12 +1754,14 @@ def apply_enterprise_services(
     service_plan = composition.services
     configuration_plan = composition.configuration
     if _reporting_budget_exceeded(service_plan):
+        run.limitations.append(CLIENTS_OVER_BUDGET)
         return refuse(
             "A7",
             ServiceEntryRefusal.COMPOSITION_FAILED,
             "The selected service response exceeds the offline-measured "
             "reporting budget.",
         )
+    run.selection = (service_plan, manifest)
     run.record.configuration_plan_id = configuration_plan.id
     run.record.configuration_semantic_hash = configuration_plan.semantic_hash
     run.record.service_semantic_hash = service_plan.semantic_hash
