@@ -203,7 +203,7 @@ from ...infrastructure.execution.packet_tracer_physical_runtime import (
 from ...infrastructure.execution.product_channel import FixedChannelProductTransport
 from ...infrastructure.execution.service_environment import ServiceEnvironmentReader
 from ...infrastructure.execution.service_qualification_lifecycle import (
-    PacketTracerDiagnosticLifecycleReader,
+    ContinuousDiagnosticLifecycleReader,
 )
 from ...infrastructure.execution.service_qualification_probes import (
     PacketTracerQualificationProbes,
@@ -1732,7 +1732,7 @@ def production_boundaries(governed_root: Path) -> QualificationBoundaries:
         reviewed_native_default_intervention=WHOLE_CONFIGURE_PC_IP,
         forwarding_probe=_forwarding_probe,
         diagnostic_service_runtime=_diagnostic_service_runtime,
-        diagnostic_lifecycle=PacketTracerDiagnosticLifecycleReader().read,
+        diagnostic_lifecycle=ContinuousDiagnosticLifecycleReader().read,
         # Exclusion is taken beside the mailbox, which is what two
         # checkouts share, and never in this checkout's record directory,
         # which neither of them can see from the other.

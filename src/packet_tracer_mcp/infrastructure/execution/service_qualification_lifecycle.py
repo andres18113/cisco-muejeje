@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -14,6 +15,12 @@ from ...domain.enterprise.models.service_qualification import (
 )
 from .cp_scale_live_preflight import PowerShellPacketTracerProcessReader
 from .file_bridge import bridge_dir
+from .receiver_continuity import (
+    HandleBoundReceiverContinuity,
+    ProcessApi,
+    ReceiverBindingDeclined,
+    windows_process_api,
+)
 
 
 class PowerShellProcessIncarnationReader:
@@ -121,7 +128,7 @@ class PacketTracerDiagnosticLifecycleReader:
         if self._remaining_timeout(deadline) <= 0:
             return self._deadline_observation("mailbox")
         try:
-            entries = self._mailbox_entries()
+            entries = self.mailbox_entries()
         except OSError as exc:
             return DiagnosticLifecycleObservation(
                 error=f"mailbox_inspection_failed:{type(exc).__name__}"
@@ -176,7 +183,7 @@ class PacketTracerDiagnosticLifecycleReader:
             error=f"local_observation_deadline_exceeded:{component}"
         )
 
-    def _mailbox_entries(self) -> tuple[str, ...]:
+    def mailbox_entries(self) -> tuple[str, ...]:
         """Return pending/temporary command artifacts, excluding heartbeat."""
         if not self._mailbox_dir.exists():
             return ()
@@ -186,3 +193,98 @@ class PacketTracerDiagnosticLifecycleReader:
                 if path.is_file():
                     names.add(path.name)
         return tuple(sorted(names))
+
+
+#: Binding costs one full reading, so a host where no binding ever confirms a
+#: reading stops paying for it.
+_MAX_BINDING_ATTEMPTS = 3
+
+
+class ContinuousDiagnosticLifecycleReader:
+    """Repeat one pairing check cheaply while the same process stays alive.
+
+    The first reading is a full one. The second binds operating-system handles
+    to that process and confirms them with one more full reading. From then on
+    each reading asks the handles and a fresh process table, and lists the
+    mailbox again. Path and versions cannot change while a process lives.
+
+    The cheap reading can only accept. Whatever it cannot confirm, such as an
+    exit, a second Packet Tracer, a new progress helper or an unreadable table,
+    is decided by a full reading, exactly as without this class.
+    """
+
+    def __init__(
+        self,
+        full: PacketTracerDiagnosticLifecycleReader | None = None,
+        *,
+        api: Callable[[], ProcessApi | None] = windows_process_api,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        """Compose the authoritative reader and the native process reads."""
+        self._full = full or PacketTracerDiagnosticLifecycleReader()
+        self._api = api
+        self._clock = clock
+        self._paired: DiagnosticLifecycleObservation | None = None
+        self._bound: HandleBoundReceiverContinuity | None = None
+        self._attempts = 0
+        #: Why the last binding was declined, or "" when none was.
+        self.declined = ""
+
+    def read(self, deadline: float | None = None) -> DiagnosticLifecycleObservation:
+        """Return one fresh pairing of the process and its mailbox."""
+        until = float("inf") if deadline is None else float(deadline)
+        if self._clock() < until:
+            if self._bound is None:
+                self._bind(until)
+            observed = self._continued(until) if self._bound is not None else None
+            if observed is not None:
+                return observed
+        observed = self._full.read(deadline)
+        self._paired = None if observed.error else observed
+        return observed
+
+    def _bind(self, until: float) -> None:
+        """Hold the process of the last clean full reading, if possible."""
+        if self._paired is None or self._attempts >= _MAX_BINDING_ATTEMPTS:
+            return
+        self._attempts += 1
+        api = self._api()
+        if api is None:
+            self.declined = "process_api_unavailable"
+            self._attempts = _MAX_BINDING_ATTEMPTS
+            return
+        try:
+            self._bound = HandleBoundReceiverContinuity.bind(
+                self._paired,
+                until,
+                lifecycle=self._full.read,
+                api=api,
+                clock=self._clock,
+            )
+        except ReceiverBindingDeclined as declined:
+            self.declined = declined.reason
+        except OSError as error:
+            self.declined = f"process_api_failed:{type(error).__name__}"
+
+    def _continued(self, until: float) -> DiagnosticLifecycleObservation | None:
+        """Return the cheap reading, or None when it does not confirm."""
+        assert self._bound is not None and self._paired is not None
+        try:
+            observed = self._bound.observe(until)
+            entries = self._full.mailbox_entries()
+        except OSError:
+            observed, entries = None, ()
+        same = observed is not None and observed == replace(
+            self._paired, mailbox_entries=()
+        )
+        if not same or self._clock() > until:
+            self.close()
+            return None
+        self._attempts = 0
+        return replace(observed, mailbox_entries=entries)
+
+    def close(self) -> None:
+        """Release the handles; the next reading is a full one."""
+        bound, self._bound = self._bound, None
+        if bound is not None:
+            bound.close()
