@@ -306,9 +306,11 @@ def test_every_sealed_native_census_is_still_accepted(episode, pattern, count, c
         assert list(cohort.observations.values()).count("assigned_observer") == position
 
 
-@pytest.mark.parametrize(("episode", "clients"), [("e24", 11), ("e25", 54)])
+@pytest.mark.parametrize(
+    ("episode", "clients"), [("e24", 11), ("e25", 54), ("e26", 11), ("e27", 54)]
+)
 def test_the_sealed_final_state_is_still_accepted(episode, clients):
-    """E24 and E25 kept no raw census, so their final facts are put in its shape.
+    """E24 to E27 kept no raw census, so their final facts are put in its shape.
 
     The found flags of the lease reply and the client port come from the request:
     those records did not keep them.

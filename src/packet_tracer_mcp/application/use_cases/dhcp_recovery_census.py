@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address
 from typing import Protocol
 
+from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     ServicePlan,
@@ -39,6 +40,25 @@ from ...domain.enterprise.services.sp2_acquisition_discriminator import (
 
 #: The census index that precedes every server DHCP effect.
 SETTLING_INDEX = 0
+
+
+CensusReading = tuple[AcquisitionSample, object]
+
+
+class CensusInterrupted(Exception):
+    """A census that failed after it had read something.
+
+    `samples` keeps each earlier sample of the same window and the parts of the
+    interrupted one that were read, so the record can still show them.
+    """
+
+    def __init__(
+        self, cause: Exception, samples: tuple[AcquisitionSample, ...]
+    ) -> None:
+        """Keep the original error and what was read before it."""
+        super().__init__(type(cause).__name__)
+        self.cause = cause
+        self.samples = samples
 
 
 class StartPaceBudgetExhausted(Exception):
@@ -308,6 +328,34 @@ class DhcpRecoveryCensusTarget:
         )
 
 
+def _take(
+    calls: Mapping[str, Callable[[], ProbeReading]],
+    assemble: Callable[[Mapping[str, ProbeReading]], CensusReading],
+) -> CensusReading:
+    """Make each call once and join the answers, keeping them if one fails."""
+    readings: dict[str, ProbeReading] = {}
+    try:
+        for name, call in calls.items():
+            readings[name] = call()
+    except Exception as exc:
+        if not readings:
+            raise
+        cause = f"not_read:{type(exc).__name__}"
+        partial = {
+            name: readings.get(name)
+            or ProbeReading(
+                name,
+                DispatchFact.UNSPECIFIED,
+                ResultFact.NOT_OBSERVED,
+                False,
+                cause=cause,
+            )
+            for name in calls
+        }
+        raise CensusInterrupted(exc, (assemble(partial)[0],)) from exc
+    return assemble(readings)
+
+
 def _unread(readings: Mapping[str, ProbeReading]) -> tuple[str, ...]:
     """Name the cause of each read that did not observe its subject."""
     return tuple(
@@ -343,18 +391,20 @@ def settle_clients(
     for _ in range(SP2_SETTLING_SAMPLES - 1):
         if not target.still_asking(sample):
             break
-        if not wait(SP2_ACQUISITION_WAIT_SECONDS):
-            return replace(
-                sample,
-                wait_seconds=waited,
-                read_causes=(*sample.read_causes, "dhcp_settling_window_budget"),
-            )
-        waited += SP2_ACQUISITION_WAIT_SECONDS
-        sample = target.assemble_clients(observe())
+        try:
+            if not wait(SP2_ACQUISITION_WAIT_SECONDS):
+                return replace(
+                    sample,
+                    wait_seconds=waited,
+                    read_causes=(*sample.read_causes, "dhcp_settling_window_budget"),
+                )
+            waited += SP2_ACQUISITION_WAIT_SECONDS
+            latest = observe()
+        except Exception as exc:
+            seen = replace(sample, wait_seconds=waited)
+            raise CensusInterrupted(exc, (seen,)) from exc
+        sample = target.assemble_clients(latest)
     return replace(sample, wait_seconds=waited)
-
-
-CensusReading = tuple[AcquisitionSample, object]
 
 
 @dataclass(frozen=True)
@@ -391,14 +441,14 @@ def compose_dhcp_cohort_reads(
         ):
             raise StartPaceBudgetExhausted
         sleep(SP2_ACQUISITION_WAIT_SECONDS)
-        calls = target.step_reads(probes, planned)
-        return target.assemble_step(
-            index, planned, {name: call() for name, call in calls.items()}
+        return _take(
+            target.step_reads(probes, planned),
+            lambda readings: target.assemble_step(index, planned, readings),
         )
 
     def recheck(target: DhcpRecoveryCensusTarget, index: int) -> CensusReading:
-        return target.assemble(
-            index, {name: call() for name, call in target.reads(probes).items()}
+        return _take(
+            target.reads(probes), lambda readings: target.assemble(index, readings)
         )
 
     return DhcpCohortReads(
@@ -433,8 +483,8 @@ def compose_dhcp_census_reader(
             return settle_clients(target, clients, wait), None
 
         def observe() -> tuple[AcquisitionSample, object]:
-            return target.assemble(
-                index, {name: call() for name, call in target.reads(probes).items()}
+            return _take(
+                target.reads(probes), lambda readings: target.assemble(index, readings)
             )
 
         if index > 1 and not wait(SP2_ACQUISITION_WAIT_SECONDS):
@@ -449,15 +499,22 @@ def compose_dhcp_census_reader(
                     for item in sample.readings.values()
                 ):
                     break
-                if not wait(interval):
+                superseded = (*superseded, sample)
+                try:
+                    if granted := wait(interval):
+                        sample, server = observe()
+                except CensusInterrupted as exc:
+                    raise CensusInterrupted(
+                        exc.cause, (*superseded, *exc.samples)
+                    ) from exc.cause
+                except Exception as exc:
+                    raise CensusInterrupted(exc, superseded) from exc
+                if not granted:
                     return replace(
                         sample,
                         read_causes=("dhcp_recovery_passive_window_budget",),
-                        superseded=superseded,
+                        superseded=superseded[:-1],
                     ), server
-                if sample.scans.keys() - sample.complete_pools:
-                    superseded = (*superseded, sample)
-                sample, server = observe()
             sample = replace(sample, superseded=superseded)
         return sample, server
 

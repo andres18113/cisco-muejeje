@@ -25,6 +25,7 @@ from packet_tracer_mcp.application.use_cases import apply_enterprise_services as
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureDhcpRelay,
     ConfigureRoutedInterface,
+    SetEndpointDhcp,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
@@ -33,6 +34,7 @@ from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
 )
+from packet_tracer_mcp.domain.enterprise.models.execution import DirtyState
 from packet_tracer_mcp.domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
 )
@@ -427,29 +429,132 @@ def test_an_unreadable_baseline_keeps_the_console_text(
     assert result["refusal_code"] == "e5_contradiction"
 
 
-def test_a_helper_hidden_until_addressing_stops_before_services(
+def test_a_failed_relay_blocks_only_the_clients_behind_it(
     tmp_path, monkeypatch, cohort
 ):
-    """The read after configuration must find the expected helper alone."""
-    _contract, clients, grant = cohort
-    result, record, transcript, _campus, snapshot = _run(
-        tmp_path, monkeypatch, cohort, (grant,), relay_baseline="hidden"
+    """A helper hidden until addressing contradicts one segment (S24)."""
+    contract, clients, grant = cohort
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (grant,),
+        relay_baseline="hidden",
+        protected=True,
     )
-    failed = [
+    [failed] = [
         item
         for item in record.configuration_result.verification_results
-        if item.evidence_method == "fresh_show_ip_interface_helper"
-        and item.status.value == "failed"
+        if item.status is ActionExecutionStatus.FAILED
     ]
-    assert len(failed) == 1
-    assert record.service_result is None
-    assert result["status"] != "verified"
-    assert result["refusal_code"] == "e5_contradiction"
-    assert not any("var results=[]" in script for script in transcript)
-    # The three clients behind that router keep their mode; no service is set.
+    assert failed.evidence_method == "fresh_show_ip_interface_helper"
+    relay = next(
+        item
+        for item in contract.configuration_plan.actions
+        if item.id == failed.action_id
+    )
+    behind = {
+        item.device_id
+        for item in contract.configuration_plan.actions
+        if isinstance(item, SetEndpointDhcp) and item.segment_id == relay.segment_id
+    }
+    assert 0 < len(behind) < len(clients)
+    # Nothing was sent to the clients behind the failed relay.
     setters = snapshot["dhcp_setter_calls"]
-    assert setters.pop("configurePcIpDhcp") == len(clients) - 3
-    assert not any(setters.values())
+    assert setters["configurePcIpDhcp"] == len(clients) - len(behind)
+    assert len(snapshot["dhcp_runs"]) == len(clients) - len(behind)
+    assert record.refusal_code is ServiceEntryRefusal.NONE
+    assert result["status"] == "partial"
+    assert record.dirty_state is not DirtyState.CLEAN
+    assert f"e5_contradiction_contained:dhcp_relay_failed:{relay.id}" in (
+        record.limitations
+    )
+    assert len(record.clients) == len(clients)
+    for client in record.clients:
+        for outcome in client.results.values():
+            if client.client_device_id not in behind:
+                assert outcome.status is ActionExecutionStatus.VERIFIED
+                continue
+            assert {check.status for check in outcome.checks} == {
+                ActionExecutionStatus.DEPENDENCY_BLOCKED
+            }
+            assert {check.cause for check in outcome.checks} == {
+                f"dhcp_relay_failed:{relay.id}"
+            }
+
+
+def _relay_result(actions, *, failed=(), applied=(), errors=()):
+    """Describe one E5 result by the actions that failed or were not reached."""
+
+    def status(action):
+        if action.id in failed:
+            return ActionExecutionStatus.FAILED
+        if isinstance(action, SetEndpointDhcp) and action.id not in applied:
+            return ActionExecutionStatus.DEPENDENCY_BLOCKED
+        return ActionExecutionStatus.APPLIED
+
+    return SimpleNamespace(
+        preflight_errors=list(errors),
+        action_results=[
+            SimpleNamespace(action_id=item.id, status=status(item)) for item in actions
+        ],
+        verification_results=[],
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "one relay",
+        "every relay",
+        "another failure",
+        "changed client",
+        "preflight",
+        "nobody else selected",
+        "not governed",
+        "no failure",
+    ],
+)
+def test_only_a_relay_failure_with_untouched_clients_is_contained(cohort, case):
+    """Everything else keeps the stop for the whole run (S24)."""
+    actions = cohort[0].configuration_plan.actions
+    relays = [item for item in actions if isinstance(item, ConfigureDhcpRelay)]
+    modes = [item for item in actions if isinstance(item, SetEndpointDhcp)]
+    behind = [item for item in modes if item.segment_id == relays[0].segment_id]
+    failed, applied, errors = {relays[0].id}, set(), []
+    governed = {item.id for item in actions}
+    selected = {item.device_id for item in modes}
+    if case == "every relay":
+        failed = {item.id for item in relays}
+        behind = [item for item in modes if item.segment_id != "hq-data"]
+    elif case == "another failure":
+        failed.add(
+            next(
+                item.id
+                for item in actions
+                if isinstance(item, ConfigureRoutedInterface)
+            )
+        )
+    elif case == "changed client":
+        applied = {behind[-1].id}
+    elif case == "preflight":
+        errors = ["relay_helper_unreadable"]
+    elif case == "nobody else selected":
+        selected = {item.device_id for item in behind}
+    elif case == "not governed":
+        governed -= failed
+    elif case == "no failure":
+        failed = set()
+    withheld = entry._withheld_by_relays(
+        actions,
+        _relay_result(actions, failed=failed, applied=applied, errors=errors),
+        governed,
+        selected,
+    )
+    contained = case in ("one relay", "every relay")
+    assert withheld.keys() == (
+        {item.device_id for item in behind} if contained else set()
+    )
 
 
 @pytest.mark.parametrize("state", ["absent", "addressed", "expected"])
@@ -569,10 +674,28 @@ def _assert_refusal_accounts_for_clients(record, result, cohort):
     assert all(item.deployed_name and item.model for item in record.clients)
     for _client, _service, outcome in rows:
         assert outcome.status is ActionExecutionStatus.SKIPPED
+        assert f"run_refused:{code.value}" in outcome.limitations
         assert {check.cause for check in outcome.checks} <= {
             f"run_refused:{code.value}"
         }
     assert len(result["clients"]) == len(record.clients) == len(clients)
+
+
+@pytest.mark.parametrize("refusal", list(ServiceEntryRefusal))
+@pytest.mark.parametrize("planned", [True, False])
+def test_every_pair_carries_the_refusal_even_without_checks(cohort, refusal, planned):
+    """A service may plan no check for its clients (S23)."""
+    plan = cohort[0].service_plan
+    if not planned:
+        plan = plan.model_copy(update={"verification_expectations": []})
+    rows = entry._client_rows(plan, None, plan.services, {}, {}, refusal=refusal)
+    outcomes = [outcome for row in rows for outcome in row.results.values()]
+    assert outcomes
+    for outcome in outcomes:
+        refused = f"run_refused:{refusal.value}" in outcome.limitations
+        assert refused == (refusal is not ServiceEntryRefusal.NONE)
+        assert ("no_client_check_planned" in outcome.limitations) == (not planned)
+        assert outcome.limitations
 
 
 @pytest.mark.parametrize(
@@ -738,7 +861,7 @@ def _recovery_run(tmp_path, monkeypatch, cohort, **config):
     return result, _events(record, "dhcp_recovery"), snapshot
 
 
-@pytest.mark.parametrize(("evaluations", "samples"), [(0, 1), (6, 3)])
+@pytest.mark.parametrize(("evaluations", "samples"), [(0, 1), (5, 2), (8, 3)])
 def test_the_next_client_starts_only_after_the_last_one_holds_its_lease(
     tmp_path, monkeypatch, cohort, evaluations, samples
 ):
@@ -758,6 +881,24 @@ def test_the_next_client_starts_only_after_the_last_one_holds_its_lease(
     assert {row["samples"] for row in settled} == {samples}
     assert len({row["ipv4"] for row in settled}) == len(clients)
     assert len(snapshot["dhcp_runs"]) == len(clients)
+
+
+def test_an_address_that_arrives_during_a_reading_waits_for_the_next(
+    tmp_path, monkeypatch, cohort
+):
+    """The address was read before it arrived and the binding after it (S20)."""
+    result, events, _snapshot = _recovery_run(
+        tmp_path, monkeypatch, cohort, dhcp_run_acquire_after_evals=6
+    )
+    assert result["status"] == "verified", result["blocked_reason"]
+    doubts = [row for row in events if row["event"] == "step_unconfirmed"]
+    settled = [row for row in events if row["event"] == "start_settled"]
+    assert len(doubts) == len(settled) == len(cohort[1])
+    for doubt, start in zip(doubts, settled, strict=True):
+        [shown] = doubt["clients"]
+        assert shown["ipv4"] == "0.0.0.0"
+        assert shown["binding"]["ipv4"] == start["ipv4"]
+        assert start["sample"] == doubt["sample"] + 1
 
 
 def test_the_native_table_end_confirms_every_short_read(tmp_path, monkeypatch, cohort):

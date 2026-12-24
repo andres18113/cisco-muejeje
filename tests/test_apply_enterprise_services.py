@@ -994,6 +994,11 @@ def test_required_e5_contradiction_stops_e6_and_survives_round_trip(
         for outcome in client.results.values()
         for check in outcome.checks
     )
+    assert all(
+        "run_refused:e5_contradiction" in outcome.limitations
+        for client in result.clients
+        for outcome in client.results.values()
+    )
     stored = ServiceRunRecordStore(tmp_path).load(DEPLOYMENT_ID, result.run_id)
     assert stored.configuration_result is not None
     assert any(

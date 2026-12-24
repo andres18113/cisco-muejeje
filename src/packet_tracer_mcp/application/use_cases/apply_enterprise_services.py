@@ -49,6 +49,7 @@ from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import (
     ConfigurationIssueCode,
     ConfigurationIssueSeverity,
+    ConfigureDhcpRelay,
     SetEndpointDhcp,
     SetEndpointStaticAddress,
     VerificationKind,
@@ -1012,6 +1013,56 @@ def _e5_contradiction(
     return configuration_application_contradiction(scoped)
 
 
+def _withheld_by_relays(
+    actions: Sequence[Any],
+    result: ConfigurationApplicationResult,
+    governed_action_ids: set[str],
+    selected_clients: set[str],
+) -> dict[str, str]:
+    """Name the clients behind a failed relay when nothing else is affected (S24).
+
+    A failed relay contradicts only the path of its own segment. The rest of the
+    run may continue when every failed row belongs to a relay, no client of those
+    segments had its DHCP mode written, and another selected client remains. In
+    any other case the result is empty and the contradiction stops the run.
+    """
+    relays = {item.id: item for item in actions if isinstance(item, ConfigureDhcpRelay)}
+    failed = {
+        row.action_id
+        for row in (*result.action_results, *result.verification_results)
+        if row.action_id in governed_action_ids
+        and row.status is ActionExecutionStatus.FAILED
+    }
+    if result.preflight_errors or not failed or not failed <= relays.keys():
+        return {}
+    statuses = {row.action_id: row.status for row in result.action_results}
+    segments = {relays[identifier].segment_id: identifier for identifier in failed}
+    withheld = {}
+    for action in actions:
+        if (
+            not isinstance(action, SetEndpointDhcp)
+            or action.segment_id not in segments
+            or action.id not in governed_action_ids
+        ):
+            continue
+        if statuses.get(action.id) is not ActionExecutionStatus.DEPENDENCY_BLOCKED:
+            return {}
+        relay = segments[action.segment_id]
+        withheld[action.device_id] = f"dhcp_relay_failed:{relay}"
+    if set(withheld.values()) != {f"dhcp_relay_failed:{item}" for item in failed}:
+        return {}
+    return withheld if selected_clients - withheld.keys() else {}
+
+
+#: How much is known about what a stage left behind, from best to worst.
+_DIRTY_ORDER = (
+    DirtyState.CLEAN,
+    DirtyState.DIRTY_RECOVERABLE,
+    DirtyState.DIRTY_UNRECOVERABLE,
+    DirtyState.UNKNOWN,
+)
+
+
 def _drift_conflicts(
     configuration_plan: Any,
     scope: set[str],
@@ -1165,6 +1216,15 @@ def _aggregate_required(checks: Sequence[ClientCheckRow]) -> ActionExecutionStat
     return ActionExecutionStatus.PARTIAL
 
 
+#: Refusals that stop a run after its first effect. Their checks were planned and
+#: admitted, so they stay `not_executed`.
+_REFUSED_AFTER_EFFECTS = (
+    ServiceEntryRefusal.EFFECT_HALTED,
+    ServiceEntryRefusal.E5_EFFECT_UNCERTAIN,
+    ServiceEntryRefusal.E5_CONTRADICTION,
+)
+
+
 def _client_rows(
     plan: ServicePlan,
     service_result: ServiceApplicationResult | None,
@@ -1180,10 +1240,11 @@ def _client_rows(
     R-COV-01 expressed in code: the aggregation walks the SELECTED clients, not
     the rows that happen to exist. A client whose service was skipped, blocked
     or never observed still appears, with the reason, because a client silently
-    missing from a response reads as a client that was fine. When admission
-    refused the run, `refusal` is the reason of every row.
+    missing from a response reads as a client that was fine. `refusal` is written
+    on every pair, because a service may plan no check for its clients. It is also
+    the cause of every check, unless the run had already started its effects.
     """
-    refused = refusal is not ServiceEntryRefusal.NONE
+    refused = refusal not in (ServiceEntryRefusal.NONE, *_REFUSED_AFTER_EFFECTS)
     rows_by_expectation = {
         item.expectation_id: item
         for item in (service_result.verification_results if service_result else [])
@@ -1267,6 +1328,12 @@ def _client_rows(
                     {
                         *service_limitations,
                         *(item for check in checks for item in check.limitations),
+                        *(
+                            [f"run_refused:{refusal.value}"]
+                            if refusal is not ServiceEntryRefusal.NONE
+                            else []
+                        ),
+                        *([] if checks else ["no_client_check_planned"]),
                     }
                 ),
             )
@@ -2347,7 +2414,25 @@ def _execute(
         )
 
     contradiction = _e5_contradiction(configuration_result, governed_scope)
-    if contradiction:
+    withheld_clients = (
+        _withheld_by_relays(
+            configuration_plan.actions,
+            configuration_result,
+            governed_scope,
+            {
+                item.client_device_id
+                for item in selected_plan.verification_expectations
+                if item.client_device_id
+            },
+        )
+        if contradiction
+        else {}
+    )
+    run.limitations.extend(
+        f"e5_contradiction_contained:{cause}"
+        for cause in sorted(set(withheld_clients.values()))
+    )
+    if contradiction and not withheld_clients:
         run.record.dirty_state = configuration_result.dirty_state
         run.limitations.append("e5_contradiction")
         return _finish(
@@ -2495,6 +2580,12 @@ def _execute(
             apply_actions=service_runtime.apply_actions,
             nonce=message_nonce_factory,
             short=recovery.short,
+            withheld={
+                item.id: withheld_clients[item.client_device_id]
+                for item in selected_plan.verification_expectations
+                if item.kind is ServiceVerificationKind.DHCP_LEASE
+                and item.client_device_id in withheld_clients
+            },
         )
 
     try:
@@ -2508,6 +2599,7 @@ def _execute(
             deployment_manifest=manifest,
             operational_readiness=readiness_gate,
             recover_dhcp=recover if recovery is not None else None,
+            withheld_clients=withheld_clients,
         )
     except ServiceEffectHalted as exc:
         halted_detail = str(exc)
@@ -2529,7 +2621,13 @@ def _execute(
     ]
     run.record.service_result = service_result
     if service_result is not None:
-        run.record.dirty_state = service_result.dirty_state
+        run.record.dirty_state = max(
+            service_result.dirty_state,
+            configuration_result.dirty_state
+            if withheld_clients
+            else service_result.dirty_state,
+            key=_DIRTY_ORDER.index,
+        )
         run.limitations.extend(service_result.limitations)
     run.transition(ServiceStage.SERVICE_APPLY, outcome="completed")
 
@@ -2594,6 +2692,7 @@ def _finish(
         deployed_names,
         models,
         ineligible,
+        refusal=refusal_code,
     )
     services = _service_outcomes(service_plan, service_result, eligible, ineligible)
     status = (
@@ -2705,6 +2804,7 @@ def _halted(
         deployed_names,
         models,
         ineligible,
+        refusal=ServiceEntryRefusal.EFFECT_HALTED,
     )
     services = _service_outcomes(service_plan, None, eligible, ineligible)
     run.record.clients = clients

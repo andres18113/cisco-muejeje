@@ -153,9 +153,9 @@ def test_the_grant_needs_the_same_evidence_as_the_opening(monkeypatch):
     assert grant(failed) == "sp2_public_grant_out_of_scope"
 
 
-@pytest.mark.parametrize("episode", range(19, 26))
+@pytest.mark.parametrize("episode", range(19, 28))
 def test_every_sealed_registered_opening_is_still_accepted(episode):
-    """Replay one local opening of E19 to E25; the archive is not in Git."""
+    """Replay one local opening of E19 to E27; the archive is not in Git."""
     paths = [
         path
         for path in ARCHIVE.glob(

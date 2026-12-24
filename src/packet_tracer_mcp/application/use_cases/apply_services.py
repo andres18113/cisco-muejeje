@@ -290,9 +290,12 @@ class ServiceRuntime(Protocol):
 
 
 def _check_recovery_lease_identity(
-    row: ServiceVerificationResult, expected_mac: str
+    row: ServiceVerificationResult, expected_mac: str, expected_address: str = ""
 ) -> ServiceVerificationResult:
-    """Require every observed MAC in the stable-lease window to match the pin."""
+    """Require every reading of the stable-lease window to match the pinned lease.
+
+    `expected_address` is empty for a client whose lease recovery did not confirm.
+    """
     readings = json.loads(str(row.observed.get("client_readings_json", "[]")))
     if not isinstance(readings, list):
         raise ValueError("DHCP recovery identity history is malformed.")
@@ -312,9 +315,14 @@ def _check_recovery_lease_identity(
                 "claim_level": "",
             }
         )
+    addresses = [
+        str(row.observed.get("client_ipv4", "")),
+        *(str(item.get("ipv4", "")) for item in readings if isinstance(item, dict)),
+    ]
     if (
         any(mac != expected for mac in observations)
         or normalized_mac(str(row.observed.get("client_mac", ""))) != expected
+        or (expected_address and any(ip != expected_address for ip in addresses))
     ):
         return row.model_copy(
             update={
@@ -368,6 +376,7 @@ class ServiceApplicator:
         operational_readiness: _ReadinessDecision | None = None,
         retained_action_results: Sequence[ActionApplicationResult] = (),
         recover_dhcp: Callable[[set[str]], DhcpRecoveryResult] | None = None,
+        withheld_clients: Mapping[str, str] | None = None,
     ) -> ServiceApplicationResult:
         """Apply one ServicePlan and return its full typed outcome.
 
@@ -379,7 +388,12 @@ class ServiceApplicator:
         answer rather than the convenient one, so a caller that forgets the
         decision cannot dispatch an unobserved request, and the mistake shows up
         as a named refusal instead of a silent pass.
+
+        `withheld_clients` names, by device, the clients whose DHCP mode was
+        never written because their relay failed, and why. Every check of such a
+        client is reported as blocked by that cause and is never requested.
         """
+        withheld_clients = withheld_clients or {}
         started = monotonic()
         self._readiness = operational_readiness
         if isinstance(operational_readiness, ServiceAccessReadinessGate):
@@ -470,6 +484,9 @@ class ServiceApplicator:
             for item in plan.foundational_requirements
             if foundational_statuses.get(item.configuration_action_id)
             is not ActionExecutionStatus.VERIFIED
+            and not (
+                item.kind == "endpoint_dhcp_mode" and item.device_id in withheld_clients
+            )
         )
         if missing_foundation:
             return self._failure(
@@ -657,7 +674,11 @@ class ServiceApplicator:
             )
 
         pending = [item for item in plan.actions if item.id not in results]
-        staged_verification: dict[str, ServiceVerificationResult] = {}
+        staged_verification: dict[str, ServiceVerificationResult] = {
+            item.id: self._blocked_check(item, withheld_clients[item.client_device_id])
+            for item in plan.verification_expectations
+            if item.client_device_id in withheld_clients
+        }
         staged_recovery_limitations: list[str] = []
         expectations_by_id = {item.id: item for item in plan.verification_expectations}
         while pending:
@@ -853,14 +874,8 @@ class ServiceApplicator:
         )
         for item in plan.verification_expectations:
             if item.id in dhcp_recovery.blocked:
-                staged_verification[item.id] = ServiceVerificationResult(
-                    expectation_id=item.id,
-                    service_id=item.service_id,
-                    status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                    failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                    evidence_kind=item.evidence_kind,
-                    observation=ObservationFact.NOT_ATTEMPTED,
-                    cause=dhcp_recovery.blocked[item.id],
+                staged_verification[item.id] = self._blocked_check(
+                    item, dhcp_recovery.blocked[item.id]
                 )
         verification, recovery_limitations = self._verify(
             plan,
@@ -869,7 +884,7 @@ class ServiceApplicator:
             deployed_names,
             decisions,
             retained_results=staged_verification,
-            dhcp_recovery_macs=dhcp_recovery.expected_macs,
+            dhcp_recovery=dhcp_recovery,
         )
         limitations.extend(recovery_limitations)
         limitations = list(dict.fromkeys(limitations))
@@ -1005,6 +1020,21 @@ class ServiceApplicator:
             return f"prerequisite_unsatisfied:{dependency}"
         return f"prerequisite_outcome_unknown:{dependency}"
 
+    @staticmethod
+    def _blocked_check(
+        item: ServiceVerificationExpectation, cause: str
+    ) -> ServiceVerificationResult:
+        """Report one check that was not requested because of an earlier cause."""
+        return ServiceVerificationResult(
+            expectation_id=item.id,
+            service_id=item.service_id,
+            status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+            failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+            evidence_kind=item.evidence_kind,
+            observation=ObservationFact.NOT_ATTEMPTED,
+            cause=cause,
+        )
+
     def _verify(
         self,
         plan,
@@ -1015,7 +1045,7 @@ class ServiceApplicator:
         *,
         retained_results: dict[str, ServiceVerificationResult] | None = None,
         only_ids: set[str] | None = None,
-        dhcp_recovery_macs: Mapping[str, str] | None = None,
+        dhcp_recovery: DhcpRecoveryResult | None = None,
     ):
         """Observe every expectation the frontier and the capabilities admit.
 
@@ -1362,12 +1392,17 @@ class ServiceApplicator:
                         ),
                     ),
                 )
-                expected_mac = (dhcp_recovery_macs or {}).get(expectation.id)
+                pins = dhcp_recovery or DhcpRecoveryResult()
+                expected_mac = pins.expected_macs.get(expectation.id)
                 if (
                     expected_mac is not None
                     and row.status is ActionExecutionStatus.VERIFIED
                 ):
-                    row = _check_recovery_lease_identity(row, expected_mac)
+                    row = _check_recovery_lease_identity(
+                        row,
+                        expected_mac,
+                        pins.expected_addresses.get(expectation.id, ""),
+                    )
                 if recovery:
                     recovery_limitations.append(recovery)
                     row = row.model_copy(

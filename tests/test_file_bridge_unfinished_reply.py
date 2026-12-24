@@ -37,7 +37,7 @@ class OpenReply:
         self.open = False
         self.reads_while_open = 0
         real_replace, real_unlink = os.replace, Path.unlink
-        real_read = Path.read_text
+        real_read = Path.read_bytes
 
         def replace(source, target):
             self._refuse(Path(source))
@@ -50,16 +50,16 @@ class OpenReply:
             self._refuse(path)
             return real_unlink(path, missing_ok=missing_ok)
 
-        def read_text(path, *args, **kwargs):
-            text = real_read(path, *args, **kwargs)
+        def read_bytes(path):
+            content = real_read(path)
             if self.open and path == self.path:
                 self.reads_while_open += 1
                 self.finish()
-            return text
+            return content
 
         monkeypatch.setattr(os, "replace", replace)
         monkeypatch.setattr(Path, "unlink", unlink)
-        monkeypatch.setattr(Path, "read_text", read_text)
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
 
     def _refuse(self, path: Path) -> None:
         if self.open and path == self.path:
@@ -67,13 +67,13 @@ class OpenReply:
 
     def _create(self, request: Path) -> None:
         self.path = request.with_name(f"res_{request.name[4:-3]}.txt")
-        self.path.write_text(self.written_so_far, encoding="utf-8")
+        self.path.write_bytes(self.written_so_far.encode("utf-8"))
         self.open = True
 
     def finish(self) -> None:
         """Write the whole reply and close it."""
         assert self.path is not None
-        self.path.write_text(WHOLE, encoding="utf-8")
+        self.path.write_bytes(WHOLE.encode("utf-8"))
         self.open = False
 
 
@@ -99,7 +99,21 @@ def test_a_reply_still_being_written_is_never_accepted(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("body", ["", "OK", "PT_ERROR: x", "[1]", WHOLE, "ñ\n"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "OK",
+        "PT_ERROR: x",
+        "[1]",
+        WHOLE,
+        "ñ\n",
+        "one\r\ntwo\r\n",
+        "one\rtwo",
+        "one\r\ntwo\rthree\nfour\n\r",
+        "\ufeffmarked",
+    ],
+)
 def test_every_finished_reply_is_still_returned_unchanged(tmp_path, monkeypatch, body):
     """An empty reply is what a command that reports nothing produces."""
     reply = OpenReply(monkeypatch, body)
@@ -116,15 +130,15 @@ def test_every_finished_reply_is_still_returned_unchanged(tmp_path, monkeypatch,
 def test_a_claimed_reply_survives_one_failed_read(tmp_path, monkeypatch):
     """A scanner can hold the claimed file; the reply must not be lost."""
     reply = OpenReply(monkeypatch, WHOLE)
-    reading, failures = Path.read_text, []
+    reading, failures = Path.read_bytes, []
 
-    def read_text(path, *args, **kwargs):
+    def read_bytes(path):
         if path.name.startswith("res_") and not failures:
             failures.append(path)
             raise PermissionError(32, "in use")
-        return reading(path, *args, **kwargs)
+        return reading(path)
 
-    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
     monkeypatch.setattr(
         file_bridge.time, "sleep", lambda _s: setattr(reply, "open", False)
     )

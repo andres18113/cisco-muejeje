@@ -16,7 +16,8 @@ from packet_tracer_mcp.application.use_cases.dhcp_recovery_census import (
 )
 from packet_tracer_mcp.application.use_cases.recover_dhcp_clients import (
     ProductDhcpRecovery,
-    _step_doubts,
+    _next_doubts,
+    _start_doubts,
     recover_dhcp_clients,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import SetEndpointDhcp
@@ -55,6 +56,8 @@ from tests.test_dhcp_recovery_subject import (
 )
 
 SUBJECT = DhcpServerSubject("srv", "FastEthernet0")
+#: How both native readers show a client that is still asking (E14 to E22).
+ASKING = "0.0.0.0", "0.0.0.0"
 
 
 def _entry(index: int, row: tuple[str, str] | None, port: str = "FastEthernet0"):
@@ -258,7 +261,8 @@ def test_every_sealed_native_start_is_confirmed_by_a_short_read(
             name: normalized_mac(item.mac) for name, item in earlier.readings.items()
         }
         assert short.causes == decided.causes == ()
-        assert _step_doubts(step, sample, short, macs, True) == ()
+        assert _start_doubts(step.started, sample, short) == ()
+        assert _next_doubts(step, sample, short, macs) == ()
         assert short.observations == {
             name: decided.observations[name] for name in step.clients
         }
@@ -334,6 +338,11 @@ class _Server:
 
     def sleep(self, seconds):
         self.clock += seconds
+
+    def address(self, name, ipv4, netmask):
+        """Show one address in both client readers, as Packet Tracer does."""
+        for rows in (self.clients, self.bindings):
+            rows[name].update(ipv4=ipv4, netmask=netmask)
 
     def assign(self, name, *, ip=None):
         """Give one client the next address of its pool."""
@@ -656,7 +665,8 @@ def test_an_absent_pool_in_the_passive_window_stays_in_the_record(server):
     """A pool the server did not hold was not a complete scan (S16)."""
     first = server.target.clients[0][0]
     pool = server.target.client_pools[first].effective_pool_name
-    server.clients[first]["ipv4"] = "0.0.0.0"
+    link_local = server.clients[first]["ipv4"], server.clients[first]["netmask"]
+    server.address(first, *ASKING)
     tables = server._tables
 
     def absent(windows, kind, *, tail):
@@ -669,7 +679,7 @@ def test_an_absent_pool_in_the_passive_window_stays_in_the_record(server):
 
     def settle(item, number):
         if number == 2:
-            item.clients[first]["ipv4"] = item.bindings[first]["ipv4"]
+            item.address(first, *link_local)
 
     server._tables, server.before_census = absent, settle
     result = server.recover()
@@ -729,7 +739,7 @@ def test_an_exchange_that_never_ends_is_confirmed_by_a_complete_census(server):
     """The unsettled verdict rests on the whole cohort, as before."""
 
     def keep_asking(item, _number):
-        item.clients[item.started[-1][0]].update(ipv4="0.0.0.0", netmask="0.0.0.0")
+        item.address(item.started[-1][0], *ASKING)
 
     server.assigns = False
     server.after_start = keep_asking
@@ -745,8 +755,8 @@ def test_a_scan_refused_in_the_passive_window_stays_in_the_record(server):
     """A clean later census continues, and the earlier contradiction is kept (S16)."""
     first, second = (name for name, _port in server.target.clients[:2])
     pool = server.target.client_pools[first].effective_pool_name
-    waiting = server.clients[first]
-    waiting["ipv4"], link_local = "0.0.0.0", waiting["ipv4"]
+    link_local = server.clients[first]["ipv4"], server.clients[first]["netmask"]
+    server.address(first, *ASKING)
     server.leases[pool] = [
         ("10.80.16.9", server.clients[first]["mac"]),
         ("10.80.16.9", server.clients[second]["mac"]),
@@ -755,7 +765,7 @@ def test_a_scan_refused_in_the_passive_window_stays_in_the_record(server):
     def clear(item, number):
         if number == 2:
             item.leases[pool] = []
-            waiting["ipv4"] = link_local
+            item.address(first, *link_local)
 
     server.before_census = clear
     result = server.recover()
@@ -770,13 +780,14 @@ def test_an_unrecorded_contradiction_starts_nothing(server):
     """Evidence that cannot be kept withholds every start."""
     first = server.target.clients[0][0]
     pool = server.target.client_pools[first].effective_pool_name
-    server.clients[first]["ipv4"] = "0.0.0.0"
+    link_local = server.clients[first]["ipv4"], server.clients[first]["netmask"]
+    server.address(first, *ASKING)
     server.leases[pool] = [("10.80.16.9", _mac(0)), ("10.80.16.9", _mac(1))]
 
     def clear(item, number):
         if number == 2:
             item.leases[pool] = []
-            item.clients[first]["ipv4"] = item.bindings[first]["ipv4"]
+            item.address(first, *link_local)
 
     server.before_census = clear
     result = recover_dhcp_clients(
@@ -812,14 +823,14 @@ def test_a_seventh_reading_cannot_settle_an_exchange(server):
 
     def keep_asking(item, _number):
         name = item.started[-1][0]
-        held[name] = dict(item.clients[name])
-        item.clients[name].update(ipv4="0.0.0.0", netmask="0.0.0.0")
+        held[name] = item.clients[name]["ipv4"], item.clients[name]["netmask"]
+        item.address(name, *ASKING)
 
     recheck = server.reads.short.recheck
 
     def acquire_first(target, index):
         for name, address in held.items():
-            server.clients[name].update(address)
+            server.address(name, *address)
         return recheck(target, index)
 
     server.reads = replace(
@@ -839,7 +850,7 @@ def test_a_stop_still_checks_the_clients_that_already_recovered(server):
 
     def stop_at_two(item, number):
         if number == 2:
-            item.clients[item.started[-1][0]].update(ipv4="0.0.0.0", netmask="0.0.0.0")
+            item.address(item.started[-1][0], *ASKING)
             item.bindings[first]["found"] = False
 
     server.after_start = stop_at_two

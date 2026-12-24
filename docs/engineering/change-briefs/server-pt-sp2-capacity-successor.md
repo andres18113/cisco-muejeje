@@ -262,7 +262,7 @@ and activation pins stayed unchanged.
 
 ## E13 stop and Windows observation correction
 
-Risk L. Checkout `/home/andres18123/cisco-mcp/cisco-muejeje`, branch
+Risk L. Maintainer checkout, branch
 `feature/server-pt-goal-foundations`, clean starting SHA
 `af8ef0c7b04ff2fe32b69a01b2919d3d91a9aa29`. E13 stopped during topology
 creation, after 80 counted operations and before any DHCP measurements.
@@ -382,7 +382,7 @@ and a pending hosted run, and with mismatched or failed local evidence.
 
 ## E14 stop and the continuity window
 
-Risk L. Checkout `/home/andres18123/cisco-mcp/cisco-muejeje`, branch
+Risk L. Maintainer checkout, branch
 `feature/server-pt-goal-foundations`, clean starting SHA
 `a72ad3678e3ba44f0f7b6eb53c1e28af2c975a01`. E14 (attempt
 `3115fff3d79f39501a213d4191b679dc`) created the 54-client topology, then
@@ -1099,7 +1099,69 @@ work on the server and not that wait.
 Before these runs one Windows test failed: it expected all seven sealed openings, and
 the Windows checkout holds part of the archive. Commit `4b939ef` corrected the test,
 and every check was repeated on that commit: Linux 9,821 passed and 23 skipped,
-Windows 2,419 passed, 12 skipped and 2 deselected.
+Windows 2,419 passed and 12 skipped. The Windows scripts exclude three tests by name;
+pytest printed two of them as deselected.
 
 Known and left as it was: one contradictory relay stops every service, and the
 mailbox reader assumes that a rename makes a reply complete.
+
+## Corrections after the final adversarial review
+
+On 2026-12-24 an independent review of `d316147` accepted the E26 and E27 evidence and
+returned FAIL for the code, with eight blocking findings (F1 to F8), one major (F9) and
+one minor (F10). The earlier corrections fixed the reported examples and missed other
+forms of the same faults. These specs therefore define the whole class first: what a
+reading may decide, what a confirmed lease is, and what a refusal must keep.
+
+### Specs
+
+| ID | Requirement | Accepted | Refused or recorded |
+| --- | --- | --- | --- |
+| S18 (F1) | Only a paced reading can settle a client start, and one start has at most 6. The complete census that follows an unconfirmed short reading judges the whole cohort, and can stop the run, but never settles that start. | A start settles in the first paced reading that shows it without doubt, also when only the next client was in doubt and the census agrees. | Any doubt about the started client or the shared state leaves the start open until the next paced reading. After the sixth it is unsettled. |
+| S19 (F2) | A confirmed lease is its address, MAC, port and pool. Every later complete census, and the stable lease check of the services, must show the same one. | The same lease. A client that never held one stays outside this rule. | A lost row, another address, MAC or port, or two clients that exchanged addresses. |
+| S20 (F3) | A reading of a client is one observation only when its address and its binding were both read and agree. | All 3,102 client readings of E12 and E18, where both agree. A client still asking, when both show it. | A disagreement or a missing part is recorded with both values, and the start stays open. |
+| S21 (F4) | A refusal or an unconfirmed reading records what was read: the refused tables with every row that shares an identity in any pool, the rows that differ from the last known table, and address, MAC, binding and lease rows of each client concerned. A policy refusal records the policy that was read. | A clean reading adds nothing. | A cause without the values behind it. |
+| S22 (F5) | An error during a census keeps what was read before it, in the same form. | An error before anything was read records only its type. | An earlier refused table or a disagreement that disappears because a later read failed. |
+| S23 (F6) | Each selected client and service pair of a refused run carries the refusal code, also when the plan has no check for the pair. A pair without checks in a run that was not refused says so. | One row for each pair | A pair with no check, no limitation and no code |
+| S24 (F7) | After configuration, a failed relay blocks only the clients that depend on it. Their checks are `dependency_blocked` with that relay as the cause, their DHCP mode is never written and they are never started. The other segments continue, and the run is not `verified`. | A failed relay, when every failed row belongs to a relay and no dependent client was changed. | Any other failed row, an unknown effect, or a dependent client that was already changed stops every service, as before. A conflicting or unreadable helper that is found before the first write still refuses the run with no effect. |
+| S25 (F8) | A finished mailbox reply is returned with its exact text, line endings included. | LF, CRLF, CR and mixtures of them | A changed character |
+| S26 (F9) | Maintained files hold no local account or computer name. Sealed evidence, pinned work orders and past commits stay as they are, because their hashes prove the runs. | Generic paths | A new maintained file with a local name |
+| S27 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-07` repeats both profiles. Campaign -06 passed, keeps its full charge and cannot be opened. | Authority tests for the seven campaigns | A second attempt of -06 |
+
+S18 replaces the last sentence that the design of S15 added to S8. S24 fulfils SP2-03:
+"Required shared-path failures block their dependents without contaminating independent
+segments". E12, E18 and E24 to E27 must be accepted as before.
+
+S23 adds the code to the pair. When a run stops after its first effect, each planned
+check keeps the cause `not_executed`, as before.
+
+### Tasks
+
+| Task | Specs | State |
+| --- | --- | --- |
+| One judgement of a reading, confirmed leases, kept evidence | S18 to S22 | Implemented; LIVE repetition pending |
+| Refusal code on every pair | S23 | Implemented |
+| Relay containment | S24 | Implemented; LIVE repetition pending |
+| Exact mailbox replies | S25 | Implemented |
+| Local names in maintained files | S26 | Implemented |
+| Campaign -07 | S27 | Implemented; LIVE repetition pending |
+
+### Log
+
+- The new recovery tests ran on both versions of the code. On `d316147`, 62 of the
+  first 72 cases failed; the other 10 describe behaviour that had to stay. All pass on
+  the corrected code.
+- Packet Tracer shows a client that is still asking as `0.0.0.0` with mask `0.0.0.0`,
+  in the address and in the binding (71 sealed readings, E14 to E22). Six older tests
+  changed only the address. They now change both, as the native readers do.
+- An address can arrive between the read of the address and the read of the binding.
+  The product records that reading, takes one complete census and settles the start at
+  the next paced reading. This costs one census and 10 s, and it did not occur in the
+  sealed runs.
+- The sealed lease checks of E12, E18 and E24 to E27 (195 clients) all pass the address
+  check of S19.
+- A failed relay is contained only when all four conditions hold: every failed row is a
+  relay, nothing failed in the preflight, every DHCP mode behind it was blocked and not
+  written, and a selected client remains elsewhere. The offline test of the 11-client
+  campus blocks one branch and verifies the other two segments. No LIVE run exercises
+  this path, because both profiles configure correct relays.

@@ -279,9 +279,17 @@ client is asking, configures the pools, and starts one client at a time, at
 least 10 s apart. A complete census of clients, bindings, policy and lease tables
 precedes the first start and follows the last one. Each reading between two
 starts has a fixed size: the started and the next client, the policy, and the end
-of each table. It must show the planned state, or a complete census decides
-before any other start. A reading counts only for the server, port, pools,
-windows and capacities that were requested.
+of each table. Only such a reading settles a start. If it does not show the
+planned state, a complete census decides whether the run may go on, and that
+start stays open. A reading counts only for the server, port, pools, windows and
+capacities that were requested, and a client counts only when its address and its
+binding agree. A client that holds its lease must keep the same address, hardware
+address, port and pool until the end of the run.
+
+If a relay fails after configuration, only the clients behind it are blocked.
+Their DHCP mode is not written and their checks name that relay. The other
+segments continue and the run is not `verified`. Any other failure stops every
+service.
 
 The generic DHCP profile, any other named pool, explicit acquisition as an
 ordinary request and other builds remain UNKNOWN. Capability resolution grants

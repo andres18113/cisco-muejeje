@@ -27,7 +27,7 @@ from tests.test_sp2_registered_verification import verification
 REPOSITORY = Path(__file__).resolve().parents[1]
 CHARTER = (
     REPOSITORY
-    / "docs/reference/server-pt/assignments/Prompt_SP2_Registered_Acceptance_06.md"
+    / "docs/reference/server-pt/assignments/Prompt_SP2_Registered_Acceptance_07.md"
 )
 PRIOR = (
     REPOSITORY / "docs/reference/server-pt/evidence/sp2-generalized-dhcp-relay-01"

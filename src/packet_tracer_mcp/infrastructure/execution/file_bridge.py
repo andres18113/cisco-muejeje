@@ -412,7 +412,8 @@ class FileBridge:
             if not res_path.exists():
                 return None
             os.replace(res_path, claimed)
-        body = claimed.read_text(encoding="utf-8")
+        # Text mode would turn every CRLF and CR of the reply into LF.
+        body = claimed.read_bytes().decode("utf-8")
         claimed.unlink(missing_ok=True)
         return body
 

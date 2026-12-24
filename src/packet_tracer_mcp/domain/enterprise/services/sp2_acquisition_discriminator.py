@@ -196,7 +196,7 @@ class AcquisitionSample:
     scans: Mapping[str, LeaseScan]
     read_causes: tuple[str, ...] = ()
     wait_seconds: float = 0.0
-    #: Earlier samples of the same passive window with a pool not fully scanned.
+    #: Earlier samples of the same passive window, in order.
     superseded: tuple[AcquisitionSample, ...] = ()
 
     @cached_property
@@ -277,6 +277,17 @@ def binding_observed(row: Mapping[str, Any] | None) -> bool:
         )
         and row.get("dns_api") is True
         and row.get("dns_error") == ""
+    )
+
+
+def binding_agrees(row: Mapping[str, Any] | None, reading: ClientReading) -> bool:
+    """Whether both readers of one client answered and showed the same address."""
+    return (
+        reading.observed
+        and row is not None
+        and binding_observed(row)
+        and row.get("ipv4") == reading.ipv4
+        and row.get("netmask") == reading.netmask
     )
 
 
