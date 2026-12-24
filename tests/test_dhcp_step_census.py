@@ -456,7 +456,7 @@ def test_the_work_for_each_start_does_not_grow_with_the_cohort(server):
     for kind in ("clients", "bindings"):
         assert server.size(kind) == 2 * size + 2 * (size - 1)
     assert server.size("tail") <= (3 * pools + 1) * (size - 1)
-    [confirmed] = server.named("recovery_confirmed")
+    [confirmed] = server.named("recovery_ended")
     assert (confirmed["complete_censuses"], confirmed["short_reads"]) == (2, size - 1)
     assert sum(confirmed["leases"].values()) == size
     assert not server.named("step_unconfirmed")
@@ -553,13 +553,129 @@ def test_a_lease_for_a_client_that_was_not_started_is_decided_by_a_census(server
     assert server.count("census") == 3
 
 
-def test_a_removed_lease_is_seen_at_the_next_read(server):
-    """The table is shorter than the one the last reading left."""
+def test_a_removed_lease_stops_every_later_start(server):
+    """A confirmed lease must stay in the table (S15)."""
     server.after_start = lambda item, number: (
         _drop_first_lease(item) if number == 3 else None
     )
-    server.recover()
+    result = server.recover()
     assert server.named("step_unconfirmed")[0]["sample"] == 4
+    [refusal] = server.named("shared_refusal")
+    assert any(
+        cause.startswith("dhcp_recovery_lease_lost:") for cause in refusal["causes"]
+    )
+    assert len(server.started) == 3
+    assert len(result.blocked) == len(server.target.clients)
+
+
+def test_one_identity_in_two_pools_stops_every_later_start(server):
+    """The complete census applies the same rule as the short read (S11)."""
+
+    def repeat(item, number):
+        if number == 1:
+            last = list(item.leases)[-2:]
+            for name, ip in zip(last, ("10.80.33.90", "10.80.1.60"), strict=True):
+                item.leases[name].append((ip, "0011.2233.00fa"))
+
+    server.after_start = repeat
+    result = server.recover()
+    assert len(server.started) == 1
+    assert set(result.blocked.values()) == {"dhcp_recovery_shared_refusal"}
+    refused = server.named("shared_refusal")[0]["refused_scans"]
+    assert {item["cause"] for item in refused.values()} == {"repeated_lease_identity"}
+
+
+@pytest.mark.parametrize("reply", ["clients", "bindings"])
+def test_a_client_missing_from_the_final_census_is_blocked_alone(server, reply):
+    """The last census must still show each recovered client with its lease."""
+    lost = server.target.clients[0][0]
+    rows = server.clients if reply == "clients" else server.bindings
+
+    def hide(item, number):
+        if number == len(item.target.clients):
+            rows[lost]["found"] = False
+
+    server.after_start = hide
+    result = server.recover()
+    lease = server.recovery.clients[lost].lease.id
+    assert list(result.blocked) == [lease]
+    assert result.blocked[lease].startswith("dhcp_recovery_final:")
+    assert server.named("recovery_ended")[0]["blocked"] == 1
+
+
+def test_a_client_unread_before_its_start_is_blocked_alone(server):
+    """It is not evidence about the others, so they still recover."""
+    lost = server.target.clients[-1][0]
+    server.clients[lost]["found"] = False
+    result = server.recover()
+    assert result.blocked == {
+        server.recovery.clients[lost].lease.id: "dhcp_recovery:unobserved"
+    }
+    assert len(server.started) == len(server.target.clients) - 1
+
+
+def test_an_unread_binding_is_recorded_and_decided_by_a_census(server):
+    """A reading without one of its parts confirms nothing (S16)."""
+    started = server.target.clients[0][0]
+    restore = server.read_client_bindings
+
+    def once(clients):
+        server.read_client_bindings = restore
+        reading = restore(clients)
+        rows = [row for row in reading.payload["clients"] if row["device"] != started]
+        return replace(reading, payload={"clients": rows})
+
+    server.after_start = lambda item, number: (
+        setattr(item, "read_client_bindings", once) if number == 1 else None
+    )
+    result = server.recover()
+    assert not result.blocked
+    [doubt] = server.named("step_unconfirmed")
+    assert f"binding_unobserved:{started}" in doubt["causes"]
+    assert server.count("census") == 3
+
+
+def test_an_unrecorded_settlement_recovers_no_client(server):
+    """The started client is not reported as recovered either."""
+    result = recover_dhcp_clients(
+        server.target,
+        server.recovery.clients,
+        read_census=server.reads.census,
+        forwarding_ready=lambda _identifier: True,
+        persist=lambda event: event["event"] != "start_settled",
+        apply_actions=server.start,
+        nonce=lambda: "nonce",
+        short=server.reads.short,
+    )
+    assert len(server.started) == 1
+    assert len(result.blocked) == len(server.target.clients)
+    assert set(result.blocked.values()) == {"dhcp_recovery_settling_unpersisted"}
+
+
+def test_an_absent_pool_in_the_passive_window_stays_in_the_record(server):
+    """A pool the server did not hold was not a complete scan (S16)."""
+    first = server.target.clients[0][0]
+    pool = server.target.client_pools[first].effective_pool_name
+    server.clients[first]["ipv4"] = "0.0.0.0"
+    tables = server._tables
+
+    def absent(windows, kind, *, tail):
+        reading = tables(windows, kind, tail=tail)
+        if server.count("census") == 1:
+            for item in reading.payload["pools"]:
+                if item["requested"] == pool:
+                    item.update(found=False, name="", max=None, entries=[])
+        return reading
+
+    def settle(item, number):
+        if number == 2:
+            item.clients[first]["ipv4"] = item.bindings[first]["ipv4"]
+
+    server._tables, server.before_census = absent, settle
+    result = server.recover()
+    assert not result.blocked
+    [refused] = server.named("passive_scans_refused")[0]["refused_scans"]
+    assert refused[pool]["cause"] == "pool_absent"
 
 
 @pytest.mark.parametrize("field", ["mac", "mode"])
@@ -594,7 +710,7 @@ def test_an_earlier_row_changed_in_place_stops_at_the_final_census(server):
     server.after_start = rewrite
     result = server.recover()
     assert set(result.blocked.values()) == {"dhcp_recovery_shared_refusal"}
-    assert not server.named("recovery_confirmed")
+    assert not server.named("recovery_ended")
     assert server.count("census") == 2
 
 
@@ -688,3 +804,48 @@ def test_a_step_that_cannot_be_spaced_from_a_start_reads_nothing(server):
         "event": "census_unobserved",
         "exception": "StartPaceBudgetExhausted",
     }
+
+
+def test_a_seventh_reading_cannot_settle_an_exchange(server):
+    """Six readings decide, even when the next census shows the lease (S8)."""
+    held = {}
+
+    def keep_asking(item, _number):
+        name = item.started[-1][0]
+        held[name] = dict(item.clients[name])
+        item.clients[name].update(ipv4="0.0.0.0", netmask="0.0.0.0")
+
+    recheck = server.reads.short.recheck
+
+    def acquire_first(target, index):
+        for name, address in held.items():
+            server.clients[name].update(address)
+        return recheck(target, index)
+
+    server.reads = replace(
+        server.reads, short=replace(server.reads.short, recheck=acquire_first)
+    )
+    server.after_start = keep_asking
+    result = server.recover()
+    assert len(server.started) == 1
+    assert "dhcp_recovery_start_unsettled" in set(result.blocked.values())
+    [event] = server.named("start_unsettled")
+    assert event["samples"] == SP2_START_SAMPLES
+
+
+def test_a_stop_still_checks_the_clients_that_already_recovered(server):
+    """An early stop ends with the same final check as a complete run (S15)."""
+    first = server.target.clients[0][0]
+
+    def stop_at_two(item, number):
+        if number == 2:
+            item.clients[item.started[-1][0]].update(ipv4="0.0.0.0", netmask="0.0.0.0")
+            item.bindings[first]["found"] = False
+
+    server.after_start = stop_at_two
+    result = server.recover()
+    lease = server.recovery.clients[first].lease.id
+    assert len(server.started) == 2
+    assert result.blocked[lease].startswith("dhcp_recovery_final:")
+    [ended] = server.named("recovery_ended")
+    assert ended["blocked"] == len(result.blocked)

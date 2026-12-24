@@ -456,7 +456,28 @@ def requested_scans(
                 cause = f"scan_capacity_mismatch:{scan.capacity}:{item.capacity}"
         if cause:
             scans[item.pool] = replace(scan, observed=False, cause=cause)
-    return scans
+    return with_unique_identities(scans)
+
+
+def with_unique_identities(scans: dict[str, LeaseScan]) -> dict[str, LeaseScan]:
+    """Refuse each pool with an address or MAC that any other lease row repeats."""
+    addresses: dict[str, int] = {}
+    macs: dict[str, int] = {}
+    for scan in scans.values():
+        for row in scan.rows:
+            mac = normalized_mac(row.mac)
+            addresses[row.ip] = addresses.get(row.ip, 0) + 1
+            macs[mac] = macs.get(mac, 0) + 1
+    return {
+        name: replace(scan, observed=False, cause="repeated_lease_identity")
+        if scan.observed
+        and any(
+            addresses[row.ip] > 1 or macs[normalized_mac(row.mac)] > 1
+            for row in scan.rows
+        )
+        else scan
+        for name, scan in scans.items()
+    }
 
 
 def unobserved_scans(pools: Sequence[str], cause: str) -> dict[str, LeaseScan]:

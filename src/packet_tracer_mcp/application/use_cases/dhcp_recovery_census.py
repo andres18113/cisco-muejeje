@@ -196,6 +196,13 @@ class DhcpRecoveryCensusTarget:
             ),
         }
 
+    def scans(self, leases: ProbeReading) -> dict[str, LeaseScan]:
+        """Classify a complete lease reading of exactly this target's tables."""
+        if not leases.observed:
+            pools = tuple(name for name, _window in self.pool_windows)
+            return unobserved_scans(pools, leases.cause)
+        return requested_scans(leases.payload, self.subject, self.table_requests)
+
     def assemble(
         self, index: int, readings: Mapping[str, ProbeReading]
     ) -> tuple[AcquisitionSample, object]:
@@ -204,7 +211,6 @@ class DhcpRecoveryCensusTarget:
             readings[name] for name in ("clients", "bindings", "server", "leases")
         )
         names = tuple(name for name, _port in self.clients)
-        pools = tuple(name for name, _window in self.pool_windows)
         return AcquisitionSample(
             index=index,
             readings=client_readings(
@@ -213,9 +219,7 @@ class DhcpRecoveryCensusTarget:
             if clients.observed
             else {},
             bindings=bindings.payload.get("clients") if bindings.observed else None,
-            scans=requested_scans(leases.payload, self.subject, self.table_requests)
-            if leases.observed
-            else unobserved_scans(pools, leases.cause),
+            scans=self.scans(leases),
             read_causes=_unread(readings),
         ), server.payload if server.observed else None
 
@@ -438,7 +442,7 @@ def compose_dhcp_census_reader(
         sample, server = observe()
         if index == 1:
             interval = SP2_ACQUISITION_WAIT_SECONDS
-            superseded: tuple[Mapping[str, LeaseScan], ...] = ()
+            superseded: tuple[AcquisitionSample, ...] = ()
             for _ in range(SP2_ACQUISITION_SAMPLES - 1):
                 if sample.read_causes or not any(
                     acquisition_client_state(item) == "no_address"
@@ -451,8 +455,8 @@ def compose_dhcp_census_reader(
                         read_causes=("dhcp_recovery_passive_window_budget",),
                         superseded=superseded,
                     ), server
-                if any(not scan.observed for scan in sample.scans.values()):
-                    superseded = (*superseded, sample.scans)
+                if sample.scans.keys() - sample.complete_pools:
+                    superseded = (*superseded, sample)
                 sample, server = observe()
             sample = replace(sample, superseded=superseded)
         return sample, server

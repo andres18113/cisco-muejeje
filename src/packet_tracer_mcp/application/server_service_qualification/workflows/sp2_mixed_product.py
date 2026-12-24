@@ -70,8 +70,6 @@ from ....domain.enterprise.services.configuration_compiler import (
 )
 from ....domain.enterprise.services.dhcp_lease_evidence import (
     client_readings,
-    scans_by_pool,
-    unobserved_scans,
 )
 from ....domain.enterprise.services.qualification_terminal_evidence import (
     SP2_MIXED_SUBJECT,
@@ -901,11 +899,7 @@ def _precondition_assessment(
         else {}
     )
     held.readings = dict(readings)
-    scans = (
-        scans_by_pool(lease_read.payload, run.pools)
-        if lease_read.observed and isinstance(lease_read.payload, Mapping)
-        else unobserved_scans(run.pools, lease_read.cause)
-    )
+    scans = run.census_target.scans(lease_read)
     server = server_read.payload if server_read.observed else None
     precondition = acquisition_precondition(
         clients, readings, server, scans, run.pools, SP2_MIXED_SUBJECT
@@ -1394,11 +1388,7 @@ def _window(
                     and isinstance(binding_read.payload, Mapping)
                     else None
                 ),
-                scans=(
-                    scans_by_pool(lease_read.payload, run.pools)
-                    if lease_read.observed and isinstance(lease_read.payload, Mapping)
-                    else unobserved_scans(run.pools, lease_read.cause)
-                ),
+                scans=run.census_target.scans(lease_read),
                 read_causes=causes,
                 wait_seconds=waited,
             )

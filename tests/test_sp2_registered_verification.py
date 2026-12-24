@@ -41,6 +41,7 @@ def test_passing_checks_of_the_exact_source_are_accepted():
     described = verification()
     described["parent_pins"] = ["x"]
     described["local_checks"]["quality_gate"]["result"] = "clean"
+    described["local_checks"]["linux_affected"]["log_sha256"] = "AB" * 32
     described["local_checks"]["docs"] = {"exit": 0, "log_sha256": "4" * 64}
     assert policy.verification_refusal(_opening([described])) == ""
 
@@ -71,6 +72,7 @@ REFUSED = {
     "exit is text": _set((*GATE, "exit"), "0"),
     "exit unknown": lambda record: record["local_checks"]["quality_gate"].pop("exit"),
     "digest unknown": _set((*GATE, "log_sha256"), None),
+    "digest is a number": _set((*GATE, "log_sha256"), 10**63),
     "digest malformed": _set((*GATE, "log_sha256"), "3" * 63),
     "digest followed by a newline": _set((*GATE, "log_sha256"), "3" * 64 + "\n"),
     "extra check failed": _set(
@@ -86,6 +88,16 @@ def test_incomplete_failed_or_foreign_checks_are_refused(case):
     record = verification()
     REFUSED[case](record)
     assert policy.verification_refusal(_opening([record]))
+
+
+@pytest.mark.parametrize("value", ["x", True, "A" * 40, "a" * 41, 10**39])
+@pytest.mark.parametrize("field", ["sha", "tree"])
+def test_a_malformed_source_identity_is_refused_even_when_it_agrees(field, value):
+    """Two equal values prove nothing when neither identifies a commit."""
+    record = verification()
+    record[field] = value
+    opening = {**_opening([record]), f"source_{field}": value}
+    assert policy.verification_refusal(opening)
 
 
 @pytest.mark.parametrize(

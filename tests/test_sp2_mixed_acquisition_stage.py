@@ -12,6 +12,8 @@ evidence and stop rules, never which behaviour Packet Tracer has.
 
 from __future__ import annotations
 
+import pytest
+
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )
@@ -26,7 +28,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     MeasurementStatus,
 )
 from tests.service_qualification_engine import RecordingStore
-from tests.test_sp2_mixed_product_stage import POOLS, _run
+from tests.test_sp2_mixed_product_stage import POOLS, _rewrite_final, _run
 
 STAGE = "SP2-MIXED-ACQUISITION"
 RUN_ID = "sp2-acquisition-stage-offline"
@@ -100,6 +102,30 @@ def test_explicit_start_recovers_where_reassertion_and_controls_do_not(tmp_path)
     }
     assert claims == {f"claim:{name}:FastEthernet0" for name in _arm("explicit_start")}
     assert run.record.budget.used_operations <= run.record.budget.max_operations
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"device": "foreign"},
+        {"process_found": False},
+        {"error": "wrong process"},
+    ],
+    ids=["another server", "no process", "reported error"],
+)
+def test_a_lease_reply_about_another_subject_starts_no_arm(tmp_path, change):
+    """The private profile holds its lease replies to the same request (S11)."""
+    run = _run(
+        tmp_path,
+        stage=STAGE,
+        run_id=RUN_ID,
+        engine_config={**E8_STATE, "dhcp_mode_reassert_acquires": False},
+        rewrite=_rewrite_final(scan=lambda payload: payload.update(change)),
+    )
+    product = run.measurement("M-SP2-ACQUISITION-PRODUCT")
+    assert product.conclusion is MeasurementConclusion.INCONCLUSIVE
+    assert any(cause.startswith("pool_unscanned:") for cause in product.causes)
+    assert not run.snapshot["dhcp_runs"]
 
 
 def test_a_reassertion_that_acquires_is_reported_beside_the_explicit_start(

@@ -53,6 +53,7 @@ CAPACITY_MANIFEST_SHA256: str | None = (
 #: The local checks that must pass on the exact source before an episode opens.
 REQUIRED_CHECKS = ("linux_affected", "windows_affected", "quality_gate")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}")
 _LIFECYCLE_LIMITS = {
     "before_seconds": LIFECYCLE_SECONDS_PER_SIDE,
     "after_seconds": LIFECYCLE_SECONDS_PER_SIDE,
@@ -167,7 +168,12 @@ def verification_refusal(opening: Mapping[str, object]) -> str:
     if not isinstance(record, Mapping):
         return "verification_malformed"
     for field, source in (("sha", "source_sha"), ("tree", "source_tree")):
-        if not record.get(field) or record[field] != opening.get(source):
+        value = record.get(field)
+        if (
+            not isinstance(value, str)
+            or not _OBJECT_ID.fullmatch(value)
+            or value != opening.get(source)
+        ):
             return f"verification_{field}_mismatch"
     checks = record.get("local_checks")
     if not isinstance(checks, Mapping):
@@ -178,7 +184,8 @@ def verification_refusal(opening: Mapping[str, object]) -> str:
             return f"verification_check_missing:{name}"
         if type(check.get("exit")) is not int or check["exit"] != 0:
             return f"verification_check_failed:{name}"
-        if not _DIGEST.fullmatch(str(check.get("log_sha256") or "")):
+        digest = check.get("log_sha256")
+        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest.lower()):
             return f"verification_log_unidentified:{name}"
     return ""
 

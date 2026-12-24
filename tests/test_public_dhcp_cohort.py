@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from campus_product_simulation import CampusPlans
@@ -31,6 +32,9 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_entry import (
+    ServiceEntryRefusal,
 )
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
@@ -572,6 +576,28 @@ def _assert_refusal_accounts_for_clients(record, result, cohort):
 
 
 @pytest.mark.parametrize(
+    ("known", "over_budget", "reason"),
+    [
+        (False, False, "refused_before_selection"),
+        (False, True, "reporting_budget_exceeded"),
+        (True, False, "no_client_selected"),
+    ],
+)
+def test_a_refusal_without_client_rows_says_why(cohort, known, over_budget, reason):
+    """An empty list alone reads as if every client were fine (S14)."""
+    contract = cohort[0]
+    plan = contract.service_plan.model_copy(update={"services": []})
+    run = SimpleNamespace(
+        selection=(plan, contract.manifest) if known else None,
+        limitations=[entry.CLIENTS_OVER_BUDGET] if over_budget else [],
+        record=SimpleNamespace(clients=[], selected_clients=[], limitations=[]),
+    )
+    entry._list_refused_clients(run, ServiceEntryRefusal.CAPABILITY_UNKNOWN)
+    assert run.record.clients == []
+    assert run.record.limitations == [f"clients_not_listed:{reason}"]
+
+
+@pytest.mark.parametrize(
     "case",
     [
         "empty",
@@ -726,7 +752,7 @@ def test_the_next_client_starts_only_after_the_last_one_holds_its_lease(
         "start_intent",
         "start_outcome",
         "start_settled",
-    ] * len(clients) + ["recovery_confirmed"]
+    ] * len(clients) + ["recovery_ended"]
     settled = events[2:-1:3]
     assert {row["state"] for row in settled} == {"assigned_observer"}
     assert {row["samples"] for row in settled} == {samples}
@@ -759,9 +785,10 @@ def test_a_start_that_stays_open_withholds_every_later_start(
         "start_outcome",
         "step_unconfirmed",
         "start_unsettled",
+        "recovery_ended",
     ]
-    assert events[-1]["state"] == "ineligible:no_address"
-    assert events[-1]["samples"] == SP2_START_SAMPLES
+    assert events[-2]["state"] == "ineligible:no_address"
+    assert events[-2]["samples"] == SP2_START_SAMPLES
 
 
 def test_a_failed_client_does_not_withhold_the_others(tmp_path, monkeypatch, cohort):

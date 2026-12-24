@@ -398,6 +398,7 @@ class _GatedServiceRuntime:
 
 #: Why a refused run lists no client.
 CLIENTS_NOT_SELECTED = "clients_not_listed:refused_before_selection"
+CLIENTS_NONE = "clients_not_listed:no_client_selected"
 CLIENTS_OVER_BUDGET = "clients_not_listed:reporting_budget_exceeded"
 
 
@@ -502,6 +503,8 @@ def _list_refused_clients(run: _Run, code: ServiceEntryRefusal) -> None:
             {item.semantic_device_id: item.model for item in manifest.bindings},
             refusal=code,
         )
+        if not run.record.clients:
+            run.limitations.append(CLIENTS_NONE)
         run.record.selected_clients = run.record.selected_clients or [
             item.client_device_id for item in run.record.clients
         ]

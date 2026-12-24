@@ -306,6 +306,92 @@ def test_every_sealed_native_census_is_still_accepted(episode, pattern, count, c
         assert list(cohort.observations.values()).count("assigned_observer") == position
 
 
+@pytest.mark.parametrize(("episode", "clients"), [("e24", 11), ("e25", 54)])
+def test_the_sealed_final_state_is_still_accepted(episode, clients):
+    """E24 and E25 kept no raw census, so their final facts are put in its shape.
+
+    The found flags of the lease reply and the client port come from the request:
+    those records did not keep them.
+    """
+    found = list(
+        (ARCHIVE / episode).glob("data/services/qualification/*/sp2-public-*.json")
+    )
+    if not found:
+        pytest.skip("the sealed archive exists only on the governed computer")
+    record = json.loads(found[0].read_text(encoding="utf-8"))
+    [facts] = [
+        item["facts"] for item in record["measurements"] if "scans" in item["facts"]
+    ]
+    target = _sealed_target(clients)
+    ports = dict(target.clients)
+    payloads = {
+        "clients": {
+            "clients": [
+                {
+                    **row,
+                    "device": name,
+                    "interface": ports[name],
+                    "found": row["observed"],
+                    "port_found": row["observed"],
+                    "mode_type": type(row["mode"]).__name__.replace("bool", "boolean"),
+                    "error": row["cause"],
+                }
+                for name, row in facts["client_readings"].items()
+            ]
+        },
+        "bindings": {"clients": facts["client_bindings"]},
+        "server": facts["server"],
+        "leases": {
+            "device": target.subject.device,
+            "interface": target.subject.interface,
+            "found": True,
+            "process_found": True,
+            "error": "",
+            "pools": [
+                {
+                    "requested": name,
+                    "found": True,
+                    "name": name,
+                    "max": scan["capacity"],
+                    "max_type": "number",
+                    "window": scan["window"],
+                    "entries": scan["entries"],
+                    "error": "",
+                    "termination": f"end_{scan['termination']}",
+                    "row_indices": [row["index"] for row in scan["rows"]],
+                    "reader_provenance": scan["reader_provenance"],
+                    **scan["end_observation"],
+                }
+                for name, scan in facts["scans"].items()
+            ],
+        },
+    }
+    # That final reading did not ask for the exclusions, and nothing else is
+    # missing. The planned ones are filled in only to judge the clients.
+    assert "exclusions" not in facts["server"]
+    assert _judge(target, payloads).causes == (
+        "server_exclusions_changed_or_unobserved",
+    )
+    planned = _payloads(target)["server"]
+    payloads["server"] = {
+        **facts["server"],
+        "excluded_count": planned["excluded_count"],
+        "exclusions": planned["exclusions"],
+    }
+    cohort = _judge(target, payloads)
+    assert cohort.causes == ()
+    assert list(cohort.observations.values()) == ["assigned_observer"] * clients
+
+
+def _judge(target: DhcpRecoveryCensusTarget, payloads: dict[str, dict]):
+    sample, server = target.assemble(
+        1, {step: _reading(step, payload) for step, payload in payloads.items()}
+    )
+    return classify_recovery_clients(
+        target.client_pools, sample, server, target.subject
+    )
+
+
 def _sealed_target(clients: int) -> DhcpRecoveryCensusTarget:
     from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
         sp2_capacity_product_contract,

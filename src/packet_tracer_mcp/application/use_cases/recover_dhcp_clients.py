@@ -27,6 +27,7 @@ from ...domain.enterprise.services.dhcp_lease_evidence import LeaseScan, normali
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
     AcquisitionSample,
     acquisition_client_state,
+    binding_observed,
 )
 from ...domain.enterprise.services.sp2_eligible_acquisition import (
     EligibleCohort,
@@ -200,8 +201,13 @@ def _recovery_causes(
     cohort: EligibleCohort,
     expected_macs: Mapping[str, str],
     started: Collection[str],
+    confirmed: Collection[str],
 ) -> tuple[str, ...]:
-    """Name each contradiction, excusing only a started client's own new row."""
+    """Name each contradiction, excusing only a started client's own new row.
+
+    A client is `confirmed` once a reading showed it holding its lease. That row
+    may not disappear later.
+    """
     pending_lease_rows = set()
     contradictions = []
     for name in subjects:
@@ -226,6 +232,13 @@ def _recovery_causes(
                 contradictions.append(
                     f"dhcp_recovery_intended_lease_identity_changed:{name}"
                 )
+        if (
+            name in confirmed
+            and pool in sample.complete_pools
+            and scan is not None
+            and not scan.rows_with_normalized_mac(pin)
+        ):
+            contradictions.append(f"dhcp_recovery_lease_lost:{name}")
     return tuple(
         cause for cause in cohort.causes if cause not in pending_lease_rows
     ) + tuple(contradictions)
@@ -246,6 +259,11 @@ def _step_doubts(
             last_sample and state not in {"assigned_observer", "eligible"}
         ):
             doubts.append(f"started_client_unsettled:{step.started}:{state}")
+    doubts.extend(
+        f"binding_unobserved:{name}"
+        for name in step.clients
+        if not binding_observed(sample.bindings_by_client.get(name))
+    )
     state = cohort.observations[step.upcoming]
     reading = sample.readings.get(step.upcoming)
     if state != "eligible":
@@ -255,16 +273,16 @@ def _step_doubts(
     return tuple(doubts)
 
 
-def _refused_scans(scans: Mapping[str, LeaseScan]) -> dict[str, dict]:
+def _refused_scans(sample: AcquisitionSample) -> dict[str, dict]:
     """Name why each unread pool was refused and which rows share an identity."""
     refused = {}
-    for pool, scan in scans.items():
-        if scan.observed:
+    for pool, scan in sample.scans.items():
+        if pool in sample.complete_pools:
             continue
         addresses = Counter(row.ip for row in scan.rows)
         macs = Counter(normalized_mac(row.mac) for row in scan.rows)
         refused[pool] = {
-            "cause": scan.cause,
+            "cause": scan.cause or f"scan_ended_by:{scan.termination}",
             "scan_error": str(scan.end_observation.get("scan_error") or ""),
             "rows": len(scan.rows),
             "repeated_rows": [
@@ -302,6 +320,7 @@ def recover_dhcp_clients(
     pending = dict(clients)
     expected_macs: dict[str, str] = {}
     started: set[str] = set()
+    confirmed: set[str] = set()
     outstanding, samples = "", 0
     lease_ids = tuple(client.lease.id for client in clients.values())
     index = 0
@@ -316,11 +335,40 @@ def recover_dhcp_clients(
             target.client_pools, sample, server, target.subject, subjects
         )
         return cohort, _recovery_causes(
-            target, clients, subjects, sample, cohort, expected_macs, started
+            target,
+            clients,
+            subjects,
+            sample,
+            cohort,
+            expected_macs,
+            started,
+            confirmed,
         )
+
+    def finish(sample: AcquisitionSample, cohort: EligibleCohort) -> DhcpRecoveryResult:
+        """Block each confirmed client that this complete census no longer shows."""
+        for name in sorted(confirmed):
+            state = cohort.observations[name]
+            if state != "assigned_observer":
+                blocked[clients[name].lease.id] = "dhcp_recovery_final:" + state
+        if not persist(
+            {
+                "event": "recovery_ended",
+                "sample": sample.index,
+                "clients": len(clients),
+                "blocked": len(blocked),
+                "leases": {name: len(scan.rows) for name, scan in known.items()},
+                **counts,
+            }
+        ):
+            return DhcpRecoveryResult(
+                dict.fromkeys(lease_ids, "dhcp_recovery_observation_unpersisted")
+            )
+        return DhcpRecoveryResult(blocked, expected_macs=expected_macs)
 
     while True:
         index += 1
+        undecided = ""
         step = (
             DhcpStep(
                 known,
@@ -342,6 +390,12 @@ def recover_dhcp_clients(
                 doubts = causes + _step_doubts(
                     step, sample, cohort, macs, samples + 1 >= SP2_START_SAMPLES
                 )
+                if outstanding and samples + 1 >= SP2_START_SAMPLES:
+                    # The last reading decides the exchange. The census below
+                    # judges the whole cohort but cannot settle this start.
+                    state = cohort.observations[outstanding]
+                    if state not in {"assigned_observer", "eligible"}:
+                        undecided = state
                 if doubts:
                     # The record keeps what this reading showed even when the
                     # complete census that decides does not show it again.
@@ -350,7 +404,7 @@ def recover_dhcp_clients(
                             "event": "step_unconfirmed",
                             "sample": index,
                             "causes": doubts,
-                            "refused_scans": _refused_scans(sample.scans),
+                            "refused_scans": _refused_scans(sample),
                         }
                     ):
                         return DhcpRecoveryResult(
@@ -390,7 +444,7 @@ def recover_dhcp_clients(
                     "event": "shared_refusal",
                     "sample": sample.index,
                     "causes": causes,
-                    "refused_scans": _refused_scans(sample.scans),
+                    "refused_scans": _refused_scans(sample),
                 }
             )
             return DhcpRecoveryResult(
@@ -401,7 +455,7 @@ def recover_dhcp_clients(
             )
         if outstanding:
             samples += 1
-            state = cohort.observations[outstanding]
+            state = undecided or cohort.observations[outstanding]
             held = state == "assigned_observer"
             if not held and samples < SP2_START_SAMPLES:
                 continue
@@ -418,15 +472,17 @@ def recover_dhcp_clients(
                     "ipv4": reading.ipv4 if reading else "",
                 }
             )
-            if not ended or not persisted:
-                cause = (
-                    "dhcp_recovery_start_unsettled"
-                    if persisted
-                    else "dhcp_recovery_settling_unpersisted"
+            if not persisted:
+                return DhcpRecoveryResult(
+                    dict.fromkeys(lease_ids, "dhcp_recovery_settling_unpersisted")
                 )
+            if not ended:
+                # The reading of an unsettled start was complete or rechecked.
                 for client in pending.values():
-                    blocked[client.lease.id] = cause
-                break
+                    blocked[client.lease.id] = "dhcp_recovery_start_unsettled"
+                return finish(sample, cohort)
+            if held:
+                confirmed.add(outstanding)
             outstanding = ""
         eligible = set(cohort.eligible)
         for name in tuple(pending) if step is None else ():
@@ -436,20 +492,12 @@ def recover_dhcp_clients(
             state = cohort.observations[name]
             if state == "assigned_observer":
                 expected_macs[client.lease.id] = sample.readings[name].mac
+                confirmed.add(name)
             else:
                 blocked[client.lease.id] = "dhcp_recovery:" + state
         if not pending:
             # A step needs a pending client, so this reading was complete.
-            persist(
-                {
-                    "event": "recovery_confirmed",
-                    "sample": sample.index,
-                    "clients": len(clients),
-                    "leases": {name: len(scan.rows) for name, scan in known.items()},
-                    **counts,
-                }
-            )
-            break
+            return finish(sample, cohort)
         name = next(iter(pending))
         client = pending.pop(name)
         expectation = client.lease
@@ -533,4 +581,3 @@ def recover_dhcp_clients(
             and row.cause != "dhcp_client_not_link_local"
         ):
             blocked[expectation.id] = "dhcp_recovery_start_refused"
-    return DhcpRecoveryResult(blocked, expected_macs=expected_macs)

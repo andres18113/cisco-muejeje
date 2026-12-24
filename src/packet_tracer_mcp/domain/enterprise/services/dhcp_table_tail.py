@@ -18,6 +18,7 @@ from .dhcp_lease_evidence import (
     classify_lease_scan,
     lease_reply_mismatch,
     normalized_mac,
+    with_unique_identities,
 )
 
 #: Two later indices must end a table before its last row counts as the last.
@@ -70,7 +71,7 @@ def extended_scans(
         else replace(tail.known, observed=False, cause=cause)
         for name, tail in tails.items()
     }
-    return _with_unique_identities(scans)
+    return with_unique_identities(scans)
 
 
 def _extended(
@@ -121,24 +122,3 @@ def _extended(
 
 def _identity(row: LeaseRow) -> tuple[str, str, str]:
     return row.ip, normalized_mac(row.mac), row.port
-
-
-def _with_unique_identities(scans: dict[str, LeaseScan]) -> dict[str, LeaseScan]:
-    """Refuse a pool whose new row repeats an address or MAC of any known row."""
-    addresses: dict[str, int] = {}
-    macs: dict[str, int] = {}
-    for scan in scans.values():
-        for row in scan.rows:
-            mac = normalized_mac(row.mac)
-            addresses[row.ip] = addresses.get(row.ip, 0) + 1
-            macs[mac] = macs.get(mac, 0) + 1
-    return {
-        name: replace(scan, observed=False, cause="repeated_lease_identity")
-        if scan.observed
-        and any(
-            addresses[row.ip] > 1 or macs[normalized_mac(row.mac)] > 1
-            for row in scan.rows
-        )
-        else scan
-        for name, scan in scans.items()
-    }

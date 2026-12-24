@@ -196,8 +196,8 @@ class AcquisitionSample:
     scans: Mapping[str, LeaseScan]
     read_causes: tuple[str, ...] = ()
     wait_seconds: float = 0.0
-    #: Refused scans of earlier samples in the same passive window.
-    superseded: tuple[Mapping[str, LeaseScan], ...] = ()
+    #: Earlier samples of the same passive window with a pool not fully scanned.
+    superseded: tuple[AcquisitionSample, ...] = ()
 
     @cached_property
     def complete_pools(self) -> frozenset[str]:
@@ -253,7 +253,7 @@ class ClientAcquisitionSample:
         }
 
 
-def _binding_observed(row: Mapping[str, Any] | None) -> bool:
+def binding_observed(row: Mapping[str, Any] | None) -> bool:
     """Whether one binding row is a reading rather than a failed lookup.
 
     The probe emits a row per requested client even when its lookup failed,
@@ -334,7 +334,7 @@ def observe_client_acquisition(
         and pool.effective_pool_name in sample.complete_pools
         and planned_pools <= sample.complete_pools
         and len(sample.complete_pools) == len(sample.scans)
-        and _binding_observed(row)
+        and binding_observed(row)
     )
     return ClientAcquisitionSample(
         addressing, intended_row, competing, binding_usable, identity, complete

@@ -62,7 +62,7 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
         "start_intent",
         "start_outcome",
         "start_settled",
-    ] * len(clients) + ["recovery_confirmed"]
+    ] * len(clients) + ["recovery_ended"]
     # The private profile keeps its complete censuses as qualification evidence.
     assert events[-1]["complete_censuses"] == len(clients) + 1
     assert events[-1]["short_reads"] == 0

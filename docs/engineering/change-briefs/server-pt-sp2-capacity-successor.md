@@ -996,7 +996,9 @@ starts, each with its own evidence, and never a verified result: recovery return
 only after a complete census that follows the last start.
 
 S8 is unchanged: one start outstanding, at least 10 s before the next reading, at
-most 6 readings for an exchange, and no start after an unknown result. For N clients
+most 6 readings for an exchange, and no start after an unknown result. When the
+sixth reading leaves the exchange open, a complete census still checks the cohort,
+but it cannot settle that start. For N clients
 that all need a start, the reads are 2 complete censuses and N - 1 short ones when
 each exchange ends at its first reading. The private capacity profile keeps complete
 censuses, because its campaign is closed and its evidence format holds them.
@@ -1026,8 +1028,10 @@ The previous code, `41ad399`, was run on the same cases.
 - **Sealed readings.** All 67 complete censuses of E12 and E18 give the same
   verdict in both versions. Cut down to a short read, the 63 starts that another
   start follows are each confirmed with the verdict of their complete census. The
-  openings of E19 to E25 are accepted. E24 and E25 kept no raw recovery reading, so
-  only their openings and final records can be replayed.
+  openings of E19 to E25 are accepted. E24 and E25 kept no raw recovery reading. Their
+  final readings did not ask for the exclusions, which is the only cause that the
+  new rules report. With the planned exclusions filled in, every client is accepted
+  with its lease.
 - **Work for 54 starts.** Client rows read fall from 2,970 to 214. Lease indices
   fall from 3,300 to at most 650. The number of dispatches and the pacing do not
   change, so a run is not expected to be noticeably faster.
@@ -1036,3 +1040,26 @@ The previous code, `41ad399`, was run on the same cases.
 - **Pending.** The short read has not run on Packet Tracer. It uses the same
   `getLeaseAt` call, fields and end rule as the complete scan, and starts at a later
   index.
+
+### Narrow Codex repeat
+
+One review of `41ad399..f1ae4bf`, limited to B1 to B5, reported 13 cases. Each
+correction began with a failing test.
+
+| Case | Decision |
+| --- | --- |
+| A confirmed lease disappears and starts continue | Corrected: the lease must stay in the table |
+| One MAC in two pools passes a complete census | Corrected: both kinds of reading use one uniqueness rule |
+| The private acquisition profile accepts a lease reply about another server | Corrected: it uses the same S11 request |
+| A recovered client is missing from the final census | Corrected: that client is blocked, also after an early stop |
+| A settlement that could not be recorded leaves its client as recovered | Corrected: no client is reported as recovered |
+| An uppercase digest is refused | Corrected: accepted |
+| A malformed SHA, tree or numeric digest passes | Corrected: refused |
+| A refusal with no selected client gives no reason | Corrected: the reason is recorded |
+| An absent pool in the passive window leaves no record | Corrected: recorded |
+| A short read without a client binding leaves no record | Corrected: recorded, and a complete census decides |
+| A seventh reading settles an exchange | Corrected: the sixth reading decides |
+| A client missing from the first census does not stop the others | Kept: it is blocked alone, as in the previous code. It is no evidence about the others |
+| A waiting client changes its MAC, and the census that follows misses another client | Kept: that census decides the new identity, and the final census must show every recovered client |
+
+The review ended with these corrections; it was not repeated.

@@ -20,8 +20,6 @@ from ...domain.enterprise.models.service_qualification import (
 from ...domain.enterprise.services.dhcp_lease_evidence import (
     client_readings,
     normalized_mac,
-    scans_by_pool,
-    unobserved_scans,
 )
 from ...domain.enterprise.services.qualification_terminal_evidence import (
     sp2_mixed_bindings_usable,
@@ -235,11 +233,7 @@ def observe_sp2_terminal(
                 "FastEthernet0",
                 run.census_target.pool_windows,
             )
-        scans = (
-            scans_by_pool(lease_read.payload, pools)
-            if lease_read.observed and isinstance(lease_read.payload, Mapping)
-            else unobserved_scans(pools, lease_read.cause)
-        )
+        scans = run.census_target.scans(lease_read)
         server = server_read.payload if server_read.observed else None
         usable = (
             terminal_router_rows_complete(routers, SP2_MIXED_ROUTERS)
