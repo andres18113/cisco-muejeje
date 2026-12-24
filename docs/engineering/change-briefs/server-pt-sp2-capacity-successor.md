@@ -1232,8 +1232,8 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 | Task | Specs | State |
 | --- | --- | --- |
 | Generated rules for recovery and for the handler | S28, S29 | Implemented |
-| Save prompt | S30 | Implemented; LIVE pending |
-| Campaign -08 | S31 | Implemented; LIVE pending |
+| Save prompt | S30 | Implemented. E29 and E30 answered it at the first reading, so the repetition has only offline evidence |
+| Campaign -08 | S31 | Passed: E29 and E30 |
 | One bounded review | S1 to S31 | FAIL on `acc15ad`; its three findings are closed by the rules |
 
 ### Log
@@ -1275,3 +1275,28 @@ A review finding blocks only when a reproduced input inside this table breaks S1
   oracle treats an address that only one of two readers shows as confirmed, it counts a
   value that the reader never delivered, and it searches the record as a whole and not
   each reading.
+
+### E29 and E30: both profiles passed after the review
+
+Both runs used the exact commit `66ad78bf268db560faf111afeabd50a1e98cc2e0`, tree
+`471c8c7ac14eda19a43aaeeed8504e029b14c9fd`, build `9.0.1.0858`, the `file` channel and
+the registered handler with the default catalogs, one attempt each. The local checks on
+that commit passed before them: Linux 10,169 passed and 23 skipped, Windows 2,995 passed
+and 17 skipped with 3 tests excluded by name, the delivery gate, MkDocs and the
+namespace inventory.
+
+| | E29, 11 clients | E30, 54 clients |
+| --- | --- | --- |
+| Service checks verified | 93 of 93 | 437 of 437 |
+| Client starts settled at the first reading | 11 of 11 | 54 of 54 |
+| Whole attempt | 11 min 0 s | 27 min 39 s |
+| Configuration | 2 min 31 s | 3 min 28 s |
+| Wait until no client asks | 1 min 16 s | 54 s |
+| Client starts, then service checks | 4 min 39 s | 19 min 11 s, 11 min 3 s of it for the starts |
+| Save prompt, exit and closing | Answered at once, `exited`, `completed` | Answered at once, `exited`, `completed` |
+| Sealed manifest | `f6d77d17706c3629dbaade4835e8dd38d779b87c487cd8409752a9b9ed02d374` | `d1736f855badaa4363a140f5020a0c23d6caf468e46da4064ea478d58411324c` |
+
+As in the earlier runs, the configuration stage as a whole is `partial`: some values
+cannot be read back, and checks outside the authorized scope are skipped. No doubtful
+reading, failed relay or changed window occurred, so those paths have only offline
+evidence.
