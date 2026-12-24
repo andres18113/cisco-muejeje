@@ -898,3 +898,42 @@ lease scan refused during the first passive window is not recorded when a later
 census is clean. For 54 clients the pauses alone can reach 3,660 s of the 5,400 s
 ordinary budget. A run in which many clients fail can therefore exhaust the budget,
 and it then stops without another start.
+
+### E24 and E25: both registered profiles passed
+
+Both ran at `8d7f0907bb97ea598680948e631501d6d73f4743` under
+`SERVER-PT-SP2-REGISTERED-ACCEPTANCE-05`, through the registered handler with the
+default catalogs. Restoration, normal exit and an empty final census were proven
+for each.
+
+| Run | Profile | Checks verified | Operations | Qualification | Sealed manifest |
+| --- | --- | ---: | ---: | ---: | --- |
+| E24 | 11 clients | 93 of 93 | 895 | 548 s | `5f060b91858879507d17206e02a8770f058d9b97cd7c4a255f61d51debc6855a` |
+| E25 | 54 clients | 437 of 437 | 2,371 | 1,566 s | `a77a5efe6f72dd561c858e250e7cc21ef6c11c3d40f6686b828eacd7dacd4603` |
+
+Every client was link-local before the pools existed and was started by the
+product. Each one held its lease at the first census after its start, and the 54
+addresses are distinct. No two starts were closer than 11.7 s.
+
+| Phase | E24 | E25 |
+| --- | ---: | ---: |
+| Configuration | 151 s | 197 s |
+| Wait for settled clients | 76 s | 54 s |
+| Paced client starts | 138 s | 688 s |
+| Service checks | 127 s | 465 s |
+
+The largest part of E25 is the pacing, about 12.7 s for each client. It is kept on
+purpose: 8.7 s worked and 1.3 s did not, and nothing between them was measured.
+
+What the two runs establish, and what they do not:
+
+- The time to reach link-local is now observed. Pauses of 70 s, 70 s and 50 s
+  were enough in E23, E24 and E25, so the 300 s bound held with margin.
+- E23 failed with starts 1.3 s apart, and E24 and E25 passed with paced starts.
+  This agrees with overlapping starts as the cause of the E23 stop. The mechanism
+  inside Packet Tracer was not observed.
+- The scope is the two measured cohorts on build `9.0.1.0858` over the `file`
+  channel. Other demand, addressing, builds and channels are not qualified.
+
+S5 to S10 are met. Both registered SP-2 profiles are verified. Delivery is pending:
+hosted CI on the delivery commit and an independent audit.
