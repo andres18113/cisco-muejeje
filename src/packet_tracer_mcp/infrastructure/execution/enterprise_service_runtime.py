@@ -769,6 +769,26 @@ class TextReading:
     cause: str = ""
 
 
+def _reply_shape(body: str) -> str:
+    """Describe a reply that is not a JSON object, without any of its text.
+
+    The text can hold console output or a resolved secret. Its length, its
+    outer braces and where parsing stopped are enough to tell an empty, a cut
+    and a foreign reply apart.
+    """
+    if not body:
+        return "empty"
+    try:
+        value = json.loads(body)
+    except ValueError as error:
+        stopped = getattr(error, "pos", None)
+        return (
+            f"length={len(body)},opens={body.lstrip().startswith('{')},"
+            f"closes={body.rstrip().endswith('}')},stopped_at={stopped}"
+        )
+    return f"length={len(body)},json_type={type(value).__name__}"
+
+
 def _typed_payload(payload: dict, spec: dict[str, type]) -> str:
     """Name the first declared field the payload does not actually carry.
 
@@ -6268,7 +6288,7 @@ class PacketTracerEnterpriseServiceRuntime:
                     dispatch=outcome.dispatch,
                     result=ResultFact.MALFORMED,
                     disposition=outcome.disposition,
-                    detail="not_a_json_object",
+                    detail=f"not_a_json_object:{_reply_shape(body)}",
                 ),
             )
         if "__mcp_error" in value:

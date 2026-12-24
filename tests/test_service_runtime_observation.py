@@ -256,6 +256,33 @@ def test_duplicate_ids_make_the_whole_batch_malformed():
     assert mutations[0].attempted is None
 
 
+@pytest.mark.parametrize(
+    ("body", "shape"),
+    [
+        ("", "empty"),
+        ('{"before": "s3cret', "length=18,opens=True,closes=False,stopped_at=11"),
+        ("s3cret", "length=6,opens=False,closes=False,stopped_at=0"),
+        ('["s3cret"]', "length=10,json_type=list"),
+        ("null", "length=4,json_type=NoneType"),
+    ],
+)
+def test_a_malformed_reply_records_its_shape_and_none_of_its_text(body, shape):
+    """E20 discarded the reply, so its cause could not be read afterwards."""
+    runtime, _ = _web([body], dns_timeout_seconds=0.0)
+
+    row = runtime.verify(
+        _expectation(
+            ServiceVerificationKind.DNS_RESOLUTION,
+            ServiceEvidenceKind.BEHAVIORAL,
+            {"hostname": "web.e6.example.local", "address": "198.18.160.10"},
+        )
+    )
+
+    assert row.observation is ObservationFact.MALFORMED
+    assert row.cause == f"not_a_json_object:{shape}"
+    assert "s3cret" not in row.model_dump_json()
+
+
 def test_a_non_list_results_field_makes_the_whole_batch_malformed():
     """The envelope shape is part of the contract."""
     payload = json.dumps({"results": {"enable": _row()}})

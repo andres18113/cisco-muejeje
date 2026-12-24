@@ -250,9 +250,11 @@ class FileBridge:
             try:
                 if not res_path.exists():
                     continue
+                # A reply still being written cannot be removed. Its name stays
+                # pending, or nobody would ever remove the file.
+                res_path.unlink(missing_ok=True)
             except OSError:
                 continue
-            self._discard(res_path)
             self._discard(self.dir / f"req_{name}.js")
             self._pending.remove(name)
             retired += 1
@@ -390,6 +392,34 @@ class FileBridge:
             return PublicationPhase.NOT_PUBLISHED, detail
         return PublicationPhase.PUBLISHED, ""
 
+    def _take_finished_reply(self, res_path: Path) -> str | None:
+        """Return one reply only once its writer has closed it.
+
+        The Script Engine writes the reply under its final name, so the file
+        exists before its text does. Reading first and deleting afterwards
+        accepted empty replies. Windows refuses to rename a file while a handle
+        that does not share deletion is open, so a rename that succeeds means
+        the writer has closed it. Assumption, not observed inside Packet
+        Tracer: its writer opens the file that way, as Qt and the C runtime do.
+        The claimed name keeps the `res_` prefix, so every mailbox census still
+        counts it.
+
+        Raises OSError when a claimed reply cannot be read or removed yet; the
+        next call continues from the claimed file.
+        """
+        claimed = self._claimed(res_path)
+        if not claimed.exists():
+            if not res_path.exists():
+                return None
+            os.replace(res_path, claimed)
+        body = claimed.read_text(encoding="utf-8")
+        claimed.unlink(missing_ok=True)
+        return body
+
+    @staticmethod
+    def _claimed(res_path: Path) -> Path:
+        return res_path.with_name(res_path.name + ".claimed")
+
     def _await_response(
         self,
         req_path: Path,
@@ -406,9 +436,8 @@ class FileBridge:
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                if res_path.exists():
-                    body = res_path.read_text(encoding="utf-8")
-                    res_path.unlink(missing_ok=True)
+                body = self._take_finished_reply(res_path)
+                if body is not None:
                     # El Script Engine borra el req al terminar, pero ese
                     # borrado va dentro de un try/catch que traga el error: si
                     # falla, el mismo req se vuelve a ejecutar en cada tick
@@ -470,11 +499,11 @@ class FileBridge:
             # El Script Engine ya lo retiró, y sólo lo hace al terminar.
             claimed = True
         except OSError:
-            self._discard(res_path)
+            self._discard_reply(res_path)
             return RequestDisposition.IN_FLIGHT_UNKNOWN
 
         if claimed:
-            self._discard(res_path)
+            self._discard_reply(res_path)
             return RequestDisposition.EXECUTED_LATE
 
         # El req todavía estaba en disco. O nunca se leyó, o se leyó y la
@@ -483,12 +512,16 @@ class FileBridge:
         # la respuesta, que es lo único que probaría que sí se ejecutó.
         observed_until = time.time() + self._observation
         while time.time() < observed_until:
-            if res_path.exists():
-                self._discard(res_path)
+            if res_path.exists() or self._claimed(res_path).exists():
+                self._discard_reply(res_path)
                 return RequestDisposition.EXECUTED_LATE
             time.sleep(0.05)
         self._purge_own_stale()
         return RequestDisposition.WITHDRAWN_NO_EXECUTION_OBSERVED
+
+    def _discard_reply(self, res_path: Path) -> None:
+        self._discard(res_path)
+        self._discard(self._claimed(res_path))
 
     @staticmethod
     def _discard(res_path: Path) -> None:
