@@ -319,6 +319,14 @@ _SPECS: dict[str, dict[str, tuple[type, ...]]] = {
         "pools": _LIST,
         "error": _STR,
     },
+    "dhcp_lease_tail": {
+        "device": _STR,
+        "interface": _STR,
+        "found": _BOOL,
+        "process_found": _BOOL,
+        "pools": _LIST,
+        "error": _STR,
+    },
     "dhcp_events_register": {
         "owned": _BOOL,
         "registered": _INT,
@@ -542,6 +550,50 @@ class PacketTracerDhcpCensusProbes:
     #: It bounds the native loop before the script exists; it is not a claim
     #: about how many leases a pool holds.
     LEASE_CALIBRATION_MAX_WINDOW = 258
+    #: One known row, one possible new row and the two indices that end a table.
+    LEASE_TAIL_MAX_COUNT = 4
+
+    @staticmethod
+    def _lease_window_script(
+        server: str, interface: str, requested: list[list], *, tail: bool = False
+    ) -> str:
+        """Read each `[pool, window]`, or each `[pool, window, first]` of a tail."""
+        loop = (
+            "__e.first=__req[__i][2];for(var __j=__e.first;__j<__e.first+__w;__j++)"
+            if tail
+            else "for(var __j=0;__j<__w;__j++)"
+        )
+        return (
+            f"var __dn={json.dumps(server)};var __if={json.dumps(interface)};"
+            f"var __req={json.dumps(requested)};var __d=ipc.network().getDevice(__dn);"
+            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
+            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);var __out=[];"
+            "var __fields=['ipAddress','macAddress','leaseTime','port'];"
+            "for(var __i=0;__i<__req.length;__i++){var __n=__req[__i][0],"
+            "__w=__req[__i][1],__q=null,__qe='';try{__q=__p?__p.getPool(__n):null;}"
+            "catch(__x){__qe=__er(__x);}var __e={requested:__n,found:!!__q,name:'',"
+            "max:null,max_type:'absent',window:__w,entries:[],error:__qe};if(__q){"
+            "try{__e.name=String(__q.getDhcpPoolName()).substring(0,64);}catch(__x){}"
+            "try{var __mx=__q.getMaxUsers();__e.max_type=typeof __mx;if(typeof __mx"
+            "==='number'&&isFinite(__mx)){__e.max=__mx;}}catch(__x){"
+            "__e.max_type='throw';}" + loop + "{var __it={index:__j,"
+            # Only the index call can report `throw`; a returned row whose
+            # fields fail to read is `field_throw`, never a table end.
+            "return_kind:'',error:'',row:null},__r=null,__rd=false;"
+            "try{__r=__q.getLeaseAt(__j);__rd=true;}catch(__x){"
+            "__it.return_kind='throw';__it.error=__er(__x);}if(__rd){"
+            "if(__r===null){__it.return_kind='null';}else if(__r===undefined){"
+            "__it.return_kind='undefined';}else{__it.return_kind=typeof __r;"
+            "if(typeof __r==='object'){try{var __row={};"
+            "for(var __k=0;__k<__fields.length;"
+            "__k++){var __f=__fields[__k],__v=__r[__f];__row[__f+'_type']=typeof __v;"
+            "__row[__f]=(__f==='leaseTime'&&typeof __v==='number'&&isFinite(__v))"
+            "?__v:String(__v).substring(0,64);}__it.row=__row;}catch(__x){"
+            "__it.return_kind='field_throw';__it.error=__er(__x);__it.row=null;}}}}"
+            "__e.entries.push(__it);}}"
+            "__out.push(__e);}reportResult(JSON.stringify({device:__dn,interface:__if,"
+            "found:!!__d,process_found:!!__p,pools:__out,error:''}));"
+        )
 
     def read_dhcp_lease_calibration(
         self,
@@ -573,37 +625,8 @@ class PacketTracerDhcpCensusProbes:
             raise ValueError("lease calibration work out of bounds")
         reading = self._read(
             "dhcp_lease_calibration",
-            f"var __dn={json.dumps(server)};var __if={json.dumps(interface)};"
-            f"var __req={json.dumps(requested)};var __d=ipc.network().getDevice(__dn);"
-            "var __m=__d?__d.getProcess('DhcpServerMain'):null;"
-            "var __p=__m&&__m.getDhcpServerProcessByPortName(__if);var __out=[];"
-            "var __fields=['ipAddress','macAddress','leaseTime','port'];"
-            "for(var __i=0;__i<__req.length;__i++){var __n=__req[__i][0],"
-            "__w=__req[__i][1],__q=null,__qe='';try{__q=__p?__p.getPool(__n):null;}"
-            "catch(__x){__qe=__er(__x);}var __e={requested:__n,found:!!__q,name:'',"
-            "max:null,max_type:'absent',window:__w,entries:[],error:__qe};if(__q){"
-            "try{__e.name=String(__q.getDhcpPoolName()).substring(0,64);}catch(__x){}"
-            "try{var __mx=__q.getMaxUsers();__e.max_type=typeof __mx;if(typeof __mx"
-            "==='number'&&isFinite(__mx)){__e.max=__mx;}}catch(__x){"
-            "__e.max_type='throw';}for(var __j=0;__j<__w;__j++){var __it={index:__j,"
-            # Only the index call can report `throw`; a returned row whose
-            # fields fail to read is `field_throw`, never a table end.
-            "return_kind:'',error:'',row:null},__r=null,__rd=false;"
-            "try{__r=__q.getLeaseAt(__j);__rd=true;}catch(__x){"
-            "__it.return_kind='throw';__it.error=__er(__x);}if(__rd){"
-            "if(__r===null){__it.return_kind='null';}else if(__r===undefined){"
-            "__it.return_kind='undefined';}else{__it.return_kind=typeof __r;"
-            "if(typeof __r==='object'){try{var __row={};"
-            "for(var __k=0;__k<__fields.length;"
-            "__k++){var __f=__fields[__k],__v=__r[__f];__row[__f+'_type']=typeof __v;"
-            "__row[__f]=(__f==='leaseTime'&&typeof __v==='number'&&isFinite(__v))"
-            "?__v:String(__v).substring(0,64);}__it.row=__row;}catch(__x){"
-            "__it.return_kind='field_throw';__it.error=__er(__x);__it.row=null;}}}}"
-            "__e.entries.push(__it);}}"
-            "__out.push(__e);}reportResult(JSON.stringify({device:__dn,interface:__if,"
-            "found:!!__d,process_found:!!__p,pools:__out,error:''}));",
+            self._lease_window_script(server, interface, requested),
         )
-
         if not reading.observed:
             return reading
         payload = dict(reading.payload)
@@ -611,6 +634,54 @@ class PacketTracerDhcpCensusProbes:
         if isinstance(pools, list):
             payload["pools"] = [
                 decode_scan(pool, self._lease_reader_context)
+                if isinstance(pool, dict)
+                else pool
+                for pool in pools
+            ]
+        return replace(reading, payload=payload)
+
+    def read_dhcp_lease_tail(
+        self,
+        server: str,
+        interface: str,
+        tails: Sequence[tuple[str, int, int]],
+    ) -> ProbeReading:
+        """Read `(pool, first index, count)` at the end of every named table.
+
+        Same reader, fields and end rules as `read_dhcp_lease_calibration`. The
+        rows before `first` are not read, so this never proves a whole table.
+        """
+        requested = []
+        for name, first, count in tails:
+            if (
+                not isinstance(name, str)
+                or not name
+                or type(first) is not int
+                or type(count) is not int
+                or first < 0
+                or not 2 <= count <= self.LEASE_TAIL_MAX_COUNT
+                or first + count > self.LEASE_CALIBRATION_MAX_WINDOW
+            ):
+                raise ValueError("lease tail window out of bounds")
+            requested.append([name, count, first])
+        if not 0 < len(requested) <= 64:
+            raise ValueError("lease tail work out of bounds")
+        reading = self._read(
+            "dhcp_lease_tail",
+            self._lease_window_script(server, interface, requested, tail=True),
+        )
+        if not reading.observed:
+            return reading
+        payload = dict(reading.payload)
+        pools = payload.get("pools")
+        if isinstance(pools, list):
+            firsts = {name: first for name, _count, first in requested}
+            payload["pools"] = [
+                decode_scan(
+                    pool,
+                    self._lease_reader_context,
+                    first=firsts.get(str(pool.get("requested")), 0),
+                )
                 if isinstance(pool, dict)
                 else pool
                 for pool in pools

@@ -242,25 +242,34 @@ observed -- is described in the
 [E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
 
 **Scoped native Server-PT DHCP.** A `dhcp` service names the canonical
-`host_device_id`, `segment_id` and selected wired PC-PT clients, sets
-`verification_mode` to `state_only`, and leaves `dhcp_pool.pool_name` empty.
-The exact-build 9.0.1.0858 binding uses Server-PT `FastEthernet0` and the
-physical `serverPool` on `192.0.2.0/24`, with server/DNS `192.0.2.10`, gateway
-`192.0.2.1`, and only those two singleton exclusions. The requested
-`start_offset` from 99 through 150 must derive a contiguous lease window
-starting at `.100` through `.151` and ending no later than `.152`;
-`max_users` is one or two and
-at least the selected client count. The file channel is required. These are
-admission limits, not addresses injected into clients: each run reads back
-the requested physical policy and attributes two stable samples per selected
-client to exact IP/MAC/interface rows before dependent HTTP begins. One PC
-requires no inactive second PC; real competing clients are checked.
+`host_device_id`, `segment_id` and selected wired PC-PT clients and sets
+`verification_mode` to `state_only`. The default catalogs admit it only on build
+9.0.1.0858, over the file channel, on Server-PT `FastEthernet0`, and only for a
+complete policy that was measured natively:
 
-Named pools, other networks/builds, masks, gateways, DNS values, exclusions,
-capacities, acquisition modes and channels remain UNKNOWN or outside scope
-and are refused before E5. The public four-input tool has no override. A
-positive native state establishes usable attributed addressing, not explicit
-`dhcpRun` causality, renewal, table-end proof or thousand-client native
+| Scope | Clients | Pools |
+| --- | --- | --- |
+| One segment | 1 or 2 | The unnamed native `serverPool` on `192.0.2.0/24`, with server and DNS `192.0.2.10`, gateway `192.0.2.1`, those two exclusions, and a window that starts at `.100` through `.151` and ends no later than `.152` |
+| Three sites | 11: 5 local, 3 and 3 routed | `serverPool` on `10.80.1.0/24`, `BR1_DATA` on `10.80.16.0/28` and `BR2_DATA` on `10.80.33.64/27` |
+| Three sites | 54: 36 local, 13 and 5 routed | `serverPool` on `10.80.1.0/26`, `BR1_DATA` on `10.80.16.0/27` and `BR2_DATA` on `10.80.33.64/27` |
+
+For the three-site scopes, one server at `10.80.1.10` holds all three pools and
+each routed site has one relay to it. Every lease range, exclusion, capacity,
+relay interface and client count must equal the measured one. Device display
+names do not matter.
+
+These are admission limits, not addresses injected into clients. Each run reads
+back the physical policy and attributes two stable samples per selected client to
+exact IP/MAC/interface rows before dependent HTTP begins. In the three-site scopes
+the product waits until no selected client is asking for an address, creates the
+pools, and then starts the clients one at a time.
+
+Every other named pool, network, build, mask, gateway, DNS value, exclusion,
+capacity, acquisition mode and channel remains UNKNOWN or outside scope and is
+refused before E5. A refused run lists each selected client with the refusal, or
+says why it cannot list them. The public four-input tool has no override. A
+positive native state establishes usable attributed addressing for that scope. It
+does not establish `dhcpRun` causality, renewal, table-end proof or any other
 capacity. The measured sample and evidence limits are in the
 [E6 architecture](architecture/enterprise-services.md#server-pt-dhcp-under-the-event-fallback).
 

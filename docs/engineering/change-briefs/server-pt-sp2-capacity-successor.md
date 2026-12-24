@@ -1005,9 +1005,34 @@ censuses, because its campaign is closed and its evidence format holds them.
 
 | Task | Specs | State |
 | --- | --- | --- |
-| Lease reply and server subject | S11, S12 | Pending |
-| Verification evidence at opening and grant | S13 | Pending |
-| Client rows on refusals | S14 | Pending |
-| Short reads and kept refusals | S15, S16 | Pending |
-| Public documents and docstring describe the granted cohorts | Audit section 6 | Pending |
-| Campaign -06 | S17 | Pending |
+| Lease reply and server subject | S11, S12 | Done |
+| Verification evidence at opening and grant | S13 | Done |
+| Client rows on refusals | S14 | Done |
+| Short reads and kept refusals | S15, S16 | Done offline |
+| Public documents and docstring describe the granted cohorts | Audit section 6 | Done |
+| Campaign -06 | S17 | Registered, no episode opened |
+
+### Offline evidence
+
+The previous code, `41ad399`, was run on the same cases.
+
+| Spec | Previous code | Corrected code |
+| --- | --- | --- |
+| S11 | 16 of 18 changed replies started a client | None does; the two that were already refused still are |
+| S12 | Two of three server names were refused | Each name is accepted when the target and the observation agree |
+| S14 | No refused record kept a client row or a reason | Every refused record keeps one or the other |
+| S15 | N + 1 complete censuses for N starts | 2 complete censuses and N - 1 short reads, for 11 and for 54 clients |
+
+- **Sealed readings.** All 67 complete censuses of E12 and E18 give the same
+  verdict in both versions. Cut down to a short read, the 63 starts that another
+  start follows are each confirmed with the verdict of their complete census. The
+  openings of E19 to E25 are accepted. E24 and E25 kept no raw recovery reading, so
+  only their openings and final records can be replayed.
+- **Work for 54 starts.** Client rows read fall from 2,970 to 214. Lease indices
+  fall from 3,300 to at most 650. The number of dispatches and the pacing do not
+  change, so a run is not expected to be noticeably faster.
+- **Contradictions.** A substituted server produced each line of the table above.
+  Seven deliberate faults in the new rules each made at least one test fail.
+- **Pending.** The short read has not run on Packet Tracer. It uses the same
+  `getLeaseAt` call, fields and end rule as the complete scan, and starts at a later
+  index.

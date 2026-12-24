@@ -455,7 +455,7 @@ def requested_scans(
             elif scan.capacity != item.capacity:
                 cause = f"scan_capacity_mismatch:{scan.capacity}:{item.capacity}"
         if cause:
-            scans[item.pool] = _indexed(replace(scan, observed=False, cause=cause))
+            scans[item.pool] = replace(scan, observed=False, cause=cause)
     return scans
 
 

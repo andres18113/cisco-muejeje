@@ -102,8 +102,10 @@ def register_service_tools(
         or across router-on-a-stick gateways and static routes the compiled
         plan admits and fresh router readings confirm. DNS/HTTP use the
         documentary baseline; routed DNS/HTTP was measured by SP-1. Native
-        Server-PT DHCP has a recorded, exact-build, policy-scoped binding;
-        generic/named-pool DHCP and mail remain UNKNOWN.
+        Server-PT DHCP is admitted only for the exact policies measured on
+        build 9.0.1.0858: one segment with one or two clients, and two routed
+        cohorts of 11 and 54 clients with two relayed named pools. Any other
+        DHCP policy and mail remain UNKNOWN.
 
         Parameters:
         - intent_json: EnterpriseIntent JSON with the requested services; DNS

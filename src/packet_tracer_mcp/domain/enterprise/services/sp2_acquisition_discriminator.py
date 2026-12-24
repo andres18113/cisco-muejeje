@@ -196,6 +196,8 @@ class AcquisitionSample:
     scans: Mapping[str, LeaseScan]
     read_causes: tuple[str, ...] = ()
     wait_seconds: float = 0.0
+    #: Refused scans of earlier samples in the same passive window.
+    superseded: tuple[Mapping[str, LeaseScan], ...] = ()
 
     @cached_property
     def complete_pools(self) -> frozenset[str]:

@@ -245,7 +245,7 @@ enumeration validates a finite integral count and refuses above the internal
 read preserves uncertainty, and missing subjects, engine errors and malformed
 success payloads remain separate categories.
 
-The default catalog now carries one recorded native binding for build
+The default catalog carries one recorded single-segment binding for build
 9.0.1.0858, sourced from the [one-client episode 8](../reference/server-pt/evidence/dhcp-autonomy-02/e8/README.md),
 [capacity-two episode 9](../reference/server-pt/evidence/dhcp-autonomy-02/e9/README.md)
 and [shifted-policy episode 10](../reference/server-pt/evidence/dhcp-autonomy-02/e10/README.md).
@@ -267,10 +267,26 @@ and each client row keeps its first local failure, any shared failure and its
 own per-sample readings. These observations establish usable attributed
 state, not `dhcpRun` causality, renewal, or table-end proof.
 
-The generic DHCP profile, named pools, explicit acquisition and other builds
-remain UNKNOWN. Capability resolution grants only native-bound actions and
-state-only checks when the scoped marker is present; an out-of-scope request
-refuses before E5. The public MCP tool has the same four inputs and no
+Two cohort grants extend this to named pools behind relays, for the exact
+policies of 11 and 54 clients measured in E12 and E18 and repeated through the
+registered tool. Both use one Server-PT with the native `serverPool` and the
+relayed pools `BR1_DATA` and `BR2_DATA`; the scopes are listed in the
+[tool reference](../tools.md). A grant matches the whole planned policy, its
+relays and its client counts, and never a device display name.
+
+For a granted cohort the product protects client acquisition. It waits until no
+client is asking, configures the pools, and starts one client at a time, at
+least 10 s apart. A complete census of clients, bindings, policy and lease tables
+precedes the first start and follows the last one. Each reading between two
+starts has a fixed size: the started and the next client, the policy, and the end
+of each table. It must show the planned state, or a complete census decides
+before any other start. A reading counts only for the server, port, pools,
+windows and capacities that were requested.
+
+The generic DHCP profile, any other named pool, explicit acquisition as an
+ordinary request and other builds remain UNKNOWN. Capability resolution grants
+only native-bound actions and state-only checks when a scoped marker or a
+matching cohort grant is present; an out-of-scope request refuses before E5. The public MCP tool has the same four inputs and no
 strategy or support override.
 
 ## Qualification boundary

@@ -18,9 +18,9 @@ from ...domain.enterprise.models.service_qualification import (
 )
 from . import sp2_capacity_successor as capacity_successor
 
-#: These campaigns spent their attempts (E19, E20, E21 with E22, and E23). They stay
-#: registered so that their records keep their accounting; no command line can
-#: open them again.
+#: These campaigns spent their attempts: E19, E20, E21 with E22, and E23 ended in
+#: a stop, and E24 with E25 passed. They stay registered so that their records keep
+#: their accounting; no command line can open them again.
 STOPPED_CHARTERS: Mapping[str, str] = {
     "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-01": (
         "82ce5b9a498e0aaf0f246accee8ec221323e64e0461b50d2201025707ddedfe8"
@@ -34,10 +34,13 @@ STOPPED_CHARTERS: Mapping[str, str] = {
     "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-04": (
         "dd286ac7659846d076f12615503ed269263456737a5728281c05ec0796e1d101"
     ),
+    "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-05": (
+        "bd70e1776f87804401b4dc983a2de80176c523ae2ada21f318d52bd7ebe67212"
+    ),
 }
-CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-05"
-ALIAS = "sp2-registered-acceptance-05"
-CHARTER_SHA256 = "bd70e1776f87804401b4dc983a2de80176c523ae2ada21f318d52bd7ebe67212"
+CAMPAIGN_ID = "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-06"
+ALIAS = "sp2-registered-acceptance-06"
+CHARTER_SHA256 = "3850c4ec28afef13442c29e239dfd615c256f2fd46003fd75f062246069eef78"
 CAMPAIGN_IDS = frozenset({*STOPPED_CHARTERS, CAMPAIGN_ID})
 BUILD = "9.0.1.0858"
 CHANNEL = "file"

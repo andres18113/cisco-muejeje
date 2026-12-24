@@ -62,8 +62,11 @@ def test_product_recovers_the_entire_cohort_and_verifies_its_services(
         "start_intent",
         "start_outcome",
         "start_settled",
-    ] * len(clients)
-    assert len({row["action"]["nonce"] for row in events[::3]}) == len(clients)
+    ] * len(clients) + ["recovery_confirmed"]
+    # The private profile keeps its complete censuses as qualification evidence.
+    assert events[-1]["complete_censuses"] == len(clients) + 1
+    assert events[-1]["short_reads"] == 0
+    assert len({row["action"]["nonce"] for row in events[:-1:3]}) == len(clients)
     assert all(row["outcome"] == "dispatched" for row in events[1::3])
     assert len(
         [item for item in run.record.engine_residue if item.startswith("claim:")]

@@ -60,7 +60,7 @@ from tests.service_qualification_engine import (
 from tests.test_sp2_registered_verification import verification
 
 CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
-CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_05.md"
+CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_06.md"
 TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
@@ -109,7 +109,7 @@ def test_tracked_charter_campaign_and_fixed_profiles():
 @pytest.mark.parametrize(
     ("number", "charter", "prefix", "alias", "spent_attempts"),
     [
-        # The attempts are the ones the sealed E19 to E23 manifests name.
+        # The attempts are the ones the sealed E19 to E25 manifests name.
         (
             "01",
             "Prompt_SP2_Registered_Acceptance.md",
@@ -141,9 +141,19 @@ def test_tracked_charter_campaign_and_fixed_profiles():
             "sp2-registered-acceptance-04",
             ("7342714312681270c23b11c82a2f5dbd",),
         ),
+        (
+            "05",
+            "Prompt_SP2_Registered_Acceptance_05.md",
+            "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-05-",
+            "sp2-registered-acceptance-05",
+            (
+                "1bccef02a9a3e043ce7f1e5295ae50b7",
+                "b3af9988d9dc4caef682495edfcc521b",
+            ),
+        ),
     ],
 )
-def test_a_stopped_campaign_keeps_its_records_and_opens_nothing(
+def test_a_spent_campaign_keeps_its_records_and_opens_nothing(
     capsys, number, charter, prefix, alias, spent_attempts
 ):
     """Its charter, prefix and charge hold; its alias is gone."""
@@ -173,7 +183,7 @@ def test_a_stopped_campaign_keeps_its_records_and_opens_nothing(
 
 @pytest.mark.parametrize("campaign_id", sorted(policy.CAMPAIGN_IDS))
 def test_a_stopped_registered_episode_keeps_its_full_charge(campaign_id):
-    """Neither campaign may fund later work from an attempt that stopped."""
+    """Neither campaign may fund later work from a spent attempt."""
     opened = datetime(2026, 12, 23, 22, 40, tzinfo=UTC)
     records = {
         "episode-0001-opening": {

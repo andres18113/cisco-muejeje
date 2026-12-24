@@ -512,19 +512,19 @@ def test_reviewed_cohort_reaches_e5_and_e6_via_registered_handler(
         for script in transcript
         if (
             match := re.search(
-                r'step:"(dhcp_clients|client_bindings|dhcp_server_policy|dhcp_lease_calibration)"',
+                r'step:"(dhcp_clients|client_bindings|dhcp_server_policy|dhcp_lease_calibration|dhcp_lease_tail)"',
                 script,
             )
         )
     ]
     settling, census = steps[:1], steps[1:]
     assert settling == ["dhcp_clients"]
-    assert census == [
-        "dhcp_clients",
-        "client_bindings",
-        "dhcp_server_policy",
-        "dhcp_lease_calibration",
-    ] * (len(clients) + 1 if protected else 1)
+    subjects = ["dhcp_clients", "client_bindings", "dhcp_server_policy"]
+    complete = [*subjects, "dhcp_lease_calibration"]
+    short = [*subjects, "dhcp_lease_tail"]
+    assert census == complete + (
+        short * (len(clients) - 1) + complete if protected else []
+    )
     assert any(
         row.step == "A11"
         and row.subject == "dhcp_cohort_seal"
@@ -726,12 +726,23 @@ def test_the_next_client_starts_only_after_the_last_one_holds_its_lease(
         "start_intent",
         "start_outcome",
         "start_settled",
-    ] * len(clients)
-    settled = events[2::3]
+    ] * len(clients) + ["recovery_confirmed"]
+    settled = events[2:-1:3]
     assert {row["state"] for row in settled} == {"assigned_observer"}
     assert {row["samples"] for row in settled} == {samples}
     assert len({row["ipv4"] for row in settled}) == len(clients)
     assert len(snapshot["dhcp_runs"]) == len(clients)
+
+
+def test_the_native_table_end_confirms_every_short_read(tmp_path, monkeypatch, cohort):
+    """Packet Tracer ends a table with an exception, which each step must accept."""
+    result, events, _snapshot = _recovery_run(
+        tmp_path, monkeypatch, cohort, dhcp_table_end="native"
+    )
+    assert result["status"] == "verified", result["blocked_reason"]
+    assert not [row for row in events if row["event"] == "step_unconfirmed"]
+    assert events[-1]["complete_censuses"] == 2
+    assert events[-1]["short_reads"] == len(cohort[1]) - 1
 
 
 def test_a_start_that_stays_open_withholds_every_later_start(
@@ -746,6 +757,7 @@ def test_a_start_that_stays_open_withholds_every_later_start(
     assert [row["event"] for row in events] == [
         "start_intent",
         "start_outcome",
+        "step_unconfirmed",
         "start_unsettled",
     ]
     assert events[-1]["state"] == "ineligible:no_address"

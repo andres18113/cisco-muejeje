@@ -162,6 +162,7 @@ from .compose_enterprise_reference import (
     EnterpriseReferenceComposition,
     compose_enterprise_reference,
 )
+from .dhcp_recovery_census import DhcpCohortReads, DhcpShortReads
 from .execute_enterprise_reference import configuration_application_contradiction
 from .foundational_evidence import derive_service_foundational_statuses
 from .recover_dhcp_clients import (
@@ -258,7 +259,7 @@ class ServiceInvocationBinding:
     #: the registered MCP tool never does, so it always uses the default.
     device_capability_catalog: Any = None
     dhcp_cohort_grants: tuple[ServerPtDhcpCohortGrant, ...] = ()
-    dhcp_cohort_reader: DhcpCensusReader | None = None
+    dhcp_cohort_reader: DhcpCohortReads | None = None
 
 
 @dataclass
@@ -2060,6 +2061,7 @@ def apply_enterprise_services(
     )
 
     recovery = None
+    dhcp_short_reads: DhcpShortReads | None = None
     if cohort is not None:
         assert binding is not None
         try:
@@ -2070,7 +2072,8 @@ def apply_enterprise_services(
                 raise ValueError(
                     "The granted DHCP cohort has no fixed file-channel census reader."
                 )
-            dhcp_recovery_reader = binding.dhcp_cohort_reader
+            dhcp_recovery_reader = binding.dhcp_cohort_reader.census
+            dhcp_short_reads = binding.dhcp_cohort_reader.short
         except ValueError as exc:
             return refuse(
                 "A11",
@@ -2094,6 +2097,7 @@ def apply_enterprise_services(
                 ],
                 deployed_names,
                 dhcp_recovery_reader,
+                dhcp_short_reads,
             )
             if len(recovery.clients) != sum(
                 item.kind is ServiceVerificationKind.DHCP_LEASE
@@ -2487,6 +2491,7 @@ def _execute(
             persist=persist,
             apply_actions=service_runtime.apply_actions,
             nonce=message_nonce_factory,
+            short=recovery.short,
         )
 
     try:

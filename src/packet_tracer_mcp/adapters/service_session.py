@@ -30,7 +30,7 @@ from ..application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
 )
-from ..application.use_cases.dhcp_recovery_census import compose_dhcp_census_reader
+from ..application.use_cases.dhcp_recovery_census import compose_dhcp_cohort_reads
 from ..domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
 from ..domain.enterprise.models.deployment import EnvironmentFingerprint
 from ..domain.enterprise.models.service_entry import ServiceEffectClosure
@@ -156,7 +156,7 @@ def compose_service_session(
                     raise TimeoutError("DHCP census observation budget exhausted.")
                 return bound_dispatch_and_wait(script, timeout)
 
-            census_reader = compose_dhcp_census_reader(
+            census_reader = compose_dhcp_cohort_reads(
                 PacketTracerDhcpCensusProbes(
                     dispatch_and_wait=census_dispatch, lease_reader_context=context
                 ),

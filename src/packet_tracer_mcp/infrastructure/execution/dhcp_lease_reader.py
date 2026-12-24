@@ -87,8 +87,13 @@ LEASE_SCAN_SCRIPT = (
 )
 
 
-def decode_scan(scan: dict, context: LeaseReaderContext | None) -> dict:
-    """Retain raw bytes' meaning and derive only a scoped finite-prefix end."""
+def decode_scan(
+    scan: dict, context: LeaseReaderContext | None, *, first: int = 0
+) -> dict:
+    """Retain raw bytes' meaning and derive only a scoped finite-prefix end.
+
+    `first` is the index at which the requested window starts.
+    """
     result = dict(scan)
     entries = scan.get("entries")
     window = scan.get("window")
@@ -108,7 +113,7 @@ def decode_scan(scan: dict, context: LeaseReaderContext | None) -> dict:
     rows, row_indices, addresses, macs = [], [], set(), set()
     tail_start = None
     invalid = str(scan.get("scan_error") or "")
-    for index, entry in enumerate(entries):
+    for index, entry in enumerate(entries, first):
         if (
             not isinstance(entry, dict)
             or type(entry.get("index")) is not int
@@ -182,10 +187,10 @@ def decode_scan(scan: dict, context: LeaseReaderContext | None) -> dict:
     result["confirming_index"] = None if tail_start is None else tail_start + 1
     if tail_start is None:
         invalid = invalid or "scan_bound_exhausted"
-    elif window - tail_start < 2:
+    elif first + window - tail_start < 2:
         invalid = invalid or "scan_end_unconfirmed"
     if tail_start is not None and not invalid:
-        tail = entries[tail_start:]
+        tail = entries[tail_start - first :]
         first_kind = tail[0]["return_kind"]
         if any(e.get("return_kind") != first_kind for e in tail):
             invalid = "scan_end_inconsistent"
@@ -198,7 +203,7 @@ def decode_scan(scan: dict, context: LeaseReaderContext | None) -> dict:
             "end_throw"
             if any(
                 e.get("end_semantics") == INDEX_END_SEMANTICS
-                for e in entries[tail_start:]
+                for e in entries[tail_start - first :]
             )
             else "null"
         )

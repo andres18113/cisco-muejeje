@@ -20,10 +20,16 @@ from ...domain.enterprise.models.service_qualification import (
 from ...domain.enterprise.services.dhcp_lease_evidence import (
     ClientReading,
     DhcpServerSubject,
+    LeaseScan,
     LeaseTableRequest,
     client_readings,
     requested_scans,
     unobserved_scans,
+)
+from ...domain.enterprise.services.dhcp_table_tail import (
+    LeaseTail,
+    extended_scans,
+    lease_tails,
 )
 from ...domain.enterprise.services.service_qualification_evidence import ProbeReading
 from ...domain.enterprise.services.sp2_acquisition_discriminator import (
@@ -55,6 +61,29 @@ class DhcpCensusProbes(Protocol):
         self, server: str, interface: str, pool_windows: Sequence[tuple[str, int]]
     ) -> ProbeReading:
         """Observe physical leases within the selected pool windows."""
+
+    def read_dhcp_lease_tail(
+        self, server: str, interface: str, tails: Sequence[tuple[str, int, int]]
+    ) -> ProbeReading:
+        """Observe the end of each selected lease table."""
+
+
+@dataclass(frozen=True)
+class DhcpStep:
+    """What one short read between two starts must confirm."""
+
+    #: Every table as the last confirmed reading left it.
+    known: Mapping[str, LeaseScan]
+    #: The client whose exchange may still be open, or "", and its pinned MAC.
+    started: str
+    started_mac: str
+    #: The client that would start next.
+    upcoming: str
+
+    @property
+    def clients(self) -> tuple[str, ...]:
+        """The only clients this step reads."""
+        return tuple(name for name in (self.started, self.upcoming) if name)
 
 
 @dataclass(frozen=True)
@@ -187,11 +216,62 @@ class DhcpRecoveryCensusTarget:
             scans=requested_scans(leases.payload, self.subject, self.table_requests)
             if leases.observed
             else unobserved_scans(pools, leases.cause),
-            read_causes=tuple(
-                f"{name}:{reading.cause}"
-                for name, reading in readings.items()
-                if not reading.observed
+            read_causes=_unread(readings),
+        ), server.payload if server.observed else None
+
+    def _step_tails(self, step: DhcpStep) -> dict[str, LeaseTail]:
+        pool = self.client_pools.get(step.started)
+        return lease_tails(step.known, pool.effective_pool_name if pool else "")
+
+    def step_reads(
+        self, probes: DhcpCensusProbes, step: DhcpStep
+    ) -> Mapping[str, Callable[[], ProbeReading]]:
+        """Provide the calls of one short read, whose size ignores the cohort."""
+        ports = dict(self.clients)
+        tails = tuple(
+            (name, tail.first, tail.count)
+            for name, tail in self._step_tails(step).items()
+        )
+        return {
+            "clients": lambda: probes.read_dhcp_clients(
+                tuple((name, ports[name]) for name in step.clients)
             ),
+            "bindings": lambda: probes.read_client_bindings(step.clients),
+            "server": lambda: probes.read_dhcp_server_policy(
+                self.server, self.interface
+            ),
+            "leases": lambda: probes.read_dhcp_lease_tail(
+                self.server, self.interface, tails
+            ),
+        }
+
+    def assemble_step(
+        self, index: int, step: DhcpStep, readings: Mapping[str, ProbeReading]
+    ) -> tuple[AcquisitionSample, object]:
+        """Join the short read to the known tables, refusing any other change."""
+        clients, bindings, server, leases = (
+            readings[name] for name in ("clients", "bindings", "server", "leases")
+        )
+        ports = dict(self.clients)
+        return AcquisitionSample(
+            index=index,
+            readings=client_readings(
+                clients.payload,
+                step.clients,
+                interfaces={name: ports[name] for name in step.clients},
+            )
+            if clients.observed
+            else {},
+            bindings=bindings.payload.get("clients") if bindings.observed else None,
+            scans=extended_scans(
+                leases.payload,
+                self.subject,
+                self._step_tails(step),
+                step.started_mac,
+            )
+            if leases.observed
+            else unobserved_scans(tuple(step.known), leases.cause),
+            read_causes=_unread(readings),
         ), server.payload if server.observed else None
 
     def assemble_clients(self, reading: ProbeReading) -> AcquisitionSample:
@@ -222,6 +302,15 @@ class DhcpRecoveryCensusTarget:
             for name, _port in self.clients
             if _may_be_asking(sample.readings.get(name))
         )
+
+
+def _unread(readings: Mapping[str, ProbeReading]) -> tuple[str, ...]:
+    """Name the cause of each read that did not observe its subject."""
+    return tuple(
+        f"{name}:{reading.cause}"
+        for name, reading in readings.items()
+        if not reading.observed
+    )
 
 
 def _may_be_asking(reading: ClientReading | None) -> bool:
@@ -261,11 +350,64 @@ def settle_clients(
     return replace(sample, wait_seconds=waited)
 
 
+CensusReading = tuple[AcquisitionSample, object]
+
+
+@dataclass(frozen=True)
+class DhcpShortReads:
+    """The reads that keep the work between two starts independent of the cohort."""
+
+    #: Read one step, one interval after a possible start.
+    step: Callable[[DhcpRecoveryCensusTarget, DhcpStep, int], CensusReading]
+    #: Read the complete cohort at once, after a step that was not confirmed.
+    recheck: Callable[[DhcpRecoveryCensusTarget, int], CensusReading]
+
+
+@dataclass(frozen=True)
+class DhcpCohortReads:
+    """Every read that a granted cohort's recovery may use."""
+
+    census: Callable[[DhcpRecoveryCensusTarget, int], CensusReading]
+    short: DhcpShortReads
+
+
+def compose_dhcp_cohort_reads(
+    probes: DhcpCensusProbes,
+    sleep: Callable[[float], None],
+    wait_allowance: Callable[[], float] | None = None,
+) -> DhcpCohortReads:
+    """Bind the complete and the short reads to one channel and one clock."""
+
+    def step(
+        target: DhcpRecoveryCensusTarget, planned: DhcpStep, index: int
+    ) -> CensusReading:
+        if (
+            wait_allowance is not None
+            and wait_allowance() < SP2_ACQUISITION_WAIT_SECONDS
+        ):
+            raise StartPaceBudgetExhausted
+        sleep(SP2_ACQUISITION_WAIT_SECONDS)
+        calls = target.step_reads(probes, planned)
+        return target.assemble_step(
+            index, planned, {name: call() for name, call in calls.items()}
+        )
+
+    def recheck(target: DhcpRecoveryCensusTarget, index: int) -> CensusReading:
+        return target.assemble(
+            index, {name: call() for name, call in target.reads(probes).items()}
+        )
+
+    return DhcpCohortReads(
+        compose_dhcp_census_reader(probes, sleep, wait_allowance),
+        DhcpShortReads(step, recheck),
+    )
+
+
 def compose_dhcp_census_reader(
     probes: DhcpCensusProbes,
     sleep: Callable[[float], None],
     wait_allowance: Callable[[], float] | None = None,
-) -> Callable[[DhcpRecoveryCensusTarget, int], tuple[AcquisitionSample, object]]:
+) -> Callable[[DhcpRecoveryCensusTarget, int], CensusReading]:
     """Bind read-only census calls with their two bounded passive windows.
 
     Index `SETTLING_INDEX` reads only the clients, before any server effect.
@@ -296,6 +438,7 @@ def compose_dhcp_census_reader(
         sample, server = observe()
         if index == 1:
             interval = SP2_ACQUISITION_WAIT_SECONDS
+            superseded: tuple[Mapping[str, LeaseScan], ...] = ()
             for _ in range(SP2_ACQUISITION_SAMPLES - 1):
                 if sample.read_causes or not any(
                     acquisition_client_state(item) == "no_address"
@@ -304,9 +447,14 @@ def compose_dhcp_census_reader(
                     break
                 if not wait(interval):
                     return replace(
-                        sample, read_causes=("dhcp_recovery_passive_window_budget",)
+                        sample,
+                        read_causes=("dhcp_recovery_passive_window_budget",),
+                        superseded=superseded,
                     ), server
+                if any(not scan.observed for scan in sample.scans.values()):
+                    superseded = (*superseded, sample.scans)
                 sample, server = observe()
+            sample = replace(sample, superseded=superseded)
         return sample, server
 
     return read

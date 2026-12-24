@@ -8,7 +8,7 @@ rules interpret observed state; they do not assert native retry or renewal.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -156,12 +156,14 @@ def classify_recovery_clients(
     sample: AcquisitionSample,
     server: object,
     subject: DhcpServerSubject,
+    clients: Collection[str] | None = None,
 ) -> EligibleCohort:
     """Classify intended clients from the plan and a complete server census.
 
     The result records observed usable clients, candidates with no lease, and
     clients whose state cannot authorize a start. A shared refusal precludes
-    every start irrespective of individual observations.
+    every start irrespective of individual observations. `clients` limits the
+    subjects to those a short read observed; `pools` always names them all.
     """
     if not pools:
         return EligibleCohort((), {}, ("recovery_client_binding_absent",))
@@ -193,7 +195,7 @@ def classify_recovery_clients(
     eligible = []
     observations: dict[str, str] = {}
     planned_pools = frozenset(names)
-    for name in sorted(pools):
+    for name in sorted(pools if clients is None else clients):
         reading = sample.readings.get(name)
         if reading is None or not reading.observed:
             observations[name] = "unobserved"

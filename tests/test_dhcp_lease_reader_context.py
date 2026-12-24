@@ -1,15 +1,26 @@
 """The real generated reader retains each index and refuses unqualified ends."""
 
+import json
 import subprocess
 from types import SimpleNamespace
 
 import pytest
 
+from packet_tracer_mcp.domain.enterprise.models.execution import (
+    DispatchFact,
+    ResultFact,
+)
 from packet_tracer_mcp.infrastructure.execution.dhcp_lease_reader import (
     LeaseReaderContext,
 )
 from packet_tracer_mcp.infrastructure.execution.enterprise_service_runtime import (
     PacketTracerEnterpriseServiceRuntime,
+)
+from packet_tracer_mcp.infrastructure.execution.service_qualification_probes import (
+    PacketTracerDhcpCensusProbes,
+)
+from packet_tracer_mcp.infrastructure.execution.transport_outcome import (
+    BridgeDispatchOutcome,
 )
 from tests.service_qualification_engine import require_node
 
@@ -466,3 +477,67 @@ def test_incomplete_competing_scan_keeps_positive_counterevidence(tmp_path):
         == "competing_pool_row"
     )
     assert rows["BR1-DEFAULT-PC-02"].status.value != "verified"
+
+
+@pytest.mark.parametrize("rows", [2, 3, 4], ids=["unchanged", "one new", "two new"])
+def test_a_tail_read_ends_like_a_complete_one(rows):
+    """The generated script reads only the tail and keeps the native end rule."""
+    require_node()
+    calls = []
+
+    def dispatch(script, _timeout):
+        header = (
+            "var calls=[];var pool={getDhcpPoolName:function(){return 'p';},"
+            "getMaxUsers:function(){return 5;},getLeaseAt:function(i){calls.push(i);"
+            f"if(i>={rows}){{throw new Error('invalid vector subscript');}}"
+            "return {ipAddress:'10.0.0.'+(i+2),macAddress:'0011.2233.000'+i,"
+            "leaseTime:1,port:'FastEthernet0'};}};"
+            "var ipc={network:function(){return {getDevice:function(){return {"
+            "getProcess:function(){return {getDhcpServerProcessByPortName:function(){"
+            "return {getPool:function(){return pool;}};}};}};}};}};"
+            "function reportResult(x){process.stdout.write(x);"
+            "process.stderr.write(JSON.stringify(calls));}"
+        )
+        done = subprocess.run(
+            ["node", "-e", header + 'eval(require("fs").readFileSync(0,"utf8"));'],
+            input=script,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        calls.extend(json.loads(done.stderr))
+        return BridgeDispatchOutcome(
+            DispatchFact.ACCEPTED, ResultFact.CORRELATED, done.stdout
+        )
+
+    context = LeaseReaderContext("a" * 40, "b" * 40, "9.0.1.0858", "file")
+    probes = PacketTracerDhcpCensusProbes(
+        dispatch_and_wait=dispatch, lease_reader_context=context
+    )
+    reading = probes.read_dhcp_lease_tail("Server", "FastEthernet0", [("p", 1, 4)])
+    assert reading.observed, reading.cause
+    [scan] = reading.payload["pools"]
+    assert calls == [1, 2, 3, 4]
+    assert (scan["first"], scan["window"], scan["max"]) == (1, 4, 5)
+    if rows == 4:
+        assert scan["scan_error"] == "scan_end_unconfirmed"
+        return
+    assert scan["scan_error"] == ""
+    assert scan["row_indices"] == list(range(1, rows))
+    assert (scan["first_end_index"], scan["confirming_index"]) == (rows, rows + 1)
+    ends = [item for item in scan["entries"] if item["return_kind"] == "throw"]
+    assert {item["end_semantics"] for item in ends} == {"observed_native_index_end"}
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [("", 0, 2), ("p", -1, 2), ("p", True, 2), ("p", 0, 1), ("p", 0, 5), ("p", 257, 2)],
+)
+def test_a_tail_outside_its_bounds_is_never_dispatched(tail):
+    """The native work of one short read is bounded before the script exists."""
+    probes = PacketTracerDhcpCensusProbes(
+        dispatch_and_wait=lambda *_args: pytest.fail("dispatched"),
+        lease_reader_context=None,
+    )
+    with pytest.raises(ValueError, match="out of bounds"):
+        probes.read_dhcp_lease_tail("Server", "FastEthernet0", [tail])
