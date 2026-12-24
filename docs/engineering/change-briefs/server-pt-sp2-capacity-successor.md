@@ -787,4 +787,48 @@ path already gives the same answer from the operating system in milliseconds.
 | S3 | The per-operation process check may use held handles and a fresh process table while they confirm the paired process. Anything they do not confirm is decided by a full reading. No process state gets a different verdict than a full reading gives, and the mailbox is listed every time. | `test_continuous_lifecycle_reader.py` compares both readers on each state |
 | S4 | A new campaign, `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-03`, has its own charter, ledger and attempts. The two stopped ones keep their records and accounting, and no command can open them. | Registered authority tests |
 
-Both registered profiles remain unverified until a LIVE run passes.
+### E21 passed and E22 stopped
+
+Both ran at `5bf121811f72f6e51a1a66fff24cfc4bbd3c67cc` under
+`SERVER-PT-SP2-REGISTERED-ACCEPTANCE-03`. Restoration, normal exit and an empty
+final census were proven for each.
+
+| Run | Profile | Result | Operations | Qualification | Process check | Sealed manifest |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| E21 | 11 clients | Every required check verified | 774 | 348 s | 18 s | `2a2064e60ff0a97d0f6e67e69f97bc424a1a668211b5155cc9b4094b14797d9d` |
+| E22 | 54 clients | Stopped before the first client start | 1,217 | 524 s | 13 s | `16363f54f90bbf599b0ed8bbcc8d24177d6544fe6067490359f3a4c897d082bb` |
+
+E22 configured everything and read both relays. Its first DHCP census refused with
+`pool_unscanned:serverPool:backend_scan_refused`, so no client was started. The
+final census shows why: the `serverPool` table held 36 rows in which
+`10.80.1.23`, `10.80.1.34` and `10.80.1.44` were each leased to two clients, and
+three HQ clients had no address. The refusal was correct. Packet Tracer itself
+gave one address to two clients.
+
+The faster process check (S3) changed when this can happen. In every sealed run:
+
+| Run | Clients | Configuration start to service start | Clients started by the product |
+| --- | ---: | ---: | ---: |
+| E12 | 11 | 425 s | 11 |
+| E20 | 11 | 470 s | 11 |
+| E18 | 54 | 790 s | 54 |
+| E21 | 11 | 152 s | 0 |
+| E22 | 54 | 236 s | 0 |
+
+In the slow runs the clients had fallen back to a link-local address before the
+pools existed, and the product then started them one at a time. In the fast ones
+they were still asking, and all requested an address when the pools appeared. This
+is a consistent association in five runs, not a controlled experiment. The order
+that worked was never a requirement; the slow check produced it by accident. E21
+is valid, but its clients took the same unordered path as E22 and were not
+started by the product.
+
+Specs for the next change, not implemented:
+
+| Spec | Requirement | Acceptance check |
+| --- | --- | --- |
+| S5 | No server DHCP effect is sent while a selected client is still asking for an address. The product waits, with read-only checks and a finite bound, until each one reports link-local, and then starts them one at a time. A client that never settles stops the run before the first service effect. | Simulator with fast configuration: concurrent requests produce repeated addresses without the wait and none with it; the E12, E18 and E20 order is unchanged |
+| S6 | A refused lease scan records the specific reason and the conflicting rows in the durable record, not only `backend_scan_refused`. | Replay of the E22 scan names the repeated addresses |
+
+The 11-client registered profile is verified in E21. The 54-client registered
+profile is unverified, so SP-2 is not complete.
