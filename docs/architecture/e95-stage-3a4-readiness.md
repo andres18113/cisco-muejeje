@@ -531,7 +531,7 @@ anything. Measured: `packet_tracer_mcp is src.packet_tracer_mcp` → `False`.
 > checkout**:
 >
 > ```text
-> C:\Users\Andres\Desktop\Universidad\Uce\Cuarto\Infra\Cisco-MCP\src
+> %USERPROFILE%\Desktop\Universidad\Uce\Cuarto\Infra\Cisco-MCP\src
 > ```
 >
 > Measured from this worktree's root:

@@ -198,6 +198,8 @@ class AcquisitionSample:
     wait_seconds: float = 0.0
     #: Earlier samples of the same passive window, in order.
     superseded: tuple[AcquisitionSample, ...] = ()
+    #: Every part of this reading as it was received, by the name of its read.
+    raw: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     @cached_property
     def complete_pools(self) -> frozenset[str]:

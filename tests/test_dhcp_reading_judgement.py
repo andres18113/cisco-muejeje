@@ -6,6 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from packet_tracer_mcp.application.use_cases import (
+    dhcp_recovery_census,
+    recover_dhcp_clients,
+)
 from packet_tracer_mcp.application.use_cases.apply_services import (
     _check_recovery_lease_identity,
 )
@@ -63,6 +67,11 @@ class _Exchange:
     def restore(self):
         self.item.clients[self.name].update(self.held)
         self.item.bindings[self.name].update(self.bound)
+
+
+def _read(evidence, part):
+    """Return the rows of one part of a kept reading, by client."""
+    return {row["device"]: row for row in evidence["reads"][part]["payload"]["clients"]}
 
 
 def _second_start(item):
@@ -123,6 +132,9 @@ def test_a_recheck_never_settles_the_start(server, doubt, readings):  # noqa: F8
         assert set(result.blocked) == {
             item.lease.id for item in server.recovery.clients.values()
         } - {lease}
+        # The closing census shows a lease; it is not a confirmed one.
+        assert lease in result.expected_macs
+        assert lease not in result.expected_addresses
         return
     settled = server.named("start_settled")[0]
     assert settled["samples"] == readings + 1
@@ -276,7 +288,8 @@ def test_a_disagreement_after_the_last_start_is_recorded(
     result = server.recover()
     [event] = server.named("step_unconfirmed")
     assert event["reading"] == "complete"
-    assert [row["client"] for row in event["clients"]] == [last.name]
+    assert event["causes"] and all(last.name in cause for cause in event["causes"])
+    assert _read(event, "clients").keys() == dict(server.target.clients).keys()
     assert not result.blocked
     assert server.named("start_settled")[-1]["samples"] == 2
 
@@ -325,7 +338,9 @@ def test_a_policy_refusal_keeps_the_policy(server):  # noqa: F811
 
     server.after_start = disable
     server.recover()
-    assert server.named("shared_refusal")[0]["server"]["enabled"] is False
+    for event in ("step_unconfirmed", "shared_refusal"):
+        policy = server.named(event)[0]["reads"]["server"]["payload"]
+        assert policy["enabled"] is False
 
 
 def test_a_clean_recovery_records_no_doubt(server):  # noqa: F811
@@ -338,7 +353,7 @@ def test_a_clean_recovery_records_no_doubt(server):  # noqa: F811
 # --- S22: an error keeps what was read before it ------------------------------
 
 
-def _raise(*_args):
+def _raise(*_args, **_named):
     raise TimeoutError("budget")
 
 
@@ -387,10 +402,10 @@ def test_an_error_keeps_the_disagreement_read_before_it(
     else:
         fail(server)
     server.recover()
-    shown = _observed(server)[-1]["clients"]
-    assert [(row["client"], row["binding"]["ipv4"]) for row in shown] == [
-        (name, "192.0.2.55")
-    ]
+    shown = _observed(server)[-1]
+    assert _read(shown, "bindings")[name]["ipv4"] == "192.0.2.55"
+    assert _read(shown, "clients")[name]["ipv4"] != "192.0.2.55"
+    assert shown["reads"].keys() == {"clients", "bindings"}
 
 
 def test_an_error_before_any_reading_records_only_its_type(server):  # noqa: F811
@@ -402,24 +417,195 @@ def test_an_error_before_any_reading_records_only_its_type(server):  # noqa: F81
     ]
 
 
-LEASE = {"mac": "0001.42AA.0001", "ipv4": "10.80.16.3"}
+READS = {
+    "clients": "read_dhcp_clients",
+    "bindings": "read_client_bindings",
+    "server": "read_dhcp_server_policy",
+    "leases": "read_dhcp_lease_calibration",
+}
+
+
+@pytest.mark.parametrize("position", [1, 2, 3])
+def test_every_part_read_before_an_error_is_kept(server, position):  # noqa: F811
+    """Whatever was read stays, without a rule that selects it (S22)."""
+    server.payloads["server"] = {**server.payloads["server"], "enabled": False}
+    setattr(server, list(READS.values())[position], _raise)
+    server.recover()
+    [shown] = _observed(server)
+    assert list(shown["reads"]) == list(READS)[:position]
+    assert all(part["observed"] for part in shown["reads"].values())
+    if position == 3:
+        assert shown["reads"]["server"]["payload"]["enabled"] is False
+
+
+@pytest.mark.parametrize("part", ["clients", "leases"])
+def test_a_reading_that_cannot_be_joined_is_kept(server, part, monkeypatch):  # noqa: F811
+    """An error while the parts are joined or judged is the same loss (S22)."""
+    name = {"clients": "client_readings", "leases": "requested_scans"}[part]
+    monkeypatch.setattr(dhcp_recovery_census, name, _raise)
+    server.recover()
+    [shown] = _observed(server)
+    assert list(shown["reads"]) == list(READS)
+    assert not server.started
+
+
+def test_a_reading_that_cannot_be_judged_is_kept(server, monkeypatch):  # noqa: F811
+    """The judgement itself can fail after a complete census (S22)."""
+    monkeypatch.setattr(recover_dhcp_clients, "classify_recovery_clients", _raise)
+    server.recover()
+    [shown] = _observed(server)
+    assert list(shown["reads"]) == list(READS)
+    assert not server.started
+
+
+# --- The inputs of the repeated review, and their variants --------------------
+
+
+@pytest.mark.parametrize("number", [1, SP2_START_SAMPLES])
+@pytest.mark.parametrize("change", ["address", "mac", "lost"])
+def test_a_recheck_cannot_replace_the_lease_that_settled(
+    server,  # noqa: F811
+    number,
+    change,
+):
+    """Both readings say `assigned`; only one lease can be the confirmed one (S18)."""
+    following = server.target.clients[1][0]
+    server.assigns = False
+
+    def paced(exchange, reading):
+        if reading < number:
+            _set(exchange.item, exchange.name, **ASKING)
+            return
+        exchange.item.assign(exchange.name)
+        exchange.item.bindings[following]["found"] = False
+
+    def recheck(exchange):
+        item, name = exchange.item, exchange.name
+        item.bindings[following]["found"] = True
+        rows = _pool_of(item, name)
+        if not rows or exchange.readings < number:
+            return
+        if change == "address":
+            _move_address(item, name, "")
+        elif change == "mac":
+            _change_identity(item, name, "")
+        else:
+            rows.clear()
+
+    _Exchange(server, paced, recheck)
+    result = server.recover()
+    assert len(server.started) == 1
+    assert not server.named("start_settled")
+    assert set(result.blocked.values()) == {"dhcp_recovery_shared_refusal"}
+
+
+def test_a_client_that_disagrees_in_the_first_census_is_recorded(server):  # noqa: F811
+    """It is blocked before any start, and both of its values stay (S20)."""
+    name = server.target.clients[0][0]
+    server.bindings[name]["ipv4"] = "192.0.2.55"
+    result = server.recover()
+    lease = server.recovery.clients[name].lease.id
+    assert result.blocked.keys() == {lease}
+    event = server.events[0]
+    assert event["event"] == "step_unconfirmed"
+    assert event["causes"] == (f"binding_differs:{name}",)
+    assert _read(event, "bindings")[name]["ipv4"] == "192.0.2.55"
+    assert _read(event, "clients")[name]["ipv4"].startswith("169.254.")
+
+
+def test_a_foreign_identity_is_shown_in_the_record(server):  # noqa: F811
+    """The client looks eligible, so its state alone did not name it (S21)."""
+    exchange = _Exchange(
+        server,
+        lambda item, number: _foreign_identity(item) if number == 1 else None,
+        _Exchange.restore,
+    )
+    server.recover()
+    event = server.named("step_unconfirmed")[0]
+    assert _read(event, "clients")[exchange.name]["mac"] == "00fa.00fa.00fa"
+
+
+def test_rows_after_an_empty_entry_stay_in_the_record(server):  # noqa: F811
+    """The decoder drops what follows the end of a table; the record may not (S21)."""
+    pools = list(server.leases)[-2:]
+    server.leases[pools[1]].append(("10.80.1.61", "0011.2233.00fa"))
+    server.leases[pools[0]].append(("10.80.33.90", "0011.2233.00fa"))
+    tables = server._tables
+
+    def interrupted(windows, kind, *, tail):
+        reading = tables(windows, kind, tail=tail)
+        for item in reading.payload["pools"]:
+            if item["requested"] == pools[1]:
+                empty = {**item["entries"][-1], "index": 0}
+                [row] = [dict(row) for row in item["entries"][:1]]
+                item["entries"] = [empty, {**row, "index": 1}]
+        return reading
+
+    server._tables = interrupted
+    server.recover()
+    kept = json.dumps(server.named("shared_refusal")[0]["reads"]["leases"])
+    assert "10.80.33.90" in kept and "10.80.1.61" in kept
+    assert not server.started
+
+
+@pytest.mark.parametrize("failure", ["census", "persist", "outcome", "refused"])
+def test_a_withheld_client_keeps_its_cause(server, failure):  # noqa: F811
+    """A later failure of the others does not explain why it was withheld (S24)."""
+    name = server.target.clients[0][0]
+    lease = server.recovery.clients[name].lease.id
+    persist = lambda event: failure != "persist"  # noqa: E731
+    if failure == "census":
+        server.read_dhcp_clients = _raise
+    elif failure == "refused":
+        _repeated(server)
+    result = recover_dhcp_clients.recover_dhcp_clients(
+        server.target,
+        server.recovery.clients,
+        read_census=server.reads.census,
+        forwarding_ready=lambda _identifier: True,
+        persist=persist,
+        apply_actions=_raise if failure == "outcome" else server.start,
+        nonce=lambda: "nonce",
+        short=server.reads.short,
+        withheld={lease: "dhcp_relay_failed:relay"},
+    )
+    assert len(result.blocked) == len(server.recovery.clients)
+    assert result.blocked.pop(lease) == "dhcp_relay_failed:relay"
+    assert "dhcp_relay_failed:relay" not in result.blocked.values()
+    assert name not in dict(server.started)
+
+
+LEASE = {"mac": "0001.42AA.0001", "ipv4": "10.80.16.3", "join": "exact"}
+OTHER_ADDRESS = {**LEASE, "ipv4": "10.80.16.4"}
+OTHER_MAC = {**LEASE, "mac": "0001.42AA.0002"}
+ABSENT = {**LEASE, "join": "absent"}
+UNREADABLE = {"sample": 1, "reading": "unreadable"}
 
 
 @pytest.mark.parametrize(
-    ("readings", "client", "pinned", "accepted"),
+    ("readings", "client", "pinned", "verdict"),
     [
-        ([LEASE, LEASE], LEASE, LEASE["ipv4"], True),
-        ([LEASE, LEASE], LEASE, "", True),
-        ([LEASE, LEASE], LEASE, "10.80.16.4", False),
-        ([LEASE, {**LEASE, "ipv4": "10.80.16.4"}], LEASE, LEASE["ipv4"], False),
-        ([{**LEASE, "ipv4": "10.80.16.4"}, LEASE], LEASE, LEASE["ipv4"], False),
-        ([LEASE, LEASE], {**LEASE, "ipv4": ""}, LEASE["ipv4"], False),
-        ([LEASE, {"mac": LEASE["mac"]}], LEASE, LEASE["ipv4"], False),
-        ([LEASE, {**LEASE, "mac": "0001.42AA.0002"}], LEASE, LEASE["ipv4"], False),
+        ([LEASE, LEASE], LEASE, True, "accepted"),
+        ([LEASE, LEASE], LEASE, False, "accepted"),
+        ([OTHER_ADDRESS, OTHER_ADDRESS], OTHER_ADDRESS, True, "changed"),
+        ([LEASE, OTHER_ADDRESS], LEASE, True, "changed"),
+        ([OTHER_ADDRESS, LEASE], LEASE, True, "changed"),
+        ([LEASE, LEASE], OTHER_ADDRESS, True, "changed"),
+        ([LEASE, OTHER_MAC], LEASE, True, "changed"),
+        ([LEASE, OTHER_MAC], LEASE, False, "changed"),
+        ([ABSENT, LEASE, LEASE], LEASE, True, "changed"),
+        ([LEASE, {**LEASE, "join": "foreign"}], LEASE, True, "changed"),
+        # A start that did not settle may still receive its lease in this window.
+        ([ABSENT, LEASE, LEASE], LEASE, False, "accepted"),
+        # What was not read is unknown, and it does not hide what was read.
+        ([UNREADABLE, LEASE, LEASE], LEASE, True, "unobserved"),
+        ([UNREADABLE, OTHER_ADDRESS], LEASE, True, "changed"),
+        ([LEASE], LEASE, True, "unobserved"),
+        ([], LEASE, True, "unobserved"),
     ],
 )
 def test_the_stable_lease_check_requires_the_confirmed_lease(
-    readings, client, pinned, accepted
+    readings, client, pinned, verdict
 ):
     """The services must see the lease that recovery confirmed (S19)."""
     row = ServiceVerificationResult(
@@ -433,9 +619,15 @@ def test_the_stable_lease_check_requires_the_confirmed_lease(
             "client_ipv4": client["ipv4"],
         },
     )
-    result = _check_recovery_lease_identity(row, LEASE["mac"], pinned)
-    if accepted:
+    result = _check_recovery_lease_identity(
+        row, LEASE["mac"], LEASE["ipv4"] if pinned else ""
+    )
+    if verdict == "accepted":
         assert result is row
-    else:
-        assert result.status is ActionExecutionStatus.FAILED
-        assert result.cause == "dhcp_recovery_lease_identity_changed"
+        return
+    assert result.cause == f"dhcp_recovery_lease_identity_{verdict}"
+    assert result.status is (
+        ActionExecutionStatus.FAILED
+        if verdict == "changed"
+        else ActionExecutionStatus.UNKNOWN
+    )

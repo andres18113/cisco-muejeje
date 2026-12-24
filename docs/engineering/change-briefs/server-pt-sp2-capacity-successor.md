@@ -1117,16 +1117,21 @@ reading may decide, what a confirmed lease is, and what a refusal must keep.
 
 | ID | Requirement | Accepted | Refused or recorded |
 | --- | --- | --- | --- |
-| S18 (F1) | Only a paced reading can settle a client start, and one start has at most 6. The complete census that follows an unconfirmed short reading judges the whole cohort, and can stop the run, but never settles that start. | A start settles in the first paced reading that shows it without doubt, also when only the next client was in doubt and the census agrees. | Any doubt about the started client or the shared state leaves the start open until the next paced reading. After the sixth it is unsettled. |
-| S19 (F2) | A confirmed lease is its address, MAC, port and pool. Every later complete census, and the stable lease check of the services, must show the same one. | The same lease. A client that never held one stays outside this rule. | A lost row, another address, MAC or port, or two clients that exchanged addresses. |
-| S20 (F3) | A reading of a client is one observation only when its address and its binding were both read and agree. | All 3,102 client readings of E12 and E18, where both agree. A client still asking, when both show it. | A disagreement or a missing part is recorded with both values, and the start stays open. |
-| S21 (F4) | A refusal or an unconfirmed reading records what was read: the refused tables with every row that shares an identity in any pool, the rows that differ from the last known table, and address, MAC, binding and lease rows of each client concerned. A policy refusal records the policy that was read. | A clean reading adds nothing. | A cause without the values behind it. |
-| S22 (F5) | An error during a census keeps what was read before it, in the same form. | An error before anything was read records only its type. | An earlier refused table or a disagreement that disappears because a later read failed. |
+| S18 (F1, N1) | Only a paced reading can settle a client start, and one start has at most 6. The lease that this reading shows is the confirmed one. The complete census that follows an unconfirmed short reading judges the whole cohort, and can stop the run, but never settles that start and never supplies its lease. | A start settles in the first paced reading that shows it without doubt, also when only the next client was in doubt and the census agrees. | Any doubt about the started client or the shared state leaves the start open for the next paced reading. A census that shows another lease than the paced reading stops the run. |
+| S19 (F2, N2) | A confirmed lease is its address, MAC, port and pool. Every later complete census must show the same one, and so must every sample of the stable lease check of the services, joined to its row. | The same lease. A client whose lease recovery did not confirm stays outside this rule. | A lost row, also in one sample only, another address, MAC or port, or two clients that exchanged addresses. |
+| S20 (F3, N4) | A reading of a client is one observation only when its address and its binding were both read and agree. A complete census applies this to every client, a short reading to the started and the next client. | All 3,102 client readings of E12 and E18, where both agree. A client still asking, when both show it. | A disagreement or a missing part is recorded, and the start stays open. |
+| S21 (F4, N4, N5) | The record of a refused, unconfirmed or replaced reading holds the whole reading as it was received: every client, binding, policy and table entry that was read, and the cause of each part that was not. Nothing selects which values are kept. A summary names the refused tables and the rows that differ from the last known table. | A clean reading adds nothing. | A cause without the reading behind it. |
+| S22 (F5, N6) | An error during a reading, or while it is judged, keeps in the same form every part that was read before it. | An error before anything was read records only its type. | Any part that was read and is missing from the record. |
 | S23 (F6) | Each selected client and service pair of a refused run carries the refusal code, also when the plan has no check for the pair. A pair without checks in a run that was not refused says so. | One row for each pair | A pair with no check, no limitation and no code |
-| S24 (F7) | After configuration, a failed relay blocks only the clients that depend on it. Their checks are `dependency_blocked` with that relay as the cause, their DHCP mode is never written and they are never started. The other segments continue, and the run is not `verified`. | A failed relay, when every failed row belongs to a relay and no dependent client was changed. | Any other failed row, an unknown effect, or a dependent client that was already changed stops every service, as before. A conflicting or unreadable helper that is found before the first write still refuses the run with no effect. |
+| S24 (F7, N3, N7) | After configuration, a failed relay blocks only the clients that depend on it. Their checks are `dependency_blocked` with that relay as the cause, whatever fails later, their DHCP mode is never written and they are never started. The other segments continue, and the run is not `verified`. | A failed relay, when every failed row belongs to a relay, every other effect is known and no dependent client was changed. | Any other failed row, or a dependent client that was already changed, stops every service, as before. An action whose outcome is unknown stops every service, with or without a failed relay. A conflicting or unreadable helper that is found before the first write still refuses the run with no effect. |
 | S25 (F8) | A finished mailbox reply is returned with its exact text, line endings included. | LF, CRLF, CR and mixtures of them | A changed character |
-| S26 (F9) | Maintained files hold no local account or computer name. Sealed evidence, pinned work orders and past commits stay as they are, because their hashes prove the runs. | Generic paths | A new maintained file with a local name |
+| S26 (F9, N8) | Maintained documents hold no local account or computer name, and a test reads all of them. Sealed evidence, documents pinned by hash and past commits stay as they are, because their hashes prove the runs. | Generic paths such as `%USERPROFILE%` | A maintained document with an account path |
 | S27 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-07` repeats both profiles. Campaign -06 passed, keeps its full charge and cannot be opened. | Authority tests for the seven campaigns | A second attempt of -06 |
+
+The review of `9621748` returned FAIL with six blocking (N1 to N6) and two major
+findings (N7, N8). Most were new forms of the same faults, so the specs above were
+rewritten and not only the code: S21 and S22 no longer let the code choose what to
+keep, S18 and S19 compare leases instead of states, and S24 names unknown effects.
 
 S18 replaces the last sentence that the design of S15 added to S8. S24 fulfils SP2-03:
 "Required shared-path failures block their dependents without contaminating independent
@@ -1165,3 +1170,19 @@ check keeps the cause `not_executed`, as before.
   written, and a selected client remains elsewhere. The offline test of the 11-client
   campus blocks one branch and verifies the other two segments. No LIVE run exercises
   this path, because both profiles configure correct relays.
+- The review of `9621748` found N1 to N8. Each of its inputs is now a test, with
+  variants. On `9621748`, 50 cases of the recovery tests and all 5 new cases of the
+  registered handler failed; all pass on the corrected code. A few expectations about
+  the form of the record changed after that count.
+- The complete reading replaces the code that selected the clients and the policy to
+  keep. The largest sealed reading, of 54 clients, takes 61 KB, and only a doubtful
+  reading is kept.
+- In the stable lease check a value that differs is a contradiction, and a value that
+  was not read leaves the check unknown. All 390 sealed samples of the passed runs
+  (E12, E18, E24 to E27: 195 clients, two samples each) are joined as `exact`, and no
+  sealed run has an action with an unknown outcome.
+- Decision: a last client that stays unsettled after six readings starts no other
+  client and is not blocked by recovery. The stable lease check of the services decides
+  its result, as before, with its hardware address pinned.
+- Kept as it is: `docs/reference/final-muejeje/Final-Muejeje.md` names an account, and
+  its hash is pinned in five files. S26 leaves pinned documents unchanged.

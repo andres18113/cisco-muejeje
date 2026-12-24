@@ -23,18 +23,26 @@ from packet_tracer_mcp.adapters.mcp import service_tools
 from packet_tracer_mcp.adapters.service_session import SessionControls
 from packet_tracer_mcp.application.use_cases import apply_enterprise_services as entry
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
+    ConfigurationActionType,
     ConfigureDhcpRelay,
     ConfigureRoutedInterface,
     SetEndpointDhcp,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
+    ConfigurationFailureCode,
 )
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
 )
-from packet_tracer_mcp.domain.enterprise.models.execution import DirtyState
+from packet_tracer_mcp.domain.enterprise.models.execution import (
+    DirtyState,
+    DispatchFact,
+    PostconditionFact,
+    ResultFact,
+    TransitionFact,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
 )
@@ -62,6 +70,10 @@ from packet_tracer_mcp.infrastructure.catalog.dhcp_cohort_grants import (
 from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
     capability_snapshot_hash,
     packet_tracer_service_capabilities,
+)
+from packet_tracer_mcp.infrastructure.execution import enterprise_service_runtime
+from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
+    PacketTracerEnterpriseConfigurationRuntime,
 )
 from packet_tracer_mcp.infrastructure.execution.runtime_inventory import (
     normalize_runtime_inventory,
@@ -483,6 +495,121 @@ def test_a_failed_relay_blocks_only_the_clients_behind_it(
             }
 
 
+@pytest.mark.parametrize("relay_baseline", ["absent", "hidden"])
+def test_an_unknown_configuration_outcome_stops_every_service(
+    tmp_path, monkeypatch, cohort, relay_baseline
+):
+    """A failed relay does not make another action's effect known (S24)."""
+    contract, _clients, grant = cohort
+    route = next(
+        item
+        for item in contract.configuration_plan.actions
+        if item.action_type is ConfigurationActionType.CONFIGURE_STATIC_ROUTE
+    )
+    apply = PacketTracerEnterpriseConfigurationRuntime.apply_actions
+
+    def uncertain(self, actions):
+        return [
+            row.model_copy(
+                update={
+                    "applied": False,
+                    "dispatch": DispatchFact.ACCEPTANCE_UNKNOWN,
+                    "result": ResultFact.NOT_OBSERVED,
+                    "postcondition": PostconditionFact.UNOBSERVED,
+                    "transition": TransitionFact.UNOBSERVED,
+                    "attempted": None,
+                    "failure_code": ConfigurationFailureCode.OUTCOME_UNKNOWN,
+                }
+            )
+            if row.action_id == route.id
+            else row
+            for row in apply(self, actions)
+        ]
+
+    monkeypatch.setattr(
+        PacketTracerEnterpriseConfigurationRuntime, "apply_actions", uncertain
+    )
+    result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (grant,),
+        relay_baseline=relay_baseline,
+        protected=True,
+    )
+    assert record.e5_effect_uncertain is True
+    assert record.refusal_code is ServiceEntryRefusal.E5_EFFECT_UNCERTAIN
+    assert result["status"] == "unknown"
+    assert record.service_result is None
+    assert not snapshot["dhcp_runs"]
+
+
+def test_a_withheld_client_keeps_its_relay_when_recovery_fails(
+    tmp_path, monkeypatch, cohort
+):
+    """The later failure belongs to the clients that recovery handled (S24)."""
+    _contract, clients, grant = cohort
+    _result, record, _transcript, _campus, snapshot = _run(
+        tmp_path,
+        monkeypatch,
+        cohort,
+        (grant,),
+        relay_baseline="hidden",
+        protected=True,
+        acquisition_throws=True,
+    )
+    causes = {
+        client.client_device_id: {
+            check.cause
+            for outcome in client.results.values()
+            for check in outcome.checks
+        }
+        for client in record.clients
+    }
+    behind = [
+        names
+        for names in causes.values()
+        if any(name.startswith("dhcp_relay_failed:") for name in names)
+    ]
+    assert 0 < len(behind) < len(clients)
+    assert all(len(names) == 1 for names in behind)
+    assert not snapshot["dhcp_runs"]
+
+
+@pytest.mark.parametrize("sample", [1, 2])
+def test_a_confirmed_lease_that_disappears_once_is_not_verified(
+    tmp_path, monkeypatch, cohort, sample
+):
+    """Two good samples do not erase the one without the row (S19)."""
+    index = enterprise_service_runtime._lease_rows_by_address
+    seen = []
+
+    def lose_one(rows):
+        found = index(rows)
+        if not seen and found:
+            seen.append(sorted(found)[-1])
+        if seen and seen[0] in found:
+            seen.append("")
+            if len(seen) == sample + 1:
+                del found[seen[0]]
+        return found
+
+    monkeypatch.setattr(enterprise_service_runtime, "_lease_rows_by_address", lose_one)
+    result, record, _transcript, _campus, _snapshot = _run(
+        tmp_path, monkeypatch, cohort, (cohort[2],), protected=True
+    )
+    assert result["status"] != "verified"
+    lost = [
+        check
+        for client in record.clients
+        for outcome in client.results.values()
+        for check in outcome.checks
+        if check.cause == "dhcp_recovery_lease_identity_changed"
+    ]
+    assert len(lost) == 1
+    assert lost[0].status is ActionExecutionStatus.FAILED
+
+
 def _relay_result(actions, *, failed=(), applied=(), errors=()):
     """Describe one E5 result by the actions that failed or were not reached."""
 
@@ -895,9 +1022,14 @@ def test_an_address_that_arrives_during_a_reading_waits_for_the_next(
     settled = [row for row in events if row["event"] == "start_settled"]
     assert len(doubts) == len(settled) == len(cohort[1])
     for doubt, start in zip(doubts, settled, strict=True):
-        [shown] = doubt["clients"]
+        parts = doubt["reads"]
+        name = doubt["causes"][0].removeprefix("binding_differs:")
+        [shown], [bound] = (
+            [row for row in parts[part]["payload"]["clients"] if row["device"] == name]
+            for part in ("clients", "bindings")
+        )
         assert shown["ipv4"] == "0.0.0.0"
-        assert shown["binding"]["ipv4"] == start["ipv4"]
+        assert bound["ipv4"] == start["ipv4"]
         assert start["sample"] == doubt["sample"] + 1
 
 

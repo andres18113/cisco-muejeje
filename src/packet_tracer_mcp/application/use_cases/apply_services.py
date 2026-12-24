@@ -295,34 +295,32 @@ def _check_recovery_lease_identity(
     """Require every reading of the stable-lease window to match the pinned lease.
 
     `expected_address` is empty for a client whose lease recovery did not confirm.
+    A confirmed lease must also be joined to its own row in every sample (S19). A
+    value that differs contradicts the pin; a value that was not read leaves the
+    check unknown.
     """
     readings = json.loads(str(row.observed.get("client_readings_json", "[]")))
-    if not isinstance(readings, list):
+    if not isinstance(readings, list) or not all(
+        isinstance(item, dict) for item in readings
+    ):
         raise ValueError("DHCP recovery identity history is malformed.")
-    expected = normalized_mac(expected_mac)
-    observations = [
-        normalized_mac(item["mac"])
-        for item in readings
-        if isinstance(item, dict) and isinstance(item.get("mac"), str)
+    observed = [
+        *readings,
+        {
+            "mac": row.observed.get("client_mac"),
+            "ipv4": row.observed.get("client_ipv4"),
+        },
     ]
-    if len(observations) < 2:
-        return row.model_copy(
-            update={
-                "status": ActionExecutionStatus.UNKNOWN,
-                "observation": ObservationFact.INCONCLUSIVE,
-                "failure_code": ConfigurationFailureCode.OBSERVABILITY_LIMITATION,
-                "cause": "dhcp_recovery_lease_identity_unobserved",
-                "claim_level": "",
-            }
+    macs = [item["mac"] for item in observed if isinstance(item.get("mac"), str)]
+    pinned = expected_address != ""
+    addresses = [item["ipv4"] for item in observed if isinstance(item.get("ipv4"), str)]
+    joins = [item["join"] for item in readings if isinstance(item.get("join"), str)]
+    if any(normalized_mac(mac) != normalized_mac(expected_mac) for mac in macs) or (
+        pinned
+        and (
+            any(address != expected_address for address in addresses)
+            or any(join != "exact" for join in joins)
         )
-    addresses = [
-        str(row.observed.get("client_ipv4", "")),
-        *(str(item.get("ipv4", "")) for item in readings if isinstance(item, dict)),
-    ]
-    if (
-        any(mac != expected for mac in observations)
-        or normalized_mac(str(row.observed.get("client_mac", ""))) != expected
-        or (expected_address and any(ip != expected_address for ip in addresses))
     ):
         return row.model_copy(
             update={
@@ -330,6 +328,21 @@ def _check_recovery_lease_identity(
                 "observation": ObservationFact.CONTRADICTED,
                 "failure_code": ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED,
                 "cause": "dhcp_recovery_lease_identity_changed",
+                "claim_level": "",
+            }
+        )
+    if (
+        len(readings) < 2
+        or len(macs) < len(observed)
+        or (pinned and len(addresses) < len(observed))
+        or (pinned and len(joins) < len(readings))
+    ):
+        return row.model_copy(
+            update={
+                "status": ActionExecutionStatus.UNKNOWN,
+                "observation": ObservationFact.INCONCLUSIVE,
+                "failure_code": ConfigurationFailureCode.OBSERVABILITY_LIMITATION,
+                "cause": "dhcp_recovery_lease_identity_unobserved",
                 "claim_level": "",
             }
         )
@@ -873,7 +886,10 @@ class ServiceApplicator:
             else DhcpRecoveryResult()
         )
         for item in plan.verification_expectations:
-            if item.id in dhcp_recovery.blocked:
+            if (
+                item.id in dhcp_recovery.blocked
+                and item.client_device_id not in withheld_clients
+            ):
                 staged_verification[item.id] = self._blocked_check(
                     item, dhcp_recovery.blocked[item.id]
                 )

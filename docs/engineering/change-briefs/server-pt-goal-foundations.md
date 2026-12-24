@@ -1400,7 +1400,7 @@ intended pool would answer a request.
 ### A. Additive evidence closeout
 
 The campaign package stays exactly as the operator holds it, at
-`C:\Users\Andres\Desktop\SERVER-PT-DIAG-0EA-01` with its archive
+`%USERPROFILE%\Desktop\SERVER-PT-DIAG-0EA-01` with its archive
 `SERVER-PT-DIAG-0EA-01-FINAL-5296984.zip`. Nothing in it was edited, moved,
 renamed or repaired. The addendum is a new directory with its own index and its
 own digest list; it rewrites no attempt file, no manifest and no earlier

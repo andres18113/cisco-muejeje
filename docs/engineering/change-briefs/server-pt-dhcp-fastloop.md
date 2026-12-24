@@ -513,7 +513,7 @@ byte-identical afterwards. No production code changed.
 ## Delegated DHCP autonomy, version 5: active design delta
 
 **Authority and starting state.** The operator's execution mandate is
-`C:\Users\Andres\Downloads\ServerPT_DHCP_Delegated_Autonomy_Mandate.md`, SHA-256
+`%USERPROFILE%\Downloads\ServerPT_DHCP_Delegated_Autonomy_Mandate.md`, SHA-256
 `3bb343ef80d75c0ebf37204c8fbfd57da23eea4e5de57a7227ee1ded2e2d1ea2`.
 This checkout is `feature/server-pt-goal-foundations` at
 `a921a688a7f7103db2cff3915172d812a8e26644` (tree

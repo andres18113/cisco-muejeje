@@ -179,9 +179,9 @@ conflict is reported as a separate proposed change and is not edited here.
 ### Instruction-source audit
 
 - Installed tools: Codex CLI 0.154.0 and Claude Code 2.1.273.
-- `CODEX_HOME` is unset and resolves to `C:\Users\Andres\.codex`.
+- `CODEX_HOME` is unset and resolves to `%USERPROFILE%\.codex`.
   `CLAUDE_CONFIG_DIR` is unset and resolves to
-  `C:\Users\Andres\.claude`.
+  `%USERPROFILE%\.claude`.
 - The global Codex `AGENTS.md` exists but is empty; no global
   `AGENTS.override.md` exists. Codex configuration does not override fallback
   instruction names or the default project-document byte limit.

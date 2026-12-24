@@ -14,7 +14,7 @@ The controlling assignment is
 [`Prompt_SP2_Generalized_DHCP_Relay.md`](../reference/server-pt/assignments/Prompt_SP2_Generalized_DHCP_Relay.md)
 (SHA-256 `edeb6e45ef047a308b4d9cc6688f86ceb4cd3af44ccfd77297366c94e4889477`).
 The continuation order is
-`C:\Users\Andres\Downloads\Prompt_SP2_Continue_To_Completion.md`.
+`%USERPROFILE%\Downloads\Prompt_SP2_Continue_To_Completion.md`.
 The active risk-L design and requirement dispositions belong in
 [`server-pt-sp2-generalized-dhcp-relay.md`](change-briefs/server-pt-sp2-generalized-dhcp-relay.md).
 The branch is `feature/server-pt-goal-foundations` in the

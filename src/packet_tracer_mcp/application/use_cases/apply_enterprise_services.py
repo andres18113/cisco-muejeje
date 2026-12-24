@@ -962,18 +962,23 @@ def _e5_effect_is_uncertain(
 ) -> list[str]:
     """Name the in-scope E5 rows whose effect the result cannot settle (R-RET-02).
 
-    D-9 containment, and deliberately narrow. A SESSION_FAILED row and the
-    legacy missing-result row both mean the same thing here: the command may
-    have run. Neither is evidence of non-execution, so neither may be read as
-    a clean run, and both stop this invocation before it dispatches an E6
-    effect on top of an E5 state nobody can describe.
+    An action decided as unknown, a SESSION_FAILED row and the legacy
+    missing-result row all mean the same thing here: the command may have run.
+    None is evidence of non-execution, so none may be read as a clean run, and
+    each stops this invocation before it dispatches an E6 effect on top of an E5
+    state nobody can describe.
     """
     return sorted(
         item.action_id
         for item in configuration_result.action_results
         if item.action_id in scope
         and (
-            item.failure_code is ConfigurationFailureCode.SESSION_FAILED
+            item.status is ActionExecutionStatus.UNKNOWN
+            or item.failure_code
+            in (
+                ConfigurationFailureCode.OUTCOME_UNKNOWN,
+                ConfigurationFailureCode.SESSION_FAILED,
+            )
             or item.message == _MISSING_RESULT_MESSAGE
         )
     )

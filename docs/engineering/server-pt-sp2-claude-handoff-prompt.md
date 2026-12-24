@@ -10,13 +10,13 @@ completion_boundary: READY_FOR_REVIEW
 
 You are continuing the **entire** `SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01`
 mission, not an e3-only ticket. Work in
-`C:\Users\Andres\Desktop\Universidad\Uce\Cuarto\Infra\Cisco-MCP-server-services-goal-foundations`
+`%USERPROFILE%\Desktop\Universidad\Uce\Cuarto\Infra\Cisco-MCP-server-services-goal-foundations`
 on `feature/server-pt-goal-foundations`. Read this checkout's `AGENTS.md` and
 `docs/engineering/standards.md` before planning or modifying anything. Then
 read the immutable controlling assignment
 `docs/reference/server-pt/assignments/Prompt_SP2_Generalized_DHCP_Relay.md`
 (SHA-256 `edeb6e45ef047a308b4d9cc6688f86ceb4cd3af44ccfd77297366c94e4889477`),
-`C:\Users\Andres\Downloads\Prompt_SP2_Continue_To_Completion.md`,
+`%USERPROFILE%\Downloads\Prompt_SP2_Continue_To_Completion.md`,
 `docs/engineering/change-briefs/server-pt-sp2-generalized-dhcp-relay.md`,
 and `docs/engineering/server-pt-sp2-operational-handoff.md`.
 

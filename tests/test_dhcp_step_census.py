@@ -16,8 +16,8 @@ from packet_tracer_mcp.application.use_cases.dhcp_recovery_census import (
 )
 from packet_tracer_mcp.application.use_cases.recover_dhcp_clients import (
     ProductDhcpRecovery,
+    _client_doubts,
     _next_doubts,
-    _start_doubts,
     recover_dhcp_clients,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import SetEndpointDhcp
@@ -261,7 +261,7 @@ def test_every_sealed_native_start_is_confirmed_by_a_short_read(
             name: normalized_mac(item.mac) for name, item in earlier.readings.items()
         }
         assert short.causes == decided.causes == ()
-        assert _start_doubts(step.started, sample, short) == ()
+        assert _client_doubts(step.started, sample, short, ("assigned_observer",)) == ()
         assert _next_doubts(step, sample, short, macs) == ()
         assert short.observations == {
             name: decided.observations[name] for name in step.clients
@@ -684,7 +684,8 @@ def test_an_absent_pool_in_the_passive_window_stays_in_the_record(server):
     server._tables, server.before_census = absent, settle
     result = server.recover()
     assert not result.blocked
-    [refused] = server.named("passive_scans_refused")[0]["refused_scans"]
+    reading = server.named("passive_readings_replaced")[0]["readings"][0]
+    refused = reading["refused_scans"]
     assert refused[pool]["cause"] == "pool_absent"
 
 
@@ -702,8 +703,9 @@ def test_a_changed_next_client_is_not_started_from_a_short_read(server, field):
 
     server.after_start = change
     server.recover()
-    [doubt] = server.named("step_unconfirmed")
-    assert changed[0] in doubt["causes"][0]
+    doubts = server.named("step_unconfirmed")
+    assert [item["reading"] for item in doubts].count("short") == 1
+    assert all(changed[0] in item["causes"][0] for item in doubts)
     started = {name for name, _clock in server.started}
     # A new identity is accepted only because a complete census then read it.
     assert (changed[0] in started) is (field == "mac")
@@ -770,8 +772,9 @@ def test_a_scan_refused_in_the_passive_window_stays_in_the_record(server):
     server.before_census = clear
     result = server.recover()
     assert not result.blocked
-    assert server.events[0]["event"] == "passive_scans_refused"
-    [refused] = server.events[0]["refused_scans"]
+    assert server.events[0]["event"] == "passive_readings_replaced"
+    reading = server.events[0]["readings"][0]
+    refused = reading["refused_scans"]
     assert refused[pool]["scan_error"] == "duplicate_or_conflicting_lease_identity"
     assert [row["ip"] for row in refused[pool]["repeated_rows"]] == ["10.80.16.9"] * 2
 
@@ -795,7 +798,7 @@ def test_an_unrecorded_contradiction_starts_nothing(server):
         server.recovery.clients,
         read_census=server.reads.census,
         forwarding_ready=lambda _identifier: True,
-        persist=lambda event: event["event"] != "passive_scans_refused",
+        persist=lambda event: event["event"] != "passive_readings_replaced",
         apply_actions=server.start,
         nonce=lambda: "nonce",
         short=server.reads.short,
