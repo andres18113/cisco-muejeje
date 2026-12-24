@@ -59,7 +59,7 @@ from tests.service_qualification_engine import (
 )
 
 CHARTERS = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/assignments"
-CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_02.md"
+CHARTER = CHARTERS / "Prompt_SP2_Registered_Acceptance_03.md"
 TEST_CAPACITY = "e" * 64
 SOURCE = RepositoryIdentity(
     branch="feature/server-pt-goal-foundations",
@@ -105,26 +105,49 @@ def test_tracked_charter_campaign_and_fixed_profiles():
     assert e18 in CHARTER.read_text(encoding="utf-8")
 
 
-def test_the_stopped_campaign_keeps_its_records_and_opens_nothing(capsys):
-    """E19 spent the first campaign: its charter and charge hold, its alias is gone."""
-    stopped = CAMPAIGNS[policy.STOPPED_CAMPAIGN_ID]
-    original = CHARTERS / "Prompt_SP2_Registered_Acceptance.md"
-    assert stopped.charter_sha256 == policy.STOPPED_CHARTER_SHA256
+@pytest.mark.parametrize(
+    ("number", "charter", "prefix", "alias", "spent_attempt"),
+    [
+        # The attempts are the ones the sealed E19 and E20 manifests name.
+        (
+            "01",
+            "Prompt_SP2_Registered_Acceptance.md",
+            "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
+            "sp2-registered-acceptance",
+            "2e1ab18960e4cdce9694f1bd9ec466b7",
+        ),
+        (
+            "02",
+            "Prompt_SP2_Registered_Acceptance_02.md",
+            "SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02-",
+            "sp2-registered-acceptance-02",
+            "59d9c269fd947d61a494afb8a06417b9",
+        ),
+    ],
+)
+def test_a_stopped_campaign_keeps_its_records_and_opens_nothing(
+    capsys, number, charter, prefix, alias, spent_attempt
+):
+    """Its charter, prefix and charge hold; its alias is gone."""
+    campaign_id = f"SERVER-PT-SP2-REGISTERED-ACCEPTANCE-{number}"
+    stopped = CAMPAIGNS[campaign_id]
+    assert stopped.charter_sha256 == policy.STOPPED_CHARTERS[campaign_id]
     assert (
-        hashlib.sha256(original.read_bytes()).hexdigest()
-        == policy.STOPPED_CHARTER_SHA256
+        hashlib.sha256((CHARTERS / charter).read_bytes()).hexdigest()
+        == stopped.charter_sha256
     )
-    assert allowance_for(stopped.campaign_id) == allowance_for(policy.CAMPAIGN_ID)
-    # The attempt E19 used, as its sealed manifest names it.
-    assert policy.attempt_id_for(1) != "2e1ab18960e4cdce9694f1bd9ec466b7"
+    assert stopped.authorization_prefix == prefix
+    assert stopped.deployment_prefix == prefix.lower()
+    assert allowance_for(campaign_id) == allowance_for(policy.CAMPAIGN_ID)
+    assert policy.attempt_id_for(1) != spent_attempt
     assert stopped.authorization_prefix != SP2_REGISTERED_CAMPAIGN.authorization_prefix
-    for number in (1, 2):
-        definition = stage_definition(policy.episode_for(number).stage.value)
-        assert not campaign_admits_stage(stopped.campaign_id, definition)
+    for episode in (1, 2):
+        definition = stage_definition(policy.episode_for(episode).stage.value)
+        assert not campaign_admits_stage(campaign_id, definition)
     assert stopped not in commissioning._CAMPAIGNS.values()
     for main in (commissioning.main, qualification.main):
         with pytest.raises(SystemExit):
-            main(["--campaign", "sp2-registered-acceptance"], environ={})
+            main(["--campaign", alias], environ={})
         assert "invalid choice" in capsys.readouterr().err
 
 

@@ -206,27 +206,37 @@ SP2_CAPACITY_ENTRY_CAMPAIGN = ServerPtCampaign(
     forced_retirement_authorized=False,
     publication_required=True,
 )
-SP2_REGISTERED_STOPPED_CAMPAIGN = ServerPtCampaign(
-    campaign_id=registered.STOPPED_CAMPAIGN_ID,
-    charter_sha256=registered.STOPPED_CHARTER_SHA256,
-    purpose=ExecutionPurpose.EXPERIMENTAL,
-    deployment_prefix="server-pt-sp2-registered-acceptance-",
-    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-",
-    complete_attempt_limit=None,
-    acceptance_cost_pin=None,
-    forced_retirement_authorized=False,
-    publication_required=True,
+
+
+def _registered_campaign(
+    campaign_id: str, charter_sha256: str, prefix: str
+) -> ServerPtCampaign:
+    return ServerPtCampaign(
+        campaign_id=campaign_id,
+        charter_sha256=charter_sha256,
+        purpose=ExecutionPurpose.EXPERIMENTAL,
+        deployment_prefix=prefix.lower(),
+        authorization_prefix=prefix,
+        complete_attempt_limit=None,
+        acceptance_cost_pin=None,
+        forced_retirement_authorized=False,
+        publication_required=True,
+    )
+
+
+SP2_REGISTERED_STOPPED_CAMPAIGNS = tuple(
+    _registered_campaign(
+        campaign_id,
+        charter,
+        # Only the first campaign was published without its number in the prefix.
+        campaign_id.removesuffix("01")
+        if campaign_id.endswith("-01")
+        else f"{campaign_id}-",
+    )
+    for campaign_id, charter in registered.STOPPED_CHARTERS.items()
 )
-SP2_REGISTERED_CAMPAIGN = ServerPtCampaign(
-    campaign_id=registered.CAMPAIGN_ID,
-    charter_sha256=registered.CHARTER_SHA256,
-    purpose=ExecutionPurpose.EXPERIMENTAL,
-    deployment_prefix="server-pt-sp2-registered-acceptance-02-",
-    authorization_prefix="SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02-",
-    complete_attempt_limit=None,
-    acceptance_cost_pin=None,
-    forced_retirement_authorized=False,
-    publication_required=True,
+SP2_REGISTERED_CAMPAIGN = _registered_campaign(
+    registered.CAMPAIGN_ID, registered.CHARTER_SHA256, f"{registered.CAMPAIGN_ID}-"
 )
 #: Campaigns whose laboratory is delegated to the implementer: they share the
 #: owned save-prompt handling and bounded retirement of the DHCP autonomy one.
@@ -259,7 +269,7 @@ CAMPAIGNS = {
         SP2_CAPACITY_ENABLE_CAMPAIGN,
         SP2_CAPACITY_CONSOLE_CAMPAIGN,
         SP2_CAPACITY_ENTRY_CAMPAIGN,
-        SP2_REGISTERED_STOPPED_CAMPAIGN,
+        *SP2_REGISTERED_STOPPED_CAMPAIGNS,
         SP2_REGISTERED_CAMPAIGN,
     )
 }

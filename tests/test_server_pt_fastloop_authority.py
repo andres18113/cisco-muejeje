@@ -38,7 +38,7 @@ from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
-    SP2_REGISTERED_STOPPED_CAMPAIGN,
+    SP2_REGISTERED_STOPPED_CAMPAIGNS,
     ExecutionPurpose,
     source_authority_findings,
 )
@@ -133,7 +133,7 @@ def test_each_campaign_names_its_purpose_and_fixed_limits():
         SP2_CAPACITY_ENABLE_CAMPAIGN.campaign_id: SP2_CAPACITY_ENABLE_CAMPAIGN,
         SP2_CAPACITY_CONSOLE_CAMPAIGN.campaign_id: SP2_CAPACITY_CONSOLE_CAMPAIGN,
         SP2_CAPACITY_ENTRY_CAMPAIGN.campaign_id: SP2_CAPACITY_ENTRY_CAMPAIGN,
-        SP2_REGISTERED_STOPPED_CAMPAIGN.campaign_id: SP2_REGISTERED_STOPPED_CAMPAIGN,
+        **{item.campaign_id: item for item in SP2_REGISTERED_STOPPED_CAMPAIGNS},
         SP2_REGISTERED_CAMPAIGN.campaign_id: SP2_REGISTERED_CAMPAIGN,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     }

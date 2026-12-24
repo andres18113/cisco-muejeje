@@ -745,3 +745,46 @@ refuses only evidence of damage. Of the 765 valid answers, `9fc8585` read 723 an
 the corrected reader reads all. The rows follow the documented IOS form: no native
 capture of a complete answer exists, so the LIVE result remains unproven. R9 gave
 the verdict of the previous code in 156 variations of the sealed traces.
+
+### E20 stop on one unreadable reply
+
+E20, the one episode 1 attempt of `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-02`, ran
+at `8d4cbc8c3eb477c433c69b88a9e904e6f4d62f2e` and does not qualify. Both relay
+reads before and after configuration, 11 of 11 leases, all gateway and resolver
+reads, 10 of 11 DNS checks and 21 HTTP checks passed natively. The DNS check
+`svc/verify-dns/3537840d77625a44` of `HQ-DEFAULT-PC-02` was `malformed` with
+`not_a_json_object`, which blocked two later checks of the same client.
+Restoration, normal exit and an empty final census were proven. The run used 767
+operations and 1,844 s. The sealed manifest is
+`0b7c0c929d72264d33706e111cc210e87611e1425ad1bf59c95e20ae71eed730`.
+
+What the record and the code prove:
+
+- The reply was the one that types `ping`, not a read-only query. Repeating it
+  would repeat an effect, so no retry was added.
+- That script ends only in a serialized object or in `PT_ERROR:`. The text was
+  damaged between Packet Tracer writing it and this project reading it.
+- Packet Tracer writes a reply under its final name. The reader opened it as soon
+  as the name existed and deleted it afterwards. Measured offline on Windows with
+  an equivalent writer and no pause between polls, the old reader accepted 114
+  empty replies in 20,000, and 73 to 99 in 300 when the writer took 2 ms. The
+  corrected one accepted none in 3,300.
+- A replay of the durable record check on the E20 product, with the three checks
+  of that client completed from another client, reports no other finding.
+
+Not proven: that this race is what E20 met. Its text was not kept. The correction
+also assumes that Packet Tracer opens the reply without sharing deletion, as Qt
+and the C runtime do. If it does not, S2 will describe the next bad reply.
+
+The per-operation process check took 1,319 of the 1,844 s: two PowerShell
+launches before each of 767 operations. The handle-bound reader of the cold HTTP
+path already gives the same answer from the operating system in milliseconds.
+
+| Spec | Requirement | Acceptance check |
+| --- | --- | --- |
+| S1 | A mailbox reply is returned only after its writer has closed it. Every finished reply, an empty one included, is returned unchanged. A fire-and-forget reply that is still open stays owned. | `test_file_bridge_unfinished_reply.py`; native Windows measurement |
+| S2 | A reply that is not a JSON object records its length, its outer braces and where parsing stopped, and none of its text. | `test_a_malformed_reply_records_its_shape_and_none_of_its_text` |
+| S3 | The per-operation process check may use held handles and a fresh process table while they confirm the paired process. Anything they do not confirm is decided by a full reading. No process state gets a different verdict than a full reading gives, and the mailbox is listed every time. | `test_continuous_lifecycle_reader.py` compares both readers on each state |
+| S4 | A new campaign, `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-03`, has its own charter, ledger and attempts. The two stopped ones keep their records and accounting, and no command can open them. | Registered authority tests |
+
+Both registered profiles remain unverified until a LIVE run passes.
