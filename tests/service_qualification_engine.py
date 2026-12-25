@@ -787,7 +787,7 @@ const terminalCommands = [];
 
 const stpBlock = () => {
   const vlan = Number(config.stp_vlan || 1);
-  const rows = Object.assign({}, config.stp_rows || {});
+  const rows = (config.stp_sequence || []).shift() || config.stp_rows || {};
   const extra = (config.stp_extra_rows || []);
   const lines = [
     'VLAN' + String(vlan).padStart(4, '0'),

@@ -1,6 +1,6 @@
 # SP-4 · HTTPS and server lookup by name
 
-**Step 2a · Prepare the first measurement.** Base `cisco/main` at
+**Step 2b · Measure after switch convergence.** Base `cisco/main` at
 `68ac337980b2c84c75644c7986b4c1654efe402e` (PR #1), branch
 `feature/server-pt-sp4-https-dns`. Step 1 added the brief.
 The planned work affects the public service contract and native evidence.
@@ -58,7 +58,7 @@ edge. Check the reader and planner in isolation, then the registered handler
 with injected observations. Demonstrate new rules failing on the prior
 behavior and retain positive controls. Keep full sanitized traces on refusal.
 
-### LIVE work order · SERVER-PT-SP4-01
+### LIVE work order · SERVER-PT-SP4-02
 
 **Approved scope.** The user authorized SP-4 execution and necessary repeats under these controls. Each repeat needs a new, recorded allocation. Never reopen a spent attempt. One measurement probe
 and two acceptance episodes, each in a fresh disposable lab. Freeze the
@@ -77,16 +77,12 @@ extensions or retries of uncertain effects. Charge one durable attempt per
 stage before launch, keyed to the campaign and stage across restarts and
 source changes. A failed, interrupted or ambiguous attempt is spent.
 
-**Before P.** Write executable rules, exercise the harness offline and
-self-review the diff. Hold **one bounded independent review before any
-Packet Tracer run**, including P. Cover the available code, rules, controls
-and work order. Only an in-model reproduction breaking a written rule blocks.
-Record other findings. Prove corrections, including spec corrections, with
-generated cases that fail on the reviewed version. A second finding in one
-component calls for simplification or withdrawal. At the second FAIL, stop
-and report the cause and options before further work. Close blockers and report the exact scope, source, expected
-duration and limits before P. The user has given explicit approval. There is
-no closing audit.
+**Before LIVE.** Reproduce each defect offline and test the correction.
+Use native Codex agents for parallel implementation work where useful.
+Require a bounded adversarial Claude PASS on the candidate before launch.
+If a run stops, report the cause, preserve the record and address it under
+the existing authorization. Review any correction before the next launch.
+Report scope, source, duration and limits. No separate closing audit.
 
 **Before each launch.** Verify explicit approval covering that stage, clean
 published commit and tree, passing affected Linux and Windows checks and
@@ -134,8 +130,8 @@ unconfirmed cleanup prevents passage.
 | Task | Specs | Commit / state |
 | --- | --- | --- |
 | 1. Open the brief and prospective work order | R1–R10 | `0352b7a` |
-| 2a. Prove the probe controls offline, self-review and close the single bounded review | R1–R10 | Pending |
-| 2b. Measure and seal P under the user's approval | R1–R7, R9 | Pending |
+| 2a. Prove the probe controls offline, self-review and close the initial findings | R1–R10 | `64b1054` |
+| 2b. Measure and seal P under the user's approval | R1–R7, R9 | First stop sealed, second allocation prepared |
 | 3. Derive the opt-in reader and its generated tests from P | R4–R6, R10 | Pending |
 | 4. Add HTTPS by name, freshness and release checks | R1–R7, R10 | Pending |
 | 5. Share the server binding and prove pre-effect refusals | R4, R7, R8 | Pending |
@@ -179,3 +175,14 @@ unconfirmed cleanup prevents passage.
   a separate disposable lab, work order, budget, explicit target and SHA
   authorization and seal. Leave the original lab untouched. No other native
   regression is planned. Limit support to measured profiles.
+
+- **First P closed.** On `64b1054`, all three VLAN 1 ports were still
+  listening after two samples at 4.214 seconds. No lookup or web request ran.
+  Campaign `SERVER-PT-SP4-01` closed cleanly after 44 operations. Its sealed
+  index is required before opening the next campaign.
+- **Second P allocation.** The user authorized necessary repeats after a
+  passing adversarial review. Use `SERVER-PT-SP4-02`, episode 1, with the
+  same fixture, commands and caps. Allow one readiness observation of up to
+  181 calls and 120 seconds, including the existing conditional simulation
+  clock extension. Only a fresh complete forwarding sample for all three
+  access ports permits lookup. Expect 268 operations for the experiment.

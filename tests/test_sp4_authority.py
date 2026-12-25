@@ -115,13 +115,35 @@ def test_probe_grant_cannot_be_replayed(tmp_path, monkeypatch, capsys):
     )
     common = ["--campaign", "sp4", "--charter", str(charter), "--episode", "1"]
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
-    for expected in (0, 2):
-        assert (
-            commission.main(
-                [*common, "--open-episode", "--episode-plan", str(plan)], environ=env
-            )
-            == expected
+    args = [*common, "--open-episode", "--episode-plan", str(plan)]
+    previous = commission.ServerPtCommissioningStore(tmp_path, "SERVER-PT-SP4-01")
+    dirty = commission.ServerPtCommissioningStore(
+        tmp_path / "dirty", previous.campaign_id
+    )
+    assert commission.main(args, environ=env) == 2
+
+    def pin(store):
+        monkeypatch.setattr(
+            probe, "PRIOR_INDEX", hashlib.sha256(store.index_bytes()).hexdigest()
         )
+
+    dirty.save_ledger_record("episode-0001-closing", {"cleanup_state": "unverified"})
+    dirty.refresh_index()
+    pin(dirty)
+    assert not commission.sp4_predecessor_verified(dirty.root)
+    dirty.ledger_path_for("episode-0001-closing").write_text(
+        json.dumps({"cleanup_state": "verified_clean"}), encoding="utf-8"
+    )
+    assert not commission.sp4_predecessor_verified(dirty.root)
+    previous.save_ledger_record(
+        "episode-0001-closing", {"cleanup_state": "verified_clean"}
+    )
+    previous.refresh_index()
+    assert commission.main(args, environ=env) == 2
+    pin(previous)
+    assert probe.ID != previous.campaign_id
+    for expected in (0, 2):
+        assert commission.main(args, environ=env) == expected
     monkeypatch.setattr(helpers, "SOURCE", source)
     monkeypatch.setattr(helpers, "CHARTER", charter)
     monkeypatch.setattr(helpers.policy, "ALIAS", "sp4")

@@ -2,6 +2,7 @@
 
 import pytest
 from service_qualification_engine import (
+    FORWARDING_ROWS,
     DiagnosticStageRun,
     authorization_args,
     request_args,
@@ -100,3 +101,35 @@ def test_refusal_stops_dependent_work(exercise, config, count):
     )
     if count < 3:
         assert not item.scripts("createClient(")
+
+
+@pytest.mark.parametrize("listening,learning", [(2, 1), (5, 7), (13, 14), (15, 17)])
+def test_probe_waits_for_the_whole_vlan(exercise, listening, learning):
+    """Two complete LIS samples can precede learning and eventual forwarding."""
+    sequence = [dict.fromkeys(FORWARDING_ROWS, "LIS")] * listening
+    sequence += [dict.fromkeys(FORWARDING_ROWS, "LRN")] * learning
+    result, record, _, item = exercise(stp_sequence=sequence)
+    assert result.outcome is QualificationOutcome.COMPLETED, record.primary_failure
+    history = record.measurements[0].facts["forwarding"]["sample_history"]
+    assert [[row["state"] for row in sample["rows"]] for sample in history] == [
+        list(rows.values()) for rows in [*sequence, FORWARDING_ROWS]
+    ]
+    assert (
+        len(item.transport.calls)
+        <= stage_definition(STAGE).experiments[0].planned_operations
+    )
+
+
+@pytest.mark.parametrize("port", FORWARDING_ROWS)
+def test_probe_never_bypasses_a_stuck_port(exercise, port):
+    """A partial forwarding observation still excludes every dependent call."""
+    result, record, state, item = exercise(stp_rows={**FORWARDING_ROWS, port: "LIS"})
+    assert result.outcome is QualificationOutcome.STOPPED
+    assert record.primary_failure == "sp4:access_not_forwarding"
+    history = record.measurements[0].facts["forwarding"]["sample_history"]
+    facts = record.measurements[0].facts["forwarding"]
+    assert 2 < len(history) <= 31 + facts["extension"]["samples"]
+    assert facts["channel_calls"] <= 181
+    assert history[-1]["elapsed_ms"] <= 120_000
+    assert not any("nslookup" in row["command"] for row in state["terminal_commands"])
+    assert not item.scripts("createClient(")

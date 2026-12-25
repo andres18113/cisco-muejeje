@@ -600,6 +600,18 @@ def _read_ledger_input(name: str) -> dict[str, object]:
     return value
 
 
+def sp4_predecessor_verified(root: Path) -> bool:
+    """Require the sealed clean closure of the previous, spent probe."""
+    prior = ServerPtCommissioningStore(root, sp4.PRIOR_ID)
+    return (
+        prior.index_exists()
+        and hashlib.sha256(prior.index_bytes()).hexdigest() == sp4.PRIOR_INDEX
+        and not prior.verify_index()
+        and prior.ledger_records().get("episode-0001-closing", {}).get("cleanup_state")
+        == "verified_clean"
+    )
+
+
 def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
     """Open, close or report one experimental episode; nothing contacts PT."""
     if not campaign.experimental:
@@ -712,6 +724,8 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 )
             if campaign.campaign_id == sp4.ID:
                 opening["ci_run_id"] = args.ci_run
+                if not sp4_predecessor_verified(root):
+                    raise ValueError("Previous SP-4 probe closure is unverified.")
                 if records or args.episode != 1 or not sp4.valid_opening(opening):
                     raise ValueError("SP-4 requires the verified single probe opening.")
             findings = opening_findings(

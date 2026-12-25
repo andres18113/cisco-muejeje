@@ -30,6 +30,7 @@ from ....domain.enterprise.services.service_qualification_evidence import (
     assess_access_forwarding,
     marker_page_established,
 )
+from ...use_cases import service_access_readiness_gate as readiness_gate
 from ..execution import Execution
 from ..fixtures import (
     await_readiness,
@@ -53,11 +54,22 @@ def _path(ex: Execution, facts: dict[str, Any]) -> str:
     interfaces = tuple(port for device, port in endpoints if device == Q1_SWITCH)
     runtime = ex.run.boundaries.configuration_runtime(ex.bound)
     with ex.ledger.effect_of("sp4:forwarding"):
+        available = min(
+            ex.bound.remaining_seconds(), readiness_gate.READINESS_TOTAL_BUDGET_SECONDS
+        )
+        window = readiness_gate.READINESS_GROUP_DEADLINE_SECONDS
+        interval = readiness_gate.READINESS_GROUP_INTERVAL_SECONDS
         observation = runtime.observe_access_forwarding(
             Q1_SWITCH,
             DIAGNOSTIC_ACCESS_VLAN,
             interfaces,
-            max_samples=2,
+            max_samples=readiness_gate.READINESS_GROUP_MAX_SAMPLES,
+            deadline_seconds=window,
+            interval_seconds=interval,
+            remaining_seconds=available,
+            sample_calls=readiness_gate.READINESS_SAMPLE_CALLS,
+            episode_calls=readiness_gate.READINESS_EPISODE_CALLS,
+            extension_seconds=max(0.0, available - window - interval),
         )
     forwarding = assess_access_forwarding(observation, label="forwarding")
     facts.update(forwarding.facts)
