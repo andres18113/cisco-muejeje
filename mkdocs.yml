@@ -91,6 +91,7 @@ nav:
       - Server-PT SP-1 Routed DNS/HTTP Brief: engineering/change-briefs/server-pt-sp1-routed-dns-http.md
       - Server-PT SP-4 HTTPS and DNS Brief: engineering/change-briefs/server-pt-sp4-https-dns.md
       - Server-PT SP-4 Public Acceptance: engineering/change-briefs/server-pt-sp4-acceptance.md
+      - Server-PT SP-4 Results and CP-SCALE Regression: engineering/change-briefs/server-pt-sp4-cp-scale.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
