@@ -106,3 +106,102 @@ def test_window_faults_never_produce_a_complete_capture(terminal):
         {"output": raw + raw},
     ):
         assert window_refusal(replace(result, polls=({**last, **fault},)))
+
+
+@pytest.mark.parametrize("index", [1, 2, 11, 12])
+@pytest.mark.parametrize("prefix", ["", "nsl", "nslookup web.sp4.tes"])
+def test_wait_for_late_echo_without_typing_twice(terminal, monkeypatch, index, prefix):
+    """Inject a lagging terminal between the acknowledged dispatch and the echo."""
+    import json
+
+    engine, ledger, wire, bound = terminal
+    ledger.bind_effect_guard(lambda *_: "")
+    dispatch = wire.dispatch_and_wait
+
+    def lag(js, timeout):
+        outcome = dispatch(js, timeout)
+        if 1 < len(wire.calls) <= index + 1:
+            data = json.loads(outcome.body)
+            data.update(
+                output="C:\\>" + prefix,
+                owner_name="",
+                owner_evidence="none",
+                owner_candidates=0,
+                owner_candidate_names=[],
+                owner_candidate_evidence="none",
+            )
+            return replace(outcome, body=json.dumps(data))
+        return outcome
+
+    monkeypatch.setattr(wire, "dispatch_and_wait", lag)
+    result = capture_lookup(Lookup.GOOD, bound)
+    assert len(result.polls) == min(12, index + 1)
+    assert bool(result.reason) == (index == 12)
+    assert len(engine.snapshot()["terminal_commands"]) == 1
+
+
+@pytest.mark.parametrize("at", [1, 2])
+@pytest.mark.parametrize(
+    "body",
+    ['{"before":"C:\\\\>","sta', "ERROR:terminal unavailable", "bad\nreply", "[]"],
+)
+def test_malformed_transport_preserves_sanitized_evidence(
+    terminal, monkeypatch, at, body
+):
+    """Preserve a cut reply at either boundary, including text and newlines."""
+    _, ledger, wire, bound = terminal
+    ledger.bind_effect_guard(lambda *_: "")
+    dispatch = wire.dispatch_and_wait
+
+    def corrupt(js, timeout):
+        outcome = dispatch(js, timeout)
+        return replace(outcome, body=body) if len(wire.calls) == at else outcome
+
+    monkeypatch.setattr(wire, "dispatch_and_wait", corrupt)
+    result = capture_lookup(Lookup.GOOD, bound)
+    assert result.reason and len(wire.calls) == at
+    assert (result.start if at == 1 else result.polls[-1])["raw"] == body
+
+
+@pytest.mark.parametrize("names", [[Q1_PC2], [Q1_PC1, Q1_PC2]])
+def test_foreign_or_ambiguous_echo_stops_immediately(terminal, monkeypatch, names):
+    """No further inspection can promote a foreign or ambiguous command owner."""
+    import json
+
+    engine, ledger, wire, bound = terminal
+    ledger.bind_effect_guard(lambda *_: "")
+    dispatch = wire.dispatch_and_wait
+
+    def other(js, timeout):
+        outcome = dispatch(js, timeout)
+        if len(wire.calls) == 1:
+            return outcome
+        data = json.loads(outcome.body)
+        data.update(
+            owner_name=names[0],
+            owner_candidates=len(names),
+            owner_candidate_names=names,
+        )
+        return replace(outcome, body=json.dumps(data))
+
+    monkeypatch.setattr(wire, "dispatch_and_wait", other)
+    result = capture_lookup(Lookup.GOOD, bound)
+    assert result.reason == "unconfirmed_source" and len(wire.calls) == 2
+    assert len(engine.snapshot()["terminal_commands"]) == 1
+
+
+def test_error_response_does_not_publish_credential_fields(terminal, monkeypatch):
+    """Keep context even if an unexpected error includes a token field."""
+    _, ledger, wire, bound = terminal
+    ledger.bind_effect_guard(lambda *_: "")
+    dispatch = wire.dispatch_and_wait
+
+    def error(js, timeout):
+        return replace(
+            dispatch(js, timeout), body='ERROR:device failed\n"token":"sensitive'
+        )
+
+    monkeypatch.setattr(wire, "dispatch_and_wait", error)
+    result = capture_lookup(Lookup.GOOD, bound)
+    assert result.reason and "sensitive" not in result.start["raw"]
+    assert result.start["raw"].startswith("ERROR:device failed")

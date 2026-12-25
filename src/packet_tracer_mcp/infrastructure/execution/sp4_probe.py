@@ -5,6 +5,7 @@ it can be used as a grammar sample, including for an unsupported command.
 """
 
 import json
+import re
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -15,12 +16,12 @@ from ...application.ports.service_qualification import (
 )
 from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.service_qualification import Q1_PC1, Q1_PC2
-from .command_dispatch import IDLE_GUARD_JS, PAGER_GUARD_JS, has_active_pager
+from .command_dispatch import has_active_pager
 from .ios_terminal import (
     dispatch_delta_attribution_js,
-    dispatch_snapshot_js,
     extract_terminal_command_window,
 )
+from .typed_ping import diagnostic_start_js
 
 
 class Lookup(Enum):
@@ -47,40 +48,27 @@ class Capture:
         return value if isinstance(value, str) else ""
 
 
-def _start(case: Lookup) -> str:
-    pc, command = case.value
-    return "".join(
-        (
-            "try{var d=ipc.network().getDevice(",
-            json.dumps(pc),
-            ");",
-            "var t=d&&typeof d.getCommandPrompt==='function'?d.getCommandPrompt():null;",
-            "var before=t&&typeof t.getOutput==='function'?t.getOutput():'';",
-            "if(typeof before!=='string'){before='';}",
-            PAGER_GUARD_JS,
-            IDLE_GUARD_JS,
-            "var started=false;if(!__pager&&__idle&&typeof t.enterCommand==='function'){",
-            dispatch_snapshot_js(command, prefer_command_prompt=True),
-            "if(__snap&&__snap.device_count>0){t.enterCommand(",
-            json.dumps(command),
-            ");started=true;}}",
-            "reportResult(JSON.stringify({before:before,started:started,snapshot:__snap,",
-            "pager:__pager,idle:__idle}));}catch(e){reportResult('ERROR:start');}",
-        )
-    )
-
-
 def _reading(outcome: DispatchOutcome) -> tuple[dict, str]:
     if (
         outcome.dispatch is not DispatchFact.ACCEPTED
         or outcome.result is not ResultFact.CORRELATED
     ):
         return {}, f"{outcome.dispatch.value}:{outcome.result.value}"
+    raw = outcome.body or ""
     try:
-        data = json.loads(outcome.body or "")
+        data = json.loads(raw)
     except ValueError:
-        return {}, "unreadable_reply"
-    return (data, "") if isinstance(data, dict) else ({}, "malformed_reply")
+        data = None
+    if isinstance(data, dict):
+        return data, ""
+    # The isolated fixture uses no credentials. Preserve even cut envelopes
+    # and error text, removing any credential field through the end of its line.
+    safe = re.sub(
+        r'(?im)(\b(?:password|token|secret|authorization)\b["\s]*[:=]\s*)[^\r\n]*',
+        r"\1[redacted]",
+        raw,
+    )
+    return {"raw": safe}, "unreadable_reply"
 
 
 def window_refusal(capture: Capture) -> str:
@@ -89,16 +77,6 @@ def window_refusal(capture: Capture) -> str:
         return capture.reason or "no_reading"
     pc, command = capture.case.value
     last = capture.polls[-1]
-    if not (
-        last.get("found") is True
-        and last.get("owner_name") == pc
-        and last.get("owner_candidate_names") == [pc]
-        and type(last.get("owner_candidates")) is int
-        and last["owner_candidates"] == 1
-        and last.get("owner_evidence") == "dispatch_transcript_delta"
-        and last.get("owner_refusal") == "none"
-    ):
-        return "unconfirmed_source"
     raw = last.get("output")
     if (
         not isinstance(raw, str)
@@ -106,6 +84,22 @@ def window_refusal(capture: Capture) -> str:
         or not raw.startswith(capture.before)
     ):
         return "unanchored_window"
+    if last.get("found") is not True or last.get("owner_refusal") != "none":
+        return "unconfirmed_source"
+    count = last.get("owner_candidates")
+    if type(count) is not int:
+        return "unconfirmed_source"
+    owner = (
+        last.get("owner_name"),
+        last.get("owner_candidate_names"),
+        last.get("owner_evidence"),
+    )
+    if count == 0 and owner == ("", [], "none"):
+        # An empty or partially echoed command can precede attribution.
+        delta = raw[len(capture.before) :].strip()
+        return "incomplete_window" if command.startswith(delta) else "unexpected_output"
+    if count != 1 or owner != (pc, [pc], "dispatch_transcript_delta"):
+        return "unconfirmed_source"
     window = extract_terminal_command_window(capture.before, raw, command)
     if not window.query_echo_found or window.output.count(command) != 1:
         return "missing_or_repeated_echo"
@@ -126,7 +120,9 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
     """
     if not isinstance(case, Lookup):
         raise ValueError("Unknown SP-4 measurement")
-    start, error = _reading(bound.guarded_dispatch(case.name, _start(case), 10.0))
+    start, error = _reading(
+        bound.guarded_dispatch(case.name, diagnostic_start_js(*case.value), 10.0)
+    )
     capture = Capture(case, start)
     if error or start.get("started") is not True or not capture.before.strip():
         return replace(capture, reason=error or "terminal_not_started")
@@ -147,10 +143,9 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
             )
         except ProbeRefusal as exc:
             return replace(capture, reason=exc.reason)
-        if error:
-            return replace(capture, reason=error)
-        capture = replace(capture, polls=(*capture.polls, data))
-        reason = window_refusal(capture)
+        if data or not error:
+            capture = replace(capture, polls=(*capture.polls, data))
+        reason = error or window_refusal(capture)
         if reason != "incomplete_window":
             break
     return replace(capture, reason=reason)
