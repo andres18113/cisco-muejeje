@@ -1,11 +1,11 @@
 # SP-4 · Disposable CP-SCALE regression
 
-**SP4-CP-SCALE-02** The [SP-4 brief](server-pt-sp4-https-dns.md)
+**SP4-CP-SCALE-03** The [SP-4 brief](server-pt-sp4-https-dns.md)
 requires a separate regression after [acceptance](server-pt-sp4-acceptance.md).
 Base the repeat on the sealed E2 commit and tree. The opening binds their
 exact identities through the E2 receipt and the exact descendant executing
 this work order. Limit changes to the CP-SCALE CLI profile, replay of the two pinned PoE
-records, cleanup before topology creation, their tests (including the
+records, cleanup before topology creation, serial failure capture, their tests (including the
 phone-control binding check), this brief and its navigation entry. Exclude changes to the service engine, historical evidence,
 the original laboratory, other canonical targets, retention and force exits.
 
@@ -47,6 +47,13 @@ promotion and stable hash. Verify offline composition on the Windows host
 before spending a launch. Refuse any other evidence. If composition fails
 before any attempted device, verify restoration twice without removal.
 
+SP4-CP-SCALE-02 compiled the complete plan and restored the routing
+core after all six serial orientation queries stopped at page three.
+The refusal recorded the page counts but lacked the underlying terminal
+readings. Preserve the previous retirement and keep the reader's decision
+rules unchanged for this allocation. Retain serial observations in the
+isolated run so a stop can be replayed without guessing the missing text.
+
 ## Checks
 
 1. **C1 · One approved repeat.** Require the user’s grant for this disposable
@@ -78,7 +85,7 @@ before any attempted device, verify restoration twice without removal.
    `--target-stage full-qualification`, `--authorized-live-target full-qualification`
    and the same approved 40-digit commit for `--authorized-live-sha` and
    `--expected-head`. The flag selects this single profile and its write-once
-   `data/sp4-cp-scale-02/run/` root. Keep the default CLI and manual
+   `data/sp4-cp-scale-03/run/` root. Keep the default CLI and manual
    checkpoints unchanged. Revalidate ownership, grant and source at each
    transition. Prove rejection of skipped, replayed and extra checkpoints.
    Run routing core, router4-switch10, floors 1–3, Router0, Router3 and

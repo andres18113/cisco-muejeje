@@ -44,7 +44,7 @@ from .sp2_registered_authority import launch_reservation_matches
 
 BRANCH = "feature/server-pt-sp4-https-dns"
 UPSTREAM = "cisco/feature/server-pt-sp4-https-dns"
-ATTEMPT = hashlib.sha256(b"SP4-CP-SCALE-02").hexdigest()[:32]
+ATTEMPT = hashlib.sha256(b"SP4-CP-SCALE-03").hexdigest()[:32]
 TARGET = CPScaleCanonicalTarget.FULL_QUALIFICATION
 CHECKPOINTS = tuple(
     stage.value
@@ -82,7 +82,7 @@ def _check_grant(root: Path, folder: Path, opening: dict[str, Any]) -> None:
         root, "docs", "engineering", "change-briefs", "server-pt-sp4-cp-scale.md"
     )
     if (
-        proof.get("scope") != "SP4-CP-SCALE-02"
+        proof.get("scope") != "SP4-CP-SCALE-03"
         or proof.get("approved_target") != TARGET.value
         or proof.get("sha") != opening["source_sha"]
         or proof.get("tree") != opening["source_tree"]
@@ -156,8 +156,8 @@ class SP4Repeat:
         ):
             raise ValueError("This request does not authorize the SP-4 full repeat.")
         root = root.resolve(strict=True)
-        folder = resolve_within(root, "data", "sp4-cp-scale-02")
-        if folder != root / "data" / "sp4-cp-scale-02":
+        folder = resolve_within(root, "data", "sp4-cp-scale-03")
+        if folder != root / "data" / "sp4-cp-scale-03":
             raise ValueError("Redirected SP-4 evidence root.")
         opening = _record(folder, "opening.json")
         launch = _record(folder, "launch.json")
@@ -179,7 +179,7 @@ class SP4Repeat:
             opening.get("source_sha") != sha
             or opening.get("attempt_id") != ATTEMPT
             or opening.get("authorization")
-            != f"SP4-CP-SCALE-02/full-qualification/{sha}"
+            != f"SP4-CP-SCALE-03/full-qualification/{sha}"
             or not _hex(opening.get("source_tree"), 40)
             or not _hex(opening.get("e2_manifest_sha256"), 64)
             or any(

@@ -20,6 +20,9 @@ import os
 import sys
 from pathlib import Path
 
+from packet_tracer_mcp.adapters.cli.cp_scale_serial import (
+    RecordingSerialObserver,
+)
 from packet_tracer_mcp.application.cp_scale_live import (
     CPScaleLiveAuthorizationRequest,
     CPScaleLiveRequest,
@@ -205,9 +208,12 @@ def build_stage_executor(
     voice_runtime,
     transport,
     packet_tracer_version,
+    capture_serial_failures: bool = False,
 ) -> CPScaleStageExecutor:
     """Compose the production physical, configuration and voice stage executor."""
     observations = PacketTracerCPScaleObservations(transport, physical)
+    if capture_serial_failures:
+        observations.serial = RecordingSerialObserver(transport.send_and_wait)
     return CPScaleStageExecutor(
         configuration=CPScaleConfigurationStage(
             ConfigurationApplicator(configuration_runtime),
@@ -373,6 +379,7 @@ def build_coordinator(
             voice_runtime=resources.voice,
             transport=session.transport,
             packet_tracer_version=request.packet_tracer_version,
+            capture_serial_failures=repeat is not None,
         )
 
     return CPScaleLiveCoordinator(
