@@ -21,6 +21,7 @@ from ...domain.enterprise.models.service_qualification import (
     SP1_ROUTED_STAGES,
     SP2_PUBLIC_STAGES,
     SP2_STAGES,
+    SP4_STAGES,
     DiagnosticLifecycleObservation,
     ExecutionMode,
     MeasurementStatus,
@@ -83,6 +84,7 @@ from .workflows.sp2_mixed_product import (
 from .workflows.sp2_public_product import run_sp2_public_product
 from .workflows.sp2_remote_relay import run_sp2_remote_relay
 from .workflows.sp4_probe import run_sp4_probe
+from .workflows.sp4_product import run_sp4_product
 from .workflows.web_diagnostics import run_d_web
 
 
@@ -219,6 +221,7 @@ def _local_admission(
             *SP2_STAGES,
             *SP2_PUBLIC_STAGES,
             QualificationStage.SP4_PROBE,
+            *SP4_STAGES,
         )
         and authority is None
     ):
@@ -330,6 +333,14 @@ def _product_contract(
     build = request.packet_tracer_build
     required = boundaries.q3_required_build
     exact = bool(required) and build == required
+    if stage in SP4_STAGES:
+        sp4_fixture = boundaries.sp4_contract
+        if not exact or sp4_fixture is None or boundaries.sp4_product_entry is None:
+            return _build_refusal("SP-4 requires its registered exact-build entry.")
+        return _composed(
+            "sp4_product",
+            lambda: sp4_fixture(SP4_STAGES.index(stage) + 1, build, run_id),
+        )
     if stage in SP1_ROUTED_STAGES:
         sp1 = boundaries.sp1_product_contract
         if not exact or sp1 is None:
@@ -485,7 +496,10 @@ def _on_the_channel(
         record.transport = TransportIdentity(
             channel=opened.channel, fixed_at=boundaries.now(), liveness=opened.detail
         )
-        if definition.stage in SP2_PUBLIC_STAGES and opened.channel != request.channel:
+        if (
+            definition.stage in (*SP2_PUBLIC_STAGES, *SP4_STAGES)
+            and opened.channel != request.channel
+        ):
             return run.refuse_after_contact(
                 refusal(
                     RefusalKind.MISMATCH,
@@ -816,6 +830,7 @@ STAGE_HANDLERS: Mapping[QualificationStage, Callable[[Execution], object]] = (
             QualificationStage.Q1: run_q1,
             QualificationStage.Q3: run_q3,
             QualificationStage.SP4_PROBE: run_sp4_probe,
+            **{stage: run_sp4_product for stage in SP4_STAGES},
             QualificationStage.D_WEB: run_d_web,
             QualificationStage.D_DHCP: run_d_dhcp,
             QualificationStage.Q3_FL_C1: run_q3_fastloop,

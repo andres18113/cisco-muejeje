@@ -6,6 +6,7 @@ it can be used as a grammar sample, including for an unsupported command.
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -36,7 +37,7 @@ class Lookup(Enum):
 class Capture:
     """Keep the raw window and provenance independently of its meaning."""
 
-    case: Lookup
+    case: Lookup | tuple[str, str]
     start: dict
     polls: tuple[dict, ...] = ()
     reason: str = ""
@@ -75,7 +76,9 @@ def window_refusal(capture: Capture) -> str:
     """Require one complete, uniquely attributed echo with a nonempty body."""
     if capture.reason or not capture.polls:
         return capture.reason or "no_reading"
-    pc, command = capture.case.value
+    pc, command = (
+        capture.case.value if isinstance(capture.case, Lookup) else capture.case
+    )
     last = capture.polls[-1]
     raw = last.get("output")
     if (
@@ -98,8 +101,15 @@ def window_refusal(capture: Capture) -> str:
         # An empty or partially echoed command can precede attribution.
         delta = raw[len(capture.before) :].strip()
         return "incomplete_window" if command.startswith(delta) else "unexpected_output"
-    if count != 1 or owner != (pc, [pc], "dispatch_transcript_delta"):
+    if (
+        count != 1
+        or owner != (pc, [pc], "dispatch_transcript_delta")
+        or last.get("owner_candidate_evidence") != "dispatch_transcript_delta"
+        or last.get("configuration_channel") is not True
+    ):
         return "unconfirmed_source"
+    if raw[len(capture.before) :].splitlines()[:1] != [command]:
+        return "missing_or_repeated_echo"
     window = extract_terminal_command_window(capture.before, raw, command)
     if not window.query_echo_found or window.output.count(command) != 1:
         return "missing_or_repeated_echo"
@@ -120,13 +130,48 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
     """
     if not isinstance(case, Lookup):
         raise ValueError("Unknown SP-4 measurement")
-    start, error = _reading(
-        bound.guarded_dispatch(case.name, diagnostic_start_js(*case.value), 10.0)
+    return _capture(
+        case,
+        bound.guarded_dispatch,
+        bound.capped_sleep,
+        limit=48 if case is Lookup.STOPPED else 12,
     )
+
+
+def capture_product_lookup(
+    pc: str,
+    hostname: str,
+    dispatch: Callable[[str, float], DispatchOutcome],
+    sleep: Callable[[float], None],
+) -> Capture:
+    """Capture the product query with the probe's measured timeout allowance."""
+    return _capture(
+        (pc, "nslookup " + hostname),
+        lambda _, js, timeout: dispatch(js, timeout),
+        sleep,
+        limit=48,
+    )
+
+
+def _capture(
+    case: Lookup | tuple[str, str],
+    dispatch: Callable[[str, str, float], DispatchOutcome],
+    sleep: Callable[[float], None],
+    *,
+    limit: int,
+) -> Capture:
+    pc, command = case.value if isinstance(case, Lookup) else case
+    label = case.name if isinstance(case, Lookup) else "NSLOOKUP"
+    start, error = _reading(dispatch(label, diagnostic_start_js(pc, command), 10.0))
     capture = Capture(case, start)
-    if error or start.get("started") is not True or not capture.before.strip():
+    if (
+        error
+        or start.get("started") is not True
+        or not capture.before.strip()
+        or start.get("terminal_kind") != "command_prompt"
+        or start.get("blocked") != ""
+    ):
         return replace(capture, reason=error or "terminal_not_started")
-    pc, command = case.value
     read = dispatch_delta_attribution_js(
         json.dumps(pc),
         capture.before,
@@ -136,16 +181,17 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
     )
     # The stopped DNS server produced two 15 s timeouts while the command
     # was still active at read twelve. Wait for the same prompt, never resend.
-    limit = 48 if case is Lookup.STOPPED else 12
     for index in range(limit):
         try:
             if index:
-                bound.capped_sleep(2.0)
-            data, error = _reading(
-                bound.guarded_dispatch("read:" + case.name, read, 5.0)
-            )
+                sleep(2.0)
+            data, error = _reading(dispatch("read:" + label, read, 5.0))
         except ProbeRefusal as exc:
             return replace(capture, reason=exc.reason)
+        except Exception as exc:
+            if isinstance(case, Lookup):
+                raise
+            return replace(capture, reason=f"read_error:{type(exc).__name__}")
         if data or not error:
             capture = replace(capture, polls=(*capture.polls, data))
         reason = error or window_refusal(capture)
@@ -156,8 +202,21 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
 
 def capture_sample(name: str, bound: ProbeChannel) -> dict:
     """Preserve an opaque sample, stopping on an explicit command rejection."""
-    sample = capture_lookup(Lookup[name], bound)
-    pc, command = sample.case.value
+    case = Lookup[name]
+    sample = capture_lookup(case, bound)
+    pc, command = case.value
+    reason = lookup_refusal(sample)
+    return {
+        "pc": pc,
+        "command": command,
+        "start": sample.start,
+        "polls": list(sample.polls),
+        "reason": reason,
+    }
+
+
+def lookup_refusal(sample: Capture) -> str:
+    """Identify unsupported commands before applying any DNS interpretation."""
     reason = sample.reason
     if not reason:
         raw = sample.polls[-1]["output"][len(sample.before) :]
@@ -178,10 +237,28 @@ def capture_sample(name: str, bound: ProbeChannel) -> dict:
             for line in raw.splitlines()[1:-1]
         ):
             reason = "nslookup_unavailable"
-    return {
-        "pc": pc,
-        "command": command,
-        "start": sample.start,
-        "polls": list(sample.polls),
-        "reason": reason,
-    }
+    return reason
+
+
+def sanitized_transcript(sample: Capture, redact: Callable[[str], str]) -> str:
+    """Preserve all native readings, redacting credentials before serialization."""
+
+    def clean(value):
+        if isinstance(value, str):
+            return re.sub(
+                r'(?im)(\b(?:password|token|secret|authorization)\b["\s]*[:=]\s*)[^\r\n]*',
+                r"\1[redacted]",
+                redact(value),
+            )
+        if isinstance(value, dict):
+            return {
+                redact(key): "[redacted]"
+                if key.casefold() in {"password", "token", "secret", "authorization"}
+                else clean(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, (tuple, list)):
+            return [clean(item) for item in value]
+        return value
+
+    return json.dumps(clean({"start": sample.start, "polls": sample.polls}))

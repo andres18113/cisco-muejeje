@@ -57,6 +57,7 @@ HTTP_REQUEST_KINDS: frozenset[ServiceVerificationKind] = frozenset(
         ServiceVerificationKind.HTTP_FETCH,
         ServiceVerificationKind.HTTPS_FETCH,
         ServiceVerificationKind.HTTP_BY_HOSTNAME,
+        ServiceVerificationKind.HTTPS_BY_HOSTNAME,
     }
 )
 
@@ -252,6 +253,7 @@ def access_port_placements(
 #: client sends to its resolver across the same kind of path.
 SERVICE_REQUEST_KINDS = HTTP_REQUEST_KINDS | frozenset(
     {
+        ServiceVerificationKind.NSLOOKUP,
         ServiceVerificationKind.DNS_RESOLUTION,
         ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
     }

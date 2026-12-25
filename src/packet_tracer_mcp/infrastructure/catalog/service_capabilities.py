@@ -400,6 +400,30 @@ def _baseline_client_operations(version: str) -> list[ClientOperationCapability]
     ]
 
 
+def _named_client_operations(version: str) -> list[ClientOperationCapability]:
+    """Include the two observed client primitives only on opt-in deployments."""
+    return [
+        ClientOperationCapability(
+            key=f"{_CLIENT_MODEL}:{operation}",
+            model=_CLIENT_MODEL,
+            operation=operation,
+            support=CapabilityStatus.SUPPORTED,
+            provenance=CapabilityProvenance.RECORDED_RUN,
+            source=(
+                "SP4-P complete PC terminal windows for positive, missing and stopped DNS"
+                if operation == "nslookup"
+                else "SP4-P HTTPS client by IP with HTTP on and off. Name requests require separate lookup and IP proof."
+            ),
+            packet_tracer_version=version,
+            build=version,
+            executed_sha="e33724b3f2ac2f63125b6edce040020ebe76f507",
+            transport="file",
+            run_id="2026-12-25T18-28-32Z-a5ca21fd",
+        )
+        for operation in ("nslookup", "sp4_https_client")
+    ]
+
+
 def _client_gateway_record(version: str) -> ClientOperationCapability:
     """Return the gateway reader, measured by SP-1 episode 2 on this build.
 
@@ -483,6 +507,15 @@ def _unknown_records(version: str) -> list[object]:
     # The measured build's operation keys that are not client kinds (mail
     # actions and the server-performed mailbox scan) answer UNKNOWN too, so an
     # unmeasured build never lacks a record the baseline has.
+    operations.append(
+        _operation(
+            _CLIENT_MODEL,
+            "sp4_https_client",
+            CapabilityStatus.UNKNOWN,
+            version=version,
+            source=source,
+        )
+    )
     known = {item.key for item in operations}
     operations.extend(
         item.model_copy(update={"source": source})
@@ -551,6 +584,8 @@ def _validate(records: list[object], version: str) -> None:
 
 def packet_tracer_service_capabilities(
     packet_tracer_version: str = BASELINE_PACKET_TRACER_VERSION,
+    *,
+    named_services: bool = False,
 ) -> ServiceCapabilityRecords:
     """Return the capability records for one exact Packet Tracer build.
 
@@ -570,6 +605,8 @@ def packet_tracer_service_capabilities(
             *_dhcp_operations(version),
             _native_dhcp_binding(version),
         ]
+        if named_services:
+            records.extend(_named_client_operations(version))
     else:
         records = _unknown_records(version)
     _validate(records, version)

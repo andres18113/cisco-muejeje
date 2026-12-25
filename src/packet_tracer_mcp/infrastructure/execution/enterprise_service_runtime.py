@@ -73,16 +73,14 @@ from ...domain.enterprise.services.dhcp_lease_evidence import (
     normalized_mac,
 )
 from ...domain.enterprise.services.native_dhcp_policy import native_policy_network
+from ...domain.enterprise.services.nslookup import HOSTNAME as _HOSTNAME
+from ...domain.enterprise.services.nslookup import assess_answer, invalid_lookup
 from .command_dispatch import PAGER_GUARD_JS
 from .dhcp_lease_reader import LEASE_SCAN_SCRIPT, LeaseReaderContext, decode_scan
 from .runtime_inventory import normalize_runtime_inventory
 from .secret_resolver import EvidenceSanitizer
+from .sp4_probe import capture_product_lookup, lookup_refusal, sanitized_transcript
 from .transport_outcome import BridgeDispatchOutcome
-
-_HOSTNAME = re.compile(
-    r"(?=^.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
-    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
-)
 
 _NOT_FOUND = re.compile(r"could not find host|unknown host", re.I)
 
@@ -2676,6 +2674,9 @@ class PacketTracerEnterpriseServiceRuntime:
         if expectation.kind is ServiceVerificationKind.DHCP_LEASE_ATTRIBUTED:
             with _STATEFUL_LOCK:
                 return self._verify_dhcp_lease_attributed(expectation)
+        if expectation.kind is ServiceVerificationKind.NSLOOKUP:
+            with _STATEFUL_LOCK:
+                return self._verify_nslookup(expectation)
         if expectation.kind in _CLIENT_BINDING_READERS:
             return self._verify_client_binding(expectation)
         if expectation.evidence_kind is ServiceEvidenceKind.DIRECT_STATE:
@@ -2689,6 +2690,7 @@ class PacketTracerEnterpriseServiceRuntime:
             ServiceVerificationKind.HTTP_FETCH,
             ServiceVerificationKind.HTTPS_FETCH,
             ServiceVerificationKind.HTTP_BY_HOSTNAME,
+            ServiceVerificationKind.HTTPS_BY_HOSTNAME,
         }:
             return self._verify_http(expectation)
         return RuntimeServiceVerification(
@@ -5197,6 +5199,79 @@ class PacketTracerEnterpriseServiceRuntime:
             ),
         )
 
+    def _verify_nslookup(
+        self,
+        expectation: ServiceVerificationExpectation,
+    ) -> RuntimeServiceVerification:
+        """Read one uniquely attributed PC lookup after the resolver prerequisite."""
+        method = "typed_pc_nslookup"
+        expected = expectation.expected
+        pc = expectation.client_device_name
+        error = invalid_lookup(expected)
+        if error or not pc:
+            return RuntimeServiceVerification(
+                expectation_id=expectation.id,
+                status=ActionExecutionStatus.FAILED,
+                evidence_kind=expectation.evidence_kind,
+                evidence_method=method,
+                observation=ObservationFact.NOT_ATTEMPTED,
+                cause=error or "missing_lookup_client",
+                message="The planned name, client or address is invalid.",
+            )
+        hostname = str(expected["hostname"])
+        facts = {"hostname": hostname, "client": pc, "command": "nslookup " + hostname}
+        try:
+            capture = capture_product_lookup(
+                pc, hostname, self._dispatch_script, self._sleep
+            )
+        except Exception as exc:
+            return self._observed(
+                expectation,
+                observation=ObservationFact.MALFORMED,
+                method=method,
+                cause=f"lookup_start_error:{type(exc).__name__}",
+                observed=facts,
+            )
+        facts["lookup_capture"] = sanitized_transcript(capture, self._sanitizer.redact)
+        reason = lookup_refusal(capture)
+        if reason:
+            fact = (
+                ObservationFact.INCONCLUSIVE
+                if reason
+                in {
+                    "incomplete_window",
+                    "empty_body",
+                    "unexpected_output",
+                    "missing_or_repeated_echo",
+                    "unanchored_window",
+                }
+                else ObservationFact.SUBJECT_NOT_FOUND
+                if reason
+                in {
+                    "nslookup_unavailable",
+                    "terminal_not_started",
+                    "unconfirmed_source",
+                }
+                else ObservationFact.MALFORMED
+            )
+        else:
+            fresh = capture.polls[-1]["output"][len(capture.before) :]
+            answer = assess_answer(
+                "\n".join(fresh.rstrip().splitlines()[1:-1]), expected
+            )
+            fact, reason = answer.fact, answer.reason
+            facts.update(address=answer.address, server_address=answer.server_address)
+        facts["lookup_result"] = reason
+        return self._observed(
+            expectation,
+            observation=fact,
+            method=method,
+            cause=reason,
+            claim_level="independent_client_observation",
+            observed=facts,
+            message=f"Native PC nslookup result: {reason}.",
+        )
+
     def _verify_dns(self, expectation):
         """Type one `ping <hostname>` and read only the window it opened."""
         negative = expectation.kind is ServiceVerificationKind.DNS_NEGATIVE_CONTROL
@@ -5549,6 +5624,47 @@ class PacketTracerEnterpriseServiceRuntime:
         """
         scheme = str(expectation.expected.get("scheme") or "http").casefold()
         claim = "independent_client_observation"
+        opted_in = (
+            expectation.kind is ServiceVerificationKind.HTTPS_BY_HOSTNAME
+            or expectation.expected.get("verify_by_name") is True
+        )
+        if opted_in:
+            by_name = expectation.kind in {
+                ServiceVerificationKind.HTTP_BY_HOSTNAME,
+                ServiceVerificationKind.HTTPS_BY_HOSTNAME,
+            }
+            secure = expectation.kind in {
+                ServiceVerificationKind.HTTPS_FETCH,
+                ServiceVerificationKind.HTTPS_BY_HOSTNAME,
+            }
+            marker = expectation.expected.get("marker")
+            hostname = expectation.expected.get("hostname")
+            if (
+                expectation.expected.get("scheme") != ("https" if secure else "http")
+                or not isinstance(marker, str)
+                or not marker.strip()
+                or (
+                    by_name
+                    and (
+                        not isinstance(hostname, str)
+                        or not _HOSTNAME.fullmatch(hostname)
+                    )
+                )
+                or (
+                    not by_name
+                    and (hostname or not expectation.expected.get("address"))
+                )
+            ):
+                return RuntimeServiceVerification(
+                    expectation_id=expectation.id,
+                    status=ActionExecutionStatus.FAILED,
+                    evidence_kind=expectation.evidence_kind,
+                    evidence_method="typed_client_operation",
+                    observation=ObservationFact.NOT_ATTEMPTED,
+                    cause="invalid_web_request",
+                    claim_level=claim,
+                    message="The opt-in web request needs a matching scheme, target and marker.",
+                )
         if scheme not in {"http", "https"}:
             # An admission error: nothing is dispatched, so nothing is owned.
             return RuntimeServiceVerification(
@@ -5585,7 +5701,22 @@ class PacketTracerEnterpriseServiceRuntime:
                 row = row.model_copy(
                     update={"observed": {**row.observed, "request_started": True}}
                 )
-            return self._with_release(row, self._finalize_client(expectation, lease))
+            row = self._with_release(row, self._finalize_client(expectation, lease))
+            if (
+                opted_in
+                and row.status is ActionExecutionStatus.VERIFIED
+                and row.observed.get("released") != _RELEASE_RELEASED
+            ):
+                return row.model_copy(
+                    update={
+                        "status": ActionExecutionStatus.UNKNOWN,
+                        "fresh_evidence": False,
+                        "observation": ObservationFact.INCONCLUSIVE,
+                        "cause": "client_release_unverified",
+                        "message": "The page matched, but client release was not confirmed.",
+                    }
+                )
+            return row
         except Exception:
             raise
         except BaseException:
@@ -6216,6 +6347,28 @@ class PacketTracerEnterpriseServiceRuntime:
 
     # -- transport ------------------------------------------------------
 
+    def _dispatch_script(self, js: str, timeout: float) -> BridgeDispatchOutcome:
+        """Preserve the correlated body for readers that retain raw evidence."""
+        if self._dispatch_and_wait is not None:
+            outcome = self._dispatch_and_wait(js, timeout)
+        else:
+            raw = self._send_and_wait(js, timeout)
+            outcome = BridgeDispatchOutcome(
+                dispatch=(
+                    DispatchFact.ACCEPTED
+                    if raw is not None
+                    else DispatchFact.ACCEPTANCE_UNKNOWN
+                ),
+                result=(
+                    ResultFact.CORRELATED
+                    if raw is not None
+                    else ResultFact.NOT_OBSERVED
+                ),
+                body=raw,
+                detail="" if raw is not None else "legacy_send_and_wait_returned_none",
+            )
+        return outcome
+
     def _observe(self, js: str, timeout: float) -> BridgeObservation:
         """Dispatch one command and classify what came back.
 
@@ -6235,24 +6388,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 + js
                 + "}catch(e){reportResult(JSON.stringify({__mcp_error:__ec(e)}));}"
             )
-        if self._dispatch_and_wait is not None:
-            outcome = self._dispatch_and_wait(js, timeout)
-        else:
-            raw = self._send_and_wait(js, timeout)
-            outcome = BridgeDispatchOutcome(
-                dispatch=(
-                    DispatchFact.ACCEPTED
-                    if raw is not None
-                    else DispatchFact.ACCEPTANCE_UNKNOWN
-                ),
-                result=(
-                    ResultFact.CORRELATED
-                    if raw is not None
-                    else ResultFact.NOT_OBSERVED
-                ),
-                body=raw,
-                detail="" if raw is not None else "legacy_send_and_wait_returned_none",
-            )
+        outcome = self._dispatch_script(js, timeout)
         if outcome.result is not ResultFact.CORRELATED:
             return BridgeObservation(
                 kind=BridgeObservationKind.UNOBSERVED,

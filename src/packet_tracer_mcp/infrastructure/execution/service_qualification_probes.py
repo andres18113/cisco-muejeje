@@ -1107,9 +1107,9 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
         return (
             "var __he=null,__se=null,__sp=null,__hp=null,__hpt='absent',"
             "__spn=null,__spt='absent';"
-            "try{__he=__h?!!__h.isEnabled():null;}catch(__x){}"
-            "try{__se=__s?!!__s.isHttpsEnabled():null;}catch(__x){}"
-            "try{__sp=__s?!!__s.isEnabled():null;}catch(__x){}"
+            "try{var value=__h?__h.isEnabled():null;__he=typeof value==='boolean'?value:null;}catch(__x){}"
+            "try{var value=__s?__s.isHttpsEnabled():null;__se=typeof value==='boolean'?value:null;}catch(__x){}"
+            "try{var value=__s?__s.isEnabled():null;__sp=typeof value==='boolean'?value:null;}catch(__x){}"
             "try{if(__h&&typeof __h.getPortNumber==='function'){"
             "var __hv=__h.getPortNumber();__hpt=typeof __hv;"
             "if(__hpt==='number'){__hp=__hv;}}}catch(__x){__hpt='threw';}"

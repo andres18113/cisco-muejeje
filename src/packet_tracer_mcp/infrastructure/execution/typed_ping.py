@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from time import monotonic, sleep
 
+from ...domain.enterprise.services.nslookup import HOSTNAME
 from ...domain.models.typed_ping import TypedPingResult
 from .command_dispatch import (
     IDLE_GUARD_JS,
@@ -81,12 +82,12 @@ def inspection_schedule(timeout_seconds: float, inspections: int) -> tuple[float
 
 
 def diagnostic_start_js(source_device: str, command: str) -> str:
-    """Build the guarded start shared by IP ping and the two probe queries.
+    """Build the guarded start shared by IP ping and native DNS queries.
 
     Only ping can use an IOS terminal. A lookup also needs the enumeration
     snapshot before typing because it has no second dispatch.
     """
-    lookup = command in {"nslookup web.sp4.test", "nslookup missing.sp4.test"}
+    lookup = command.startswith("nslookup ") and bool(HOSTNAME.fullmatch(command[9:]))
     if not lookup and (
         not command.startswith("ping ")
         or str(ipaddress.ip_address(command[5:])) != command[5:]

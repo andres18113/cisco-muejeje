@@ -40,6 +40,7 @@ from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     SP2_REGISTERED_CAMPAIGN,
     SP2_REGISTERED_STOPPED_CAMPAIGNS,
     SP4_CAMPAIGN,
+    SP4_LIVE_CAMPAIGN,
     ExecutionPurpose,
     source_authority_findings,
 )
@@ -129,6 +130,7 @@ def test_each_campaign_names_its_purpose_and_fixed_limits():
         DHCP_AUTONOMY_CAMPAIGN.campaign_id: DHCP_AUTONOMY_CAMPAIGN,
         SP1_ROUTED_CAMPAIGN.campaign_id: SP1_ROUTED_CAMPAIGN,
         SP4_CAMPAIGN.campaign_id: SP4_CAMPAIGN,
+        SP4_LIVE_CAMPAIGN.campaign_id: SP4_LIVE_CAMPAIGN,
         SP2_CAMPAIGN.campaign_id: SP2_CAMPAIGN,
         SP2_CAPACITY_RECOVERY_CAMPAIGN.campaign_id: SP2_CAPACITY_RECOVERY_CAMPAIGN,
         SP2_CAPACITY_CONTINUITY_CAMPAIGN.campaign_id: SP2_CAPACITY_CONTINUITY_CAMPAIGN,

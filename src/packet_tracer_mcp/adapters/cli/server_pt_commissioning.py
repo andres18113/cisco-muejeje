@@ -31,6 +31,7 @@ from pathlib import Path
 from ...application.ports.service_qualification import OpenedTransport
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases import sp2_registered_acceptance as registered
+from ...application.use_cases import sp4_acceptance as live
 from ...application.use_cases import sp4_measurement as sp4
 from ...application.use_cases.accept_cold_http import (
     MEASURED_EXIT_CODE,
@@ -65,6 +66,7 @@ from ...application.use_cases.server_pt_campaign import (
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
     SP4_CAMPAIGN,
+    SP4_LIVE_CAMPAIGN,
     ServerPtCampaign,
     source_authority_findings,
 )
@@ -183,6 +185,10 @@ from .server_pt_campaign_archive import (
 from .server_pt_campaign_archive import (
     refresh_archive as _refresh_archive,
 )
+from .server_pt_campaign_archive import (
+    sp4_close_evidence,
+    sp4_live_predecessor_verified,
+)
 from .server_pt_live_phase import FEATURE_BRANCH, bind_live_phase, phase_preflight
 from .service_qualification import repository_identity
 from .sp2_capacity_close import capacity_close_evidence
@@ -210,6 +216,7 @@ _CAMPAIGNS = {
     "dhcp-fastloop": DHCP_FASTLOOP_CAMPAIGN,
     "dhcp-autonomy": DHCP_AUTONOMY_CAMPAIGN,
     "sp4": SP4_CAMPAIGN,
+    live.ALIAS: SP4_LIVE_CAMPAIGN,
     "sp1": SP1_ROUTED_CAMPAIGN,
     "sp2": SP2_CAMPAIGN,
     capacity_successor.SUCCESSOR_ALIAS: SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
@@ -290,8 +297,8 @@ def _charter_digest(campaign: ServerPtCampaign) -> str:
     """Return the digest this campaign's charter must have."""
     if campaign.campaign_id == DHCP_AUTONOMY_CAMPAIGN.campaign_id:
         return DHCP_AUTONOMY_CHARTER_SHA256
-    if campaign.campaign_id == sp4.ID:
-        return sp4.CHARTER
+    if campaign.campaign_id in {sp4.ID, live.ID}:
+        return campaign.charter_sha256
     if campaign.campaign_id == SP1_ROUTED_CAMPAIGN.campaign_id:
         return SP1_ROUTED_CHARTER_SHA256
     if campaign.campaign_id == SP2_CAMPAIGN.campaign_id:
@@ -320,6 +327,7 @@ def _dhcp_campaign_mode_refusal(campaign: ServerPtCampaign, args) -> str:
         DHCP_AUTONOMY_CAMPAIGN.campaign_id,
         SP1_ROUTED_CAMPAIGN.campaign_id,
         sp4.ID,
+        live.ID,
         SP2_CAMPAIGN.campaign_id,
         *capacity_successor.CAPACITY_CAMPAIGN_IDS,
         registered.CAMPAIGN_ID,
@@ -502,7 +510,7 @@ def main(
             if not args.launch_evidence:
                 _print({"outcome": "refused", "reason": "launch_evidence_required"})
                 return 2
-            if public or campaign.campaign_id == sp4.ID:
+            if public or campaign.campaign_id in {sp4.ID, live.ID}:
                 return _record_launch(
                     root,
                     args.attempt,
@@ -622,6 +630,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
         _print({"outcome": "refused", "reason": refusal or "charter_required"})
         return 2
     public = campaign.campaign_id == registered.CAMPAIGN_ID
+    acceptance = campaign.campaign_id == live.ID
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
     lifecycle = None
     outcome = "recorded"
@@ -638,7 +647,9 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             plan = _read_ledger_input(args.episode_plan)
             source = repository_identity(root)
             if source_authority_findings(campaign, source, None) or source.branch != (
-                sp4.BRANCH if campaign.campaign_id == sp4.ID else FEATURE_BRANCH
+                sp4.BRANCH
+                if campaign.campaign_id in {sp4.ID, live.ID}
+                else FEATURE_BRANCH
             ):
                 raise ValueError("episode source is not a clean committed checkpoint")
             episodes = [
@@ -722,6 +733,18 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                         "after_seconds": registered.LIFECYCLE_SECONDS_PER_SIDE,
                     },
                 )
+            if acceptance:
+                opening["ci_run_id"] = args.ci_run
+                if (
+                    not live.valid_opening(opening, args.episode)
+                    or (args.episode == 1 and records)
+                    or not sp4_live_predecessor_verified(
+                        root, args.episode, source.head, source.tree
+                    )
+                ):
+                    raise ValueError(
+                        "SP-4 acceptance opening or previous closure is unverified."
+                    )
             if campaign.campaign_id == sp4.ID:
                 opening["ci_run_id"] = args.ci_run
                 if not sp4_predecessor_verified(root):
@@ -740,7 +763,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             name = episode_name(int(opening["episode"])) + "-opening"
             path = (
                 _save_registered_opening(store, records, name, opening)
-                if public or campaign.campaign_id == sp4.ID
+                if public or campaign.campaign_id in {sp4.ID, live.ID}
                 else store.save_ledger_record(name, opening)
             )
         else:
@@ -751,7 +774,7 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
             try:
                 closing_input = _read_ledger_input(args.episode_closing)
             except (OSError, ValueError):
-                if not (public or is_capacity):
+                if not (public or is_capacity or acceptance):
                     raise
                 closing_input = {}
                 evidence_findings.append("closing_input_unreadable")
@@ -766,16 +789,19 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 "unsettled_phases": list(unsettled_phases(records, args.episode)),
                 "closed_at_utc": now.isoformat(),
             }
-            if public or is_capacity:
-                proof, close_findings = (
-                    registered_close_evidence(
+            if public or is_capacity or acceptance:
+                if acceptance:
+                    proof, close_findings = sp4_close_evidence(
                         store, records, closing, args.episode, now
                     )
-                    if public
-                    else capacity_close_evidence(
+                elif public:
+                    proof, close_findings = registered_close_evidence(
+                        store, records, closing, args.episode, now
+                    )
+                else:
+                    proof, close_findings = capacity_close_evidence(
                         store, records, closing, campaign.charter_sha256, now
                     )
-                )
                 evidence_findings.extend(close_findings)
                 mailbox = _mailbox_state()
                 if not empty_retirement_mailbox(mailbox):
@@ -784,11 +810,12 @@ def _ledger_mode(root: Path, campaign: ServerPtCampaign, args) -> int:
                 if checked_at < now:
                     evidence_findings.append("closing_clock_regressed")
                 now = max(now, checked_at)
-                lifecycle = (
-                    registered.lifecycle_report(records, args.episode, now)
-                    if public
-                    else capacity_successor.lifecycle_report(records, now)
-                )
+                if acceptance:
+                    lifecycle = live.lifecycle_report(records, args.episode, now)
+                elif public:
+                    lifecycle = registered.lifecycle_report(records, args.episode, now)
+                else:
+                    lifecycle = capacity_successor.lifecycle_report(records, now)
                 lifecycle["findings"].extend(evidence_findings)
                 if lifecycle["findings"]:
                     outcome = "stopped"
@@ -1043,9 +1070,9 @@ def _record_launch(
     """Pin a campaign-created disposable PT process before qualification."""
     store = ServerPtCommissioningStore(root, campaign.campaign_id)
     public_opening = None
-    if campaign.campaign_id in {registered.CAMPAIGN_ID, sp4.ID}:
+    if campaign.campaign_id in {registered.CAMPAIGN_ID, sp4.ID, live.ID}:
         try:
-            policy = sp4 if campaign.campaign_id == sp4.ID else registered
+            policy = {sp4.ID: sp4, live.ID: live}.get(campaign.campaign_id, registered)
             public_opening = policy.bound_opening(
                 store.ledger_records(), episode, attempt_id
             )
@@ -1054,8 +1081,17 @@ def _record_launch(
                 or public_opening is None
                 or public_opening["ci_run_id"] != ci_run_id
                 or (
-                    campaign.campaign_id != sp4.ID
+                    campaign.campaign_id == registered.CAMPAIGN_ID
                     and previous_episode_refusal(root, episode)
+                )
+                or (
+                    campaign.campaign_id == live.ID
+                    and not sp4_live_predecessor_verified(
+                        root,
+                        episode,
+                        public_opening["source_sha"],
+                        public_opening["source_tree"],
+                    )
                 )
             ):
                 raise ValueError("The public launch does not name its exact opening.")
@@ -1818,9 +1854,9 @@ def _retire_claimed(
             raise ValueError("launch was not recorded by this campaign")
         disposition, basis = _retirement_basis(store, attempt_id)
         source = repository_identity(root)
-        if campaign.campaign_id in {registered.CAMPAIGN_ID, sp4.ID}:
+        if campaign.campaign_id in {registered.CAMPAIGN_ID, sp4.ID, live.ID}:
             episode = launch.get("episode")
-            policy = sp4 if campaign.campaign_id == sp4.ID else registered
+            policy = {sp4.ID: sp4, live.ID: live}.get(campaign.campaign_id, registered)
             opening = (
                 policy.bound_opening(store.ledger_records(), episode, attempt_id)
                 if type(episode) is int

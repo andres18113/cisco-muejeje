@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...application.use_cases import sp4_acceptance as live
 from ...application.use_cases import sp4_measurement as sp4
 from ...application.use_cases.prepare_server_pt_commissioning import SERVER_PT_BUILD
 from ...application.use_cases.server_pt_campaign import (
@@ -108,7 +109,7 @@ def phase_preflight(
         )
     )
     if source.branch != (
-        sp4.BRANCH if campaign.campaign_id == sp4.ID else FEATURE_BRANCH
+        sp4.BRANCH if campaign.campaign_id in {sp4.ID, live.ID} else FEATURE_BRANCH
     ):
         repo_reasons += ("feature_branch_mismatch",)
     if repo_reasons:

@@ -32,3 +32,5 @@ docs/reference/final-muejeje/Final-Muejeje.md -text
 
 # Keep the SP-4 work order digest stable on the Windows qualification host.
 docs/engineering/change-briefs/server-pt-sp4-https-dns.md text eol=lf diff
+docs/engineering/change-briefs/server-pt-sp4-acceptance.md text eol=lf diff
+docs/engineering/change-briefs/server-pt-sp4-cp-scale.md text eol=lf diff

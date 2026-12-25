@@ -1483,9 +1483,7 @@ def apply_enterprise_services(
     transport_selection: TransportSelection | None = None,
     endpoint_observer: EndpointDriftObserver | None = None,
     session_factory: Callable[[], ServiceInvocationBinding] | None = None,
-    capability_catalog: Callable[[str], ServiceCapabilityRecords] = (
-        packet_tracer_service_capabilities
-    ),
+    capability_catalog: Callable[[str], ServiceCapabilityRecords] | None = None,
     run_label: str = "",
     run_id: str = "",
     source_tree: SourceTreeIdentity | None = None,
@@ -1756,14 +1754,27 @@ def apply_enterprise_services(
         )
 
     # -- A7: compose, deriving policy once canonical identities exist ------
-    capabilities = capability_catalog(manifest.backend_version)
-    # Recorded Server-PT DHCP bindings are exact-build evidence. A supplied
+    capabilities = (
+        packet_tracer_service_capabilities(
+            manifest.backend_version,
+            named_services=any(
+                service.nslookup or service.verify_by_name
+                for site in intent.sites
+                for service in site.services
+            ),
+        )
+        if capability_catalog is None
+        else capability_catalog(manifest.backend_version)
+    )
+    # Recorded Server-PT operation bindings are exact-build evidence. A supplied
     # catalog, including an injected one, cannot carry them across builds.
     foreign_bindings = sorted(
         key
         for key in (
             "Server-PT:dhcp_native_default_binding",
             "Server-PT:dhcp_relay_named_pool_binding",
+            "PC-PT:nslookup",
+            "PC-PT:sp4_https_client",
         )
         if getattr(capabilities.get(key), "support", None) is CapabilityStatus.SUPPORTED
         and {
@@ -1776,7 +1787,7 @@ def apply_enterprise_services(
         return refuse(
             "A7",
             ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-            "Recorded DHCP bindings do not match the deployed build: "
+            "Recorded operation bindings do not match the deployed build: "
             + ", ".join(foreign_bindings),
         )
 

@@ -5,7 +5,13 @@ from __future__ import annotations
 from enum import Enum, StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    model_serializer,
+)
 
 from .link_performance import LinkMedia
 from .roles import DeviceRole
@@ -85,3 +91,19 @@ class ServiceRequirement(BaseModel):
     )
     dhcp_pool: ServerDhcpPoolRequirement | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
+
+    #: DNS queries and web requests by host name are independent opt-ins.
+    nslookup: StrictBool = False
+    verify_by_name: StrictBool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_lookup_options(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        """Preserve legacy intent bytes and hashes unless a check is selected."""
+        data = handler(self)
+        if not self.nslookup:
+            data.pop("nslookup", None)
+        if not self.verify_by_name:
+            data.pop("verify_by_name", None)
+        return data

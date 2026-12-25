@@ -213,6 +213,8 @@ def bind_routed_lease_result(
 #: state cannot be repeated on an unresolved prerequisite.
 VERIFICATION_EFFECT_CLASSES: dict[ServiceVerificationKind, str] = {
     ServiceVerificationKind.DIRECT_SERVICE_STATE: "read_only",
+    ServiceVerificationKind.NSLOOKUP: "owned_temporary",
+    ServiceVerificationKind.HTTPS_BY_HOSTNAME: "owned_temporary",
     ServiceVerificationKind.DNS_RESOLUTION: "owned_temporary",
     ServiceVerificationKind.DNS_NEGATIVE_CONTROL: "owned_temporary",
     ServiceVerificationKind.HTTP_FETCH: "owned_temporary",
@@ -1260,6 +1262,9 @@ class ServiceApplicator:
                     evidence_kind=expectation.evidence_kind,
                     failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
                     message="Blocked by: " + ", ".join(blocked),
+                    observation=ObservationFact.NOT_ATTEMPTED,
+                    cause=", ".join(blocked),
+                    claim_level="request_not_attempted",
                 )
                 continue
             if (

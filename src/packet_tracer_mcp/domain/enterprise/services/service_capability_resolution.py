@@ -247,7 +247,36 @@ def resolve_verification_capability(
         and expectation.evidence_kind is not ServiceEvidenceKind.DIRECT_STATE
         else None
     )
+    if (
+        expectation.kind
+        in {
+            ServiceVerificationKind.HTTPS_FETCH,
+            ServiceVerificationKind.HTTPS_BY_HOSTNAME,
+        }
+        and expectation.expected.get("verify_by_name") is True
+    ):
+        # The probe established the HTTPS client primitive. The composed
+        # name request additionally requires this PC's own IP and DNS proof.
+        key = f"{target_model}:sp4_https_client"
     operation = _operation(records, key)
+    if expectation.kind is ServiceVerificationKind.NSLOOKUP or key.endswith(
+        ":sp4_https_client"
+    ):
+        if (
+            operation is None
+            or target_model != "PC-PT"
+            or service.host_model != "Server-PT"
+            or operation.key != key
+            or operation.model != target_model
+            or operation.operation != key.split(":")[1]
+            or operation.provenance is not CapabilityProvenance.RECORDED_RUN
+            or not operation.build
+            or operation.packet_tracer_version != operation.build
+            or operation.transport != "file"
+            or not operation.executed_sha
+            or not operation.run_id
+        ):
+            return CapabilityResolution(key=key, support=CapabilityStatus.UNKNOWN)
     if operation is not None:
         return CapabilityResolution(
             key=key,

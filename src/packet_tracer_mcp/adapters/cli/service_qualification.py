@@ -46,6 +46,7 @@ from ...application.ports.service_qualification import OpenedTransport
 from ...application.server_service_qualification.contracts import campaign_admits_stage
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases import sp2_registered_acceptance as registered
+from ...application.use_cases import sp4_acceptance as live
 from ...application.use_cases import sp4_measurement as sp4
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -85,6 +86,7 @@ from ...application.use_cases.server_pt_campaign import (
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
     SP4_CAMPAIGN,
+    SP4_LIVE_CAMPAIGN,
     source_authority_findings,
 )
 from ...application.use_cases.server_pt_campaign_ledger import (
@@ -138,6 +140,7 @@ from ...domain.enterprise.models.service_qualification import (
     SP1_ROUTED_STAGES,
     SP2_PUBLIC_STAGES,
     SP2_STAGES,
+    SP4_STAGES,
     ExecutionMode,
     QualificationAuthorization,
     QualificationRecord,
@@ -250,6 +253,7 @@ from .sp2_registered_authority import (
     launch_reservation_matches,
     previous_episode_refusal,
 )
+from .sp4_fixtures import sp4_fixture
 
 #: Service runtime timings for a qualification fetch; see the module docstring.
 HTTP_TIMEOUT_SECONDS = 8.0
@@ -1012,6 +1016,7 @@ def fixture_plans(
         elif definition.stage in (
             *SP1_ROUTED_STAGES,
             *SP2_PUBLIC_STAGES,
+            *SP4_STAGES,
             QualificationStage.SP2_REMOTE_RELAY,
             QualificationStage.SP2_MIXED_PRODUCT,
             QualificationStage.SP2_CAPACITY_PRODUCT,
@@ -1514,6 +1519,67 @@ def _native_public_product_entry(
     return invoke_sp2
 
 
+def sp4_record_matches(
+    stored: ServiceRunRecord, manifest: DeploymentManifest, fixture: Q3ProductContract
+) -> bool:
+    """Check the reloaded deployment, default plans and both runtime snapshots."""
+    records = packet_tracer_service_capabilities(
+        manifest.backend_version, named_services=True
+    )
+    digest = capability_snapshot_hash(records)
+    snapshot = stored.capability_snapshot
+    return (
+        fixture.device_capability_catalog is None
+        and not fixture.device_capability_evidence
+        and "device_capability_catalog:injected" not in stored.limitations
+        and capability_snapshot_hash(fixture.service_capabilities) == digest
+        and snapshot.packet_tracer_version == manifest.backend_version
+        and snapshot.catalog_hash == digest
+        and snapshot.provenance_by_key == provenance_by_key(records)
+        and stored.manifest_hash == manifest.semantic_hash
+        and stored.configuration_semantic_hash
+        == fixture.configuration_plan.semantic_hash
+        and stored.service_semantic_hash == fixture.service_plan.semantic_hash
+        and all(
+            row is not None and row.runtime_context.capability_snapshot_hash == digest
+            for row in (stored.configuration_result, stored.service_result)
+        )
+    )
+
+
+def _sp4_registered(
+    root: Path, bound: LedgeredTransport, fixture: Q3ProductContract, facts: dict
+) -> ServiceStageResult:
+    """Register and invoke the four-input tool using the counted production session."""
+    manifest = observe_sp2_public_manifest(bound, fixture)
+    build = manifest.backend_version
+    inputs = dict(
+        intent_json=fixture.intent_json,
+        deployment_id=manifest.deployment_id,
+        packet_tracer_version=build,
+        run_label="SP-4 " + manifest.deployment_id,
+    )
+    facts.update(
+        inputs=inputs,
+        deployment=manifest.model_dump(mode="json"),
+        device_catalog_sha256=capability_snapshot_hash(fixture.device_capabilities),
+        service_catalog_sha256=capability_snapshot_hash(fixture.service_capabilities),
+    )
+    store = ServiceRunRecordStore(root / "data/services/product-qualification")
+    bind = _registered_sp2_session(root, bound, build, store)
+    handler = _native_public_product_entry(root, dhcp_authority=False)
+    result = handler(
+        bound, bind, manifest, inputs["intent_json"], build, inputs["run_label"]
+    )
+    facts["entry_surface"] = "registered_mcp_product"
+    facts["handler"] = "pt_apply_enterprise_services"
+    if result.record_path:
+        facts["product_record_path"] = result.record_path
+        stored = store.load(result.deployment_id, result.run_id)
+        facts["record_matches"] = sp4_record_matches(stored, manifest, fixture)
+    return result
+
+
 def _run_sp2_public_profile(
     governed_root: Path,
     bound: LedgeredTransport,
@@ -1683,6 +1749,10 @@ def production_boundaries(governed_root: Path) -> QualificationBoundaries:
         close_transport=_close_transport,
         fixture_plans=fixture_plans,
         sp4_lookup=capture_sample,
+        sp4_contract=sp4_fixture,
+        sp4_product_entry=lambda bound, fixture, facts: _sp4_registered(
+            governed_root, bound, fixture, facts
+        ),
         build_reader=lambda send_and_wait: ServiceEnvironmentReader(send_and_wait),
         physical_runtime=lambda send_and_wait: PacketTracerPhysicalTopologyRuntime(
             send_and_wait,
@@ -1791,6 +1861,7 @@ def _parser() -> argparse.ArgumentParser:
             "dhcp-fastloop",
             "dhcp-autonomy",
             "sp4",
+            live.ALIAS,
             "sp1",
             "sp2",
             capacity_successor.SUCCESSOR_ALIAS,
@@ -1928,6 +1999,7 @@ def main(
             *SP2_STAGES,
             *SP2_PUBLIC_STAGES,
             QualificationStage.SP4_PROBE,
+            *SP4_STAGES,
         ):
             # Experimental profiles exist only under campaign authority.
             _print({"outcome": "refused", "reason": "stage_requires_its_campaign"})
@@ -2049,6 +2121,9 @@ def _campaign_main(
     if args.campaign == "dhcp-autonomy":
         campaign = DHCP_AUTONOMY_CAMPAIGN
         charter_sha256 = DHCP_AUTONOMY_CHARTER_SHA256
+    elif args.campaign == live.ALIAS:
+        campaign = SP4_LIVE_CAMPAIGN
+        charter_sha256 = live.CHARTER
     elif args.campaign == "sp4":
         campaign = SP4_CAMPAIGN
         charter_sha256 = sp4.CHARTER
@@ -2120,6 +2195,16 @@ def _campaign_main(
         or args.episode < 1
     ):
         return _campaign_refused("campaign_attempt_or_episode_invalid")
+    acceptance = campaign.campaign_id == live.ID
+    if acceptance and (
+        not (profile := live.episode_for(args.episode))
+        or definition.stage is not profile.stage
+        or authorization.attempt_id != live.attempt_id_for(args.episode)
+        or authorization.authorization_id != f"{live.ID}-{authorization.attempt_id}"
+        or (request.packet_tracer_build, request.channel) != (live.BUILD, live.CHANNEL)
+        or request_refusals(request)
+    ):
+        return _campaign_refused("sp4_acceptance_out_of_scope")
     probe = campaign.campaign_id == sp4.ID
     if probe and (
         args.episode != 1
@@ -2177,7 +2262,7 @@ def _campaign_main(
         or launch.get("process_path") != authorization.process_path
         or not launch.get("process_incarnation")
         or (
-            (capacity or public or probe)
+            (capacity or public or probe or acceptance)
             and (
                 launch.get("charter_sha256") != charter_sha256
                 or launch.get("observed_product_version") != request.packet_tracer_build
@@ -2185,16 +2270,16 @@ def _campaign_main(
         )
     ):
         return _campaign_refused("authorization_differs_from_the_campaign_launch")
-    if public or probe:
+    if public or probe or acceptance:
         try:
-            policy = sp4 if probe else registered
+            policy = {sp4.ID: sp4, live.ID: live}.get(campaign.campaign_id, registered)
             opening = policy.bound_opening(
                 store.ledger_records(), args.episode, attempt
             )
             if (
                 opening is None
                 or (
-                    probe
+                    (probe or acceptance)
                     and (
                         source.branch != sp4.BRANCH
                         or opening["instance_token"] != authorization.instance_token
