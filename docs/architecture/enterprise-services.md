@@ -345,7 +345,7 @@ conservative baseline for `Server-PT`:
 | --- | --- | --- | --- |
 | DNS A record | supported | supported | supported by fresh PC ping plus negative control |
 | HTTP content | supported | supported | supported by a fresh background HTTP client |
-| HTTPS enable | supported | supported | unknown |
+| HTTPS enable | supported | supported | [Opt-in client mode and fresh page](../engineering/change-briefs/server-pt-sp4-cp-scale.md) on 9.0.1.0858 over file only |
 | NTP enable | supported | supported | synchronization unobservable |
 | TFTP enable | supported | supported | transfer unobservable |
 | TFTP file publication | unknown | unknown | unobservable |

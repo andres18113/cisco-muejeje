@@ -45,6 +45,7 @@ from ..models.service_plan import (
     ServiceVerificationKind,
 )
 
+SP4_MEASURED_CHANNEL = "file"
 _NATIVE_BINDING_KEY = "Server-PT:dhcp_native_default_binding"
 
 
@@ -272,7 +273,7 @@ def resolve_verification_capability(
             or operation.provenance is not CapabilityProvenance.RECORDED_RUN
             or not operation.build
             or operation.packet_tracer_version != operation.build
-            or operation.transport != "file"
+            or operation.transport != SP4_MEASURED_CHANNEL
             or not operation.executed_sha
             or not operation.run_id
         ):

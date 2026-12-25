@@ -74,7 +74,8 @@ def test_admission_rejects_different_evidence(field):
 
 
 @pytest.mark.parametrize("episode", [1, 2])
-def test_registered_product_round_trip(episode, monkeypatch, tmp_path):
+@pytest.mark.parametrize("channel", ["http", "file"])
+def test_registered_product_round_trip(episode, channel, monkeypatch, tmp_path):
     """Exercise the real handler, admission and durable comparison with offline ports."""
     from service_entry_fixture import (
         EndpointObserver,
@@ -103,7 +104,7 @@ def test_registered_product_round_trip(episode, monkeypatch, tmp_path):
             environment_fingerprint=EnvironmentFingerprint(
                 backend="packet_tracer", backend_version=build
             ),
-            transport_selection=TransportSelection(channel="file"),
+            transport_selection=TransportSelection(channel=channel),
             source_tree=cli.SourceTreeIdentity(
                 sha="a" * 40, tree="b" * 40, dirty=False
             ),
@@ -117,6 +118,14 @@ def test_registered_product_round_trip(episode, monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "_registered_sp2_session", session)
     facts = {}
     result = cli._sp4_registered(tmp_path, None, fixture, facts)
+    if channel == "http":
+        assert result.refusal_code.value == "service_path_unsupported"
+        assert (
+            result.capability_snapshot.catalog_hash == facts["service_catalog_sha256"]
+        )
+        assert not configuration.applied and not runtime.applied
+        assert facts["handler"] == "pt_apply_enterprise_services"
+        return
     assert result.status.value == "verified", (
         result.refusal_code,
         result.blocked_reason,

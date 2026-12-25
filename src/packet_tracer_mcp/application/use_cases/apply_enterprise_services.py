@@ -133,6 +133,7 @@ from ...domain.enterprise.services.service_access_readiness import (
     trunk_link_ends,
 )
 from ...domain.enterprise.services.service_capability_resolution import (
+    SP4_MEASURED_CHANNEL,
     provenance_by_key,
     resolve_action_capability,
     resolve_verification_capability,
@@ -558,6 +559,7 @@ def _refused(
         persisted_stage=run.persisted_stage,
         record_path=run.record_path,
         persist_error=run.persist_error,
+        capability_snapshot=run.record.capability_snapshot,
         clients=run.record.clients,
         limitations=list(run.limitations),
         duration_ms=int((monotonic() - run.started) * 1000),
@@ -1941,6 +1943,19 @@ def apply_enterprise_services(
     run.record.selected_service_ids = [item.id for item in selected_plan.services]
     run.record.selected_action_ids = [item.id for item in selected_plan.actions]
     run.record.shared_content_bindings = shared_content_bindings
+
+    # A catalog describes the measurement. A5 fixed this invocation's channel.
+    if transport_selection.channel != SP4_MEASURED_CHANNEL and any(
+        item.kind is ServiceVerificationKind.NSLOOKUP
+        or item.expected.get("verify_by_name") is True
+        for item in selected_plan.verification_expectations
+    ):
+        return refuse(
+            "A9",
+            ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
+            "Native nslookup and named web verification require the measured "
+            "file channel. No transport fallback is permitted.",
+        )
 
     # Native and relayed named-pool bindings are both recorded on the file
     # channel; either one selected keeps the run on that channel.

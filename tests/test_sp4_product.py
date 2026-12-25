@@ -7,6 +7,9 @@ from service_entry_fixture import intent_payload
 from test_apply_enterprise_services import _harness
 from test_service_https_content import _compose
 
+from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
+    TransportSelection,
+)
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )
@@ -42,6 +45,7 @@ def test_one_fresh_page_per_host_per_invocation(tmp_path, monkeypatch):
     """Observe the actual page written and checked in two executions."""
     payload = named_intent()
     harness = _harness(tmp_path, payload)
+    harness.transport = TransportSelection(channel="file")
     actions, checks = [], []
     mutate = harness.services.apply_actions
     verify = harness.services.verify
@@ -85,6 +89,7 @@ def test_one_fresh_page_per_host_per_invocation(tmp_path, monkeypatch):
 def test_no_dependent_request_after_failed_prerequisite(tmp_path, monkeypatch, fault):
     """One failed PC blocks only the dependent requests for that PC."""
     harness = _harness(tmp_path, named_intent())
+    harness.transport = TransportSelection(channel="file")
     seen = []
     verify = harness.services.verify
 
@@ -110,3 +115,31 @@ def test_no_dependent_request_after_failed_prerequisite(tmp_path, monkeypatch, f
     ] == ["002"]
     if fault == "client_dns_server":
         assert not any(pc.endswith("/001") and kind == "nslookup" for pc, kind in seen)
+
+
+@pytest.mark.parametrize("channel", ["http", "unmeasured", "file"])
+@pytest.mark.parametrize("named_web", [False, True])
+def test_selected_sp4_operations_require_the_measured_channel(
+    tmp_path, channel, named_web
+):
+    """A recorded transport does not authenticate the runtime selection."""
+    payload = named_intent() if named_web else intent_payload()
+    payload["sites"][0]["services"][0]["nslookup"] = True
+    harness = _harness(tmp_path, payload)
+    result = harness.run(transport_selection=TransportSelection(channel=channel))
+    if channel == "file":
+        assert result.status.value == "verified"
+        assert harness.mutating_calls
+    else:
+        assert result.refusal_code.value == "service_path_unsupported"
+        assert not harness.mutating_calls
+        stored = harness.record_store.load(result.deployment_id, result.run_id)
+        assert stored.transport == channel
+
+
+def test_legacy_ping_and_http_still_admit_http(tmp_path):
+    """Legacy callers do not need the opt-in file capability."""
+    harness = _harness(tmp_path)
+    result = harness.run(transport_selection=TransportSelection(channel="http"))
+    assert result.status.value == "verified"
+    assert harness.mutating_calls
