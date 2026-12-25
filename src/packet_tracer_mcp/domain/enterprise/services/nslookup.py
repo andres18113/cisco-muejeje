@@ -69,7 +69,15 @@ def assess_answer(body: str, expected: dict[str, str | int | bool]) -> Answer:
     verified = ObservationFact.OBSERVED
     if resolver != expected["server_address"] or header[1] != resolver:
         return Answer(failed, "resolver_mismatch", server_address=resolver)
-    lines = lines[2:]
+    # E1 showed that one command can recover after a native timeout.
+    # Consume only complete timeout pairs and the identical resolver header.
+    timeout = ["DNS request timed out.", "timeout was 15000 milli seconds."]
+    original_header, lines = lines[:2], lines[2:]
+    for count in (1, 2):
+        prefix = timeout * count + original_header
+        if lines[: len(prefix)] == prefix:
+            lines = lines[len(prefix) :]
+            break
     hostname = str(expected["hostname"]).casefold()
     positive = expected.get("must_resolve", True)
     if len(lines) == 1:
@@ -82,9 +90,7 @@ def assess_answer(body: str, expected: dict[str, str | int | bool]) -> Answer:
                 "name_not_found",
                 server_address=resolver,
             )
-    if lines == ["DNS request timed out.", "timeout was 15000 milli seconds."] * 3 + [
-        f"*** Request to {resolver} timed-out"
-    ]:
+    if lines == timeout * 3 + [f"*** Request to {resolver} timed-out"]:
         return Answer(
             ObservationFact.INCONCLUSIVE, "dns_timeout", server_address=resolver
         )

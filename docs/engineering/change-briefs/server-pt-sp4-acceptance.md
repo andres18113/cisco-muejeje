@@ -9,7 +9,15 @@ It establishes no public hostname support.
 
 ## Execution
 
-Campaign `SERVER-PT-SP4-05` uses published branch
+Campaign `SERVER-PT-SP4-05` stopped cleanly in E1. Its first DNS command
+returned one timeout followed by the same resolver and the exact answer.
+The reader could not interpret that combination. Preserve the 68 files
+sealed under `06af8736084959772a1393969474ce9b9f9715ae77fb5fec6ec84003c2758299`.
+Accept a completed native retry only within that single attributed command,
+with one or two timeout pairs, identical resolver headers and one decisive
+answer. Never resend the command or count a timeout as a negative result.
+
+Campaign `SERVER-PT-SP4-06` uses published branch
 `feature/server-pt-sp4-https-dns`, build `9.0.1.0858` and file transport.
 Use the same clean commit and tree for both episodes. Freeze the source,
 input generator, target names, operations and launch tools before opening.

@@ -299,3 +299,57 @@ def test_compiler_negative_has_no_planned_answer_address():
         ).status
         is Status.VERIFIED
     )
+
+
+@pytest.mark.parametrize("timeouts", [1, 2])
+def test_same_query_can_finish_after_native_dns_timeouts(timeouts):
+    """Require E1's repeated resolver and exactly one definitive answer."""
+    from packet_tracer_mcp.domain.enterprise.models.service_runtime import (
+        ObservationFact,
+    )
+    from packet_tracer_mcp.domain.enterprise.services.nslookup import assess_answer
+
+    hostname = "http.sp4-483774fdd763.lab.example"
+    expected = dict(hostname=hostname, server_address="10.72.0.2", address="10.72.0.4")
+    header = "Server: [10.72.0.2]\nAddress:  10.72.0.2\n"
+    prefix = header + TIMEOUT * timeouts + "\n"
+    answer = (
+        "\nNon-authoritative answer:\n"
+        "Name:   http.sp4-483774fdd763.lab.example\n"
+        "Address:   10.72.0.4\n"
+    )
+    body = prefix + header + answer
+    reading = assess_answer(body, expected)
+    assert reading.fact is ObservationFact.OBSERVED
+    assert reading.address == expected["address"]
+    assert reading.server_address == expected["server_address"]
+
+    for wrong in (
+        body.replace("10.72.0.4", "10.72.0.40"),
+        body + "Address:   10.72.0.9\n",
+        body + "           10.72.0.9\n",
+    ):
+        assert assess_answer(wrong, expected).fact is ObservationFact.CONTRADICTED
+
+    for other in (
+        header.replace("10.72.0.2", "10.72.0.3"),
+        header.replace("[10.72.0.2]", "[10.72.0.3]"),
+        header.replace("Address:  10.72.0.2", "Address:  10.72.0.3"),
+    ):
+        for changed in (
+            prefix.replace(header, other) + header + answer,
+            prefix + other + answer,
+        ):
+            assert assess_answer(changed, expected).fact is not ObservationFact.OBSERVED
+
+    for incomplete in (
+        prefix,
+        prefix + header,
+        body.replace("15000", "unknown", 1),
+        body.replace("DNS request timed out.\n", "", 1),
+        body.replace("10.72.0.4", "10.72."),
+        body + answer,
+        body + header + answer,
+        body + TIMEOUT,
+    ):
+        assert assess_answer(incomplete, expected).fact is not ObservationFact.OBSERVED

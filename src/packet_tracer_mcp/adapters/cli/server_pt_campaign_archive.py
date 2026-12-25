@@ -58,6 +58,13 @@ def sp4_live_predecessor_verified(
 ) -> bool:
     """Rehash the sealed successful probe, plus the same-source passing E1 for E2."""
     try:
+        stopped = ServerPtCommissioningStore(root, live.STOPPED_ID)
+        if (
+            not stopped.index_exists()
+            or hashlib.sha256(stopped.index_bytes()).hexdigest() != live.STOPPED_INDEX
+            or stopped.verify_index()
+        ):
+            return False
         prior = ServerPtCommissioningStore(root, probe.ID)
         if (
             not prior.index_exists()

@@ -208,6 +208,14 @@ def test_activation_and_single_use_reservation(tmp_path, monkeypatch):
         monkeypatch.setattr(
             live, "PRIOR_INDEX", hashlib.sha256(prior.index_bytes()).hexdigest()
         )
+        assert cli.main(args, environ=env) == 2
+        stopped = ServerPtCommissioningStore(root, live.STOPPED_ID)
+        stopped.save_ledger_record("episode-0001-closing", dict(outcome="stopped"))
+        stopped.refresh_index()
+        assert cli.main(args, environ=env) == 2
+        monkeypatch.setattr(
+            live, "STOPPED_INDEX", hashlib.sha256(stopped.index_bytes()).hexdigest()
+        )
         assert cli.main(args, environ=env) == expected
         assert cli.main(args, environ=env) == 2
         assert cli.main([*args[:5], "2", *args[6:]], environ=env) == 2

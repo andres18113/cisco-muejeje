@@ -14,12 +14,14 @@ from . import sp2_capacity_successor as lifecycle
 from . import sp4_measurement as probe
 from .sp2_registered_acceptance import verification_refusal
 
-ID = CAMPAIGN_ID = "SERVER-PT-SP4-05"
+ID = CAMPAIGN_ID = "SERVER-PT-SP4-06"
+STOPPED_ID = "SERVER-PT-SP4-05"
+STOPPED_INDEX = "390d2e7dec08401b47ce21a1e7a680f6462040b8d3affd22ef9ece6312dd2c6f"
 ALIAS = "sp4-live"
 BRANCH = probe.BRANCH
 BUILD = "9.0.1.0858"
 CHANNEL = "file"
-CHARTER = "938c5e3251daa7076c471f716cdc6e9565205b50dde02d8972756259eb4a231d"
+CHARTER = "dc3c5e81b7e065d8340831a919ab0a1c75e3e61bb01f58a371a7bce8f9b91373"
 PRIOR_INDEX = "bd9d3af7260b7b38e6e676e25cdce404086ea9cac62e5711b8b9454fbbbd697c"
 LIFECYCLE_SECONDS_PER_SIDE = 300
 _DIGEST = re.compile("[0-9a-f]{64}")
