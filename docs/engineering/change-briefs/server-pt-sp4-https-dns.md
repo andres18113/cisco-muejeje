@@ -1,0 +1,165 @@
+# SP-4 · HTTPS and server lookup by name
+
+**Risk L · Step 1 · LIVE authorization pending.** Base `cisco/main` at
+`68ac337980b2c84c75644c7986b4c1654efe402e` (PR #1), branch
+`feature/server-pt-sp4-https-dns`. This increment is documentation only.
+The planned work affects the public service contract and native evidence.
+
+Each selected fixed-address PC must find the intended server with `nslookup`
+and retrieve this run's page over HTTPS by IP and by name, locally, across
+VLANs and across sites. Include HTTP coexistence and a reusable name check.
+Exclude mail traffic (SP-3), new DHCP layouts, certificate or encryption
+claims, and changes to sealed records. No SP-2 permission carries forward.
+
+## Specs
+
+Keep the plan's R1–R10 identifiers. The checks below are prospective.
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| R1 | Verify HTTPS by IP, then by hostname after that PC's IP fetch and exact lookup both pass. | For every selected pair in HTTPS-01–03, record ordered requests, URL, actual client mode, fresh page and release. Break either prerequisite and observe no dependent dispatch. |
+| R2 | Distinguish HTTP only, HTTPS only and both on the server. | Read both switches in each state. HTTPS-04 works with HTTP off, HTTPS-05 shows two independent requests in their respective modes, HTTPS-07 observes HTTPS off. A missing reading or wrong mode cannot pass. |
+| R3 | Publish a fresh identifier per execution and server in its shared HTTP/HTTPS page. | Run the same intent twice. Reject prior, default, empty, other-host and pre-request content, even at the correct URL. Check the identifier and mode separately. |
+| R4 | Read the PC's configured resolver and require the exact planned address for the queried name. | Accept only a fresh answer from the planned resolver with exactly the expected address set. Fail a different or extra address. A resolver header, echo, stale window or another client's answer cannot satisfy the lookup. |
+| R5 | Make native `nslookup` opt-in and separate from legacy `ping`. | Replay the probe's three raw cases. Inspect the command trace for each option. A missing command or unreadable result records why and stops qualification. Never substitute one check for the other. |
+| R6 | Preserve a reason and the complete sanitized reading for every attempted check. Account for every selected pair. | Generate all four outcomes below and dependency blocks. Reload the durable record and compare identities, outcomes and causes with the public result. A missing or duplicate row cannot pass. |
+| R7 | Confirm each required network path before service traffic. | Remove or obscure each VLAN, access port, trunk, gateway or forward/return route in turn. Require fresh evidence for applicable hops, zero affected service requests and a named blocker for each skipped check. |
+| R8 | Share one opt-in name-to-server binding across HTTP and HTTPS, reusable by SP-3. | Resolve the intended server and record in the domain plan. Missing, conflicting or wrong-target records refuse the entire invalid intent before effects. Verify identical decisions for both protocols. |
+| R9 | Use the registered `pt_apply_enterprise_services(intent_json, deployment_id, packet_tracer_version, run_label)` and production defaults. | Capture the four inputs, verified deployment, actual handler, effective device and service catalog identities, matched admission evidence and reloaded output. Reject a substituted catalog, foreign build or direct use-case call as acceptance. |
+| R10 | Without the new options, preserve accepted plans byte for byte, including ping, request order and IDs. | Compare serialized plans against the base across legacy fixtures. Replay sealed SP-1 and SP-2 evidence read-only and run their offline suites. Include unchanged refusals and the existing DHCP limits. |
+
+**Observation rules (R6).** Verified means fresh evidence meets the expectation.
+Failed means a fresh observation contradicts it. Inconclusive means the check
+ran but its reading cannot decide, including unfamiliar wording. Non-observable
+means no usable observation was available. A blocked row names its unmet
+prerequisite and has no attempted outcome. An unreadable reply never proves a
+negative. A failed branch cannot erase an independent result.
+
+**Design.** Put opt-ins inside the intent. Keep binding and dependencies in
+the domain compiler, sequencing and effect guards in the application, and
+native capture, parsing and owned-client release in infrastructure. Reuse
+the registered adapter, operation ledger and durable record. The base catalog
+reports HTTPS client behavior as unknown. Use the sealed probe to bound any
+default admission to observed behavior. Stop if the defaults cannot admit the
+requested profile. Record probe observations and public acceptance separately.
+
+### Fault model and proof
+
+| Source | Generate before implementing the corresponding behavior |
+| --- | --- |
+| SP-1 routed checks and R4, R7, R8 | Missing or inconsistent bindings, wrong resolver, incomplete paths in either direction and reordered client dependencies. |
+| Unmeasured command format and SP-2 E20 | Absent command, cut, duplicated, delayed or stale replies, unexpected wording and crossed client windows. Derive valid syntax only from the probe. |
+| Shared page store and Packet Tracer's ambiguous negative response | Old markers, swapped hosts, mode mismatch, wrong switch state, missing release, refusal and slow response. |
+| SP-2 E28, S30 and the bridge timeout contract | Lost reply before or after an effect, expired budget, interrupted cleanup, changed windows, duplicate launch or close, missing authority or mismatched evidence. |
+
+Generate permutations at 2, 20 and 200 simulated PCs on one and several
+VLANs. Exercise accepted and refused inputs, each outcome and every blocked
+edge. Check the reader and planner in isolation, then the registered handler
+with injected observations. Demonstrate new rules failing on the prior
+behavior and retain positive controls. Keep full sanitized traces on refusal.
+
+### LIVE work order · SERVER-PT-SP4-01
+
+**Proposed limits only. No attempt is authorized.** One measurement probe
+and two acceptance episodes, each in a fresh disposable lab. Freeze the
+topology, client list, commands, input hashes and budgets before requesting
+permission. Validate ceilings with offline traces first. Reserve amounts are
+included in the caps and available only for release and cleanup.
+
+| Stage | Expected minutes | Maximum minutes | Maximum operations | Protected minutes / operations |
+| --- | ---: | ---: | ---: | ---: |
+| P · measurement | 10–15 | 30 | 600 | 5 / 60 |
+| E1 · one site | 20–30 | 60 | 3,200 | 10 / 200 |
+| E2 · three sites | 30–45 | 90 | 4,800 | 15 / 300 |
+
+Count wall time from opening through retirement and every engine dispatch,
+including failures. Cap each wait at the remaining allowance. No transfers,
+extensions or retries of uncertain effects. Charge one durable attempt per
+stage before launch, keyed to the campaign and stage across restarts and
+source changes. A failed, interrupted or ambiguous attempt is spent.
+
+**Before P.** Write executable rules, exercise the harness offline and
+self-review the diff. Hold **one bounded independent review before any
+Packet Tracer run**, including P. Cover the available code, rules, controls
+and work order. Only an in-model reproduction breaking a written rule blocks.
+Record other findings. Prove corrections, including spec corrections, with
+generated cases that fail on the reviewed version. A second finding in one
+component calls for simplification or withdrawal. At the second FAIL, stop
+and report the cause and options before further work. Close blockers, then
+**ask the user explicitly before P** with its exact scope, source, expected
+duration and limits. Wait for approval. There is no closing audit.
+
+**Before each launch.** Verify explicit approval covering that stage, clean
+published commit and tree, passing affected Linux and Windows checks and
+local gate on that source. Hosted CI is separate. Use an otherwise idle
+host, build `9.0.1.0858`, fixed `file` channel, empty baseline, owned process,
+mailbox and workspace. Prove the local virtual environment and package origin
+in the mutating process and exclude the retired namespace and pytest. Refuse
+uncertain identity, ownership, budget or evidence before effects.
+
+1. **P** uses one Server-PT and two PCs. Capture raw command windows for
+   a valid name, a nonexistent name and a stopped DNS service. Restore and
+   verify DNS. If `nslookup` is unavailable or unreadable, stop, seal and
+   bring the decision to the user. Otherwise try HTTPS with HTTP on and off,
+   recording both switches, mode, page and release. P cannot establish
+   public support.
+2. **E1** requires a usable sealed P and completed offline proof. Use two
+   VLANs with PCs on both and three web servers (HTTP only, HTTPS only,
+   both). Confirm an HTTP fetch on the HTTP-only host. Cover same-VLAN
+   HTTPS-01 and routed HTTPS-02 by IP and name,
+   HTTPS-04 and HTTPS-05, then wrong-domain HTTPS-06. Run HTTPS-07 last.
+3. **E2** requires a sealed, passing, cleanly retired E1 on the same acceptance
+   source. Run HTTPS-03 by IP and name and repeat HTTPS-06 from each of three
+   sites. Require evidence from every selected PC.
+
+**Controls.** The tool enables listeners. Record fixture changes to disable
+HTTP for HTTPS-04 and HTTPS for HTTPS-07. The fixture issues the disabled
+HTTPS request so the tool cannot re-enable it. For HTTPS-06, use an isolated
+wrong-name control after the same PC's positive check. Preserve the production
+DNS gate and R8. A skipped request proves nothing. For either negative,
+record an actual bounded observation of whether expected content arrived.
+Receipt fails the control. Absence alone cannot distinguish refusal from delay.
+
+**Close every attempt.** Stop dependent work on uncertainty. Release owned
+clients, restore the lab and retire only the owned session through the guard.
+Allow at most one close, no forced exit or repeated prompt answer. Record
+residue, exit and fresh process, mailbox and coordination observations. Seal
+successes and stops in separate immutable archives with a SHA-256 manifest
+covering approval, work order, attempt, commit/tree, environment, inputs,
+checks, raw sanitized observations, operation ledger, minutes by phase,
+result and cleanup. Verify the seal before advancing. Missing evidence or
+unconfirmed cleanup prevents passage.
+
+## Tasks
+
+| Task | Specs | Commit / state |
+| --- | --- | --- |
+| 1. Open the brief and prospective work order | R1–R10 | This brief's introducing commit |
+| 2a. Prove the probe controls offline, self-review and close the single bounded review | R1–R10 | Pending |
+| 2b. Request approval, then measure and seal P if approved | R1–R7, R9 | Pending |
+| 3. Derive the opt-in reader and its generated tests from P | R4–R6, R10 | Pending |
+| 4. Add HTTPS by name, freshness and release checks | R1–R7, R10 | Pending |
+| 5. Share the server binding and prove pre-effect refusals | R4, R7, R8 | Pending |
+| 6. Run offline scale, compatibility and registered-path proof, then self-review the complete diff | R1–R10 | Pending |
+| 7. Run E1 then E2 under explicit authorization and verify both seals | R1–R9 | Pending |
+| 8. Close regressions, record limits, run hosted checks once on the delivery commit and report gaps | R1–R10 | Pending |
+
+## Log
+
+- **2026-12-25.** The user requested a new branch from merged main, step 1,
+  review before Packet Tracer and an explicit question before the first run.
+  The fetched merge tree is `32978d079797de467597fa453b3853089aa4dcf5`.
+  The local plan supplied no numeric budgets. The estimates above need offline
+  validation. The one review precedes measurement, so later capture-derived
+  code needs its own tests and self-review. Record exactly what the independent
+  reviewer saw. No independent review, native attempt or support claim yet.
+- **Step 1 evidence.** The two documentation suites passed (12 tests).
+  MkDocs built the brief with two pre-existing CP-SCALE link warnings.
+  The local quality gate selected no Python files. Runtime tests and native
+  verification apply to later increments.
+- **Closure decision.** Run the full offline SP-1, SP-2, Voice, Printer and
+  CP-SCALE suites and verify the historical service seals on the final source.
+  A CP-SCALE repeat remains the user's decision after E2 passes. It requires
+  a separate disposable lab, work order, budget, explicit target and SHA
+  authorization and seal. Leave the original lab untouched. No other native
+  regression is planned. Limit support to measured profiles.
