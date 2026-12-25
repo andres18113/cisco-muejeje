@@ -93,7 +93,8 @@ def test_the_candidate_walks_its_pager_instead_of_stopping_at_page_one() -> None
     terminal = _paged_terminal()
 
     result = _executor(terminal).qualify(
-        "Switch0", IosQualificationQueryId.SHOW_POWER_INLINE,
+        "Switch0",
+        IosQualificationQueryId.SHOW_POWER_INLINE,
     )
 
     assert result.executed
@@ -109,7 +110,8 @@ def test_the_candidate_walks_its_pager_instead_of_stopping_at_page_one() -> None
 def test_the_complete_capture_carries_both_ends_of_the_table() -> None:
     """La fila calibrada y la ultima de la tabla en UNA sola lectura logica."""
     result = _executor(_paged_terminal()).qualify(
-        "Switch0", IosQualificationQueryId.SHOW_POWER_INLINE,
+        "Switch0",
+        IosQualificationQueryId.SHOW_POWER_INLINE,
     )
 
     assert "Fa0/1     auto   on         10.0    IP Phone 7960" in result.output
@@ -117,7 +119,7 @@ def test_the_complete_capture_carries_both_ends_of_the_table() -> None:
     assert "--More--" not in result.output
 
 
-def test_a_capture_that_cannot_finish_stays_truncated_rather_than_guessing()  -> None:
+def test_a_capture_that_cannot_finish_stays_truncated_rather_than_guessing() -> None:
     """Si la continuacion no cierra en prompt, no se inventa completitud.
 
     El techo fail-closed es el mismo que ya tiene toda consulta cualificada: una
@@ -131,7 +133,8 @@ def test_a_capture_that_cannot_finish_stays_truncated_rather_than_guessing()  ->
     )
 
     result = _executor(terminal).qualify(
-        "Switch0", IosQualificationQueryId.SHOW_POWER_INLINE,
+        "Switch0",
+        IosQualificationQueryId.SHOW_POWER_INLINE,
     )
 
     assert not result.output_complete
@@ -139,37 +142,44 @@ def test_a_capture_that_cannot_finish_stays_truncated_rather_than_guessing()  ->
 
 
 def test_capture_retains_the_prompt_at_dispatch_not_after_user_mode_restore():
+    """The recorded prompt is the one the query was dispatched at."""
     import json
+
     from packet_tracer_mcp.infrastructure.execution.ios_terminal import IosSessionState
 
     class ReturningToUserMode(_PagedTerminal):
         def __call__(self, js, timeout):
-            if 'var before=String(t.getOutput())' in js:
+            if "var before=String(t.getOutput())" in js:
                 reply = json.loads(super().__call__(js, timeout))
-                if 'expected_prompt:expectedPrompt' in js:
-                    reply['expected_prompt'] = self.prompt
+                if "expected_prompt:expectedPrompt" in js:
+                    reply["expected_prompt"] = self.prompt
                 return json.dumps(reply)
             return super().__call__(js, timeout)
 
-    terminal = ReturningToUserMode([_MEASURED_FIRST_PAGE, _CONTINUATION_SHAPE],
-                                   prompt='Switch#', command=_COMMAND)
+    terminal = ReturningToUserMode(
+        [_MEASURED_FIRST_PAGE, _CONTINUATION_SHAPE], prompt="Switch#", command=_COMMAND
+    )
     executor = _executor(terminal)
     executor._prepare_session = lambda name: IosSessionState.EXEC_PROMPT_READY
     original = executor._terminal_state
     first = True
+
     def state(name):
         nonlocal first
         if first:
             first = False
-            return {'prompt': 'Switch>'}
+            return {"prompt": "Switch>"}
         return original(name)
+
     executor._terminal_state = state
     executor._wait_for = lambda *args: True
-    def enter(name, command):
-        terminal.prompt = 'Switch>' if command == 'disable' else 'Switch#'
+
+    def enter(name, command, **_):
+        terminal.prompt = "Switch>" if command == "disable" else "Switch#"
         return True
+
     executor._enter = enter
-    result = executor.qualify('Switch0', IosQualificationQueryId.SHOW_POWER_INLINE)
-    assert terminal.prompt == 'Switch>'
-    assert result.expected_prompt == 'Switch#'
-    assert result.output.rstrip().endswith('Switch#')
+    result = executor.qualify("Switch0", IosQualificationQueryId.SHOW_POWER_INLINE)
+    assert terminal.prompt == "Switch>"
+    assert result.expected_prompt == "Switch#"
+    assert result.output.rstrip().endswith("Switch#")

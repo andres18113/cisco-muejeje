@@ -1,26 +1,51 @@
 name: tests
 
+# Hosted minutes are limited and Windows minutes may be billed at a higher rate.
+# A feature-branch push runs nothing here: the local suite and gate cover it.
+# A ready pull request tests the merge result on one leg per system, and the
+# full matrix runs on request. No LIVE attempt waits for this workflow.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: Run Windows and Linux on Python 3.11 and 3.13
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pytest:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    needs: checks
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     env:
       # Keep bridge tests away from the runner user's real token file.
       PT_MCP_BRIDGE_TOKEN: ci-token-long-enough-to-be-considered-valid-0123456789
     strategy:
       fail-fast: false
       matrix:
-        # Windows is primary; Ubuntu detects platform and path assumptions.
-        os: [windows-latest, ubuntu-latest]
-        python-version: ["3.11", "3.13"]
+        # Two legs cover both systems and both supported Python bounds.
+        include: >-
+          ${{ fromJSON(inputs.full_matrix
+          && '[{"os":"windows-latest","python-version":"3.11"},
+          {"os":"windows-latest","python-version":"3.13"},
+          {"os":"ubuntu-latest","python-version":"3.11"},
+          {"os":"ubuntu-latest","python-version":"3.13"}]'
+          || '[{"os":"windows-latest","python-version":"3.13"},
+          {"os":"ubuntu-latest","python-version":"3.11"}]') }}
 
     steps:
       # Full history lets provenance tests resolve their characterized commits.
@@ -32,6 +57,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       # setup-python bootstraps the environment; governed commands run in the
       # virtual environment owned by this checkout.
@@ -52,14 +79,16 @@ jobs:
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
-        run: .\.venv\Scripts\python.exe -m pytest -q
+        run: .\.venv\Scripts\python.exe -m pytest -q -rs -n auto --dist worksteal
 
       - name: Run tests (Ubuntu)
         if: runner.os == 'Linux'
-        run: .venv/bin/python -m pytest -q
+        run: .venv/bin/python -m pytest -q -rs -n auto --dist worksteal
 
-  quality:
+  # One job, because every job is billed as at least one whole minute.
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,14 +98,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Create checkout-local environment
         run: python -m venv .venv
 
-      - name: Install quality tools
+      - name: Install quality and documentation tools
         run: |
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[quality]"
+          .venv/bin/python -m pip install -e ".[quality,docs]"
 
       - name: Resolve comparison base
         id: comparison
@@ -110,25 +141,6 @@ jobs:
 
       - name: Check whitespace
         run: git diff --check "${{ steps.comparison.outputs.ref }}...HEAD"
-
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Create checkout-local environment
-        run: python -m venv .venv
-
-      - name: Install documentation tools
-        run: |
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[docs]"
 
       - name: Build documentation
         run: .venv/bin/python -m mkdocs build --site-dir _site

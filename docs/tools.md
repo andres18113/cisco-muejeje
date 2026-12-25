@@ -131,6 +131,148 @@ Packet Tracer.
 | `pt_health_check` | Sweep the live topology: down links, cabled-without-IP, duplicate IPs. |
 | `pt_verify_connectivity` | Run a ping from a device's console and parse the result. |
 
+## Enterprise services
+
+| Tool | What it does |
+|------|--------------|
+| `pt_apply_enterprise_services` | Apply governed Server-PT services for selected clients against a deployment `pt_live_deploy` already produced. DNS/HTTP use the documentary baseline; native DHCP has an exact-build, policy-scoped recorded binding. Mail and generic DHCP remain UNKNOWN. |
+
+```text
+pt_apply_enterprise_services(
+    intent_json: str,
+    deployment_id: str,
+    packet_tracer_version: str,
+    run_label: str = "",
+) -> JSON
+```
+
+It does not deploy a topology and it does not delete anything of yours. It also
+does not clean up when it finishes: the only thing it releases is the temporary
+background clients its own verification created, and it reports the outcome of
+every one of those releases, including the ones that did not resolve.
+
+**Supported path.** Static Server-PT hosts and wired, static PC-PT clients,
+either in one segment on one access switch, or across segments and sites when
+the compiled plan gives every selected client-to-host path a router-on-a-stick
+gateway per segment, Ethernet WAN transit and a complete static forward and
+return route chain (`routing_preference: "static"`). Before any request the
+product reads every router of a path fresh (`show ip interface brief`,
+`show ip route`) and admits only the paths those readings forward. Each client
+is then served by address first, its resolver setting is read back before its
+DNS queries, a nonexistent name is qualified only after its own positive, and
+the host name is fetched last. Measured LIVE on 9.0.1.0858 over the file
+channel for an inter-VLAN HQ and branches one and two 1941/2911 routers away
+(SP-1, `docs/reference/server-pt/evidence/sp1-routed-01/`). S3 also compiles a
+same-segment delegated DHCP candidate with a mode-only E5 bootstrap; relay,
+dynamic routing, SVI gateways, wireless, foreign-site and ungoverned
+inter-switch paths are refused.
+
+**Inputs.**
+
+- `intent_json` — an `EnterpriseIntent` as JSON, carrying the requested
+  services. A DNS service must declare an explicit `address`; there is no
+  inference from whatever the host is later assigned.
+- `deployment_id` — the verified physical deployment to bind to.
+- `packet_tracer_version` — the exact build. It must equal the manifest's, and
+  separately the *current* environment fingerprint is validated against the
+  manifest, because a caller string agreeing with a stored string is not an
+  observation of anything.
+- `run_label` — display metadata. It never chooses a file and never overwrites
+  another run.
+
+**What it refuses, before touching anything.** An unparseable intent (which
+reaches no bridge at all), an unknown or unreadable deployment, a version
+mismatch, a process that is not the isolated live one, no available channel, an
+unwritable run record, a DNS service with no address or two DNS services that
+disagree, a composed identity that is not the deployed one, a changed
+environment fingerprint, a required service whose operations are not authorized
+on this build, an endpoint that already carries a different address, and an
+endpoint whose current address could not be read — unknown is not empty.
+
+**What it returns.** Per service and **per client** results, each check with its
+observation, cause, claim level and limitations; the E5 scope it actually
+applied (`mutated`, `retained`, `excluded`); whether an E5 effect is uncertain;
+the owned-resource releases; the last durable stage and the path of the
+persisted record; and the provenance of every capability it used.
+
+**Three kinds of uncertainty are kept apart**, and the response says each one
+separately:
+
+| Field | What it answers |
+|-------|-----------------|
+| `status`, per-client `status` | Did the service work for this client? |
+| `e5_effect_uncertain` | Is it known whether a mutation this run dispatched actually happened? |
+| `dirty_state` | Is it known what else changed? |
+
+A run can be `verified` while `dirty_state` is `unknown`. Adding a DNS record is
+observed only within the record it wanted, so what else the table may hold is
+not something this run measured, and it says so rather than reporting a clean
+result it cannot support.
+
+**Persistence.** Each run writes `data/services/<deployment_id>/<run_id>.json`
+before the first effect and rewrites it at every stage boundary; refusals that
+never bound a deployment go to `data/services/_admission/`. The record holds the
+full typed E5 and E6 results, not counts. Only stage boundaries are durable, so
+an interrupted record tells you which stage was last written — it is never proof
+that the work inside that stage did not execute, and it is never resumed
+automatically.
+
+**Capability provenance.** Every DNS and HTTP capability this tool uses is
+`documentary_baseline`: read from Cisco's reference and from controlled process
+probes, not from a recorded run of this code against Packet Tracer. Every
+response carries `provenance:documentary_baseline` in `limitations`. The tool is
+offline verified; it has no LIVE acceptance record yet, and a capability is
+promoted only by a committed record naming the build, the executed tree SHA, the
+transport, the target model and the run id. `CLIENT_DNS_SERVER` is compiled as
+an advisory per-client reader, always optional and always `unknown`: it gates
+nothing and is never inferred from another getter.
+
+**Mail (SMTP/POP3) is accepted in the intent and never executed on this
+build.** An `smtp` service carries `domain_name`, `email_accounts` (a
+`username` and an opaque `secret_ref` each), `email_clients`, optional
+`email_pairs` and `verification_mode`; a `pop3` service on the same host adds
+its enable and retrieval rows. Every mail operation is `unknown` in the
+capability catalog, so a required mail service is refused before the first
+effect (`service_ineligible`) and an optional one is excluded and reported per
+selected client. No argument or catalog override exists to change that. The
+candidate runtime behind it -- credential references resolved from
+`PT_MCP_SECRET_<REF>` on the HTTP channel only, a pre-effect claim per client,
+mailbox presence as supporting evidence only, and no send or retrieval event
+observed -- is described in the
+[E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
+
+**Scoped native Server-PT DHCP.** A `dhcp` service names the canonical
+`host_device_id`, `segment_id` and selected wired PC-PT clients and sets
+`verification_mode` to `state_only`. The default catalogs admit it only on build
+9.0.1.0858, over the file channel, on Server-PT `FastEthernet0`, and only for a
+complete policy that was measured natively:
+
+| Scope | Clients | Pools |
+| --- | --- | --- |
+| One segment | 1 or 2 | The unnamed native `serverPool` on `192.0.2.0/24`, with server and DNS `192.0.2.10`, gateway `192.0.2.1`, those two exclusions, and a window that starts at `.100` through `.151` and ends no later than `.152` |
+| Three sites | 11: 5 local, 3 and 3 routed | `serverPool` on `10.80.1.0/24`, `BR1_DATA` on `10.80.16.0/28` and `BR2_DATA` on `10.80.33.64/27` |
+| Three sites | 54: 36 local, 13 and 5 routed | `serverPool` on `10.80.1.0/26`, `BR1_DATA` on `10.80.16.0/27` and `BR2_DATA` on `10.80.33.64/27` |
+
+For the three-site scopes, one server at `10.80.1.10` holds all three pools and
+each routed site has one relay to it. Every lease range, exclusion, capacity,
+relay interface and client count must equal the measured one. Device display
+names do not matter.
+
+These are admission limits, not addresses injected into clients. Each run reads
+back the physical policy and attributes two stable samples per selected client to
+exact IP/MAC/interface rows before dependent HTTP begins. In the three-site scopes
+the product waits until no selected client is asking for an address, creates the
+pools, and then starts the clients one at a time.
+
+Every other named pool, network, build, mask, gateway, DNS value, exclusion,
+capacity, acquisition mode and channel remains UNKNOWN or outside scope and is
+refused before E5. A refused run lists each selected client with the refusal, or
+says why it cannot list them. The public four-input tool has no override. A
+positive native state establishes usable attributed addressing for that scope. It
+does not establish `dhcpRun` causality, renewal, table-end proof or any other
+capacity. The measured sample and evidence limits are in the
+[E6 architecture](architecture/enterprise-services.md#server-pt-dhcp-under-the-event-fallback).
+
 ## Live-state inspection
 
 These read the device rather than the plan, which is what makes them useful to

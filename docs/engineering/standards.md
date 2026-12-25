@@ -35,7 +35,51 @@ based on the official
 [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md)
 and [Claude Code memory guide](https://docs.anthropic.com/en/docs/claude-code/memory).
 
-## Incremental V-Model and risk
+## Quality method and risk
+
+Quality is defined before the code, as rules that a machine checks. The process grows
+with the real risk of a change, and a step that protects neither time, cost nor quality
+is removed. The steps are:
+
+1. **Authorize.** Decide whether the request authorizes a change. An explanation or
+   investigation stays read-only. Ask only for real product decisions.
+2. **Bound it.** Write the outcome, what must stay accepted, and the fault model: the
+   faults that count, each with its source, a native record or a stated reason. Name
+   what is out of scope. For small work this is one sentence.
+3. **Make the rules executable.** Before the code, write tests of what must always
+   hold. Where inputs or their order vary, generate them. The rules must fail on the
+   old version and must reach every kind of result.
+4. **Choose the smallest design.** Prefer the change that removes states. An
+   optimization needs a measured gain that is worth what it adds.
+5. **Implement in small deliveries.** Compare changed behavior with the previous code.
+6. **Review once, before LIVE.** Only large work needs it. A finding blocks when a
+   reproduced input inside the fault model breaks a written rule. Anything else is
+   recorded and does not block. Whether a new kind of fault enters the model is a
+   decision of the user when it changes the scope.
+7. **Correct through the rules.** Each blocking finding extends the generator or the
+   rules, which must find it on the reviewed version. This replaces another review.
+   An answer that changes a requirement needs the same proof as one that changes code.
+   After a second FAIL, stop and report the options to the user.
+8. **LIVE last, then close.** Run it once for a delivery, with nothing else on the
+   computer. Report the outcome, every failed or pending check, and the next step.
+
+The work is done when the rules hold on generated input, no blocking finding is open,
+the local checks pass on the exact commit and the authorized LIVE run passed. It is not
+done because a reviewer found nothing, and it is not undone by an input outside the
+fault model.
+
+Work is small when it is understood, its risk is contained, and it could be resumed
+from the request and the diff. Counts of files or tests never decide this. Small work
+leaves no document.
+
+For work in progress, record the base SHA, whether the tree is dirty, the
+focused checks and their results. Local iteration can use an uncommitted tree.
+Run the affected checks when closing an increment and reserve the complete
+delivery gate, suite and exact-commit CI for the delivery candidate. Hosted CI is never a precondition for a LIVE attempt, whatever its
+state: the passing local checks named below authorize the source. Record the clean
+commit and tree, the passing affected checks and observations from the target
+host. LIVE authorization, identity, evidence, and cleanup controls apply to
+each native attempt as defined by its contract.
 
 Classify the change from its credible impact, never from diff size:
 
@@ -49,33 +93,29 @@ When investigation exposes a higher risk, raise the classification and add the
 new controls before continuing. Never lower risk to omit a control. If several
 categories apply, use the highest.
 
-Before implementation, create one proportional change brief. S changes need a
-few lines in the active change record. M/L changes need a versioned file under
-`docs/engineering/change-briefs/`. The single brief records:
+The one document for large work is a versioned file under
+`docs/engineering/change-briefs/`. An L change always has one, because its
+authority or evidence must outlive the session. It holds, in order:
 
-- problem and intended outcome;
-- scope and explicit exclusions;
-- requirements paired with acceptance criteria;
-- architectural impact and affected contracts;
-- invariants that must remain true; and
-- test design, including justified non-applicable levels.
+- a short header with the base commit, scope and exclusions;
+- `Specs`: numbered requirements, each with its acceptance check, including the
+  invariants that must remain true;
+- `Tasks`: one line per task with its specs and commit; and
+- `Log`, last: the original request, corrections, decisions and evidence.
 
-Do not split these fields into six ceremonial documents. Record the design
-before implementation, then continue through routine work without repeated
-approval requests unless the approved contract must materially change.
+A changed requirement rewrites only its spec and reopens only its tasks.
+Documents written before this format stay as they are. Continue through routine
+work without repeated approval requests unless the approved contract must
+materially change.
 
-The definition and verification sides pair as follows:
-
-| Definition | Verification |
-| --- | --- |
-| Requirements | Acceptance tests and acceptance results |
-| System design | System tests |
-| Architecture | Integration tests |
-| Module input/output/error contracts | Unit tests |
+Test each contract at the level that owns it: a unit test for a module's
+inputs, outputs and errors, an integration test for a boundary, and an
+acceptance check for an outcome.
 
 After the implementation point, validate applicable levels from focused to
 broader scope, self-review the entire diff, complete acceptance traceability,
-run CI on the exact delivery commit, and request independent audit. A
+and run CI on the exact delivery commit. Large work also needs the one bounded
+review of the method above. A
 non-applicable level needs a reason. Tests and expected results derive from the
 requirements, not from incidental implementation behavior. Pure documentation
 changes do not need invented unit tests.
@@ -122,9 +162,14 @@ growing exclusions, or broad suppressions.
 - Put a helper in the module or layer that owns its behavior. `shared` is for
   genuinely cross-cutting concepts, not the automatic destination for reusable
   code.
+- `tests/test_module_boundaries.py` enforces the inward direction. Its lists of
+  known exceptions may only shrink.
 - Avoid speculative abstractions, semantic duplication, and size-only
   refactors. A large cohesive module is preferable to arbitrary fragmentation;
   a small module may still violate boundaries.
+- Treat file growth as a review signal. Extract a cohesive responsibility when
+  tracing decisions or testing their invariants becomes difficult. Keep I/O at
+  explicit ports and shared observations bounded by the workload.
 - Organize tests around cohesive behavior. Avoid monolithic test files and do
   not copy production algorithms into tests as the oracle.
 
@@ -151,6 +196,15 @@ Historical evidence is immutable. New evidence must identify the source tree,
 commit, environment, authorization, observed result, and cleanup state required
 by its governing contract.
 
+## Hosted CI cost
+
+Hosted minutes are a limited budget. A push to a feature branch starts no hosted
+job. A pull request that is ready for review runs one Windows and one Linux leg;
+keep it a draft while iterating. The four-leg matrix runs on request, once, for a
+delivery candidate. Before every push, run the affected tests and the quality
+gate locally. The local suite runs in parallel with
+`python -m pytest -q -n auto --dist worksteal`.
+
 ## Autonomous correction and review
 
 Agents may correct causal defects inside the approved contract. On failure,
@@ -164,8 +218,9 @@ Behavioral bugs require a reproducible regression; write RED first especially at
 critical boundaries or when the cause is ambiguous. Do not manufacture RED for
 a change with no behavior.
 
-Self-review is mandatory but is not independent audit. Delivery status is
-`READY_FOR_REVIEW`; only an independent reviewer can provide final approval.
+Self-review is mandatory and does not replace the bounded review of large work. State
+plainly what no reviewer has seen. The user gives the final approval and decides the
+merge.
 
 ## Executable controls and human review
 
@@ -213,6 +268,15 @@ grants an exemption prints every authorization and exempted path. The
 [mechanical migration quality boundary](change-briefs/mechanical-migration-quality-boundary.md)
 brief holds the contract and the procedure for registering a new transformation.
 
+Raw executable scripts preserved as immutable LIVE evidence are data, not
+maintained Python. The only such quality-gate classification is the exact
+registered archive paths and SHA-256 bytes in `scripts/quality_gate.py`. The
+gate also verifies the pinned manifest digest, every archived file hash, and
+the complete file set before omitting those raw scripts from Ruff. A missing,
+added or changed archive file fails the gate; every other Python file, including
+new or unverifiable evidence, remains Ruff-gated. This classification does not
+authorize a source edit, a mechanical-migration exemption, or LIVE behavior.
+
 | Automated | Requires human or independent review |
 | --- | --- |
 | Ruff lint and format on changed Python | Risk classification and justified test levels |
@@ -223,7 +287,7 @@ brief holds the contract and the procedure for registering a new transformation.
 
 ## Reference basis
 
-The repository's incremental V-Model and S/M/L tailoring are project decisions,
+The repository's quality method and its S/M/L tailoring are project decisions,
 not requirements quoted from ISO. They are informed by the following official
 sources, using the published editions current when this standard was written:
 

@@ -8,17 +8,21 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from time import monotonic
+from math import isfinite
+from time import monotonic, sleep
+from typing import Any
 
 from ...domain.enterprise.models.configuration import (
     ConfigurationAction,
     ConfigureAccessPort,
     ConfigureDhcpPool,
+    ConfigureDhcpRelay,
     ConfigureEthernetLinkMode,
     ConfigureHostname,
     ConfigureInterfaceBandwidth,
     ConfigureRoutedInterface,
     ConfigureSerialClock,
+    ConfigureStaticRoute,
     ConfigureSubinterface,
     ConfigureSvi,
     ConfigureTrunk,
@@ -32,39 +36,81 @@ from ...domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
     ConfigurationFailureCode,
     ConvergenceReport,
+    DhcpRelayObservation,
     FieldVerificationStatus,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
     RuntimeVerification,
 )
 from ...domain.enterprise.models.discovery import DeviceInitializationState
+from ...domain.enterprise.models.execution import (
+    DispatchFact,
+    FootprintFact,
+    PostconditionFact,
+    ResultFact,
+    TransitionFact,
+)
+from ...domain.enterprise.models.forwarding import (
+    AccessForwardingExtension,
+    AccessForwardingObservation,
+    AccessForwardingRow,
+    AccessForwardingSampleEvidence,
+)
+from ...domain.enterprise.models.routed_forwarding import (
+    DeviceForwardingReading,
+    ObservedInterface,
+    RoutedForwardingObservation,
+    RoutedForwardingRound,
+)
+from ...domain.enterprise.services.access_forwarding import (
+    CAUSE_AUXILIARY_READ_AFTER_DEADLINE,
+    CAUSE_EPISODE_WINDOW_ENDED,
+    CAUSE_SAMPLE_AFTER_DEADLINE,
+    CAUSE_SAMPLE_BUDGET_EXHAUSTED,
+    FORWARDING_STATES,
+)
+from ...domain.enterprise.services.trunk_continuity import (
+    TrunkContinuityObservation,
+    TrunkContinuityRound,
+    TrunkPortReading,
+    TrunkSwitchReading,
+)
+from ...shared.utils import same_interface_name
 from ..generator.configuration_renderer import PacketTracerIosRenderer
 from .configuration_runtime import PacketTracerConfigurationRuntime
 from .device_lifecycle import StateConvergenceWaiter
 from .endpoint_address_observer import PacketTracerEndpointAddressObserver
+from .endpoint_dhcp_mode_observer import PacketTracerEndpointDhcpModeObserver
 from .ios_terminal import (
     ControlledIosExecutor,
     DeviceIdentityProvenance,
     IosCommandResult,
+    IosQualificationQueryId,
     OperationalQueryId,
+    console_excerpt,
+    parse_serial_controller,
     parse_show_interfaces_trunk,
     parse_show_ip_dhcp_pool,
     parse_show_ip_interface_brief,
+    parse_show_ip_interface_helpers,
+    parse_show_ip_route,
     parse_show_spanning_tree,
-    parse_serial_controller,
 )
 from .runtime_inventory import normalize_runtime_inventory
 from .simulation_time_convergence import (
+    PVST_LISTENING_SIMULATION_PROGRESS_WALL_CAP_SECONDS,
+    PVST_SIMULATION_PROGRESS_WALL_CAP_SECONDS,
     BoundedPvstLearningExtension,
     SimulationTimeConvergenceResult,
+    SimulationTimeConvergenceWaiter,
+    classify_extension_stop_reason,
     pvst_learning_progress_target_ms,
+    pvst_listening_progress_target_ms,
 )
 from .simulation_trace_runtime import (
     SimulationStateObservation,
     SimulationTraceRuntime,
 )
-from ...shared.utils import same_interface_name
-
 
 # Acciones que se aplican por el canal IOS. Faltaban aqui las tres de
 # rendimiento de enlace, de modo que el runtime las descartaba antes
@@ -78,11 +124,17 @@ _IOS_ACTIONS = (
     ConfigureSvi,
     ConfigureSubinterface,
     ConfigureDhcpPool,
+    ConfigureDhcpRelay,
     ConfigureSerialClock,
     ConfigureInterfaceBandwidth,
     ConfigureEthernetLinkMode,
+    ConfigureStaticRoute,
 )
 _ENDPOINT_ACTIONS = (SetEndpointStaticAddress, SetEndpointDhcp)
+#: Endpoint addressing calls per fire-and-forget send. One call renders to
+#: about two hundred bytes, so one script stays near thirteen kilobytes however
+#: many endpoints a plan addresses; a plan within it sends exactly as before.
+MAX_ENDPOINT_CALLS_PER_SEND = 64
 
 
 # A trunk verification now claims operational STP forwarding, not merely that
@@ -91,6 +143,116 @@ _ENDPOINT_ACTIONS = (SetEndpointStaticAddress, SetEndpointDhcp)
 # budget expired after 25 complete reads.  Keep the wait bounded while giving
 # the independent forwarding read-back its own lifecycle-sized budget.
 TRUNK_FORWARDING_CONVERGENCE_TIMEOUT_SECONDS = 45.0
+
+#: Hard ceiling on the neutral access-forwarding observer. It is a sampling
+#: bound, not a retry budget: the first admissible sample ends the loop, and a
+#: sequence that never becomes forwarding is an observation, not a failure to
+#: keep trying. No mode toggle, PortFast write, link bounce or reconfiguration
+#: is ever dispatched to make it converge.
+ACCESS_FORWARDING_MAX_SAMPLES = 3
+ACCESS_FORWARDING_DEADLINE_SECONDS = 30.0
+ACCESS_FORWARDING_INTERVAL_SECONDS = 1.0
+#: Every channel call one registered sample may make. `execute` is not
+#: one call: it prepares the session, dispatches, waits for the output to
+#: converge, attributes the session, and may walk or cancel a pager, and
+#: it retries a dispatch it proved corrupt. A deadline the caller reads
+#: only after `execute` returns bounds none of that, so the bound lives on
+#: the channel itself. Six covers the intended path -- session read,
+#: dispatch, two convergence reads, attribution -- plus one pager
+#: continuation or cancellation. A sample that needs more is returned as
+#: incomplete rather than being allowed to spend an unbounded ledger.
+ACCESS_FORWARDING_SAMPLE_CALLS = 6
+
+
+def spanning_tree_sample_is_authoritative(
+    show: IosCommandResult, device_name: str
+) -> bool:
+    """Whether one registered STP sample may be read as evidence at all.
+
+    Execution, freshness, completeness and source identity are the four
+    dimensions the registered reader already separates. All four must hold
+    before any row of the output means anything, and this is the one place
+    that decides it for every STP consumer of this runtime.
+    """
+    return bool(
+        show.executed
+        and show.fresh_output_observed
+        and show.output_complete
+        and show.observed_device_name == device_name
+        and show.device_identity_provenance
+        == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
+    )
+
+
+def spanning_tree_vlan_instance(output: str, vlan_id: int):
+    """Return the parsed instance of one VLAN, or None when it is absent."""
+    return next(
+        (item for item in parse_show_spanning_tree(output) if item.vlan_id == vlan_id),
+        None,
+    )
+
+
+def spanning_tree_interface_rows(instance, interface: str) -> tuple:
+    """Return every row of one instance that names the requested interface.
+
+    More than one row is an ambiguity the caller has to see: collapsing it to
+    the first match would turn two contradictory rows into one state.
+    """
+    return tuple(
+        item
+        for item in instance.interfaces
+        if same_interface_name(item.interface, interface)
+    )
+
+
+def _access_forwarding_row(instance, interface: str) -> AccessForwardingRow:
+    """Project one requested interface into its neutral observation row."""
+    rows = spanning_tree_interface_rows(instance, interface)
+    first = rows[0] if len(rows) == 1 else None
+    return AccessForwardingRow(
+        interface=interface,
+        matches=len(rows),
+        state=str(first.state).upper() if first is not None else "",
+        role=str(first.role) if first is not None else "",
+    )
+
+
+#: The PVST states a port passes through on its way to forwarding. `BLK` is
+#: deliberately absent: a blocked port may stay blocked, so it earns nothing.
+_TRANSITIONAL_STP_STATES = frozenset({"LIS", "LRN"})
+
+
+def access_forwarding_extension_budget(
+    rows: Sequence[AccessForwardingRow],
+    forward_delay_seconds: object,
+) -> tuple[float, float] | None:
+    """Return the (simulation ms, wall cap) one transitional sample earns.
+
+    Every requested port must resolve to exactly one row whose state is
+    `LIS`, `LRN` or forwarding, at least one port must still be `LIS` or
+    `LRN`, and the instance must report the qualified forward delay.
+    `LRN` alone earns the qualified learning budget; any `LIS` earns the
+    listening-plus-learning budget. Anything else earns nothing.
+    """
+    if not rows:
+        return None
+    states = []
+    for row in rows:
+        state = str(row.state).upper()
+        if row.matches != 1 or (
+            state not in _TRANSITIONAL_STP_STATES and state not in FORWARDING_STATES
+        ):
+            return None
+        states.append(state)
+    if not _TRANSITIONAL_STP_STATES.intersection(states):
+        return None
+    if "LIS" in states:
+        target = pvst_listening_progress_target_ms(forward_delay_seconds)
+        cap = PVST_LISTENING_SIMULATION_PROGRESS_WALL_CAP_SECONDS
+    else:
+        target = pvst_learning_progress_target_ms(forward_delay_seconds)
+        cap = PVST_SIMULATION_PROGRESS_WALL_CAP_SECONDS
+    return None if target is None else (target, cap)
 
 
 def voice_access_learning_extension_is_authorized(
@@ -204,6 +366,106 @@ MEASURED_ADMIN_OP_MODES = {
 }
 
 
+#: The most raw text one captured read keeps. A full routing table of the
+#: SP-1 fixture is well under this; a longer answer is kept truncated and says
+#: how long it was.
+CAPTURE_TEXT_LIMIT = 16_000
+
+
+class _BoundedTerminalChannel:
+    """Carry a per-sample call budget and the remaining deadline into the I/O.
+
+    A registered IOS query expands into several channel calls that its caller
+    cannot see, so a deadline checked between calls caps nothing. This channel
+    sits underneath the executor: it caps each call's timeout by the time the
+    sample has left, and refuses past the sample's call budget. A refusal is
+    returned as "no answer", which the executor already models, so the sample
+    ends as an unobserved one instead of an unbounded one.
+
+    `remaining_seconds` is the port the executor bounds its nested waits with,
+    and it reports the EFFECTIVE allowance rather than the clock alone. Time
+    left on a channel that can no longer dispatch is not allowance: a waiter
+    that kept polling it would spin, because nothing it asks can change the
+    answer. So it is zero once the call budget is spent, once the deadline has
+    passed, and once the channel underneath has stopped granting calls at all.
+    """
+
+    def __init__(
+        self,
+        send_and_wait: Callable[[str, float], str | None],
+        clock: Callable[[], float],
+        sleeper: Callable[[float], None],
+    ) -> None:
+        """Wrap one channel; nothing is bounded until a sample opens."""
+        self._send_and_wait = send_and_wait
+        self._clock = clock
+        self._sleeper = sleeper
+        self._remaining = 0
+        self._deadline: float | None = None
+        self.calls = 0
+        self.exhausted = False
+        #: Whether the channel underneath refused terminally. It is a fact
+        #: about the invocation's own allowance, not about one sample, so it
+        #: survives the next `open()` instead of being asked again per sample.
+        self.stopped = False
+        self.stop_reason = ""
+
+    def open(self, *, calls: int, deadline: float | None) -> None:
+        """Start one sample with its own call budget and absolute deadline."""
+        self._remaining = int(calls)
+        self._deadline = deadline
+        self.exhausted = False
+
+    def seconds_left(self) -> float:
+        """Return the wall-clock time between now and the sample's deadline."""
+        return (
+            max(0.0, self._deadline - self._clock())
+            if self._deadline is not None
+            else float("inf")
+        )
+
+    def can_dispatch(self) -> bool:
+        """Return whether one more call could actually reach the channel."""
+        return not self.stopped and self._remaining > 0 and self.seconds_left() > 0
+
+    def remaining_seconds(self) -> float:
+        """Return the allowance a nested waiter may still spend polling."""
+        return self.seconds_left() if self.can_dispatch() else 0.0
+
+    def sleep(self, seconds: float) -> None:
+        """Bound an executor wait by the same absolute sample deadline."""
+        remaining = self.remaining_seconds()
+        if remaining > 0:
+            self._sleeper(min(seconds, remaining))
+
+    def __call__(self, script: str, timeout: float) -> str | None:
+        """Dispatch one call, or refuse it because the sample is spent."""
+        if self.stopped or self._remaining <= 0:
+            self.exhausted = True
+            return None
+        allowed = float(timeout)
+        if self._deadline is not None:
+            allowed = min(allowed, max(0.0, self._deadline - self._clock()))
+        if allowed <= 0:
+            self.exhausted = True
+            return None
+        self._remaining -= 1
+        self.calls += 1
+        try:
+            return self._send_and_wait(script, allowed)
+        except Exception as exc:
+            # The channel underneath refused or failed this dispatch. Whatever
+            # its type -- and this layer deliberately does not know the
+            # application's -- the caller that owns the budget has stopped
+            # granting calls, so the answer is the "no answer" the executor
+            # already models and the channel stops offering more. The type is
+            # kept so the episode can report which boundary ended it.
+            self.stopped = True
+            self.stop_reason = f"channel_refused:{type(exc).__name__}"
+            self.exhausted = True
+            return None
+
+
 class PacketTracerEnterpriseConfigurationRuntime:
     """Usa los canales oficiales existentes; no expone IOS/JS arbitrario."""
 
@@ -217,59 +479,135 @@ class PacketTracerEnterpriseConfigurationRuntime:
         vlan_timeout_seconds: float = 5.0,
         endpoint_timeout_seconds: float = 30.0,
         trunk_timeout_seconds: float = TRUNK_FORWARDING_CONVERGENCE_TIMEOUT_SECONDS,
+        ios_boot_timeout_seconds: float = 90.0,
+        ios_query_max_calls: int | None = None,
+        ios_query_max_seconds: float | None = None,
         l3_timeout_seconds: float = 8.0,
         convergence_interval_seconds: float = 0.25,
         ios_readiness: Callable[[str], bool] | None = None,
-        trunk_transition_observer: (
-            Callable[[str], dict[str, object]] | None
-        ) = None,
+        trunk_transition_observer: (Callable[[str], dict[str, object]] | None) = None,
         simulation_time_observer: (
             Callable[[], SimulationStateObservation] | None
         ) = None,
         endpoint_address_observer=None,
+        endpoint_dhcp_mode_observer=None,
+        clock: Callable[[], float] = monotonic,
+        sleeper: Callable[[float], None] = sleep,
+        wait_allowance: Callable[[], float] | None = None,
     ) -> None:
+        """Bind inventory, mutation and observation channels for one run.
+
+        `wait_allowance` is the optional control of a caller that owns a
+        shorter budget than this runtime's own waits. When it is supplied,
+        every E5 waiter and the IOS boot wait use this runtime's clock and
+        sleeper and stop as soon as the control reports nothing left, so a
+        refused read cannot be polled until the waiter's own timeout. Without
+        it, those waits keep the lifecycle defaults they always had.
+        """
         self._query_inventory = query_inventory
         self._send = send
         self._send_and_wait = send_and_wait
+        # Only the neutral access-forwarding observer reads these; every other
+        # waiter keeps the lifecycle helper it already used, so injecting them
+        # changes no existing path.
+        self._clock = clock
+        self._sleeper = sleeper
+        simulation_state_reader = (
+            simulation_time_observer
+            or SimulationTraceRuntime(send_and_wait).read_simulation_state
+        )
+        self._simulation_time_observer = simulation_state_reader
         self._endpoint_addresses = (
             endpoint_address_observer
             or PacketTracerEndpointAddressObserver(send_and_wait)
         )
+        self._endpoint_dhcp_modes = (
+            endpoint_dhcp_mode_observer
+            or PacketTracerEndpointDhcpModeObserver(send_and_wait)
+        )
         self._configuration = PacketTracerConfigurationRuntime(send)
-        self._ios = ControlledIosExecutor(send_and_wait)
+        self._wait_allowance = wait_allowance
+        self._ios = (
+            ControlledIosExecutor(
+                send_and_wait,
+                clock=clock,
+                sleeper=sleeper,
+                remaining_budget=wait_allowance,
+                max_query_calls=ios_query_max_calls,
+                max_query_seconds=ios_query_max_seconds,
+            )
+            if wait_allowance is not None
+            else ControlledIosExecutor(
+                send_and_wait,
+                max_query_calls=ios_query_max_calls,
+                max_query_seconds=ios_query_max_seconds,
+            )
+        )
+        # The neutral forwarding observation accounts for nested calls and
+        # auxiliary state reads through its own bounded channel. Other queries keep the
+        # unbounded channel and the executor it always used, and this one
+        # keeps its own pager quarantine across a run's observations.
+        self._forwarding_channel = _BoundedTerminalChannel(
+            send_and_wait, clock, sleeper
+        )
+        self._forwarding_ios = ControlledIosExecutor(
+            self._forwarding_channel,
+            clock=clock,
+            sleeper=self._forwarding_channel.sleep,
+            remaining_budget=self._forwarding_channel.remaining_seconds,
+        )
+        self._forwarding_simulation_time_observer = (
+            simulation_time_observer
+            or SimulationTraceRuntime(self._forwarding_channel).read_simulation_state
+        )
+        self._forwarding_aux_is_injected = simulation_time_observer is not None
         self._renderer = PacketTracerIosRenderer()
         self._targets: dict[str, RuntimeConfigurationTarget] = {}
         self._hostname_timeout = hostname_timeout_seconds
         self._vlan_timeout = vlan_timeout_seconds
         self._endpoint_timeout = endpoint_timeout_seconds
         self._trunk_timeout = trunk_timeout_seconds
+        if not isfinite(ios_boot_timeout_seconds) or ios_boot_timeout_seconds < 0:
+            raise ValueError("IOS boot bound must be finite and nonnegative")
+        self._ios_boot_timeout = ios_boot_timeout_seconds
         self._l3_timeout = l3_timeout_seconds
         self._convergence_interval = convergence_interval_seconds
         self._ios_readiness = ios_readiness or self._wait_for_ios
         self._trunk_transition_observer = trunk_transition_observer
         self._pvst_learning_extension = BoundedPvstLearningExtension(
-            simulation_time_observer
-            or SimulationTraceRuntime(send_and_wait).read_simulation_state,
+            simulation_state_reader,
             interval_seconds=convergence_interval_seconds,
         )
         self._ready_ios_devices: set[str] = set()
 
     def inventory(self) -> list[RuntimeConfigurationTarget]:
+        """Return and index the normalized runtime inventory."""
         targets = normalize_runtime_inventory(self._query_inventory())
         self._targets = {item.device_name: item for item in targets}
         return targets
 
     def read_trunk(
-        self, device_name: str, interface: str,
+        self,
+        device_name: str,
+        interface: str,
     ) -> TrunkReadbackObservation:
         """Read one trunk through the existing registered paged SHOW only."""
         show = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_INTERFACES_TRUNK,
+            device_name,
+            OperationalQueryId.SHOW_INTERFACES_TRUNK,
         )
-        row = next((
-            item for item in parse_show_interfaces_trunk(show.output)
-            if same_interface_name(item.interface, interface)
-        ), None) if show.executed else None
+        row = (
+            next(
+                (
+                    item
+                    for item in parse_show_interfaces_trunk(show.output)
+                    if same_interface_name(item.interface, interface)
+                ),
+                None,
+            )
+            if show.executed
+            else None
+        )
         fresh = bool(show.executed and show.fresh_output_observed)
         complete = bool(show.output_complete)
         reason = show.failure_reason
@@ -293,9 +631,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             native_vlan=row.native_vlan if row is not None else None,
             allowed_vlans=row.allowed_vlans if row is not None else None,
             active_vlans=row.active_vlans if row is not None else None,
-            forwarding_vlans=(
-                row.forwarding_vlans if row is not None else None
-            ),
+            forwarding_vlans=(row.forwarding_vlans if row is not None else None),
             executed=bool(show.executed),
             fresh_output_observed=bool(show.fresh_output_observed),
             fresh_evidence=fresh,
@@ -310,47 +646,43 @@ class PacketTracerEnterpriseConfigurationRuntime:
     ) -> list[RuntimeVerification]:
         """Wait once per switch/VLAN until every signalled phone port is FWD."""
         ordered = list(expectations)
-        grouped: dict[
-            tuple[str, int], list[VerificationExpectation]
-        ] = defaultdict(list)
+        grouped: dict[tuple[str, int], list[VerificationExpectation]] = defaultdict(
+            list
+        )
         invalid: dict[str, RuntimeVerification] = {}
         for expectation in ordered:
             voice_vlan = expectation.expected.get("voice_vlan_id")
             if not isinstance(voice_vlan, int) or isinstance(
-                voice_vlan, bool,
+                voice_vlan,
+                bool,
             ):
                 invalid[expectation.id] = RuntimeVerification(
                     expectation_id=expectation.id,
                     status=ActionExecutionStatus.UNOBSERVABLE,
                     fields={
-                        "voice_forwarding": (
-                            FieldVerificationStatus.UNOBSERVABLE
-                        ),
+                        "voice_forwarding": (FieldVerificationStatus.UNOBSERVABLE),
                     },
-                    message=(
-                        "Voice access forwarding requires a typed voice VLAN."
-                    ),
+                    message=("Voice access forwarding requires a typed voice VLAN."),
                 )
                 continue
-            grouped[(expectation.device_name, voice_vlan)].append(
-                expectation
-            )
+            grouped[(expectation.device_name, voice_vlan)].append(expectation)
 
         observed = dict(invalid)
         for (device_name, voice_vlan), group in grouped.items():
-            observed.update(self._wait_voice_access_group(
-                device_name,
-                voice_vlan,
-                group,
-            ))
+            observed.update(
+                self._wait_voice_access_group(
+                    device_name,
+                    voice_vlan,
+                    group,
+                )
+            )
         return [
-            observed.get(expectation.id) or RuntimeVerification(
+            observed.get(expectation.id)
+            or RuntimeVerification(
                 expectation_id=expectation.id,
                 status=ActionExecutionStatus.UNOBSERVABLE,
                 fields={
-                    "voice_forwarding": (
-                        FieldVerificationStatus.UNOBSERVABLE
-                    ),
+                    "voice_forwarding": (FieldVerificationStatus.UNOBSERVABLE),
                 },
                 message="Voice access forwarding was not observed.",
             )
@@ -364,9 +696,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         expectations: Sequence[VerificationExpectation],
     ) -> dict[str, RuntimeVerification]:
         expected_interfaces = {
-            expectation.id: str(
-                expectation.expected.get("interface") or ""
-            )
+            expectation.id: str(expectation.expected.get("interface") or "")
             for expectation in expectations
         }
         latest: dict[str, object] = {
@@ -387,51 +717,35 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 device_name,
                 OperationalQueryId.SHOW_SPANNING_TREE,
             )
-            authoritative = bool(
-                show.executed
-                and show.fresh_output_observed
-                and show.output_complete
-                and show.observed_device_name == device_name
-                and show.device_identity_provenance
-                == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
-            )
+            authoritative = spanning_tree_sample_is_authoritative(show, device_name)
             states: dict[str, str] = {}
             vlan_present = False
             forward_delay_seconds = None
             if authoritative:
-                instance = next((
-                    item for item in parse_show_spanning_tree(show.output)
-                    if item.vlan_id == voice_vlan
-                ), None)
+                instance = spanning_tree_vlan_instance(show.output, voice_vlan)
                 vlan_present = instance is not None
                 if instance is not None:
                     forward_delay_seconds = instance.forward_delay_seconds
                     for expectation in expectations:
                         interface = expected_interfaces[expectation.id]
-                        row = next((
-                            item for item in instance.interfaces
-                            if same_interface_name(
-                                item.interface, interface,
-                            )
-                        ), None)
-                        if row is not None:
-                            states[expectation.id] = str(row.state).upper()
-            latest.update({
-                "show": show,
-                "states": states,
-                "authoritative": authoritative,
-                "vlan_present": vlan_present,
-                "observed_device_name": show.observed_device_name,
-                "sample_round": sample_round,
-                "forward_delay_seconds": forward_delay_seconds,
-            })
+                        rows = spanning_tree_interface_rows(instance, interface)
+                        if rows:
+                            states[expectation.id] = str(rows[0].state).upper()
+            latest.update(
+                {
+                    "show": show,
+                    "states": states,
+                    "authoritative": authoritative,
+                    "vlan_present": vlan_present,
+                    "observed_device_name": show.observed_device_name,
+                    "sample_round": sample_round,
+                    "forward_delay_seconds": forward_delay_seconds,
+                }
+            )
             all_forwarding = bool(
                 authoritative
                 and len(states) == len(expectations)
-                and all(
-                    state.startswith(("FWD", "FORW"))
-                    for state in states.values()
-                )
+                and all(state.startswith(("FWD", "FORW")) for state in states.values())
             )
             return {
                 "found": show.executed,
@@ -448,7 +762,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         )
                         and pvst_learning_progress_target_ms(
                             latest.get("forward_delay_seconds"),
-                        ) is not None
+                        )
+                        is not None
                     )
                 ),
             }
@@ -457,6 +772,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             inspect,
             timeout_seconds=self._trunk_timeout,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
 
         learning_extension_candidate = (
@@ -472,7 +788,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             pvst_learning_progress_target_ms(
                 latest.get("forward_delay_seconds"),
             )
-            if learning_extension_candidate else None
+            if learning_extension_candidate
+            else None
         )
         extension_convergence: SimulationTimeConvergenceResult | None = None
         if learning_extension_target is not None:
@@ -482,15 +799,14 @@ class PacketTracerEnterpriseConfigurationRuntime:
             )
         convergence = (
             initial_convergence
-            if extension_convergence is None else extension_convergence
+            if extension_convergence is None
+            else extension_convergence
         )
         total_attempts = initial_convergence.attempts + (
-            extension_convergence.attempts
-            if extension_convergence is not None else 0
+            extension_convergence.attempts if extension_convergence is not None else 0
         )
         total_elapsed_ms = initial_convergence.elapsed_ms + (
-            extension_convergence.elapsed_ms
-            if extension_convergence is not None else 0
+            extension_convergence.elapsed_ms if extension_convergence is not None else 0
         )
         states = latest["states"]
         states = states if isinstance(states, dict) else {}
@@ -503,7 +819,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             if state.startswith(("FWD", "FORW"))
         )
         missing_interfaces = sorted(
-            interface for identifier, interface in expected_interfaces.items()
+            interface
+            for identifier, interface in expected_interfaces.items()
             if identifier not in states
         )
         non_forwarding_interfaces = {
@@ -568,21 +885,20 @@ class PacketTracerEnterpriseConfigurationRuntime:
             ),
             last_observable_state=", ".join(
                 f"{key}:{value}" for key, value in sorted(states.items())
-            ) or "unobservable",
+            )
+            or "unobservable",
             details=details,
         )
         results: dict[str, RuntimeVerification] = {}
         for expectation in expectations:
             state = str(states.get(expectation.id) or "")
-            forwarding = bool(
-                authoritative
-                and state.startswith(("FWD", "FORW"))
-            )
+            forwarding = bool(authoritative and state.startswith(("FWD", "FORW")))
             results[expectation.id] = RuntimeVerification(
                 expectation_id=expectation.id,
                 status=(
                     ActionExecutionStatus.VERIFIED
-                    if forwarding else ActionExecutionStatus.UNOBSERVABLE
+                    if forwarding
+                    else ActionExecutionStatus.UNOBSERVABLE
                 ),
                 evidence_method="fresh_show_spanning_tree_voice_access",
                 fresh_evidence=authoritative,
@@ -606,6 +922,908 @@ class PacketTracerEnterpriseConfigurationRuntime:
             )
         return results
 
+    def observe_access_forwarding(
+        self,
+        device_name: str,
+        vlan_id: int,
+        interfaces: Sequence[str],
+        *,
+        max_samples: int = ACCESS_FORWARDING_MAX_SAMPLES,
+        deadline_seconds: float = ACCESS_FORWARDING_DEADLINE_SECONDS,
+        interval_seconds: float = ACCESS_FORWARDING_INTERVAL_SECONDS,
+        sample_calls: int = ACCESS_FORWARDING_SAMPLE_CALLS,
+        remaining_seconds: float | None = None,
+        episode_calls: int | None = None,
+        extension_seconds: float = 0.0,
+    ) -> AccessForwardingObservation:
+        """Observe one switch/VLAN group's exact interfaces, neutrally.
+
+        Same registered dispatch, same parser, same authority core as the
+        Voice observer, and nothing of its semantics: no `voice_vlan_id`, no
+        `voice_forwarding` field, no PVST learning extension and no inherited
+        simulation-time window. The three bounds are separate and all of them
+        are hard: a sample count, a wall-clock deadline read from the injected
+        clock, and whatever the caller's operation ledger still allows, which
+        stops the loop by refusing the next dispatch.
+
+        Sampling stops at the first sample whose every requested interface is
+        forwarding. A sequence that never gets there is returned as it was
+        observed; nothing is reconfigured to make it converge.
+
+        What is returned separates the observation from the decision. The
+        top-level rows, identity and budget fields describe the LAST sample,
+        because its rows are the ones a caller may act on; every sample keeps
+        its own record in the history. `episode_budget_exhausted` and
+        `episode_end_reason` describe the episode and never the last sample,
+        so a read that failed recoverably early cannot refuse a complete read
+        that followed it. `deadline_reached` with `deadline_cause` is the only
+        decision here: the window is closed, and by which boundary.
+
+        `episode_calls`, when given, is what all samples and the auxiliary
+        read may spend together. Each sample may still spend up to
+        `sample_calls`, but never more than the episode has left, and no
+        sample starts once nothing is left. Without it the episode is bounded
+        by its samples alone, as before.
+
+        `extension_seconds` is the wall-clock allowance the caller grants for
+        one simulation-time extension; zero, the default, grants none and
+        keeps the behavior above exactly. When the window ended on its own
+        boundary and its most recent authoritative sample earns a budget from
+        `access_forwarding_extension_budget`, sampling continues on Packet
+        Tracer's simulation clock under the lesser of that budget's wall cap
+        and the allowance. A later window sample that the window's deadline
+        truncated does not deny it; any other later failure does. Extension
+        reads are the same registered query on the same bounded channel and
+        draw on the same call budgets; a read that ends after the extension's
+        boundary is late evidence. Only a timely, authoritative extension read
+        that shows every port forwarding converges it, and only then is the
+        wall window's closing not charged against the authorizing sample.
+        """
+        requested = tuple(dict.fromkeys(str(item) for item in interfaces if item))
+        if (
+            isinstance(max_samples, bool)
+            or not isinstance(max_samples, int)
+            or max_samples < 0
+        ):
+            raise ValueError("access forwarding max_samples must be a non-negative int")
+        numeric_bounds = (deadline_seconds, interval_seconds, extension_seconds)
+        if remaining_seconds is not None:
+            numeric_bounds += (remaining_seconds,)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(float(value))
+            or float(value) < 0
+            for value in numeric_bounds
+        ):
+            raise ValueError(
+                "access forwarding time bounds must be finite and non-negative"
+            )
+        if isinstance(sample_calls, bool) or not isinstance(sample_calls, int):
+            raise ValueError("access forwarding sample_calls must be an int")
+        if sample_calls < 1:
+            raise ValueError("access forwarding sample_calls must be positive")
+        if episode_calls is not None and (
+            isinstance(episode_calls, bool)
+            or not isinstance(episode_calls, int)
+            or episode_calls < 1
+        ):
+            raise ValueError("access forwarding episode_calls must be a positive int")
+        ceiling = max_samples
+        group_window = float(deadline_seconds)
+        parent_window = (
+            float(remaining_seconds) if remaining_seconds is not None else float("inf")
+        )
+        deadline_window = min(group_window, parent_window)
+        deadline_scope = (
+            "group"
+            if group_window < parent_window
+            else "invocation_remaining"
+            if parent_window < group_window
+            else "group_equals_remaining"
+        )
+        interval = float(interval_seconds)
+        started = self._clock()
+        deadline = started + deadline_window
+        samples = 0
+        self._forwarding_channel.calls = 0
+        # Two budget facts, deliberately not one. The first describes the
+        # sample a decision will read; the second only says that something,
+        # somewhere in this episode, ended on its budget.
+        sample_budget_exhausted = False
+        episode_budget_exhausted = False
+        sample_after_deadline = False
+        episode_end_reason = ""
+        show: IosCommandResult | None = None
+        rows: tuple[AccessForwardingRow, ...] = ()
+        history: list[AccessForwardingSampleEvidence] = []
+        vlan_present = False
+        authoritative = False
+        # The most recent authoritative window sample's rows and forward
+        # delay, and whether a later sample failed for a reason other than the
+        # window's own deadline. Only these decide an extension.
+        window_evidence: tuple[tuple[AccessForwardingRow, ...], object] | None = None
+        window_contradicted = False
+        while samples < ceiling:
+            if self._forwarding_channel.stopped:
+                # Nothing below will answer again, so polling for it is not
+                # patience, it is a spin. The reason the channel gave is kept.
+                episode_end_reason = self._forwarding_channel.stop_reason
+                break
+            if self._clock() >= deadline:
+                episode_end_reason = "deadline"
+                break
+            granted = sample_calls
+            if episode_calls is not None:
+                left = episode_calls - self._forwarding_channel.calls
+                if left <= 0:
+                    # The episode's allowance is spent. Starting a sample that
+                    # can dispatch nothing would only record an exhaustion.
+                    episode_budget_exhausted = True
+                    episode_end_reason = "episode_call_budget_exhausted"
+                    break
+                granted = min(sample_calls, left)
+            # The bound travels with the call, not around it: each nested
+            # dispatch is capped by the time this observation has left and
+            # refused past the sample's own call budget.
+            self._forwarding_channel.open(calls=granted, deadline=deadline)
+            calls_before = self._forwarding_channel.calls
+            show = self._forwarding_ios.execute(
+                device_name,
+                OperationalQueryId.SHOW_SPANNING_TREE,
+            )
+            samples += 1
+            # This sample's own exhaustion replaces the previous sample's: it
+            # is the one whose rows the admission is about. The episode keeps
+            # the fact that an exhaustion happened, under its own name.
+            sample_budget_exhausted = self._forwarding_channel.exhausted
+            episode_budget_exhausted = (
+                episode_budget_exhausted or sample_budget_exhausted
+            )
+            # An answer that arrived after the bounded window is late evidence
+            # about this sample, not authority. It is kept and it grants nothing.
+            sample_after_deadline = self._clock() >= deadline
+            authoritative = spanning_tree_sample_is_authoritative(show, device_name)
+            vlan_present = False
+            rows = ()
+            instance = None
+            if authoritative:
+                instance = spanning_tree_vlan_instance(show.output, vlan_id)
+                vlan_present = instance is not None
+                if instance is not None:
+                    rows = tuple(
+                        _access_forwarding_row(instance, interface)
+                        for interface in requested
+                    )
+            delay = instance.forward_delay_seconds if instance is not None else None
+            if authoritative and not sample_after_deadline:
+                window_evidence = (rows, delay)
+                window_contradicted = False
+            elif authoritative:
+                # A late complete read seeds nothing; one that has left the
+                # transitional path contradicts what came before it.
+                if access_forwarding_extension_budget(rows, delay) is None:
+                    window_contradicted = True
+            elif not (
+                sample_after_deadline
+                and not (
+                    show.executed
+                    and show.fresh_output_observed
+                    and show.output_complete
+                )
+            ):
+                # Only an incomplete read that the window's own deadline cut
+                # is not a contradiction; any other failed read is.
+                window_contradicted = True
+            history.append(
+                AccessForwardingSampleEvidence(
+                    elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+                    rows=rows,
+                    executed=show.executed,
+                    fresh_output_observed=show.fresh_output_observed,
+                    output_complete=show.output_complete,
+                    observed_device_name=show.observed_device_name,
+                    device_identity_provenance=show.device_identity_provenance,
+                    vlan_present=vlan_present,
+                    channel_calls=self._forwarding_channel.calls - calls_before,
+                    sample_budget_exhausted=sample_budget_exhausted,
+                    deadline_reached=sample_after_deadline,
+                )
+            )
+            if rows and all(
+                item.matches == 1 and str(item.state).upper() in FORWARDING_STATES
+                for item in rows
+            ):
+                episode_end_reason = "all_requested_interfaces_observed_forwarding"
+                break
+            if samples >= ceiling:
+                episode_end_reason = "max_samples_reached"
+                break
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                episode_end_reason = "deadline"
+                break
+            self._sleeper(min(interval, remaining))
+        if not episode_end_reason:
+            episode_end_reason = (
+                "max_samples_reached" if ceiling else "no_sample_requested"
+            )
+        auxiliary_calls = 0
+        auxiliary_budget_exhausted = False
+        auxiliary_read_after_deadline = False
+        simulation_time = "not_sampled"
+        if (
+            samples
+            and episode_calls is not None
+            and self._forwarding_channel.calls >= episode_calls
+        ):
+            simulation_time = "not_sampled_call_budget"
+        elif samples and self._clock() < deadline:
+            # The default reader performs one bridge call over the same bounded
+            # channel. An injected reader is an opaque auxiliary call; it is
+            # charged here and its elapsed time is checked before permission.
+            # Both facts belong to the auxiliary read, never to the sample.
+            self._forwarding_channel.open(calls=1, deadline=deadline)
+            simulation_time = self._simulation_time_text()
+            auxiliary_calls = int(self._forwarding_aux_is_injected)
+            auxiliary_budget_exhausted = self._forwarding_channel.exhausted
+            auxiliary_read_after_deadline = self._clock() >= deadline
+        elif samples:
+            simulation_time = "not_sampled_deadline"
+        # Nothing about an extension is recorded unless one was a candidate:
+        # the offer derives from the caller's remaining time, and a run that
+        # never needed it must record the same facts as any equivalent run.
+        extension = AccessForwardingExtension()
+        extension_aux_calls = 0
+        budget = (
+            access_forwarding_extension_budget(*window_evidence)
+            if (
+                extension_seconds > 0
+                and window_evidence is not None
+                and not window_contradicted
+                and episode_end_reason in {"deadline", "max_samples_reached"}
+                and not self._forwarding_channel.stopped
+                and not (
+                    episode_calls is not None
+                    and self._forwarding_channel.calls >= episode_calls
+                )
+            )
+            else None
+        )
+        if budget is not None:
+            target_ms, state_cap = budget
+            # The offer is anchored to this episode's start, so a window read
+            # that overran the window shortens the extension instead of
+            # pushing it later; and it never passes the caller's own
+            # invocation allowance, whatever the offer says.
+            now = self._clock()
+            cap = min(
+                state_cap,
+                float(extension_seconds),
+                started + deadline_window + float(extension_seconds) - now,
+                started + parent_window - now,
+            )
+            if cap <= 0:
+                budget = None
+        if budget is not None:
+            extension_deadline = self._clock() + cap
+            latest: dict[str, Any] = {"samples": 0}
+            clock_readings: list[float] = []
+
+            def calls_left() -> int | None:
+                if episode_calls is None:
+                    return None
+                return (
+                    episode_calls - self._forwarding_channel.calls - extension_aux_calls
+                )
+
+            def read_clock() -> SimulationStateObservation:
+                # One counted call on the same bounded channel; a spent
+                # episode ends the extension as an unreadable clock.
+                nonlocal extension_aux_calls
+                left = calls_left()
+                if left is not None and left <= 0:
+                    raise RuntimeError("episode_call_budget_exhausted")
+                self._forwarding_channel.open(calls=1, deadline=extension_deadline)
+                extension_aux_calls += int(self._forwarding_aux_is_injected)
+                reading = self._forwarding_simulation_time_observer()
+                value = getattr(reading, "sim_time", None)
+                if (
+                    getattr(reading, "observed", False)
+                    and isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                ):
+                    clock_readings.append(float(value))
+                return reading
+
+            def inspect() -> dict[str, object]:
+                if (
+                    len(clock_readings) > 1
+                    and clock_readings[-1] - clock_readings[0] >= target_ms
+                ):
+                    # The protocol budget was already spent when this round's
+                    # clock was read, so no read is opened; the waiter closes
+                    # on the spent budget.
+                    return {
+                        "configuration_channel": False,
+                        "continuation_authorized": True,
+                        "failure_reason": "simulation_progress_spent_before_read",
+                    }
+                left = calls_left()
+                if left is not None and left <= 0:
+                    latest["episode_budget_exhausted"] = True
+                    return {
+                        "configuration_channel": False,
+                        "continuation_authorized": False,
+                        "failure_reason": "episode_call_budget_exhausted",
+                    }
+                granted = sample_calls if left is None else min(sample_calls, left)
+                self._forwarding_channel.open(
+                    calls=granted, deadline=extension_deadline
+                )
+                calls_before = self._forwarding_channel.calls
+                read = self._forwarding_ios.execute(
+                    device_name,
+                    OperationalQueryId.SHOW_SPANNING_TREE,
+                )
+                exhausted = self._forwarding_channel.exhausted
+                late = self._clock() >= extension_deadline
+                read_authoritative = spanning_tree_sample_is_authoritative(
+                    read, device_name
+                )
+                read_rows: tuple[AccessForwardingRow, ...] = ()
+                present = False
+                delay = None
+                if read_authoritative:
+                    found = spanning_tree_vlan_instance(read.output, vlan_id)
+                    present = found is not None
+                    if found is not None:
+                        delay = found.forward_delay_seconds
+                        read_rows = tuple(
+                            _access_forwarding_row(found, interface)
+                            for interface in requested
+                        )
+                history.append(
+                    AccessForwardingSampleEvidence(
+                        elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+                        rows=read_rows,
+                        executed=read.executed,
+                        fresh_output_observed=read.fresh_output_observed,
+                        output_complete=read.output_complete,
+                        observed_device_name=read.observed_device_name,
+                        device_identity_provenance=read.device_identity_provenance,
+                        vlan_present=present,
+                        channel_calls=self._forwarding_channel.calls - calls_before,
+                        sample_budget_exhausted=exhausted,
+                        deadline_reached=late,
+                        phase="extension",
+                    )
+                )
+                timely = read_authoritative and not late and not exhausted
+                converged = (
+                    timely
+                    and bool(read_rows)
+                    and all(
+                        row.matches == 1 and str(row.state).upper() in FORWARDING_STATES
+                        for row in read_rows
+                    )
+                )
+                latest.update(
+                    {
+                        "show": read,
+                        "rows": read_rows,
+                        "vlan_present": present,
+                        "authoritative": read_authoritative,
+                        "exhausted": exhausted,
+                        "late": late,
+                        "converged": converged,
+                        "samples": latest["samples"] + 1,
+                    }
+                )
+                if late:
+                    # A read that ended at or after the boundary is the
+                    # observer running out of time, not a network answer, so
+                    # the waiter is left to close on its own wall cap.
+                    return {
+                        "configuration_channel": False,
+                        "continuation_authorized": True,
+                        "failure_reason": "extension_read_after_boundary",
+                    }
+                return {
+                    "configuration_channel": converged,
+                    "continuation_authorized": converged
+                    or (
+                        timely
+                        and access_forwarding_extension_budget(read_rows, delay)
+                        is not None
+                    ),
+                    "failure_reason": read.failure_reason,
+                }
+
+            # The waiter is the one simulation-time contract Trunk and Voice
+            # use; it is built here with this observer's own clock and
+            # ledger-capped sleeper instead of the process defaults.
+            result = SimulationTimeConvergenceWaiter(
+                inspect,
+                observe_simulation_state=read_clock,
+                required_simulation_progress_ms=target_ms,
+                max_wall_seconds=cap,
+                interval_seconds=interval,
+                clock=self._clock,
+                sleeper=self._sleeper,
+            ).wait()
+            extension_samples = int(latest["samples"])
+            if extension_samples:
+                show = latest["show"]
+                rows = latest["rows"]
+                vlan_present = bool(latest["vlan_present"])
+                authoritative = bool(latest["authoritative"])
+                sample_budget_exhausted = bool(latest["exhausted"])
+                sample_after_deadline = bool(latest["late"])
+                episode_budget_exhausted = (
+                    episode_budget_exhausted or sample_budget_exhausted
+                )
+                samples += extension_samples
+            if latest.get("episode_budget_exhausted"):
+                episode_budget_exhausted = True
+            converged = bool(result.converged and latest.get("converged"))
+            extension = AccessForwardingExtension(
+                candidate=True,
+                target_ms=target_ms,
+                wall_cap_seconds=cap,
+                allowance_seconds=float(extension_seconds),
+                authorized=result.simulation_start_ms is not None,
+                simulation_start_ms=result.simulation_start_ms,
+                simulation_end_ms=result.simulation_end_ms,
+                simulation_progress_ms=result.simulation_progress_ms,
+                clock_samples=result.clock_samples,
+                samples=extension_samples,
+                stop_reason=result.stop_reason,
+                outcome=classify_extension_stop_reason(result.stop_reason).value,
+                failure_reason=result.failure_reason,
+                converged=converged,
+            )
+            episode_end_reason = (
+                "all_requested_interfaces_observed_forwarding"
+                if converged
+                else f"extension:{result.stop_reason}"
+            )
+        # The window is closed when a boundary closed it, and the boundary that
+        # did is the one reported. The order is most specific first: this
+        # sample's own lateness, then the auxiliary read's overrun, then the
+        # window simply ending. An episode that stopped for any other reason
+        # while the window was still open closes nothing. A converged
+        # extension's authorizing read was timely inside its own granted
+        # boundary, so the wall window's closing is not charged against it.
+        deadline_cause = ""
+        if extension.converged:
+            pass
+        elif sample_after_deadline:
+            deadline_cause = CAUSE_SAMPLE_AFTER_DEADLINE
+        elif auxiliary_read_after_deadline:
+            deadline_cause = CAUSE_AUXILIARY_READ_AFTER_DEADLINE
+        elif self._clock() >= deadline:
+            deadline_cause = CAUSE_EPISODE_WINDOW_ENDED
+        return AccessForwardingObservation(
+            switch_name=device_name,
+            vlan_id=vlan_id,
+            requested_interfaces=requested,
+            rows=rows,
+            executed=bool(show is not None and show.executed),
+            fresh_output_observed=bool(show is not None and show.fresh_output_observed),
+            output_complete=bool(show is not None and show.output_complete),
+            observed_device_name=(show.observed_device_name if show else ""),
+            device_identity_provenance=(
+                show.device_identity_provenance if show else ""
+            ),
+            vlan_present=vlan_present,
+            samples=samples,
+            sample_history=tuple(history),
+            max_samples=ceiling,
+            deadline_seconds=deadline_window,
+            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+            deadline_reached=bool(deadline_cause),
+            deadline_cause=deadline_cause,
+            deadline_scope=deadline_scope,
+            sample_call_budget=sample_calls,
+            channel_calls=(
+                self._forwarding_channel.calls + auxiliary_calls + extension_aux_calls
+            ),
+            sample_budget_exhausted=sample_budget_exhausted,
+            sample_after_deadline=sample_after_deadline,
+            episode_budget_exhausted=episode_budget_exhausted,
+            episode_end_reason=episode_end_reason,
+            auxiliary_budget_exhausted=auxiliary_budget_exhausted,
+            auxiliary_read_after_deadline=auxiliary_read_after_deadline,
+            simulation_time=simulation_time,
+            failure_reason=(
+                CAUSE_SAMPLE_BUDGET_EXHAUSTED
+                if sample_budget_exhausted and not authoritative
+                else (
+                    (show.failure_reason if show is not None else "no_sample_taken")
+                    or ("" if authoritative else "stp_sample_not_authoritative")
+                )
+            ),
+            extension=extension,
+        )
+
+    def observe_trunk_continuity(
+        self,
+        switches: Sequence[tuple[str, Sequence[str]]],
+        vlan_id: int,
+        *,
+        settled: Callable[[TrunkContinuityRound], bool],
+        remaining_seconds: float,
+        max_rounds: int,
+        deadline_seconds: float,
+        interval_seconds: float,
+        sample_calls: int,
+        episode_calls: int | None = None,
+    ) -> TrunkContinuityObservation:
+        """Read the registered trunk table of every listed switch, per round.
+
+        One round reads each switch once with the registered `show interfaces
+        trunk` query, through the same bounded channel as the forwarding
+        observer: each reading has its own call budget and every call is capped
+        by the window. Rounds stop when `settled` accepts a complete round, when
+        the window closes, when the round ceiling is reached, or when the
+        channel stops granting calls; nothing is reconfigured to make a path
+        appear. Each reading keeps only the requested trunk interfaces, and a
+        reading that is late, incomplete, not fresh or not attributed to
+        exactly its switch is kept as such and authorizes nothing.
+
+        `episode_calls`, when given, bounds every reading of the episode
+        together: a reading may spend up to `sample_calls` but never more than
+        is left, and no reading starts once nothing is left.
+        """
+        if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+            raise ValueError("trunk continuity max_rounds must be an int")
+        if sample_calls < 1:
+            raise ValueError("trunk continuity sample_calls must be positive")
+        if episode_calls is not None and (
+            isinstance(episode_calls, bool)
+            or not isinstance(episode_calls, int)
+            or episode_calls < 1
+        ):
+            raise ValueError("trunk continuity episode_calls must be a positive int")
+        requested = tuple((str(name), tuple(ports)) for name, ports in switches)
+        window = min(float(deadline_seconds), float(remaining_seconds))
+        started = self._clock()
+        deadline = started + window
+        rounds: list[TrunkContinuityRound] = []
+        calls = 0
+        end_reason = ""
+        while len(rounds) < max_rounds:
+            if self._forwarding_channel.stopped:
+                end_reason = self._forwarding_channel.stop_reason
+                break
+            if self._clock() >= deadline:
+                end_reason = "deadline"
+                break
+            readings: list[TrunkSwitchReading] = []
+            allowance_spent = False
+            for name, ports in requested:
+                if self._forwarding_channel.stopped or self._clock() >= deadline:
+                    break
+                granted = sample_calls
+                if episode_calls is not None:
+                    left = episode_calls - calls
+                    if left <= 0:
+                        allowance_spent = True
+                        break
+                    granted = min(sample_calls, left)
+                self._forwarding_channel.open(calls=granted, deadline=deadline)
+                before = self._forwarding_channel.calls
+                show = self._forwarding_ios.execute(
+                    name, OperationalQueryId.SHOW_INTERFACES_TRUNK
+                )
+                spent = self._forwarding_channel.calls - before
+                calls += spent
+                rows = (
+                    parse_show_interfaces_trunk(show.output)
+                    if show.executed and show.output_complete
+                    else []
+                )
+                readings.append(
+                    TrunkSwitchReading(
+                        switch_name=name,
+                        executed=show.executed,
+                        fresh_output_observed=show.fresh_output_observed,
+                        output_complete=show.output_complete,
+                        observed_device_name=show.observed_device_name,
+                        device_identity_provenance=show.device_identity_provenance,
+                        ports=tuple(
+                            _trunk_port_reading(rows, port, self._same_interface)
+                            for port in ports
+                        ),
+                        channel_calls=spent,
+                        call_budget_exhausted=self._forwarding_channel.exhausted,
+                        after_deadline=self._clock() >= deadline,
+                        failure_reason=show.failure_reason,
+                    )
+                )
+            round_ = TrunkContinuityRound(
+                index=len(rounds),
+                elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+                readings=tuple(readings),
+                complete=len(readings) == len(requested),
+            )
+            rounds.append(round_)
+            if round_.complete and settled(round_):
+                end_reason = "required_pairs_joined"
+                break
+            if allowance_spent or (
+                episode_calls is not None and calls >= episode_calls
+            ):
+                end_reason = "episode_call_budget_exhausted"
+                break
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                end_reason = "deadline"
+                break
+            if len(rounds) < max_rounds:
+                self._sleeper(min(float(interval_seconds), remaining))
+        if not end_reason:
+            end_reason = "max_rounds_reached"
+        closed = self._clock() >= deadline
+        return TrunkContinuityObservation(
+            vlan_id=vlan_id,
+            switch_names=tuple(name for name, _ in requested),
+            rounds=tuple(rounds),
+            deadline_seconds=window,
+            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+            deadline_reached=closed,
+            deadline_cause="continuity_window_ended" if closed else "",
+            episode_end_reason=end_reason,
+            channel_calls=calls,
+        )
+
+    def observe_routed_forwarding(
+        self,
+        devices: Sequence[str],
+        *,
+        settled: Callable[[RoutedForwardingRound], bool],
+        remaining_seconds: float,
+        max_rounds: int,
+        deadline_seconds: float,
+        interval_seconds: float,
+        sample_calls: int,
+        episode_calls: int | None = None,
+    ) -> RoutedForwardingObservation:
+        """Read every listed router's interfaces and routing table, per round.
+
+        One reading is the registered `show ip interface brief` and the
+        registered `show ip route` of one router, through the same bounded
+        channel as the forwarding and continuity observers: each read has its
+        own call budget, every call is capped by the window, and the episode's
+        calls are bounded together. Rounds stop when `settled` accepts a
+        complete round, the window closes, the round ceiling is reached, or the
+        channel stops granting calls. Nothing is reconfigured. A reading keeps
+        the attribution of both reads; if they disagree, or either is not
+        fresh, complete and attributed, the reading is kept and is not
+        authoritative.
+        """
+        if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+            raise ValueError("routed forwarding max_rounds must be an int")
+        if sample_calls < 1:
+            raise ValueError("routed forwarding sample_calls must be positive")
+        if episode_calls is not None and (
+            isinstance(episode_calls, bool)
+            or not isinstance(episode_calls, int)
+            or episode_calls < 1
+        ):
+            raise ValueError("routed forwarding episode_calls must be a positive int")
+        requested = tuple(str(name) for name in devices)
+        window = min(float(deadline_seconds), float(remaining_seconds))
+        started = self._clock()
+        deadline = started + window
+        rounds: list[RoutedForwardingRound] = []
+        calls = 0
+        end_reason = ""
+        while len(rounds) < max_rounds:
+            if self._forwarding_channel.stopped:
+                end_reason = self._forwarding_channel.stop_reason
+                break
+            if self._clock() >= deadline:
+                end_reason = "deadline"
+                break
+            readings: list[DeviceForwardingReading] = []
+            allowance_spent = False
+            for name in requested:
+                if self._forwarding_channel.stopped or self._clock() >= deadline:
+                    break
+                results = []
+                spent_here = 0
+                exhausted = False
+                for query in (
+                    OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+                    OperationalQueryId.SHOW_IP_ROUTE,
+                ):
+                    granted = sample_calls
+                    if episode_calls is not None:
+                        left = episode_calls - calls
+                        if left <= 0:
+                            allowance_spent = True
+                            break
+                        granted = min(sample_calls, left)
+                    self._forwarding_channel.open(calls=granted, deadline=deadline)
+                    before = self._forwarding_channel.calls
+                    results.append(self._forwarding_ios.execute(name, query))
+                    spent = self._forwarding_channel.calls - before
+                    calls += spent
+                    spent_here += spent
+                    exhausted = exhausted or self._forwarding_channel.exhausted
+                if len(results) != 2:
+                    break
+                readings.append(
+                    _routed_reading(
+                        name,
+                        results[0],
+                        results[1],
+                        channel_calls=spent_here,
+                        exhausted=exhausted,
+                        after_deadline=self._clock() >= deadline,
+                    )
+                )
+            round_ = RoutedForwardingRound(
+                index=len(rounds),
+                elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+                readings=tuple(readings),
+                complete=len(readings) == len(requested),
+            )
+            rounds.append(round_)
+            if round_.complete and settled(round_):
+                end_reason = "required_paths_forwarding"
+                break
+            if allowance_spent or (
+                episode_calls is not None and calls >= episode_calls
+            ):
+                end_reason = "episode_call_budget_exhausted"
+                break
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                end_reason = "deadline"
+                break
+            if len(rounds) < max_rounds:
+                self._sleeper(min(float(interval_seconds), remaining))
+        if not end_reason:
+            end_reason = "max_rounds_reached"
+        closed = self._clock() >= deadline
+        return RoutedForwardingObservation(
+            device_names=requested,
+            rounds=tuple(rounds),
+            deadline_seconds=window,
+            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
+            deadline_reached=closed,
+            deadline_cause="routed_window_ended" if closed else "",
+            episode_end_reason=end_reason,
+            channel_calls=calls,
+        )
+
+    def capture_routed_text(
+        self,
+        devices: Sequence[str],
+        *,
+        sample_calls: int,
+        deadline_seconds: float,
+    ) -> tuple[dict[str, Any], ...]:
+        """Run each router's two routed reads once and keep their raw text.
+
+        The reads are the registered `show ip interface brief` and `show ip
+        route` the routed readiness rule parses, so a capture shows exactly
+        the text that rule saw or would have seen. Evidence for a terminal
+        observation, never an admission input: the
+        text is kept as returned, bounded to `CAPTURE_TEXT_LIMIT` characters,
+        with the provenance the executor reported. Every read has its own
+        call budget through the bounded forwarding channel and the whole
+        capture shares one window. A read that could not start is kept, with
+        why, rather than dropped.
+        """
+        return self._capture_text(
+            devices,
+            (
+                OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+                OperationalQueryId.SHOW_IP_ROUTE,
+            ),
+            sample_calls=sample_calls,
+            deadline_seconds=deadline_seconds,
+        )
+
+    def capture_arp_text(
+        self,
+        devices: Sequence[str],
+        *,
+        sample_calls: int,
+        deadline_seconds: float,
+    ) -> tuple[dict[str, Any], ...]:
+        """Keep each router's raw ARP table under the same capture bounds.
+
+        Diagnostic text for a failed run only: the query is an unqualified
+        candidate, so no verdict may depend on it.
+        """
+        return self._capture_text(
+            devices,
+            (IosQualificationQueryId.SHOW_ARP,),
+            sample_calls=sample_calls,
+            deadline_seconds=deadline_seconds,
+        )
+
+    def _capture_text(
+        self,
+        devices: Sequence[str],
+        queries: Sequence[OperationalQueryId | IosQualificationQueryId],
+        *,
+        sample_calls: int,
+        deadline_seconds: float,
+    ) -> tuple[dict[str, Any], ...]:
+        """Run each query once per device and keep the text with its provenance."""
+        if isinstance(sample_calls, bool) or not isinstance(sample_calls, int):
+            raise ValueError("capture sample_calls must be an int")
+        if sample_calls < 1:
+            raise ValueError("capture sample_calls must be positive")
+        deadline = self._clock() + max(0.0, float(deadline_seconds))
+        rows: list[dict[str, Any]] = []
+        for name in (str(item) for item in devices):
+            for query in queries:
+                if self._forwarding_channel.stopped or self._clock() >= deadline:
+                    rows.append(
+                        {
+                            "device": name,
+                            "query": query.value,
+                            "executed": False,
+                            "failure_reason": self._forwarding_channel.stop_reason
+                            or "deadline",
+                        }
+                    )
+                    continue
+                self._forwarding_channel.open(calls=sample_calls, deadline=deadline)
+                before = self._forwarding_channel.calls
+                result = (
+                    self._forwarding_ios.qualify(name, query)
+                    if isinstance(query, IosQualificationQueryId)
+                    else self._forwarding_ios.execute(name, query)
+                )
+                rows.append(
+                    {
+                        "device": name,
+                        "query": query.value,
+                        "executed": result.executed,
+                        "fresh_output_observed": result.fresh_output_observed,
+                        "output_complete": result.output_complete,
+                        "truncated_by_pager": result.truncated_by_pager,
+                        "observed_device_name": result.observed_device_name,
+                        "device_identity_provenance": (
+                            result.device_identity_provenance
+                        ),
+                        "failure_reason": result.failure_reason,
+                        "channel_calls": self._forwarding_channel.calls - before,
+                        "call_budget_exhausted": self._forwarding_channel.exhausted,
+                        "output": result.output[:CAPTURE_TEXT_LIMIT],
+                        "output_characters": len(result.output),
+                    }
+                )
+        return tuple(rows)
+
+    def _simulation_time_text(self) -> str:
+        """Report the simulation-time reader, when the composition has one.
+
+        Wall-clock time, simulation time and the operation budget are three
+        separate bounds. This runtime only ever bounds the first and the
+        third; the second is read when a reader exists and is named `absent`
+        when none was composed, which is a fact about this run rather than a
+        claim that simulation time stood still.
+        """
+        reader = self._forwarding_simulation_time_observer
+        if reader is None:
+            return "absent"
+        try:
+            observed = reader()
+        except Exception as exc:
+            return f"unreadable:{type(exc).__name__}"
+        if not getattr(observed, "observed", False):
+            return "unobserved"
+        return f"sim_time:{observed.sim_time};frames:{observed.frames}"
+
     def read_dhcp_pool(
         self,
         device_name: str,
@@ -615,7 +1833,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
     ) -> DhcpPoolReadbackObservation:
         """Read pool existence, range coverage and available space only."""
         show = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_IP_DHCP_POOL,
+            device_name,
+            OperationalQueryId.SHOW_IP_DHCP_POOL,
         )
         fresh = bool(show.executed and show.fresh_output_observed)
         complete = bool(show.output_complete)
@@ -632,7 +1851,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             reason = "The DHCP pool table was not attributed to one device."
         pools = (
             parse_show_ip_dhcp_pool(show.output)
-            if fresh and complete and identity else None
+            if fresh and complete and identity
+            else None
         )
         if pools is None:
             return DhcpPoolReadbackObservation(
@@ -652,7 +1872,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
         # which the ladder would read as a finding about the router.
         wanted = pool_name.casefold()
         selected = next(
-            (item for item in pools if item.name.casefold() == wanted), None,
+            (item for item in pools if item.name.casefold() == wanted),
+            None,
         )
         if selected is None:
             return DhcpPoolReadbackObservation(
@@ -681,16 +1902,20 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 identity_confirmed=True,
                 failure_reason="The requested lease range was not valid IPv4.",
             )
-        ranges = tuple(
-            (item.range_start, item.range_end) for item in selected.subnets
+        ranges = tuple((item.range_start, item.range_end) for item in selected.subnets)
+        covering = next(
+            (
+                item
+                for item in selected.subnets
+                if (
+                    ipaddress.IPv4Address(item.range_start)
+                    <= requested_start
+                    <= requested_end
+                    <= ipaddress.IPv4Address(item.range_end)
+                )
+            ),
+            None,
         )
-        covering = next((
-            item for item in selected.subnets
-            if (
-                ipaddress.IPv4Address(item.range_start) <= requested_start
-                <= requested_end <= ipaddress.IPv4Address(item.range_end)
-            )
-        ), None)
         only = selected.subnets[0] if len(selected.subnets) == 1 else None
         displayed = covering or only
         return DhcpPoolReadbackObservation(
@@ -714,7 +1939,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
 
     @staticmethod
     def _refuse_batch(
-        actions: Sequence[ConfigurationAction], message: str,
+        actions: Sequence[ConfigurationAction],
+        message: str,
     ) -> list[RuntimeActionMutation]:
         """Rechaza el lote entero sin haber tocado ningun dispositivo."""
         return [
@@ -728,8 +1954,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
         ]
 
     def apply_actions(
-        self, actions: Sequence[ConfigurationAction],
+        self,
+        actions: Sequence[ConfigurationAction],
     ) -> list[RuntimeActionMutation]:
+        """Apply one preflighted configuration batch through its owning channel."""
         results: dict[str, RuntimeActionMutation] = {}
         ios_by_device: dict[str, list[ConfigurationAction]] = defaultdict(list)
         endpoints: list[SetEndpointStaticAddress | SetEndpointDhcp] = []
@@ -761,7 +1989,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
             target = self._targets.get(device_name)
             try:
                 prerendered[device_name] = self._renderer.render_device_batches(
-                    device_name, target.model if target else "", device_actions,
+                    device_name,
+                    target.model if target else "",
+                    device_actions,
                 )
             except ValueError as exc:
                 return self._refuse_batch(
@@ -771,8 +2001,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 )
 
         for device_name, device_actions in sorted(ios_by_device.items()):
-            target = self._targets.get(device_name)
-            model = target.model if target else ""
             if device_name not in self._ready_ios_devices:
                 if not self._ios_readiness(device_name):
                     for action in device_actions:
@@ -786,7 +2014,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 self._ready_ios_devices.add(device_name)
             # Ya renderizado en el preflight: aqui solo queda aplicar.
             for batch in prerendered[device_name]:
-                applied = self._configuration.configure_ios(device_name, batch.ios_payload)
+                applied = self._configuration.configure_ios(
+                    device_name, batch.ios_payload
+                )
                 batch_id = f"{device_name}:{int(batch.phase)}"
                 for action_id in batch.action_ids:
                     results[action_id] = RuntimeActionMutation(
@@ -794,78 +2024,357 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         applied=applied,
                         failure_code=(
                             ConfigurationFailureCode.NONE
-                            if applied else ConfigurationFailureCode.APPLICATION_FAILED
+                            if applied
+                            else ConfigurationFailureCode.APPLICATION_FAILED
                         ),
                         message=(
                             "Configuration batch accepted by Packet Tracer."
-                            if applied else "Packet Tracer rejected the configuration batch."
+                            if applied
+                            else "Packet Tracer rejected the configuration batch."
                         ),
                         batch_id=batch_id,
                     )
 
-        if endpoints:
-            payload = "".join(self._endpoint_call(action) for action in sorted(
-                endpoints, key=lambda item: item.id,
-            ))
+        ordered = sorted(endpoints, key=lambda item: item.id)
+        chunks: list[list[SetEndpointStaticAddress | SetEndpointDhcp]] = []
+        ordinary: list[SetEndpointStaticAddress | SetEndpointDhcp] = []
+        for action in ordered:
+            guarded = isinstance(action, SetEndpointDhcp) and bool(
+                action.native_effective_pool_name
+            )
+            if guarded:
+                if ordinary:
+                    chunks.append(ordinary)
+                    ordinary = []
+                chunks.append([action])
+            else:
+                ordinary.append(action)
+                if len(ordinary) == MAX_ENDPOINT_CALLS_PER_SEND:
+                    chunks.append(ordinary)
+                    ordinary = []
+        if ordinary:
+            chunks.append(ordinary)
+        for index, chunk in enumerate(chunks):
+            # Script size is bounded by the call count of one send. A chunk
+            # the engine refuses marks only its own actions; the others keep
+            # their own outcome, and a lone chunk keeps the historical id.
+            batch_id = "endpoints:" + str(int(chunk[0].phase))
+            if len(chunks) > 1:
+                batch_id += f":{index}"
+            if (
+                len(chunk) == 1
+                and isinstance(chunk[0], SetEndpointDhcp)
+                and (chunk[0].native_effective_pool_name)
+            ):
+                results[chunk[0].id] = self._guarded_native_mode(chunk[0], batch_id)
+                continue
+            payload = "".join(self._endpoint_call(action) for action in chunk)
             applied = bool(payload) and self._send(payload)
-            batch_id = "endpoints:" + str(int(endpoints[0].phase))
-            for action in endpoints:
+            for action in chunk:
                 results[action.id] = RuntimeActionMutation(
                     action_id=action.id,
                     applied=applied,
                     failure_code=(
                         ConfigurationFailureCode.NONE
-                        if applied else ConfigurationFailureCode.APPLICATION_FAILED
+                        if applied
+                        else ConfigurationFailureCode.APPLICATION_FAILED
                     ),
                     message=(
                         "Endpoint batch accepted by Packet Tracer."
-                        if applied else "Packet Tracer rejected the endpoint batch."
+                        if applied
+                        else "Packet Tracer rejected the endpoint batch."
                     ),
                     batch_id=batch_id,
                 )
         return [
-            results.get(action.id, RuntimeActionMutation(
-                action_id=action.id,
-                applied=False,
-                failure_code=ConfigurationFailureCode.APPLICATION_FAILED,
-                message="No Packet Tracer adapter exists for this typed action.",
-            ))
+            results.get(
+                action.id,
+                RuntimeActionMutation(
+                    action_id=action.id,
+                    applied=False,
+                    failure_code=ConfigurationFailureCode.APPLICATION_FAILED,
+                    message="No Packet Tracer adapter exists for this typed action.",
+                ),
+            )
             for action in actions
         ]
 
     def _wait_for_ios(self, device_name: str) -> bool:
-        readiness = self._ios.wait_until_ready(device_name)
+        readiness = self._ios.wait_until_ready(
+            device_name,
+            timeout_seconds=self._ios_boot_timeout,
+            **self._wait_controls(),
+        )
         return readiness.state is DeviceInitializationState.OPERATIONAL_READY
+
+    def _wait_controls(self) -> dict[str, Any]:
+        """Return the waiter controls a composed allowance requires, or none.
+
+        An empty mapping keeps a waiter's own clock and sleeper, which is the
+        ordinary composition. With a control, the waiter shares this runtime's
+        clock and sleeper and ends when the caller's allowance ends.
+        """
+        if self._wait_allowance is None:
+            return {}
+        return {
+            "clock": self._clock,
+            "sleeper": self._sleeper,
+            "remaining_seconds": self._wait_allowance,
+        }
 
     @staticmethod
     def _endpoint_call(action: SetEndpointStaticAddress | SetEndpointDhcp) -> str:
         name = json.dumps(action.device_name)
         interface = json.dumps(action.interface)
         if isinstance(action, SetEndpointDhcp):
-            call = "configurePcIp(" + ",".join((name, "true", "null", "null", "null", "null", interface)) + ");"
+            call = (
+                "configurePcIp("
+                + ",".join((name, "true", "null", "null", "null", "null", interface))
+                + ");"
+            )
+            if action.native_effective_pool_name:
+                if (
+                    action.native_effective_pool_name != "serverPool"
+                    or not action.native_server_device_name
+                    or not action.native_server_interface
+                    or len(action.native_inactive_clients) > 16
+                ):
+                    return "try{}catch(__e){}"
+                server = json.dumps(action.native_server_device_name)
+                server_interface = json.dumps(action.native_server_interface)
+                inactive = json.dumps(
+                    [list(item) for item in action.native_inactive_clients]
+                )
+                return (
+                    "var __nativeAttempted=false,__nativeError='';"
+                    "var __others=" + inactive + ",__inactiveClear=true;"
+                    "try{var __sd=ipc.network().getDevice("
+                    + server
+                    + ");var __sm=__sd&&__sd.getProcess('DhcpServerMain');"
+                    "var __sp=__sm&&__sm.getDhcpServerProcessByPortName("
+                    + server_interface
+                    + ");var __q=__sp&&__sp.getPool('serverPool');"
+                    "var __cd=ipc.network().getDevice("
+                    + name
+                    + ");var __cp=null;if(__cd){var __n=__cd.getPortCount();"
+                    "if(typeof __n==='number'&&__n>=0&&__n<=32){"
+                    "for(var __i=0;__i<__n;__i++){var __v=__cd.getPortAt(__i);"
+                    "if(__v&&String(__v.getName())==="
+                    + interface
+                    + "){__cp=__v;break;}}}}"
+                    "for(var __j=0;__j<__others.length;__j++){"
+                    "var __od=ipc.network().getDevice(__others[__j][0]),__op=null;"
+                    "if(!__od){__inactiveClear=false;break;}"
+                    "var __count=__od.getPortCount();"
+                    "if(typeof __count!=='number'||__count<0||__count>32){"
+                    "__inactiveClear=false;break;}"
+                    "for(var __k=0;__k<__count;__k++){var __p=__od.getPortAt(__k);"
+                    "if(__p&&String(__p.getName())===__others[__j][1]){"
+                    "__op=__p;break;}}"
+                    "if(!__op||__op.isDhcpClientOn()!==false){"
+                    "__inactiveClear=false;break;}"
+                    "var __otherIp=String(__op.getIpAddress());"
+                    "var __otherMask=String(__op.getSubnetMask());"
+                    "if((__otherIp!==''&&__otherIp!=='0.0.0.0')||"
+                    "(__otherMask!==''&&__otherMask!=='0.0.0.0')){"
+                    "__inactiveClear=false;break;}}"
+                    "if(__inactiveClear&&__sp&&__q&&__cp&&__sp.isEnable()===false&&"
+                    "__sp.getPoolCount()===1&&"
+                    "String(__q.getDhcpPoolName())==='serverPool'&&"
+                    "__sp.getExcludedAddressCount()===0&&"
+                    "__cp.isDhcpClientOn()===false){"
+                    "var __ip=String(__cp.getIpAddress());"
+                    "var __mask=String(__cp.getSubnetMask());"
+                    "if((__ip===''||__ip==='0.0.0.0')&&"
+                    "(__mask===''||__mask==='0.0.0.0')){"
+                    "__nativeAttempted=true;"
+                    + call
+                    + "}}}catch(__e){__nativeError=String(__e&&__e.message?"
+                    "__e.message:__e).substring(0,200);}"
+                )
         else:
-            arguments = ",".join((
-                name,
-                "false",
-                json.dumps(action.ipv4),
-                json.dumps(action.netmask),
-                json.dumps(action.gateway),
-                json.dumps(action.dns_server or ""),
-                interface,
-            ))
+            arguments = ",".join(
+                (
+                    name,
+                    "false",
+                    json.dumps(action.ipv4),
+                    json.dumps(action.netmask),
+                    json.dumps(action.gateway),
+                    json.dumps(action.dns_server or ""),
+                    interface,
+                )
+            )
             call = "configurePcIp(" + arguments + ");"
         return "try{" + call + "}catch(__e){}"
 
+    def _guarded_native_mode(
+        self, action: SetEndpointDhcp, batch_id: str
+    ) -> RuntimeActionMutation:
+        """Correlate one native DHCP-mode effect with its same-evaluation guard."""
+        if (
+            action.native_effective_pool_name != "serverPool"
+            or not action.native_server_device_name
+            or not action.native_server_interface
+        ):
+            return RuntimeActionMutation(
+                action_id=action.id,
+                applied=False,
+                batch_id=batch_id,
+                dispatch=DispatchFact.NOT_SUBMITTED,
+                result=ResultFact.NOT_APPLICABLE,
+                attempted=None,
+                cause="native_mode_binding_unsupported",
+            )
+        name = json.dumps(action.device_name)
+        interface = json.dumps(action.interface)
+        script = (
+            f"var __cn={name},__ci={interface},__pre=null,__post=null,"
+            "__readError='';"
+            "function __client(){var d=ipc.network().getDevice(__cn);"
+            "if(!d){throw new Error('client_absent');}"
+            "var n=d.getPortCount();if(typeof n!=='number'||n<0||n>32){"
+            "throw new Error('client_port_count');}"
+            "var p=null;for(var i=0;i<n;i++){var q=d.getPortAt(i);"
+            "if(q&&String(q.getName())===__ci){p=q;break;}}"
+            "if(!p){throw new Error('client_port_absent');}"
+            "var mode=p.isDhcpClientOn();if(typeof mode!=='boolean'){"
+            "throw new Error('client_mode_invalid');}"
+            "return {mode:mode,ip:String(p.getIpAddress()),"
+            "mask:String(p.getSubnetMask())};}"
+            "try{__pre=__client();}catch(__e){__readError='pre_read';}"
+            + self._endpoint_call(action)
+            + "try{__post=__client();}catch(__e){__readError='post_read';}"
+            "reportResult(JSON.stringify({device:__cn,interface:__ci,"
+            "pre:__pre,post:__post,attempted:__nativeAttempted,"
+            "call_error:__nativeError,read_error:__readError}));"
+        )
+        try:
+            body = self._send_and_wait(script, self._endpoint_timeout)
+        except Exception:
+            body = None
+        if body is None:
+            return RuntimeActionMutation(
+                action_id=action.id,
+                applied=False,
+                batch_id=batch_id,
+                dispatch=DispatchFact.ACCEPTANCE_UNKNOWN,
+                result=ResultFact.NOT_OBSERVED,
+                postcondition=PostconditionFact.UNOBSERVED,
+                transition=TransitionFact.UNOBSERVED,
+                footprint=FootprintFact.NOT_APPLICABLE,
+                attempted=None,
+                cause="native_mode_result_unobserved",
+            )
+        try:
+            payload = json.loads(body)
+        except (TypeError, ValueError):
+            payload = None
+        if not isinstance(payload, dict) or (
+            payload.get("device") != action.device_name
+            or payload.get("interface") != action.interface
+            or not isinstance(payload.get("attempted"), bool)
+            or not isinstance(payload.get("call_error"), str)
+            or not isinstance(payload.get("read_error"), str)
+        ):
+            return RuntimeActionMutation(
+                action_id=action.id,
+                applied=True,
+                batch_id=batch_id,
+                dispatch=DispatchFact.ACCEPTED,
+                result=ResultFact.CORRELATED,
+                postcondition=PostconditionFact.UNOBSERVED,
+                transition=TransitionFact.UNOBSERVED,
+                footprint=FootprintFact.NOT_APPLICABLE,
+                attempted=None,
+                cause="native_mode_response_malformed",
+            )
+        if payload["attempted"] is False:
+            return RuntimeActionMutation(
+                action_id=action.id,
+                applied=True,
+                batch_id=batch_id,
+                dispatch=DispatchFact.ACCEPTED,
+                result=ResultFact.CORRELATED,
+                postcondition=PostconditionFact.UNOBSERVED,
+                transition=TransitionFact.NOT_APPLICABLE,
+                footprint=FootprintFact.COVERED,
+                attempted=False,
+                cause="native_mode_guard_refused",
+            )
+        pre = payload.get("pre")
+        post = payload.get("post")
+        complete = (
+            isinstance(pre, dict)
+            and isinstance(post, dict)
+            and isinstance(pre.get("mode"), bool)
+            and isinstance(post.get("mode"), bool)
+            and all(
+                isinstance(value.get(field), str)
+                for value in (pre, post)
+                for field in ("ip", "mask")
+            )
+            and not payload["read_error"]
+            and not payload["call_error"]
+            and pre["mode"] is False
+            and pre["ip"] in {"", "0.0.0.0"}
+            and pre["mask"] in {"", "0.0.0.0"}
+        )
+        if not complete:
+            return RuntimeActionMutation(
+                action_id=action.id,
+                applied=True,
+                batch_id=batch_id,
+                dispatch=DispatchFact.ACCEPTED,
+                result=ResultFact.CORRELATED,
+                postcondition=PostconditionFact.UNOBSERVED,
+                transition=TransitionFact.UNOBSERVED,
+                footprint=FootprintFact.COVERED,
+                attempted=True,
+                cause="native_mode_read_or_call_unobserved",
+                call_error=payload["call_error"],
+            )
+        satisfied = (
+            post["mode"] is True
+            and post["ip"] in {"", "0.0.0.0"}
+            and post["mask"] in {"", "0.0.0.0"}
+        )
+        return RuntimeActionMutation(
+            action_id=action.id,
+            applied=True,
+            batch_id=batch_id,
+            dispatch=DispatchFact.ACCEPTED,
+            result=ResultFact.CORRELATED,
+            postcondition=(
+                PostconditionFact.SATISFIED
+                if satisfied
+                else PostconditionFact.UNSATISFIED
+            ),
+            transition=(
+                TransitionFact.CHANGED if pre != post else TransitionFact.UNCHANGED
+            ),
+            footprint=FootprintFact.COVERED,
+            attempted=True,
+        )
+
     def verify(
-        self, expectations: Sequence[VerificationExpectation],
+        self,
+        expectations: Sequence[VerificationExpectation],
     ) -> list[RuntimeVerification]:
+        """Verify each E5 expectation through its typed reader."""
         ios_cache: dict[tuple[str, OperationalQueryId], object] = {}
         trunk_results = {
             item.expectation_id: item
-            for item in self._verify_trunks([
-                expectation for expectation in expectations
-                if expectation.kind is VerificationKind.TRUNK
-            ])
+            for item in self._verify_trunks(
+                [
+                    expectation
+                    for expectation in expectations
+                    if expectation.kind
+                    in (
+                        VerificationKind.TRUNK,
+                        VerificationKind.TRUNK_CONFIGURATION,
+                    )
+                ]
+            )
         }
         results: list[RuntimeVerification] = []
         for expectation in expectations:
@@ -873,14 +2382,23 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 results.append(self._verify_hostname(expectation))
             elif expectation.kind is VerificationKind.VLAN:
                 results.append(self._verify_vlan(expectation))
-            elif expectation.kind is VerificationKind.TRUNK:
+            elif expectation.kind in (
+                VerificationKind.TRUNK,
+                VerificationKind.TRUNK_CONFIGURATION,
+            ):
                 results.append(trunk_results[expectation.id])
             elif expectation.kind is VerificationKind.L3_INTERFACE:
                 results.append(self._verify_l3(expectation, ios_cache))
+            elif expectation.kind is VerificationKind.STATIC_ROUTE:
+                results.append(self._verify_static_route(expectation, ios_cache))
+            elif expectation.kind is VerificationKind.DHCP_RELAY:
+                results.append(self._verify_dhcp_relay(expectation))
             elif expectation.kind is VerificationKind.SERIAL_CONTROLLER:
                 results.append(self._verify_serial_controller(expectation))
             elif expectation.kind is VerificationKind.ENDPOINT_ADDRESSING:
                 results.append(self._verify_endpoint(expectation))
+            elif expectation.kind is VerificationKind.ENDPOINT_DHCP_MODE:
+                results.append(self._verify_endpoint_dhcp_mode(expectation))
             elif expectation.kind is VerificationKind.ACCESS_PORT:
                 results.append(self._verify_access_port(expectation))
             elif expectation.kind is VerificationKind.DHCP_POOL:
@@ -919,7 +2437,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
         expectations: Sequence[VerificationExpectation],
     ) -> list[RuntimeVerification]:
         """Observe all trunks round-robin and retain every state transition."""
-
         ordered = list(expectations)
         if not ordered:
             return []
@@ -951,8 +2468,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         expectation
                         for expectation in grouped[device_name]
                         if (
-                            expectation_ids is None
-                            or expectation.id in expectation_ids
+                            expectation_ids is None or expectation.id in expectation_ids
                         )
                     ]
                     if not device_expectations:
@@ -971,20 +2487,25 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     )
                     rows = (
                         parse_show_interfaces_trunk(show.output)
-                        if authoritative else []
+                        if authoritative
+                        else []
                     )
                     changed: list[str] = []
                     for expectation in device_expectations:
                         expected_interface = str(
                             expectation.expected.get("interface") or ""
                         )
-                        row = next((
-                            item for item in rows
-                            if self._same_interface(
-                                item.interface,
-                                expected_interface,
-                            )
-                        ), None)
+                        row = next(
+                            (
+                                item
+                                for item in rows
+                                if self._same_interface(
+                                    item.interface,
+                                    expected_interface,
+                                )
+                            ),
+                            None,
+                        )
                         observed = self._trunk_observation(
                             expectation,
                             show,
@@ -1010,8 +2531,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         for item in device_expectations
                     )
                     refresh_boundary = bool(
-                        learning_extension_observation_active
-                        and device_pending
+                        learning_extension_observation_active and device_pending
                     )
                     if not changed and not refresh_boundary:
                         continue
@@ -1022,10 +2542,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         round_correlated[identifier] = correlated
             except Exception as exc:
                 failure_reason = f"{type(exc).__name__}: {exc}"
-                round_failures.append({
-                    "sample_round": sample_round,
-                    "failure_reason": failure_reason,
-                })
+                round_failures.append(
+                    {
+                        "sample_round": sample_round,
+                        "failure_reason": failure_reason,
+                    }
+                )
                 return {
                     "found": bool(latest),
                     "configuration_channel": False,
@@ -1051,8 +2573,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 transitions[identifier].append(transition)
 
             complete = bool(latest) and all(
-                self._trunk_observation_verified(latest[item.id])
-                for item in ordered
+                self._trunk_observation_verified(latest[item.id]) for item in ordered
             )
             return {
                 "found": bool(latest),
@@ -1076,14 +2597,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
         ) -> None:
             if self._trunk_transition_observer is None:
                 return
-            pending_devices = sorted({
-                expectation.device_name
-                for expectation in ordered
-                if expectation.id in expectation_ids
-            })
+            pending_devices = sorted(
+                {
+                    expectation.device_name
+                    for expectation in ordered
+                    if expectation.id in expectation_ids
+                }
+            )
             for device_name in pending_devices:
-                learning_boundary_stp[device_name] = (
-                    self._observe_pvst_boundary(device_name)
+                learning_boundary_stp[device_name] = self._observe_pvst_boundary(
+                    device_name
                 )
 
         def expectation_learning_progress_target_ms(
@@ -1105,10 +2628,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 )
             ):
                 return None
-            if (
-                fields.get("forwarding_vlans")
-                is not FieldVerificationStatus.FAILED
-            ):
+            if fields.get("forwarding_vlans") is not FieldVerificationStatus.FAILED:
                 return None
             correlated = learning_boundary_stp.get(expectation.device_name)
             if (
@@ -1123,12 +2643,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 if isinstance(item, dict)
             }
             progress_targets: set[float] = set()
-            expected_interface = str(
-                expectation.expected.get("interface") or ""
-            )
+            expected_interface = str(expectation.expected.get("interface") or "")
             for vlan_id in {
-                int(item)
-                for item in expectation.expected.get("allowed_vlans", [])
+                int(item) for item in expectation.expected.get("allowed_vlans", [])
             }:
                 instance = instances.get(vlan_id)
                 if (
@@ -1142,20 +2659,20 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 if progress_target is None:
                     return None
                 progress_targets.add(progress_target)
-                port = next((
-                    item for item in instance.get("ports", [])
-                    if isinstance(item, dict)
-                    and self._same_interface(
-                        str(item.get("interface") or ""),
-                        expected_interface,
-                    )
-                ), None)
-                state = str(
-                    port.get("state") if isinstance(port, dict) else ""
-                ).upper()
-                allowed_states = (
-                    {"LRN", "FWD"} if allow_forwarding else {"LRN"}
+                port = next(
+                    (
+                        item
+                        for item in instance.get("ports", [])
+                        if isinstance(item, dict)
+                        and self._same_interface(
+                            str(item.get("interface") or ""),
+                            expected_interface,
+                        )
+                    ),
+                    None,
                 )
+                state = str(port.get("state") if isinstance(port, dict) else "").upper()
+                allowed_states = {"LRN", "FWD"} if allow_forwarding else {"LRN"}
                 if (
                     port is None
                     or port.get("row_present") is not True
@@ -1189,13 +2706,15 @@ class PacketTracerEnterpriseConfigurationRuntime:
             return next(iter(progress_targets))
 
         def pending_learning_progress_target_ms() -> float | None:
-            return learning_progress_target_ms(frozenset(
-                expectation.id
-                for expectation in ordered
-                if not self._trunk_observation_verified(
-                    latest.get(expectation.id, {}),
+            return learning_progress_target_ms(
+                frozenset(
+                    expectation.id
+                    for expectation in ordered
+                    if not self._trunk_observation_verified(
+                        latest.get(expectation.id, {}),
+                    )
                 )
-            ))
+            )
 
         def learning_extension_cohort_continuation_authorized() -> bool:
             if not learning_extension_expectation_ids:
@@ -1206,10 +2725,13 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 observed = latest.get(expectation.id, {})
                 if self._trunk_observation_verified(observed):
                     continue
-                if expectation_learning_progress_target_ms(
-                    expectation,
-                    allow_forwarding=True,
-                ) is None:
+                if (
+                    expectation_learning_progress_target_ms(
+                        expectation,
+                        allow_forwarding=True,
+                    )
+                    is None
+                ):
                     return False
             return True
 
@@ -1217,6 +2739,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             inspect,
             timeout_seconds=self._trunk_timeout,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
         learning_boundary_refresh_performed = False
         learning_boundary_refresh_complete = False
@@ -1242,9 +2765,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         and not learning_boundary_refresh_error,
                     )
                 except Exception as exc:
-                    learning_boundary_refresh_error = (
-                        f"{type(exc).__name__}: {exc}"
-                    )
+                    learning_boundary_refresh_error = f"{type(exc).__name__}: {exc}"
         candidate_expectation_ids = frozenset(
             identifier
             for identifier in learning_boundary_expectation_ids
@@ -1256,7 +2777,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 not initial_convergence.configuration_channel
                 and not learning_boundary_refresh_complete
                 and not learning_boundary_refresh_error
-            ) else None
+            )
+            else None
         )
         learning_extension_candidate = learning_extension_target is not None
         if learning_extension_candidate:
@@ -1265,13 +2787,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
         if learning_extension_target is not None:
             learning_extension_observation_active = True
             try:
-                extension_convergence = (
-                    self._pvst_learning_extension.grant(
-                        lambda: inspect(learning_extension_expectation_ids),
-                        required_simulation_progress_ms=(
-                            learning_extension_target
-                        ),
-                    )
+                extension_convergence = self._pvst_learning_extension.grant(
+                    lambda: inspect(learning_extension_expectation_ids),
+                    required_simulation_progress_ms=(learning_extension_target),
                 )
             finally:
                 learning_extension_observation_active = False
@@ -1285,20 +2803,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
             details = {
                 "kind": "trunk_round_robin",
                 "device_name": expectation.device_name,
-                "interface": str(
-                    expectation.expected.get("interface") or ""
+                "interface": str(expectation.expected.get("interface") or ""),
+                "expected_vlans": sorted(
+                    {
+                        int(item)
+                        for item in expectation.expected.get("allowed_vlans", [])
+                    }
                 ),
-                "expected_vlans": sorted({
-                    int(item)
-                    for item in expectation.expected.get(
-                        "allowed_vlans", []
-                    )
-                }),
                 "sample_rounds": sample_round,
                 "initial_sample_rounds": initial_convergence.attempts,
-                "learning_extension_candidate": (
-                    learning_extension_candidate
-                ),
+                "learning_extension_candidate": (learning_extension_candidate),
                 "learning_extension_expectation_ids": sorted(
                     learning_extension_expectation_ids
                 ),
@@ -1315,21 +2829,17 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 "learning_boundary_refresh_complete": (
                     learning_boundary_refresh_complete
                 ),
-                "learning_boundary_refresh_error": (
-                    learning_boundary_refresh_error
-                ),
+                "learning_boundary_refresh_error": (learning_boundary_refresh_error),
                 "learning_boundary_stp": learning_boundary_stp.get(
                     expectation.device_name,
                 ),
                 "transitions": transitions.get(expectation.id, []),
                 "round_failures": round_failures,
                 "terminal_authority": (
-                    "AUTHORITATIVE"
-                    if authoritative else "UNOBSERVABLE"
+                    "AUTHORITATIVE" if authoritative else "UNOBSERVABLE"
                 ),
                 "terminal_identity_confirmed": bool(
-                    observed.get("observed_device_name")
-                    == expectation.device_name
+                    observed.get("observed_device_name") == expectation.device_name
                     and observed.get("device_identity_provenance")
                     == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
                 ),
@@ -1337,30 +2847,36 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     self._trunk_failure_dimension(observed, fields)
                 ),
             }
-            results.append(RuntimeVerification(
-                expectation_id=expectation.id,
-                status=status,
-                evidence_method="fresh_show_interfaces_trunk",
-                fresh_evidence=authoritative,
-                fields=fields,
-                message=self._trunk_observation_message(
-                    expectation,
-                    observed,
-                    fields,
-                    status,
-                ),
-                convergence=ConvergenceReport(
-                    attempts=sample_round,
-                    elapsed_ms=elapsed_ms,
-                    final_status=status,
-                    last_observable_state=json.dumps(
-                        self._trunk_transition_payload(observed),
-                        sort_keys=True,
-                        separators=(",", ":"),
+            results.append(
+                RuntimeVerification(
+                    expectation_id=expectation.id,
+                    status=status,
+                    evidence_method=(
+                        "fresh_show_interfaces_trunk_configuration"
+                        if expectation.kind is VerificationKind.TRUNK_CONFIGURATION
+                        else "fresh_show_interfaces_trunk"
                     ),
-                    details=details,
-                ),
-            ))
+                    fresh_evidence=authoritative,
+                    fields=fields,
+                    message=self._trunk_observation_message(
+                        expectation,
+                        observed,
+                        fields,
+                        status,
+                    ),
+                    convergence=ConvergenceReport(
+                        attempts=sample_round,
+                        elapsed_ms=elapsed_ms,
+                        final_status=status,
+                        last_observable_state=json.dumps(
+                            self._trunk_transition_payload(observed),
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                        details=details,
+                    ),
+                )
+            )
         return results
 
     @staticmethod
@@ -1372,8 +2888,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         authoritative: bool,
     ) -> dict[str, object]:
         expected_vlans = {
-            int(item)
-            for item in expectation.expected.get("allowed_vlans", [])
+            int(item) for item in expectation.expected.get("allowed_vlans", [])
         }
 
         def vlan_field(attribute: str) -> FieldVerificationStatus:
@@ -1396,22 +2911,49 @@ class PacketTracerEnterpriseConfigurationRuntime:
         else:
             interface_status = (
                 FieldVerificationStatus.VERIFIED
-                if row is not None else FieldVerificationStatus.FAILED
+                if row is not None
+                else FieldVerificationStatus.FAILED
             )
             operational_status = (
                 FieldVerificationStatus.VERIFIED
                 if row is not None and row.status.casefold() == "trunking"
                 else FieldVerificationStatus.FAILED
             )
+        fields = {
+            "interface": interface_status,
+            "status": operational_status,
+            "allowed_vlans": vlan_field("allowed_vlans"),
+            "active_vlans": vlan_field("active_vlans"),
+        }
+        configured = expectation.kind is VerificationKind.TRUNK_CONFIGURATION
+        component_vlans = expectation.expected.get("component_vlans")
+        source_link = expectation.expected.get("source_link_id")
+        scope_valid = (
+            isinstance(component_vlans, list)
+            and bool(component_vlans)
+            and all(
+                type(value) is int and 1 <= value <= 4094 for value in component_vlans
+            )
+            and len(set(component_vlans)) == len(component_vlans)
+            and set(component_vlans).issubset(expected_vlans)
+            and isinstance(source_link, str)
+            and bool(source_link)
+        )
+        if configured:
+            fields["declared_component_scope"] = (
+                FieldVerificationStatus.VERIFIED
+                if scope_valid
+                else FieldVerificationStatus.UNOBSERVABLE
+            )
+        else:
+            fields["forwarding_vlans"] = vlan_field("forwarding_vlans")
         return {
             "authoritative": authoritative,
             "executed": bool(show.executed),
             "fresh_output_observed": bool(show.fresh_output_observed),
             "output_complete": bool(show.output_complete),
             "observed_device_name": show.observed_device_name,
-            "device_identity_provenance": (
-                show.device_identity_provenance
-            ),
+            "device_identity_provenance": (show.device_identity_provenance),
             "failure_reason": show.failure_reason,
             # Retain exactly the current-command window that fed the parser.
             # Without it, a later missing row cannot be separated from a
@@ -1436,13 +2978,17 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 if row is not None and row.forwarding_vlans is not None
                 else None
             ),
-            "fields": {
-                "interface": interface_status,
-                "status": operational_status,
-                "allowed_vlans": vlan_field("allowed_vlans"),
-                "active_vlans": vlan_field("active_vlans"),
-                "forwarding_vlans": vlan_field("forwarding_vlans"),
-            },
+            "fields": fields,
+            **(
+                {
+                    "verification_scope": "configured_trunk",
+                    "component_vlans": component_vlans,
+                    "source_link_id": source_link,
+                    "component_scope_valid": scope_valid,
+                }
+                if configured
+                else {}
+            ),
         }
 
     @staticmethod
@@ -1469,7 +3015,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
     def _trunk_transition_payload(
         observed: dict[str, object],
     ) -> dict[str, object]:
-        return {
+        payload = {
             key: observed.get(key)
             for key in (
                 "authoritative",
@@ -1489,6 +3035,11 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 "forwarding_vlans",
             )
         }
+        if observed.get("verification_scope") == "configured_trunk":
+            payload["verification_scope"] = "configured_trunk"
+            for key in ("component_vlans", "source_link_id", "component_scope_valid"):
+                payload[key] = observed.get(key)
+        return payload
 
     @staticmethod
     def _trunk_observation_status(
@@ -1497,8 +3048,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         if FieldVerificationStatus.FAILED in fields.values():
             return ActionExecutionStatus.FAILED
         if fields and all(
-            item is FieldVerificationStatus.VERIFIED
-            for item in fields.values()
+            item is FieldVerificationStatus.VERIFIED for item in fields.values()
         ):
             return ActionExecutionStatus.VERIFIED
         return ActionExecutionStatus.UNOBSERVABLE
@@ -1509,9 +3059,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         observed: dict[str, object],
     ) -> bool:
         return (
-            cls._trunk_observation_status(
-                dict(observed.get("fields") or {})
-            )
+            cls._trunk_observation_status(dict(observed.get("fields") or {}))
             is ActionExecutionStatus.VERIFIED
         )
 
@@ -1526,10 +3074,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
             return "FRESHNESS"
         if not observed.get("output_complete"):
             return "COMPLETENESS"
-        if (
-            observed.get("device_identity_provenance")
-            != DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
-            or not observed.get("observed_device_name")
+        if observed.get(
+            "device_identity_provenance"
+        ) != DeviceIdentityProvenance.CONFIRMED_UNIQUE.value or not observed.get(
+            "observed_device_name"
         ):
             return "IDENTITY"
         if not observed.get("row_present"):
@@ -1563,8 +3111,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         if not observed.get("row_present"):
             return "Trunk convergence timed out."
         expected_vlans = {
-            int(item)
-            for item in expectation.expected.get("allowed_vlans", [])
+            int(item) for item in expectation.expected.get("allowed_vlans", [])
         }
         omissions = []
         for field_name, label in (
@@ -1579,30 +3126,34 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 missing = sorted(expected_vlans - set(value))
                 if missing:
                     omissions.append(
-                        f"{label} omitted "
-                        + ",".join(str(item) for item in missing)
+                        f"{label} omitted " + ",".join(str(item) for item in missing)
                     )
         return "; ".join(omissions) or "Trunk convergence timed out."
 
     def _verify_hostname(
-        self, expectation: VerificationExpectation,
+        self,
+        expectation: VerificationExpectation,
     ) -> RuntimeVerification:
         expected = str(expectation.expected["hostname"])
         name = json.dumps(expectation.device_name)
         last_observed: dict = {}
 
         def inspect() -> dict:
-            js = "".join((
-                "try{var d=ipc.network().getDevice(", name, ");",
-                "var t=d&&typeof d.getCommandLine==='function'?d.getCommandLine():null;",
-                "var hs=!!d&&typeof d.getHostName==='function';",
-                "var h=hs?String(d.getHostName()):'';",
-                "var p=t&&typeof t.getPrompt==='function'?String(t.getPrompt()):'';",
-                "var o=t&&typeof t.getOutput==='function'?String(t.getOutput()):'';",
-                "reportResult(JSON.stringify({found:!!d,terminal:!!t,",
-                "hostname_supported:hs,hostname:h,prompt:p,output:o}));",
-                "}catch(e){reportResult('ERROR:'+e);}",
-            ))
+            js = "".join(
+                (
+                    "try{var d=ipc.network().getDevice(",
+                    name,
+                    ");",
+                    "var t=d&&typeof d.getCommandLine==='function'?d.getCommandLine():null;",
+                    "var hs=!!d&&typeof d.getHostName==='function';",
+                    "var h=hs?String(d.getHostName()):'';",
+                    "var p=t&&typeof t.getPrompt==='function'?String(t.getPrompt()):'';",
+                    "var o=t&&typeof t.getOutput==='function'?String(t.getOutput()):'';",
+                    "reportResult(JSON.stringify({found:!!d,terminal:!!t,",
+                    "hostname_supported:hs,hostname:h,prompt:p,output:o}));",
+                    "}catch(e){reportResult('ERROR:'+e);}",
+                )
+            )
             current = self._json_result(js, 3.0)
             actual = str(current.get("hostname") or "").strip()
             method = "packet_tracer_device_hostname_getter"
@@ -1626,16 +3177,13 @@ class PacketTracerEnterpriseConfigurationRuntime:
             inspect,
             timeout_seconds=self._hostname_timeout,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
         actual = str(last_observed.get("actual_hostname") or "")
         evidence_method = str(
-            last_observed.get("evidence_method")
-            or "ios_terminal_prompt_identity"
+            last_observed.get("evidence_method") or "ios_terminal_prompt_identity"
         )
-        if (
-            not last_observed.get("found")
-            or not actual
-        ):
+        if not last_observed.get("found") or not actual:
             return self._unobservable(expectation)
         verified = (
             convergence.state is DeviceInitializationState.CONFIGURATION_READY
@@ -1645,14 +3193,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
             expectation_id=expectation.id,
             status=(
                 ActionExecutionStatus.VERIFIED
-                if verified else ActionExecutionStatus.FAILED
+                if verified
+                else ActionExecutionStatus.FAILED
             ),
             evidence_method=evidence_method,
             fresh_evidence=True,
             fields={
                 "hostname": (
                     FieldVerificationStatus.VERIFIED
-                    if verified else FieldVerificationStatus.FAILED
+                    if verified
+                    else FieldVerificationStatus.FAILED
                 ),
             },
             message="" if verified else f"IOS prompt identity is {actual!r}.",
@@ -1661,7 +3211,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 elapsed_ms=convergence.elapsed_ms,
                 final_status=(
                     ActionExecutionStatus.VERIFIED
-                    if verified else ActionExecutionStatus.FAILED
+                    if verified
+                    else ActionExecutionStatus.FAILED
                 ),
                 last_observable_state=actual or "unobservable",
             ),
@@ -1704,9 +3255,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         # esta consulta, cualificada para continuacion acotada, exige ademas que
         # la lectura logica haya cerrado en un prompt.
         complete = bool(
-            show.executed
-            and show.fresh_output_observed
-            and show.output_complete
+            show.executed and show.fresh_output_observed and show.output_complete
         )
         row = parse_serial_controller(show.output) if complete else None
         if row is None:
@@ -1736,22 +3285,26 @@ class PacketTracerEnterpriseConfigurationRuntime:
             expectation_id=expectation.id,
             status=(
                 ActionExecutionStatus.VERIFIED
-                if verified else ActionExecutionStatus.FAILED
+                if verified
+                else ActionExecutionStatus.FAILED
             ),
             evidence_method="fresh_show_controllers_serial",
             fresh_evidence=True,
             fields={
                 "interface": (
                     FieldVerificationStatus.VERIFIED
-                    if interface_ok else FieldVerificationStatus.FAILED
+                    if interface_ok
+                    else FieldVerificationStatus.FAILED
                 ),
                 "serial_endpoint_role": (
                     FieldVerificationStatus.VERIFIED
-                    if role_ok else FieldVerificationStatus.FAILED
+                    if role_ok
+                    else FieldVerificationStatus.FAILED
                 ),
                 "clock_rate_bps": (
                     FieldVerificationStatus.VERIFIED
-                    if rate_ok else FieldVerificationStatus.FAILED
+                    if rate_ok
+                    else FieldVerificationStatus.FAILED
                 ),
             },
             message=(
@@ -1766,42 +3319,59 @@ class PacketTracerEnterpriseConfigurationRuntime:
         name = json.dumps(expectation.device_name)
 
         def inspect() -> dict:
-            js = "".join((
-                "try{var d=ipc.network().getDevice(", name, ");",
-                "var vm=d&&typeof d.getProcess==='function'?d.getProcess('VlanManager'):null;",
-                "var present=false;if(vm){for(var i=0;i<vm.getVlanCount();i++){var v=vm.getVlanAt(i);",
-                "if(v&&v.getVlanNumber()===", str(vlan_id), "){present=true;break;}}}",
-                "reportResult(JSON.stringify({found:!!d,configuration_channel:present,present:present}));",
-                "}catch(e){reportResult('ERROR:'+e);}",
-            ))
+            js = "".join(
+                (
+                    "try{var d=ipc.network().getDevice(",
+                    name,
+                    ");",
+                    "var vm=d&&typeof d.getProcess==='function'?d.getProcess('VlanManager'):null;",
+                    "var present=false;if(vm){for(var i=0;i<vm.getVlanCount();i++){var v=vm.getVlanAt(i);",
+                    "if(v&&v.getVlanNumber()===",
+                    str(vlan_id),
+                    "){present=true;break;}}}",
+                    "reportResult(JSON.stringify({found:!!d,configuration_channel:present,present:present}));",
+                    "}catch(e){reportResult('ERROR:'+e);}",
+                )
+            )
             return self._json_result(js, 3.0)
 
         convergence = StateConvergenceWaiter(
             inspect,
             timeout_seconds=self._vlan_timeout,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
         verified = convergence.configuration_channel
         return RuntimeVerification(
             expectation_id=expectation.id,
-            status=ActionExecutionStatus.VERIFIED if verified else ActionExecutionStatus.FAILED,
+            status=ActionExecutionStatus.VERIFIED
+            if verified
+            else ActionExecutionStatus.FAILED,
             evidence_method="vlan_manager_object_state",
             fresh_evidence=True,
-            fields={"vlan_id": (
-                FieldVerificationStatus.VERIFIED if verified else FieldVerificationStatus.FAILED
-            )},
+            fields={
+                "vlan_id": (
+                    FieldVerificationStatus.VERIFIED
+                    if verified
+                    else FieldVerificationStatus.FAILED
+                )
+            },
             convergence=ConvergenceReport(
                 attempts=convergence.attempts,
                 elapsed_ms=convergence.elapsed_ms,
                 final_status=(
-                    ActionExecutionStatus.VERIFIED if verified else ActionExecutionStatus.FAILED
+                    ActionExecutionStatus.VERIFIED
+                    if verified
+                    else ActionExecutionStatus.FAILED
                 ),
                 last_observable_state="present" if verified else "absent",
             ),
         )
 
     def _verify_trunk(
-        self, expectation: VerificationExpectation, cache: dict,
+        self,
+        expectation: VerificationExpectation,
+        cache: dict,
     ) -> RuntimeVerification:
         expected_interface = str(expectation.expected["interface"])
         expected_vlans = frozenset(
@@ -1809,13 +3379,23 @@ class PacketTracerEnterpriseConfigurationRuntime:
         )
 
         def find_row(show: IosCommandResult):
-            return next((
-                item for item in parse_show_interfaces_trunk(show.output)
-                if self._same_interface(item.interface, expected_interface)
-            ), None) if show.executed else None
+            return (
+                next(
+                    (
+                        item
+                        for item in parse_show_interfaces_trunk(show.output)
+                        if self._same_interface(item.interface, expected_interface)
+                    ),
+                    None,
+                )
+                if show.executed
+                else None
+            )
 
         def vlan_status(
-            show: IosCommandResult, row, attribute: str,
+            show: IosCommandResult,
+            row,
+            attribute: str,
         ) -> FieldVerificationStatus:
             if (
                 row is None
@@ -1841,7 +3421,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     vlan_status(show, row, attribute)
                     is FieldVerificationStatus.VERIFIED
                     for attribute in (
-                        "allowed_vlans", "active_vlans", "forwarding_vlans",
+                        "allowed_vlans",
+                        "active_vlans",
+                        "forwarding_vlans",
                     )
                 )
             )
@@ -1853,13 +3435,20 @@ class PacketTracerEnterpriseConfigurationRuntime:
             traverses_expected_vlans,
             timeout_seconds=self._trunk_timeout,
         )
-        row = next((
-            item for item in parse_show_interfaces_trunk(show.output)
-            if self._same_interface(item.interface, expected_interface)
-        ), None) if show.executed else None
+        row = (
+            next(
+                (
+                    item
+                    for item in parse_show_interfaces_trunk(show.output)
+                    if self._same_interface(item.interface, expected_interface)
+                ),
+                None,
+            )
+            if show.executed
+            else None
+        )
         interface_status = (
-            FieldVerificationStatus.VERIFIED
-            if row else FieldVerificationStatus.FAILED
+            FieldVerificationStatus.VERIFIED if row else FieldVerificationStatus.FAILED
         )
         operational_status = (
             FieldVerificationStatus.VERIFIED
@@ -1914,17 +3503,132 @@ class PacketTracerEnterpriseConfigurationRuntime:
             convergence=convergence,
         )
 
+    def observe_dhcp_relay(
+        self, device_name: str, interface: str
+    ) -> DhcpRelayObservation:
+        """Read the helper set once; the executor owns every bounded repeat."""
+        try:
+            show = self._ios.execute(
+                device_name,
+                OperationalQueryId.SHOW_IP_INTERFACE_HELPER,
+                interface=interface,
+            )
+        except Exception:
+            return DhcpRelayObservation(cause="relay_read_failed")
+        attributed = (
+            show.executed
+            and show.fresh_output_observed
+            and show.output_complete
+            and show.observed_device_name == device_name
+            and show.device_identity_provenance
+            == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
+        )
+        if not attributed:
+            return DhcpRelayObservation(
+                fresh_evidence=show.fresh_output_observed,
+                # Bounded capture facts, so a negative names which condition
+                # failed; no raw terminal text enters the record here.
+                cause=(
+                    "relay_read_not_attributed_complete_fresh:"
+                    f"executed={show.executed};"
+                    f"fresh={show.fresh_output_observed};"
+                    f"complete={show.output_complete};"
+                    f"pager={show.pager_continuation};"
+                    f"pages={show.pager_pages_captured};"
+                    f"truncated={show.truncated_by_pager};"
+                    f"identity={show.device_identity_provenance};"
+                    f"device_match={show.observed_device_name == device_name};"
+                    f"stage={_relay_read_stage(show)}"
+                ),
+            )
+        row = parse_show_ip_interface_helpers(show.output)
+        if row is None:
+            # The console text is this device's own complete answer. Without
+            # it a record cannot show which rule the answer failed.
+            return DhcpRelayObservation(
+                fresh_evidence=True,
+                cause="relay_helper_unreadable:console=" + console_excerpt(show.output),
+            )
+        matching = self._same_interface(row.interface, interface)
+        return DhcpRelayObservation(
+            addresses=row.addresses,
+            matching_interface=matching,
+            fresh_evidence=True,
+            cause=""
+            if matching
+            else "relay_interface_unproven:console=" + console_excerpt(show.output),
+        )
+
+    def _verify_dhcp_relay(
+        self, expectation: VerificationExpectation
+    ) -> RuntimeVerification:
+        """Require one fresh complete exact-interface helper reading."""
+        observation = self.observe_dhcp_relay(
+            expectation.device_name, str(expectation.expected["interface"])
+        )
+        if observation.addresses is None:
+            unreadable = FieldVerificationStatus.UNOBSERVABLE
+            return RuntimeVerification(
+                expectation_id=expectation.id,
+                status=ActionExecutionStatus.UNOBSERVABLE,
+                evidence_method="fresh_show_ip_interface_helper",
+                fresh_evidence=observation.fresh_evidence,
+                fields={"interface": unreadable, "server_address": unreadable},
+                message=observation.cause,
+            )
+        matching_interface = observation.matching_interface
+        matching_helper = observation.addresses == (
+            str(expectation.expected["server_address"]),
+        )
+        fields = {
+            "interface": (
+                FieldVerificationStatus.VERIFIED
+                if matching_interface
+                else FieldVerificationStatus.FAILED
+            ),
+            "server_address": (
+                FieldVerificationStatus.VERIFIED
+                if matching_interface and matching_helper
+                else FieldVerificationStatus.FAILED
+            ),
+        }
+        return RuntimeVerification(
+            expectation_id=expectation.id,
+            status=(
+                ActionExecutionStatus.VERIFIED
+                if matching_interface and matching_helper
+                else ActionExecutionStatus.FAILED
+            ),
+            evidence_method="fresh_show_ip_interface_helper",
+            fresh_evidence=True,
+            fields=fields,
+            message=""
+            if matching_interface and matching_helper
+            else "relay_helper_differs",
+        )
+
     def _verify_l3(
-        self, expectation: VerificationExpectation, cache: dict,
+        self,
+        expectation: VerificationExpectation,
+        cache: dict,
     ) -> RuntimeVerification:
         expected_interface = str(expectation.expected["interface"])
         expected_ip = str(expectation.expected["ipv4"])
         expected_up = bool(expectation.expected.get("administrative_up", True))
+
         def find_row(show: IosCommandResult):
-            return next((
-                item for item in parse_show_ip_interface_brief(show.output)
-                if self._same_interface(item.interface, expected_interface)
-            ), None) if show.executed else None
+            return (
+                next(
+                    (
+                        item
+                        for item in parse_show_ip_interface_brief(show.output)
+                        if self._same_interface(item.interface, expected_interface)
+                    ),
+                    None,
+                )
+                if show.executed
+                else None
+            )
 
         def administrative_state_matches(row) -> bool:
             if row is None:
@@ -1945,32 +3649,47 @@ class PacketTracerEnterpriseConfigurationRuntime:
             ),
             timeout_seconds=self._l3_timeout,
         )
-        row = next((
-            item for item in parse_show_ip_interface_brief(show.output)
-            if self._same_interface(item.interface, expected_interface)
-        ), None) if show.executed else None
+        row = (
+            next(
+                (
+                    item
+                    for item in parse_show_ip_interface_brief(show.output)
+                    if self._same_interface(item.interface, expected_interface)
+                ),
+                None,
+            )
+            if show.executed
+            else None
+        )
         address_verified = bool(
-            converged and row and row.ip_address == expected_ip
+            converged
+            and row
+            and row.ip_address == expected_ip
             and show.fresh_output_observed
         )
         administrative_state_verified = administrative_state_matches(row)
         operational_up = bool(
-            row
-            and row.status.casefold() == "up"
-            and row.protocol.casefold() == "up"
+            row and row.status.casefold() == "up" and row.protocol.casefold() == "up"
         )
         verified = address_verified and administrative_state_verified
         return RuntimeVerification(
             expectation_id=expectation.id,
-            status=ActionExecutionStatus.VERIFIED if verified else ActionExecutionStatus.FAILED,
+            status=ActionExecutionStatus.VERIFIED
+            if verified
+            else ActionExecutionStatus.FAILED,
             evidence_method="fresh_show_ip_interface_brief",
             fresh_evidence=show.fresh_output_observed,
             fields={
-                "interface": FieldVerificationStatus.VERIFIED if row else FieldVerificationStatus.FAILED,
-                "ipv4": FieldVerificationStatus.VERIFIED if address_verified else FieldVerificationStatus.FAILED,
+                "interface": FieldVerificationStatus.VERIFIED
+                if row
+                else FieldVerificationStatus.FAILED,
+                "ipv4": FieldVerificationStatus.VERIFIED
+                if address_verified
+                else FieldVerificationStatus.FAILED,
                 "administrative_state": (
                     FieldVerificationStatus.VERIFIED
-                    if administrative_state_verified else FieldVerificationStatus.FAILED
+                    if administrative_state_verified
+                    else FieldVerificationStatus.FAILED
                 ),
                 # Carrier/protocol are deliberately absent: this expectation
                 # claims interface/IP/admin configuration, not reachability.
@@ -1980,14 +3699,89 @@ class PacketTracerEnterpriseConfigurationRuntime:
             },
             message=(
                 show.failure_reason
-                or ("" if operational_up else "Configuration verified; operational link is not up/up.")
-                if converged else "L3 configuration convergence timed out."
+                or (
+                    ""
+                    if operational_up
+                    else "Configuration verified; operational link is not up/up."
+                )
+                if converged
+                else "L3 configuration convergence timed out."
             ),
             convergence=convergence,
         )
 
+    def _verify_static_route(
+        self,
+        expectation: VerificationExpectation,
+        cache: dict,
+    ) -> RuntimeVerification:
+        """Read the planned static route back from a fresh routing table.
+
+        VERIFIED needs a fresh, complete (pager walked to the prompt), fully
+        parsed table in which the exact prefix has an `S` row via the planned
+        next hop and no `S` row via any other next hop. A route absent from the
+        table is not installed, whatever the configuration accepted, and a
+        second static next hop for the same prefix contradicts the plan.
+        """
+        network = str(expectation.expected["network"])
+        prefix = int(expectation.expected["prefix"])
+        next_hop = str(expectation.expected["next_hop"])
+
+        def decide(show: IosCommandResult) -> tuple[bool, str]:
+            if not (show.executed and show.fresh_output_observed):
+                return False, show.failure_reason or "route_table_not_fresh"
+            if not show.output_complete:
+                return False, "route_table_incomplete"
+            table = parse_show_ip_route(show.output)
+            if not table.parse_complete:
+                return False, "route_table_unparsed"
+            if table.routing_enabled is False:
+                return False, "ipv4_routing_disabled"
+            static = [row for row in table.exact(network, prefix) if row.code == "S"]
+            hops = sorted({row.next_hop for row in static})
+            if hops == [next_hop]:
+                return True, ""
+            if not hops:
+                return False, "static_route_absent"
+            return False, "static_route_next_hop_differs:" + ",".join(hops)
+
+        show, convergence, converged = self._converged_ios_query(
+            expectation,
+            OperationalQueryId.SHOW_IP_ROUTE,
+            cache,
+            lambda value: decide(value)[0],
+            timeout_seconds=self._l3_timeout,
+        )
+        verified, reason = decide(show)
+        verified = verified and converged
+        complete = bool(show.fresh_output_observed and show.output_complete)
+        return RuntimeVerification(
+            expectation_id=expectation.id,
+            status=(
+                ActionExecutionStatus.VERIFIED
+                if verified
+                else ActionExecutionStatus.FAILED
+                if complete and reason.startswith("static_route")
+                else ActionExecutionStatus.UNOBSERVABLE
+            ),
+            evidence_method="fresh_show_ip_route",
+            fresh_evidence=show.fresh_output_observed,
+            fields={
+                "static_route": (
+                    FieldVerificationStatus.VERIFIED
+                    if verified
+                    else FieldVerificationStatus.FAILED
+                    if complete and reason.startswith("static_route")
+                    else FieldVerificationStatus.UNOBSERVABLE
+                ),
+            },
+            message=reason,
+            convergence=convergence,
+        )
+
     def _verify_access_port(
-        self, expectation: VerificationExpectation,
+        self,
+        expectation: VerificationExpectation,
     ) -> RuntimeVerification:
         """Lee el puerto como OBJETO, que es donde este backend lo expone.
 
@@ -2014,27 +3808,38 @@ class PacketTracerEnterpriseConfigurationRuntime:
         expected_voice = expectation.expected.get("voice_vlan_id")
         device = json.dumps(expectation.device_name)
         port = json.dumps(expected_interface)
-        js = "".join((
-            "try{var __d=ipc.network().getDevice(", device, ");",
-            "if(!__d){reportResult(JSON.stringify({device_found:false,port_found:false}));}",
-            "else{var __p=(typeof __d.getPort===", json.dumps("function"), ")?__d.getPort(", port, "):null;",
-            "if(!__p){reportResult(JSON.stringify({device_found:true,port_found:false}));}",
-            "else{var __r={device_found:true,port_found:true,complete:true};",
-            "try{__r.owner_device_name=String(__p.getOwnerDevice().getName());}catch(__oe){__r.complete=false;}",
-            "try{__r.interface=String(__p.getName());}catch(__ne){__r.complete=false;}",
-            "try{__r.admin_op_mode=__p.getAdminOpMode();}catch(__me){__r.complete=false;}",
-            "try{__r.access_vlan=__p.getAccessVlan();}catch(__ve){__r.complete=false;}",
-            # El error del getter de voz se retiene aparte y NO baja `complete`:
-            # un puerto sin ese getter no invalida lo que los otros cuatro sí
-            # establecieron.
+        js = "".join(
             (
-                "try{__r.voice_vlan=__p.getVoipVlanId();}"
-                "catch(__vve){__r.voice_vlan_error=String(__vve);}"
-                if expected_voice is not None else ""
-            ),
-            "reportResult(JSON.stringify(__r));}}}",
-            "catch(__e){reportResult(", json.dumps("ERROR:"), "+__e);}",
-        ))
+                "try{var __d=ipc.network().getDevice(",
+                device,
+                ");",
+                "if(!__d){reportResult(JSON.stringify({device_found:false,port_found:false}));}",
+                "else{var __p=(typeof __d.getPort===",
+                json.dumps("function"),
+                ")?__d.getPort(",
+                port,
+                "):null;",
+                "if(!__p){reportResult(JSON.stringify({device_found:true,port_found:false}));}",
+                "else{var __r={device_found:true,port_found:true,complete:true};",
+                "try{__r.owner_device_name=String(__p.getOwnerDevice().getName());}catch(__oe){__r.complete=false;}",
+                "try{__r.interface=String(__p.getName());}catch(__ne){__r.complete=false;}",
+                "try{__r.admin_op_mode=__p.getAdminOpMode();}catch(__me){__r.complete=false;}",
+                "try{__r.access_vlan=__p.getAccessVlan();}catch(__ve){__r.complete=false;}",
+                # El error del getter de voz se retiene aparte y NO baja `complete`:
+                # un puerto sin ese getter no invalida lo que los otros cuatro sí
+                # establecieron.
+                (
+                    "try{__r.voice_vlan=__p.getVoipVlanId();}"
+                    "catch(__vve){__r.voice_vlan_error=String(__vve);}"
+                    if expected_voice is not None
+                    else ""
+                ),
+                "reportResult(JSON.stringify(__r));}}}",
+                "catch(__e){reportResult(",
+                json.dumps("ERROR:"),
+                "+__e);}",
+            )
+        )
         observation = self._access_port_observation(js)
         if observation is None or observation.get("port_found") is not True:
             return self._unobservable(
@@ -2053,7 +3858,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
         # pero `JSON.stringify` le borra la clave, y esa ausencia es la única
         # señal que queda.
         required_keys = [
-            "owner_device_name", "interface", "admin_op_mode", "access_vlan",
+            "owner_device_name",
+            "interface",
+            "admin_op_mode",
+            "access_vlan",
         ]
         if expected_voice is not None:
             required_keys.append("voice_vlan")
@@ -2062,18 +3870,21 @@ class PacketTracerEnterpriseConfigurationRuntime:
         )
         fields = {
             "device_identity": _field_status(
-                observation.get("owner_device_name"), _as_text,
+                observation.get("owner_device_name"),
+                _as_text,
                 lambda value: value == expectation.device_name,
             ),
             "interface": _field_status(
-                observation.get("interface"), _as_text,
+                observation.get("interface"),
+                _as_text,
                 lambda value: self._same_interface(value, expected_interface),
             ),
             "switchport_mode": self._switchport_mode_field(
                 observation.get("admin_op_mode"),
             ),
             "vlan_id": _field_status(
-                observation.get("access_vlan"), _as_vlan_id,
+                observation.get("access_vlan"),
+                _as_vlan_id,
                 lambda value: value == expected_vlan,
             ),
         }
@@ -2083,7 +3894,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             # resultado válido y más angosto, no una verificación a medias que
             # se pueda redondear hacia arriba.
             fields["voice_vlan_id"] = _field_status(
-                observation.get("voice_vlan"), _as_vlan_id,
+                observation.get("voice_vlan"),
+                _as_vlan_id,
                 lambda value: value == int(expected_voice),
             )
         statuses = set(fields.values())
@@ -2100,14 +3912,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
             fresh_evidence=True,
             fields=fields,
             message=(
-                "" if status is ActionExecutionStatus.VERIFIED
+                ""
+                if status is ActionExecutionStatus.VERIFIED
                 else "The access-port observation did not establish every field."
                 + (
                     # Una contradicción conserva el número observado, pero un
                     # payload ilegible sólo expone su tipo. El bridge no puede
                     # convertir un objeto arbitrario en un volcado sin límite.
                     _voice_vlan_evidence_message(observation, int(expected_voice))
-                    if expected_voice is not None else ""
+                    if expected_voice is not None
+                    else ""
                 )
             ),
         )
@@ -2145,14 +3959,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
         key = (expectation.device_name, query_id)
         cached = cache.get(key)
         if cached is not None and cached.fresh_output_observed and predicate(cached):
-            return cached, ConvergenceReport(
-                attempts=0,
-                elapsed_ms=0,
-                final_status=ActionExecutionStatus.VERIFIED,
-                last_observable_state="cached_current_query",
-            ), True
+            return (
+                cached,
+                ConvergenceReport(
+                    attempts=0,
+                    elapsed_ms=0,
+                    final_status=ActionExecutionStatus.VERIFIED,
+                    last_observable_state="cached_current_query",
+                ),
+                True,
+            )
 
         latest: dict[str, IosCommandResult] = {}
+
         def inspect() -> dict:
             show = self._ios.execute(expectation.device_name, query_id)
             latest["show"] = show
@@ -2167,6 +3986,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             inspect,
             timeout_seconds=timeout_seconds,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
         show = latest["show"]
         converged = observed.state is DeviceInitializationState.CONFIGURATION_READY
@@ -2177,7 +3997,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             elapsed_ms=observed.elapsed_ms,
             final_status=(
                 ActionExecutionStatus.VERIFIED
-                if converged else ActionExecutionStatus.FAILED
+                if converged
+                else ActionExecutionStatus.FAILED
             ),
             last_observable_state=(
                 "matched" if converged else show.failure_reason or "not_matched"
@@ -2185,7 +4006,86 @@ class PacketTracerEnterpriseConfigurationRuntime:
         )
         return show, convergence, converged
 
-    def _verify_endpoint(self, expectation: VerificationExpectation) -> RuntimeVerification:
+    def _verify_endpoint_dhcp_mode(
+        self,
+        expectation: VerificationExpectation,
+    ) -> RuntimeVerification:
+        """Read DHCP mode without waiting for an address acquisition."""
+        interface = str(expectation.expected.get("interface") or "")
+        if not interface:
+            return self._unobservable(
+                expectation,
+                message="The DHCP-mode expectation names no interface.",
+                evidence_method="structured_endpoint_dhcp_mode",
+            )
+        observed = self._endpoint_dhcp_modes.observe(
+            expectation.device_name,
+            interface,
+        )
+        exact_subject = (
+            observed.runtime_device_name == expectation.device_name
+            and observed.interface == interface
+        )
+        if not (
+            exact_subject
+            and observed.device_found
+            and observed.port_found
+            and observed.mode_channel
+            and observed.fresh_evidence
+            and isinstance(observed.dhcp_mode, bool)
+        ):
+            return self._unobservable(
+                expectation,
+                message=(
+                    observed.failure_reason
+                    or "The exact endpoint DHCP-mode getter was unavailable."
+                ),
+                evidence_method="structured_endpoint_dhcp_mode",
+            )
+        status = (
+            ActionExecutionStatus.VERIFIED
+            if observed.dhcp_mode
+            else ActionExecutionStatus.FAILED
+        )
+        return RuntimeVerification(
+            expectation_id=expectation.id,
+            status=status,
+            evidence_method="structured_endpoint_dhcp_mode",
+            fresh_evidence=True,
+            fields={
+                "dhcp_mode": (
+                    FieldVerificationStatus.VERIFIED
+                    if observed.dhcp_mode
+                    else FieldVerificationStatus.FAILED
+                )
+            },
+            convergence=ConvergenceReport(
+                attempts=1,
+                elapsed_ms=0,
+                final_status=status,
+                last_observable_state=(
+                    "dhcp_mode_enabled" if observed.dhcp_mode else "dhcp_mode_disabled"
+                ),
+                details={
+                    "kind": "endpoint_dhcp_mode",
+                    "device_name": expectation.device_name,
+                    "interface": interface,
+                    "last_observation": {
+                        "device_found": observed.device_found,
+                        "port_found": observed.port_found,
+                        "mode_channel": observed.mode_channel,
+                        "interface": observed.interface,
+                        "dhcp_mode": observed.dhcp_mode,
+                        "fresh_evidence": observed.fresh_evidence,
+                        "failure_reason": observed.failure_reason,
+                    },
+                },
+            ),
+        )
+
+    def _verify_endpoint(
+        self, expectation: VerificationExpectation
+    ) -> RuntimeVerification:
         """Read back the exact interface the action addressed.
 
         Walking the port list and taking the first one exposing `getIpAddress`
@@ -2232,7 +4132,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 "fresh_evidence": read.fresh_evidence,
                 "failure_reason": read.failure_reason,
             }
-            observed["configuration_channel"] = self._endpoint_matches(expected, observed)
+            observed["configuration_channel"] = self._endpoint_matches(
+                expected, observed
+            )
             transition = {
                 "device_found": observed["found"],
                 "port_found": observed["port_found"],
@@ -2245,10 +4147,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
             }
             current_signature = tuple(transition.values())
             if current_signature != signature:
-                transitions.append({
-                    "sample_round": sample_round,
-                    **transition,
-                })
+                transitions.append(
+                    {
+                        "sample_round": sample_round,
+                        **transition,
+                    }
+                )
                 signature = current_signature
             latest.clear()
             latest.update(observed)
@@ -2258,6 +4162,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             inspect,
             timeout_seconds=self._endpoint_timeout,
             interval_seconds=self._convergence_interval,
+            **self._wait_controls(),
         ).wait()
         observed = dict(latest)
         if not observed.get("port_found"):
@@ -2288,10 +4193,16 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 ),
             )
         ipv4_ok = self._ipv4_matches(expected, str(observed.get("ipv4") or ""))
-        mask_ok = str(observed.get("netmask") or "") == str(expected.get("netmask") or "")
+        mask_ok = str(observed.get("netmask") or "") == str(
+            expected.get("netmask") or ""
+        )
         fields = {
-            "ipv4": FieldVerificationStatus.VERIFIED if ipv4_ok else FieldVerificationStatus.FAILED,
-            "netmask": FieldVerificationStatus.VERIFIED if mask_ok else FieldVerificationStatus.FAILED,
+            "ipv4": FieldVerificationStatus.VERIFIED
+            if ipv4_ok
+            else FieldVerificationStatus.FAILED,
+            "netmask": FieldVerificationStatus.VERIFIED
+            if mask_ok
+            else FieldVerificationStatus.FAILED,
         }
         for field in ("gateway", "dns"):
             value = observed.get(field)
@@ -2303,14 +4214,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
             else:
                 fields[field] = (
                     FieldVerificationStatus.VERIFIED
-                    if str(value) == str(wanted) else FieldVerificationStatus.FAILED
+                    if str(value) == str(wanted)
+                    else FieldVerificationStatus.FAILED
                 )
         converged = convergence.state is DeviceInitializationState.CONFIGURATION_READY
         core_verified = converged and ipv4_ok and mask_ok
-        partial = any(value is FieldVerificationStatus.UNOBSERVABLE for value in fields.values())
+        partial = any(
+            value is FieldVerificationStatus.UNOBSERVABLE for value in fields.values()
+        )
         status = (
-            ActionExecutionStatus.PARTIAL if core_verified and partial
-            else ActionExecutionStatus.VERIFIED if core_verified
+            ActionExecutionStatus.PARTIAL
+            if core_verified and partial
+            else ActionExecutionStatus.VERIFIED
+            if core_verified
             else ActionExecutionStatus.FAILED
         )
         return RuntimeVerification(
@@ -2327,9 +4243,14 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     {
                         key: observed.get(key)
                         for key in (
-                            "found", "port_found", "address_channel",
-                            "interface", "ipv4", "netmask",
-                            "fresh_evidence", "failure_reason",
+                            "found",
+                            "port_found",
+                            "address_channel",
+                            "interface",
+                            "ipv4",
+                            "netmask",
+                            "fresh_evidence",
+                            "failure_reason",
                         )
                     },
                     sort_keys=True,
@@ -2357,12 +4278,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
 
     @staticmethod
     def _endpoint_matches(expected: dict, observed: dict) -> bool:
-        return (
-            PacketTracerEnterpriseConfigurationRuntime._ipv4_matches(
-                expected, str(observed.get("ipv4") or ""),
-            )
-            and str(observed.get("netmask") or "") == str(expected.get("netmask") or "")
-        )
+        return PacketTracerEnterpriseConfigurationRuntime._ipv4_matches(
+            expected,
+            str(observed.get("ipv4") or ""),
+        ) and str(observed.get("netmask") or "") == str(expected.get("netmask") or "")
 
     @staticmethod
     def _ipv4_matches(expected: dict, value: str) -> bool:
@@ -2374,12 +4293,14 @@ class PacketTracerEnterpriseConfigurationRuntime:
             return value == expected.get("ipv4")
         try:
             network = ipaddress.ip_network(
-                f"{expected.get('network')}/{expected.get('prefix')}", strict=True,
+                f"{expected.get('network')}/{expected.get('prefix')}",
+                strict=True,
             )
         except ValueError:
             return False
         return address in network and address not in {
-            network.network_address, network.broadcast_address,
+            network.network_address,
+            network.broadcast_address,
         }
 
     @staticmethod
@@ -2400,28 +4321,149 @@ class PacketTracerEnterpriseConfigurationRuntime:
             evidence_method=evidence_method,
             fresh_evidence=False,
             fields=fields,
-            message=message or (
-                f"No independent getter is registered for {expectation.kind.value}."
-            ),
+            message=message
+            or (f"No independent getter is registered for {expectation.kind.value}."),
         )
 
     def _json_result(self, js: str, timeout: float) -> dict:
         raw = self._send_and_wait(js, timeout)
         if raw is None:
-            return {"found": False, "configuration_channel": False, "failure_reason": "timeout"}
+            return {
+                "found": False,
+                "configuration_channel": False,
+                "failure_reason": "timeout",
+            }
         if raw.startswith(("ERROR:", "PT_ERROR:")):
-            return {"found": False, "configuration_channel": False, "failure_reason": raw}
+            return {
+                "found": False,
+                "configuration_channel": False,
+                "failure_reason": raw,
+            }
         try:
             value = json.loads(raw)
         except json.JSONDecodeError:
-            return {"found": False, "configuration_channel": False, "failure_reason": "malformed_json"}
-        return value if isinstance(value, dict) else {
-            "found": False, "configuration_channel": False, "failure_reason": "non_object_json",
-        }
+            return {
+                "found": False,
+                "configuration_channel": False,
+                "failure_reason": "malformed_json",
+            }
+        return (
+            value
+            if isinstance(value, dict)
+            else {
+                "found": False,
+                "configuration_channel": False,
+                "failure_reason": "non_object_json",
+            }
+        )
 
     @staticmethod
     def _same_interface(observed: str, expected: str) -> bool:
         return same_interface_name(observed, expected)
+
+
+#: Executor failure prefixes a relay record may name. The reason itself can
+#: carry terminal text or a foreign device name, so only these labels leave.
+_RELAY_READ_STAGES = (
+    ("IOS privileged EXEC mode", "privileged_exec_unavailable"),
+    ("IOS session state", "session_not_ready"),
+    ("IOS command submission timed out", "dispatch_timed_out"),
+    ("IOS console never showed", "command_not_seen"),
+    ("IOS console shows more than one", "overlapping_dispatches"),
+    ("IOS query bridge-call ceiling", "query_call_ceiling"),
+    ("IOS query wall deadline", "query_deadline"),
+    ("DEVICE_PROVENANCE_MISMATCH", "device_provenance_mismatch"),
+    ("prompt_not_ready", "pager_active"),
+    ("IOS pager", "pager_incomplete"),
+)
+
+
+def _relay_read_stage(show: IosCommandResult) -> str:
+    """Name the executor step that ended an unattributed relay read."""
+    if not show.failure_reason:
+        return "none_reported"
+    for prefix, stage in _RELAY_READ_STAGES:
+        if show.failure_reason.startswith(prefix):
+            return stage
+    return "other"
+
+
+def _routed_reading(
+    device_name: str,
+    interfaces: IosCommandResult,
+    routes: IosCommandResult,
+    *,
+    channel_calls: int,
+    exhausted: bool,
+    after_deadline: bool,
+) -> DeviceForwardingReading:
+    """Combine one router's two registered reads into one reading."""
+    both = (interfaces, routes)
+    names = {item.observed_device_name for item in both}
+    provenances = {item.device_identity_provenance for item in both}
+    complete = all(item.output_complete for item in both)
+    return DeviceForwardingReading(
+        device_name=device_name,
+        executed=all(item.executed for item in both),
+        fresh_output_observed=all(item.fresh_output_observed for item in both),
+        output_complete=complete,
+        observed_device_name=next(iter(names)) if len(names) == 1 else "",
+        device_identity_provenance=(
+            next(iter(provenances)) if len(provenances) == 1 else "disagreeing"
+        ),
+        route_table=(
+            parse_show_ip_route(routes.output)
+            if routes.executed and routes.output_complete
+            else None
+        ),
+        interfaces=(
+            tuple(
+                ObservedInterface(
+                    name=row.interface,
+                    ipv4=row.ip_address,
+                    status=row.status,
+                    protocol=row.protocol,
+                )
+                for row in parse_show_ip_interface_brief(interfaces.output)
+            )
+            if interfaces.executed and interfaces.output_complete
+            else ()
+        ),
+        channel_calls=channel_calls,
+        call_budget_exhausted=exhausted,
+        after_deadline=after_deadline,
+        failure_reason=interfaces.failure_reason or routes.failure_reason,
+    )
+
+
+def _trunk_port_reading(
+    rows: Sequence[Any],
+    interface: str,
+    same: Callable[[str, str], bool],
+) -> TrunkPortReading:
+    """Keep what one trunk table says about one requested interface."""
+    matching = [row for row in rows if same(row.interface, interface)]
+    row = matching[0] if len(matching) == 1 else None
+    return TrunkPortReading(
+        interface=interface,
+        matches=len(matching),
+        status=str(row.status) if row is not None else "",
+        allowed_vlans=(
+            tuple(row.allowed_vlans)
+            if row is not None and row.allowed_vlans is not None
+            else None
+        ),
+        active_vlans=(
+            tuple(row.active_vlans)
+            if row is not None and row.active_vlans is not None
+            else None
+        ),
+        forwarding_vlans=(
+            tuple(row.forwarding_vlans)
+            if row is not None and row.forwarding_vlans is not None
+            else None
+        ),
+    )
 
 
 def _field_status(value: object, read, matches) -> FieldVerificationStatus:
@@ -2440,7 +4482,8 @@ def _field_status(value: object, read, matches) -> FieldVerificationStatus:
     if readable is None:
         return FieldVerificationStatus.UNOBSERVABLE
     return (
-        FieldVerificationStatus.VERIFIED if matches(readable)
+        FieldVerificationStatus.VERIFIED
+        if matches(readable)
         else FieldVerificationStatus.FAILED
     )
 
@@ -2454,8 +4497,7 @@ def _voice_vlan_evidence_message(observation: dict, expected: int) -> str:
     """
     if "voice_vlan" not in observation:
         observed = (
-            "getter unavailable"
-            if "voice_vlan_error" in observation else "unavailable"
+            "getter unavailable" if "voice_vlan_error" in observation else "unavailable"
         )
     else:
         raw = observation["voice_vlan"]
@@ -2469,14 +4511,18 @@ def _voice_vlan_evidence_message(observation: dict, expected: int) -> str:
 
 
 def _as_text(value: object) -> str | None:
-    """Un nombre es una cadena. Un número o un objeto no es un nombre ilegible:
-    es algo que no se puede leer como nombre."""
+    """Coerce only a non-empty string to observable text.
+
+    Un número o un objeto no se puede leer como nombre.
+    """
     return value if isinstance(value, str) and value else None
 
 
 def _as_vlan_id(value: object) -> int | None:
-    """Un id de VLAN es un entero. Un float íntegro es el mismo número; una
-    cadena, un booleano o un objeto no son un id que se pueda comparar."""
+    """Coerce only an integer-valued number to a VLAN id.
+
+    Una cadena, un booleano o un objeto no son un id comparable.
+    """
     if isinstance(value, bool):
         return None
     if isinstance(value, int):

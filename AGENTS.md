@@ -13,9 +13,9 @@ that the current file was read.
 
 The mandatory engineering standard is
 [`docs/engineering/standards.md`](docs/engineering/standards.md). It defines the
-incremental V-Model, S/M/L risk classification, proportional change brief,
-coding and architecture rules, verification order, evidence semantics, and
-review boundary. It is incorporated here by reference.
+quality method, S/M/L risk classification, proportional change brief, coding and
+architecture rules, verification order, evidence semantics, and review boundary. It is
+incorporated here by reference.
 
 Classify risk and record the change design before implementation. Risk may rise
 when new facts emerge; it may not be lowered to avoid a control. Stay within the
@@ -37,6 +37,50 @@ Packet Tracer LIVE work without explicit authorization for that exact scope.
 Prefer sibling worktrees of `Cisco-MCP` when creating future worktrees so parent
 instruction inheritance is explicit. Never relocate, delete, or rewrite another
 worktree, environment, or unpublished work as incidental cleanup.
+
+## Reading this repository within a context budget
+
+Several files here cannot be read whole without crowding out the work. Limit
+what is displayed, never what is verified.
+
+- Find the symbol with `grep -n`, then read that range, normally under 150
+  lines. This applies above all to `ios_terminal.py`,
+  `enterprise_service_runtime.py`, `enterprise_configuration_runtime.py`,
+  `apply_enterprise_services.py`, `server_pt_commissioning.py`,
+  `service_qualification.py` and their tests.
+- In `docs/engineering/change-briefs/`, list the headings first and read only
+  the section for the current task.
+- Qualification and product records under `data/` hold megabytes of nested
+  JSON. Extract named fields with a short script and cut long values.
+- Write suite, gate, MkDocs, Codex and Windows output to a log. Display the exit
+  status, the totals and the failures.
+- Run long suites as independent shards in one step. Run Git for a Windows
+  checkout with Windows Git, not through `/mnt/c`.
+- Keep the task's local handoff current, so a fresh session can continue from it
+  instead of repeating the investigation.
+
+## Preventing repeated failures
+
+These rules come from two post-mortems, of
+[23 December](docs/engineering/postmortems/sp2-2026-12.md) and
+[24 December](docs/engineering/postmortems/sp2-reviews-2026-12-24.md). The method in
+the engineering standard applies them.
+
+1. **Rules before examples.** Write what must always hold and what must stay accepted
+   as executable rules, with generated faults. A finding becomes a rule or a generated
+   fault, shown to fail on the version that had it. Input that the old code read
+   correctly must still be read, and unknown wording is not damage.
+2. **Remove before adding.** After a second finding in one component, stop correcting
+   it. Simplify it, or propose to withdraw the feature. Compare the measured gain of an
+   optimization with the states that it adds.
+3. **Make every stop explain itself.** Keep the whole reading behind a refusal, without
+   secrets. Never fix from an unrecorded answer, and never claim that a search was
+   complete without naming what it covered.
+4. **LIVE comes last.** It starts after the review, on the path that users run, and on
+   a computer that does nothing else. State the expected duration before it and the
+   minutes by phase after it.
+5. **Stop at the second FAIL.** Report the cause and the options to the user before
+   any other correction, review or LIVE run.
 
 ## Repository and layers
 
@@ -69,7 +113,7 @@ convention. Never infer the base from a feature branch upstream.
 .\.venv\Scripts\python.exe -m pip install -e ".[test,docs,quality]"
 git rev-parse --verify "cisco/main^{commit}"
 .\.venv\Scripts\python.exe scripts\quality_gate.py --base cisco/main
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal
 .\.venv\Scripts\python.exe -m mkdocs build --site-dir _site
 git diff --check
 ```
@@ -80,8 +124,9 @@ validate delivery from a clean tree with
 If `cisco/main` cannot resolve to a commit, stop before running the gate.
 
 On Linux, use `.venv/bin/python` with the same modules and arguments. CI uses
-the same quality entry point and preserves the Windows/Linux × Python 3.11/3.13
-pytest matrix.
+the same quality entry point. Pushing a feature branch starts no hosted job; a
+ready pull request runs one leg per system, and the Windows/Linux × Python
+3.11/3.13 matrix runs on request. Hosted CI never gates a LIVE attempt.
 
 ## Packet Tracer safety constraints
 

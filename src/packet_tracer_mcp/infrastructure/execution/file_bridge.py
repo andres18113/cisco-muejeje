@@ -53,10 +53,12 @@ from __future__ import annotations
 import os
 import secrets
 import time
-from enum import Enum
+from enum import Enum, StrEnum
 from pathlib import Path
 
+from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from .bridge_token import token_dir
+from .transport_outcome import BridgeDispatchOutcome, sanitized_detail
 
 # Subdirectorio del buzón, bajo el mismo dir del token.
 _BRIDGE_SUBDIR = "bridge"
@@ -77,7 +79,25 @@ _CANCEL_OBSERVATION_S = 1.5
 _OWN_STALE_TTL_S = 120.0
 
 
-class RequestDisposition(str, Enum):
+class PublicationPhase(StrEnum):
+    """Whether one request reached the mailbox, as the sender can prove it.
+
+    PUBLISHED and NOT_PUBLISHED are observations: the `req_` path was seen
+    present, or seen absent, after the rename decided. UNKNOWN is the
+    fail-closed value for the case where the sender could not look -- the
+    rename raised AND the existence probe itself raised -- because failing to
+    inspect the path is not an observation that the path is absent. It
+    authorizes no claim in either direction, and in particular no replay.
+    """
+
+    __str__ = Enum.__str__
+
+    PUBLISHED = "published"
+    NOT_PUBLISHED = "not_published"
+    UNKNOWN = "unknown"
+
+
+class RequestDisposition(StrEnum):
     """Qué se OBSERVÓ de un request cuyo resultado no llegó a tiempo.
 
     Cada nombre dice exactamente lo que la evidencia sostiene, ni un paso más.
@@ -87,6 +107,8 @@ class RequestDisposition(str, Enum):
     ejecutado: sólo el retiro del archivo antes de ser leído garantizaría eso,
     y eso es precisamente lo que no se puede observar desde el filesystem.
     """
+
+    __str__ = Enum.__str__
 
     COMPLETED = "completed"
     # El archivo se retiró y no se observó ejecución durante la ventana
@@ -112,10 +134,12 @@ class RequestDisposition(str, Enum):
 
 
 def bridge_dir() -> Path:
+    """Return the mailbox directory under the token directory."""
     return token_dir() / _BRIDGE_SUBDIR
 
 
 def ensure_bridge_dir() -> Path:
+    """Create the mailbox directory with user-only permissions."""
     d = bridge_dir()
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
     return d
@@ -134,6 +158,7 @@ class FileBridge:
         *,
         cancel_observation_seconds: float = _CANCEL_OBSERVATION_S,
     ):
+        """Bind this bridge to one mailbox directory."""
         self.dir = Path(directory) if directory else bridge_dir()
         self._observation = cancel_observation_seconds
         self._seq = 0
@@ -155,7 +180,11 @@ class FileBridge:
     # -- vida del Script Engine ----------------------------------------
 
     def pt_alive(self) -> bool:
-        """True si el Script Engine tocó su heartbeat hace poco."""
+        """Report whether the Script Engine touched its heartbeat recently.
+
+        Liveness only: a fresh heartbeat says the engine is running, never that
+        it read, claimed or executed any particular request.
+        """
         alive = self.dir / "alive.txt"
         try:
             age = time.time() - alive.stat().st_mtime
@@ -221,9 +250,11 @@ class FileBridge:
             try:
                 if not res_path.exists():
                     continue
+                # A reply still being written cannot be removed. Its name stays
+                # pending, or nobody would ever remove the file.
+                res_path.unlink(missing_ok=True)
             except OSError:
                 continue
-            self._discard(res_path)
             self._discard(self.dir / f"req_{name}.js")
             self._pending.remove(name)
             retired += 1
@@ -231,46 +262,223 @@ class FileBridge:
 
     def has_pending_requests(self) -> bool:
         """Report only whether this bridge still owns unretired sends."""
-
         return bool(self._pending)
+
+    def dispatch_and_wait(
+        self,
+        js_code: str,
+        timeout: float = 12.0,
+    ) -> BridgeDispatchOutcome:
+        """Publish one command, wait for its response, and report both facts.
+
+        Publication is the acceptance boundary of this channel, and the phases
+        before it are not interchangeable:
+
+        * the directory could not be created, or the temporary file could not
+          be written -- nothing reached the mailbox, so NOT_SUBMITTED. The
+          `.tmp` residue is discarded best effort; the deployed Script Engine
+          lists only `req_*.js` (`EXTENSION/script-engine/main.js:179`), so a
+          `.tmp` name is not executable and its survival is untidy rather than
+          dangerous. That filter is the engine's, and this slice does not test
+          the engine;
+        * `os.replace` raised -- the rename is atomic, so the only question is
+          whether the `req_` path is there afterwards. Present means the
+          engine can see it: ACCEPTED. Absent means it cannot: NOT_SUBMITTED.
+          Unobservable, because the existence probe raised too, means
+          publication was never decided: ACCEPTANCE_UNKNOWN, which is not a
+          proven non-submission and authorizes no replay. This is the one
+          phase where `send_and_wait` and this method deliberately differ:
+          `send_and_wait` keeps its baseline behavior of giving up on any
+          write error, and collapsing the two would change the contract the
+          older callers were written against;
+        * the replace succeeded -- ACCEPTED, whatever happens next;
+        * the response was read -- CORRELATED. A correlated answer settles an
+          undecided publication by itself: the engine could only answer a
+          request it found, so an UNKNOWN phase that produces a response is
+          reported ACCEPTED. That is why the undecided phase still waits
+          instead of returning at once;
+        * the deadline passed -- NOT_OBSERVED carrying THIS call's
+          `RequestDisposition`. No disposition proves the command did not run
+          (`proves_no_execution` is uniformly False), so the outcome never
+          claims it did not.
+        """
+        self.collect_completed()
+        try:
+            self._ensure()
+        except OSError as error:
+            return BridgeDispatchOutcome(
+                dispatch=DispatchFact.NOT_SUBMITTED,
+                result=ResultFact.NOT_APPLICABLE,
+                detail=sanitized_detail(error),
+            )
+        name = self._next_name()
+        req_path = self.dir / f"req_{name}.js"
+        res_path = self.dir / f"res_{name}.txt"
+        phase, detail = self._publish(req_path, js_code)
+        if phase is PublicationPhase.NOT_PUBLISHED:
+            return BridgeDispatchOutcome(
+                dispatch=DispatchFact.NOT_SUBMITTED,
+                result=ResultFact.NOT_APPLICABLE,
+                detail=detail,
+            )
+        body, disposition = self._await_response(req_path, res_path, timeout)
+        self.collect_completed()
+        self.last_disposition = disposition
+        if body is not None:
+            return BridgeDispatchOutcome(
+                dispatch=DispatchFact.ACCEPTED,
+                result=ResultFact.CORRELATED,
+                body=body,
+                disposition=disposition.value,
+                detail=detail,
+            )
+        if phase is PublicationPhase.UNKNOWN:
+            return BridgeDispatchOutcome(
+                dispatch=DispatchFact.ACCEPTANCE_UNKNOWN,
+                result=ResultFact.NOT_OBSERVED,
+                disposition=disposition.value,
+                detail=detail,
+            )
+        return BridgeDispatchOutcome(
+            dispatch=DispatchFact.ACCEPTED,
+            result=ResultFact.NOT_OBSERVED,
+            disposition=disposition.value,
+            detail=detail or "deadline",
+        )
+
+    def _publish(self, path: Path, text: str) -> tuple[PublicationPhase, str]:
+        """Write and rename one request, reporting which phase decided.
+
+        Split out of `_write_atomic` because its failures are different facts:
+        a failed write never reached the mailbox, while a failed rename might
+        have, and only the `req_` path can settle which.
+
+        The third case is the one that must not be collapsed. When the rename
+        raises and `path.exists()` ALSO raises, the sender never observed the
+        path at all, so publication is UNKNOWN. Reporting that as
+        `NOT_PUBLISHED` turned a failure to look into an observation that the
+        request is absent, and the caller then reported a proven
+        non-submission for a command that may be in the mailbox and may run
+        (R4). The `.tmp` residue is still discarded best effort -- it is
+        either already gone, because the rename succeeded, or not executable,
+        because the deployed engine lists only `req_*.js` -- and the `req_`
+        path is never touched HERE, because withdrawing it in this phase would
+        be exactly the unprovable claim this branch exists to avoid. The
+        deadline in `_await_response` still withdraws it later through
+        `_cancel`, under a `RequestDisposition` that claims no non-execution;
+        that policy is unchanged and is a different statement from this one.
+        """
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        try:
+            tmp.write_bytes(text.encode("utf-8"))
+        except OSError as error:
+            self._discard(tmp)
+            return PublicationPhase.NOT_PUBLISHED, sanitized_detail(error)
+        try:
+            os.replace(tmp, path)
+        except OSError as error:
+            detail = sanitized_detail(error)
+            try:
+                published = path.exists()
+            except OSError as probe_error:
+                self._discard(tmp)
+                return PublicationPhase.UNKNOWN, sanitized_detail(
+                    f"rename_failed:{detail} existence_unobservable:"
+                    f"{sanitized_detail(probe_error)}"
+                )
+            if published:
+                return PublicationPhase.PUBLISHED, detail
+            self._discard(tmp)
+            return PublicationPhase.NOT_PUBLISHED, detail
+        return PublicationPhase.PUBLISHED, ""
+
+    def _take_finished_reply(self, res_path: Path) -> str | None:
+        """Return one reply only once its writer has closed it.
+
+        The Script Engine writes the reply under its final name, so the file
+        exists before its text does. Reading first and deleting afterwards
+        accepted empty replies. Windows refuses to rename a file while a handle
+        that does not share deletion is open, so a rename that succeeds means
+        the writer has closed it. Assumption, not observed inside Packet
+        Tracer: its writer opens the file that way, as Qt and the C runtime do.
+        The claimed name keeps the `res_` prefix, so every mailbox census still
+        counts it.
+
+        Raises OSError when a claimed reply cannot be read or removed yet; the
+        next call continues from the claimed file.
+        """
+        claimed = self._claimed(res_path)
+        if not claimed.exists():
+            if not res_path.exists():
+                return None
+            os.replace(res_path, claimed)
+        # Text mode would turn every CRLF and CR of the reply into LF.
+        body = claimed.read_bytes().decode("utf-8")
+        claimed.unlink(missing_ok=True)
+        return body
+
+    @staticmethod
+    def _claimed(res_path: Path) -> Path:
+        return res_path.with_name(res_path.name + ".claimed")
+
+    def _await_response(
+        self,
+        req_path: Path,
+        res_path: Path,
+        timeout: float,
+    ) -> tuple[str | None, RequestDisposition]:
+        """Poll for one published request's response until the deadline.
+
+        A failed read or unlink AFTER publication decides nothing: the request
+        is in the mailbox and the engine may still answer, so polling
+        continues rather than turning one transient syscall error into a
+        transport fact.
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                body = self._take_finished_reply(res_path)
+                if body is not None:
+                    # El Script Engine borra el req al terminar, pero ese
+                    # borrado va dentro de un try/catch que traga el error: si
+                    # falla, el mismo req se vuelve a ejecutar en cada tick
+                    # hasta la purga de huerfanos. Retirarlo desde aca cierra
+                    # esa reejecucion silenciosa.
+                    self._discard(req_path)
+                    return body, RequestDisposition.COMPLETED
+            except OSError:
+                pass
+            time.sleep(0.1)
+        return None, self._cancel(req_path, res_path)
 
     def send_and_wait(self, js_code: str, timeout: float = 12.0) -> str | None:
         """Encola un comando y espera su res_<name>.txt.
 
         El Script Engine envuelve la ejecución y escribe el resultado; acá se
         sondea la aparición del archivo de respuesta y se lo consume.
+
+        Behavior is unchanged: `None` for every way the result did not arrive,
+        and `last_disposition` set exactly where it was before. A caller that
+        needs to know WHY it got `None` -- and in particular whether the
+        command could still be running -- asks `dispatch_and_wait` instead.
         """
+        self.collect_completed()
         try:
             self._ensure()
         except OSError:
             return None
         name = self._next_name()
         res_path = self.dir / f"res_{name}.txt"
+        req_path = self.dir / f"req_{name}.js"
         try:
-            self._write_atomic(self.dir / f"req_{name}.js", js_code)
+            self._write_atomic(req_path, js_code)
         except OSError:
             return None
 
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                if res_path.exists():
-                    body = res_path.read_text(encoding="utf-8")
-                    res_path.unlink(missing_ok=True)
-                    # El Script Engine borra el req al terminar, pero ese
-                    # borrado va dentro de un try/catch que traga el error: si
-                    # falla, el mismo req se vuelve a ejecutar en cada tick
-                    # hasta la purga de huerfanos. Retirarlo desde aca cierra
-                    # esa reejecucion silenciosa.
-                    self._discard(self.dir / f"req_{name}.js")
-                    self.last_disposition = RequestDisposition.COMPLETED
-                    return body
-            except OSError:
-                pass
-            time.sleep(0.1)
-
-        self.last_disposition = self._cancel(self.dir / f"req_{name}.js", res_path)
-        return None
+        body, disposition = self._await_response(req_path, res_path, timeout)
+        self.collect_completed()
+        self.last_disposition = disposition
+        return body
 
     def _cancel(self, req_path: Path, res_path: Path) -> RequestDisposition:
         """Retira un request vencido y clasifica qué alcanzó a pasar.
@@ -292,11 +500,11 @@ class FileBridge:
             # El Script Engine ya lo retiró, y sólo lo hace al terminar.
             claimed = True
         except OSError:
-            self._discard(res_path)
+            self._discard_reply(res_path)
             return RequestDisposition.IN_FLIGHT_UNKNOWN
 
         if claimed:
-            self._discard(res_path)
+            self._discard_reply(res_path)
             return RequestDisposition.EXECUTED_LATE
 
         # El req todavía estaba en disco. O nunca se leyó, o se leyó y la
@@ -305,12 +513,16 @@ class FileBridge:
         # la respuesta, que es lo único que probaría que sí se ejecutó.
         observed_until = time.time() + self._observation
         while time.time() < observed_until:
-            if res_path.exists():
-                self._discard(res_path)
+            if res_path.exists() or self._claimed(res_path).exists():
+                self._discard_reply(res_path)
                 return RequestDisposition.EXECUTED_LATE
             time.sleep(0.05)
         self._purge_own_stale()
         return RequestDisposition.WITHDRAWN_NO_EXECUTION_OBSERVED
+
+    def _discard_reply(self, res_path: Path) -> None:
+        self._discard(res_path)
+        self._discard(self._claimed(res_path))
 
     @staticmethod
     def _discard(res_path: Path) -> None:

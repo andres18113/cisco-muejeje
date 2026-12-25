@@ -1,0 +1,315 @@
+{
+  "schema_version": 1,
+  "copied_on": "2026-09-17",
+  "copy_mode": "byte-for-byte",
+  "source_root": "maintainer Downloads directory",
+  "overlay_zip_present": false,
+  "files": [
+    {
+      "source_name": "Server-PT-Services-Plan-rev2.2.md",
+      "archive_path": "planning/rev2.2/Server-PT-Services-Plan-rev2.2.md",
+      "bytes": 194615,
+      "sha256": "1332e4a9a7387c498821ccf09c3c5d9ba39f7e10b0a141f113412650e2309478"
+    },
+    {
+      "source_name": "Server-PT-Services-Review-Resolution-rev2.2.md",
+      "archive_path": "planning/rev2.2/Server-PT-Services-Review-Resolution-rev2.2.md",
+      "bytes": 86820,
+      "sha256": "27fc567980d121c3d2bf2b50eb762c3b6791e3a31727d175c38109b7d3bf983e"
+    },
+    {
+      "source_name": "Server-PT-Services-Implementer-Prompt-S0-rev2.2.md",
+      "archive_path": "planning/rev2.2/Server-PT-Services-Implementer-Prompt-S0-rev2.2.md",
+      "bytes": 34781,
+      "sha256": "d689d1812349a2ce0063c5c41fdab431cc3f1c6b554043f3cf5e0ddfba26312e"
+    },
+    {
+      "source_name": "Server_PT_S0_Rev22_Approval_TD12.md",
+      "archive_path": "decisions/Server_PT_S0_Rev22_Approval_TD12.md",
+      "bytes": 13829,
+      "sha256": "3f4c366276e8d7540e7c07bf0f33c0e02bd5585109b9c941decbe1fe767d8688"
+    },
+    {
+      "source_name": "S0_BA45_Acceptance.md",
+      "archive_path": "decisions/S0_BA45_Acceptance.md",
+      "bytes": 4301,
+      "sha256": "a75da3e90df6708bdeb5f1a8911060cc768c762e15aa951cbd472be4c3e9262d"
+    },
+    {
+      "source_name": "S1_Implementer_Prompt.md",
+      "archive_path": "assignments/S1_Implementer_Prompt.md",
+      "bytes": 28088,
+      "sha256": "570cdf605c99bbf139f5f63e08c77660117125d205424a6c1cde7e528ac9a3e8"
+    },
+    {
+      "source_name": "S1_Correction_and_Coexistence_Prompt (1).md",
+      "archive_path": "reviews/S1_0bddc9a_Review.md",
+      "bytes": 25540,
+      "sha256": "17a0e6f2392f365e7b039080fddd70da2d8590c1dc571618aedeef72162244b2"
+    },
+    {
+      "source_name": "docs/engineering/change-briefs/server-pt-services.md",
+      "source_commit": "9973f664326d312c21c942b4e4dbf242298cb40f",
+      "source_blob_sha1": "bf8fb96b18804e9cbf2157b759163c43b28db3fb",
+      "archive_path": "server-pt-services-brief-9973f66.md",
+      "bytes": 391435,
+      "sha256": "6488711b9febc4a3b2556719f8125f21b5773dfb1ed9eee6aafbba33156cb63f"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip",
+      "archive_path": "evidence/q-batch-0850de3/server-pt-q-batch-0850de3.zip",
+      "bytes": 21509,
+      "sha256": "e93b130a997c7f9a6363446373d744ef4feba54731dcc5571db4da969b8adfdc"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:BATCH-STATUS.md",
+      "archive_path": "evidence/q-batch-0850de3/BATCH-STATUS.md",
+      "bytes": 9224,
+      "sha256": "4d2a8a9020d1249c9d2bbe38a5a473d8d8fe67d5ee3984db91844b123378a3ae"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:MANIFEST.sha256",
+      "archive_path": "evidence/q-batch-0850de3/MANIFEST.sha256",
+      "bytes": 1363,
+      "sha256": "9c4ef7ed658965363c0e917841c5d74ac90694e9606e37f718cfd8889724192f"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-file/Q0-preparation-record.md",
+      "archive_path": "evidence/q-batch-0850de3/q0-file/Q0-preparation-record.md",
+      "bytes": 5546,
+      "sha256": "5e938317534644377e2167d36a5ca3d4000318c1776c4083ae57f682f671653c"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-file/q0-2026-09-18T23-39-18Z-b68e4a7b.json",
+      "archive_path": "evidence/q-batch-0850de3/q0-file/q0-2026-09-18T23-39-18Z-b68e4a7b.json",
+      "bytes": 17348,
+      "sha256": "1a6ee0811c2df36e841a1eec73f8885b20ec892c6f23f3f94cb90f59c517c955"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-file/q0-file-exit-code.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-file/q0-file-exit-code.txt",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-file/q0-file-stderr.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-file/q0-file-stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-file/q0-file-stdout.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-file/q0-file-stdout.txt",
+      "bytes": 1032,
+      "sha256": "3debb7d3ed89f9f12979275c8e869dec3387dcc56c589c602a345580cc6cac15"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-http/q0-2026-09-19T00-20-05Z-edbbc347.json",
+      "archive_path": "evidence/q-batch-0850de3/q0-http/q0-2026-09-19T00-20-05Z-edbbc347.json",
+      "bytes": 17435,
+      "sha256": "5d0b919f04a83e516fcbefa0a41c59b77539e73334738b3780a05723cb4b40aa"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-http/q0-http-exit-code.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-http/q0-http-exit-code.txt",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-http/q0-http-stderr.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-http/q0-http-stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q0-http/q0-http-stdout.txt",
+      "archive_path": "evidence/q-batch-0850de3/q0-http/q0-http-stdout.txt",
+      "bytes": 1025,
+      "sha256": "8c001f56d000ea1f1365ecacb76ab230d65b2a672b8510923a51990a671c8d2a"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q1-file/q1-2026-09-19T00-13-08Z-985c1368.json",
+      "archive_path": "evidence/q-batch-0850de3/q1-file/q1-2026-09-19T00-13-08Z-985c1368.json",
+      "bytes": 27504,
+      "sha256": "a0e2f93820d980e98551b0106615d86a89f8fb08e422b82ca01c09692fc5b005"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q1-file/q1-file-exit-code.txt",
+      "archive_path": "evidence/q-batch-0850de3/q1-file/q1-file-exit-code.txt",
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q1-file/q1-file-stderr.txt",
+      "archive_path": "evidence/q-batch-0850de3/q1-file/q1-file-stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source_name": "server-pt-q-batch-0850de3.zip:q1-file/q1-file-stdout.txt",
+      "archive_path": "evidence/q-batch-0850de3/q1-file/q1-file-stdout.txt",
+      "bytes": 984,
+      "sha256": "f38db59a8885d4d15c0d00fd5f329d8c458eebd0fd1938c786a00e40338baf34"
+    },
+    {
+      "source_name": "docs/engineering/change-briefs/server-pt-services.md",
+      "source_commit": "0850de3dd94c8ada25c5b493e5638e6b0ce0351d",
+      "source_blob_sha1": "8861375c9a3ca39049d4d7548c24f4099b34994f",
+      "archive_path": "server-pt-services-brief-0850de3.md",
+      "bytes": 28438,
+      "sha256": "9526ca920375eb3747fffa3d1e7a4b3d732e771a8c24355a35e71202d6cc03e7"
+    },
+    {
+      "source_name": "Codex_Continuation_A1_Q3_Q1_S1b.md",
+      "archive_path": "assignments/Codex_Continuation_A1_Q3_Q1_S1b.md",
+      "bytes": 16758,
+      "sha256": "70f2b7ad94ecfa915333dc3ef291b7e742fb6186df7a879a033d227a036e9040",
+      "origin": "maintainer Downloads directory, 2026-09-19"
+    },
+    {
+      "source_name": "amendment-ledger.jsonl",
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/amendment-ledger.jsonl",
+      "bytes": 6687,
+      "sha256": "05db0a7a1dd31b065ecc7c671ebcd513f672ece6bff742c0a3eef642b2cba43d",
+      "origin": "appended by amendment and focused-closure deliveries, 2026-09-19"
+    },
+    {
+      "source_name": "AMENDMENT-01.sha256",
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/AMENDMENT-01.sha256",
+      "bytes": 326,
+      "sha256": "43e61ffe62ac7fe68e2557b66d7a508ff62153540e0eabdde1668124c7b8b98b",
+      "origin": "produced by this delivery, 2026-09-19"
+    },
+    {
+      "source_name": "README.md",
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/README.md",
+      "bytes": 4494,
+      "sha256": "50eeaf86bb4dc43b5f4f94b33ddff6528bbb77ef7b8117922a1f9bec4ff36708",
+      "origin": "produced by this delivery, 2026-09-19"
+    },
+    {
+      "source_name": "Codex_243_Focused_Closure_and_Remaining_LIVE.md",
+      "archive_path": "assignments/Codex_243_Focused_Closure_and_Remaining_LIVE.md",
+      "bytes": 14426,
+      "sha256": "4a5f96a18671101b743385c78224bb444becb8d3977310c4a0e3d7b21f5442a5",
+      "origin": "maintainer Downloads directory, 2026-09-19"
+    },
+    {
+      "source_name": "FOCUSED-CLOSURE-01.sha256",
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/FOCUSED-CLOSURE-01.sha256",
+      "bytes": 452,
+      "sha256": "440d838a0206360b76e439ba0835333123549aa205d314b88294687186e8fd84",
+      "origin": "produced by this delivery, 2026-09-19"
+    },
+    {
+      "source_name": "Codex_Next_Product_Readiness_5296984.md",
+      "archive_path": "assignments/Codex_Next_Product_Readiness_5296984.md",
+      "bytes": 9412,
+      "sha256": "634e9fa525f4340f4f2cbed7f6cd82a460aa92e53e77afdd79588da62e6e4b2a"
+    },
+    {
+      "source_name": "Codex_ServerPT_Diagnostic_Goal_DRAFT.md",
+      "archive_path": "assignments/Codex_ServerPT_Diagnostic_Goal_DRAFT.md",
+      "bytes": 10494,
+      "sha256": "e11b4667b2e35480abfe41ecfe938fec3c9425fe6bc702da3bd476eda401d638"
+    },
+    {
+      "source_name": "Next_Work_S3_Q3_FASTLOOP_PROPOSAL.md",
+      "archive_path": "assignments/Next_Work_S3_Q3_FASTLOOP_PROPOSAL.md",
+      "bytes": 11309,
+      "sha256": "6c24e5eaf0044e11191012fdd061d02db2098af3422664984844a876330ac5fe",
+      "origin": "maintainer Downloads directory, 2026-09-24; adopted by the operator for campaign SERVER-PT-DHCP-FASTLOOP-01"
+    },
+    {
+      "source_name": "Prompt_SP1_Routed_DNS_HTTP.md",
+      "archive_path": "assignments/Prompt_SP1_Routed_DNS_HTTP.md",
+      "bytes": 17976,
+      "sha256": "df2291e7db938c4bd022b49286fb4934b226d7940b7355eaedc2ec78b793440e",
+      "origin": "maintainer Downloads directory, 2026-09-26; the charter of campaign SERVER-PT-SP1-ROUTED-01"
+    },
+    {
+      "source_name": "ADDENDUM-01.sha256",
+      "archive_path": "evidence/campaign-diag-0ea-01/ADDENDUM-01.sha256",
+      "bytes": 1246,
+      "sha256": "7e4486627ad565a619e416d98caa653c89f2a1d2248e6304a50361e5ba1123e2"
+    },
+    {
+      "source_name": "verification-01.json",
+      "archive_path": "evidence/campaign-diag-0ea-01/verification-01.json",
+      "bytes": 22212,
+      "sha256": "351ae3d36417b65c376fa68000878dfaa1815c80bec3c80e0df0d81106b4c138"
+    },
+    {
+      "source_name": "README.md",
+      "archive_path": "evidence/campaign-diag-0ea-01/README.md",
+      "bytes": 7389,
+      "sha256": "ef425bc81675c2f49d63dd7672134648f827e6c952f235a82f971d844f85f456"
+    },
+    {
+      "source_name": "attempt-08a06b738839b6f48f4b24516089ac09.json",
+      "archive_path": "evidence/campaign-diag-0ea-01/correction-02/markers/attempt-08a06b738839b6f48f4b24516089ac09.json",
+      "bytes": 160,
+      "sha256": "3b102060e2dce6f0eccec5fd5dcfec2de4d51b18539e552383a6cdf742910aa1",
+      "origin": "copied byte-for-byte from %LOCALAPPDATA%\\packet-tracer-mcp\\bridge\\campaign on 2026-09-21"
+    },
+    {
+      "source_name": "attempt-1cec3a925255de16907519d1c2919fed.json",
+      "archive_path": "evidence/campaign-diag-0ea-01/correction-02/markers/attempt-1cec3a925255de16907519d1c2919fed.json",
+      "bytes": 160,
+      "sha256": "7d31cc42e809663868674d5c95f1546c2811f61b482a7f6a1a17f7d866aaaadb",
+      "origin": "copied byte-for-byte from %LOCALAPPDATA%\\packet-tracer-mcp\\bridge\\campaign on 2026-09-21"
+    },
+    {
+      "source_name": "attempt-f2148bbd568a49391a26e83c6efcc67e.json",
+      "archive_path": "evidence/campaign-diag-0ea-01/correction-02/markers/attempt-f2148bbd568a49391a26e83c6efcc67e.json",
+      "bytes": 160,
+      "sha256": "95e2de984b48ba37501b0ab4132d4e743e030e5636c3b05cc79ca01697149992",
+      "origin": "copied byte-for-byte from %LOCALAPPDATA%\\packet-tracer-mcp\\bridge\\campaign on 2026-09-21"
+    },
+    {
+      "source_name": "README.md",
+      "archive_path": "evidence/campaign-diag-0ea-01/correction-02/README.md",
+      "bytes": 3158,
+      "sha256": "bb52b4e77b233a678a0fc5ed429a79752a0adc444a4850789580c43f33773036",
+      "origin": "additive claim-source correction in this delivery, 2026-09-21"
+    },
+    {
+      "source_name": "MANIFEST.sha256",
+      "archive_path": "evidence/dhcp-fl-01/MANIFEST.sha256",
+      "bytes": 4309,
+      "sha256": "7aede0c5aebbf24aab283c2fcada251fa17b5ed951e2d9c08177bc0c647a51c2",
+      "origin": "digest list of the 41 archived episode 1 files, generated at archive time, 2026-09-25"
+    },
+    {
+      "source_name": "README.md",
+      "archive_path": "evidence/dhcp-fl-01/README.md",
+      "bytes": 1745,
+      "sha256": "1a81ab8d3d620dcb275379ecf162d79cb65d313570757614f7747b2a0cb42e47",
+      "origin": "index of the archived episode 1 evidence, 2026-09-25"
+    }
+  ],
+  "revision_errata": [
+    {
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/README.md",
+      "original_declaration_revision": "a02c1e0894f425f51c26e686e917cb41e59e3745",
+      "original_bytes": 4494,
+      "original_sha256": "50eeaf86bb4dc43b5f4f94b33ddff6528bbb77ef7b8117922a1f9bec4ff36708",
+      "current_revision_from": "65abf7bd3dbdc5047c4d4601eb18d77dca84367b",
+      "current_blob": "a2225d699c37ef8df81960cedc45057d15dc061e",
+      "current_bytes": 6770,
+      "current_sha256": "e7dbc25129ac2c9bc77d96c6f0c617bce43f7b80aa6580eecf2b4e631af72150",
+      "scope": "mutable README index"
+    },
+    {
+      "archive_path": "evidence/campaign-d02-q3-q1-autofix-01/amendment-ledger.jsonl",
+      "original_declaration_revision": "a02c1e0894f425f51c26e686e917cb41e59e3745",
+      "original_bytes": 6687,
+      "original_sha256": "05db0a7a1dd31b065ecc7c671ebcd513f672ece6bff742c0a3eef642b2cba43d",
+      "current_revision_from": "65abf7bd3dbdc5047c4d4601eb18d77dca84367b",
+      "current_blob": "5556700d1390e4e90dec81c57494267e92a8b38a",
+      "current_bytes": 10110,
+      "current_sha256": "46dd6b7b7aae15add1afdd7fb4a31aa9cf00e7ea28f005399b86ea5795accf7d",
+      "scope": "append-only ledger revision; prior entries preserved"
+    }
+  ]
+}

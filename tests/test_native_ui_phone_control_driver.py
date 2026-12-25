@@ -1,7 +1,9 @@
+"""Contract tests for correlated native-UI phone-control receipts."""
+
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import threading
 import time
 from pathlib import Path
@@ -27,15 +29,43 @@ from packet_tracer_mcp.infrastructure.execution.phone_control import (
 )
 
 
+def _write_receipt_atomic(path: Path, payload: dict[str, object]) -> None:
+    """Publish a complete fake-provider receipt at the observable path."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        temporary.write_text(json.dumps(payload), encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _await_provider_request(root: Path, pattern: str) -> tuple[Path, dict]:
+    """Wait within the existing bound for complete readable request bytes."""
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        for request_path in root.glob(pattern):
+            try:
+                request = json.loads(request_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(request, dict):
+                return request_path, request
+        time.sleep(0.005)
+    raise AssertionError("No complete provider request arrived within the deadline.")
+
+
 def _expectation(expected_result=CallExpectationResult.ESTABLISHED):
     return CallExpectation(
         id="call/qualification/established",
         source_phone_id="phone/qualification/1",
         source_extension="3001",
-        dialed_extension=("3002" if expected_result is CallExpectationResult.ESTABLISHED else "3999"),
+        dialed_extension=(
+            "3002" if expected_result is CallExpectationResult.ESTABLISHED else "3999"
+        ),
         expected_target_phone_id=(
             "phone/qualification/2"
-            if expected_result is CallExpectationResult.ESTABLISHED else ""
+            if expected_result is CallExpectationResult.ESTABLISHED
+            else ""
         ),
         expected_result=expected_result,
         site_id="call-observability-qualification",
@@ -44,20 +74,12 @@ def _expectation(expected_result=CallExpectationResult.ESTABLISHED):
 
 def _serve_one_receipt(root: Path, *, mutate=None):
     def worker():
-        deadline = time.monotonic() + 2
-        request_path = None
-        while time.monotonic() < deadline:
-            matches = list(root.glob("*.request.json"))
-            if matches:
-                request_path = matches[0]
-                break
-            time.sleep(0.005)
-        assert request_path is not None
-        request = json.loads(request_path.read_text(encoding="utf-8"))
+        request_path, request = _await_provider_request(root, "*.request.json")
         positive = bool(request["destination_phone_id"])
         source_states = (
             ["idle", "dialing", "ringing", "connected", "disconnected", "idle"]
-            if positive else ["idle", "dialing", "failed", "idle"]
+            if positive
+            else ["idle", "dialing", "failed", "idle"]
         )
         samples = [
             {
@@ -105,7 +127,7 @@ def _serve_one_receipt(root: Path, *, mutate=None):
         if mutate is not None:
             mutate(receipt, request)
         receipt_path = Path(str(request_path).replace(".request.json", ".receipt.json"))
-        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        _write_receipt_atomic(receipt_path, receipt)
 
     thread = threading.Thread(target=worker)
     thread.start()
@@ -114,16 +136,9 @@ def _serve_one_receipt(root: Path, *, mutate=None):
 
 def _serve_readiness(root: Path, *, mutate=None):
     def worker():
-        deadline = time.monotonic() + 2
-        request_path = None
-        while time.monotonic() < deadline:
-            matches = list(root.glob("*.readiness.request.json"))
-            if matches:
-                request_path = matches[0]
-                break
-            time.sleep(0.005)
-        assert request_path is not None
-        request = json.loads(request_path.read_text(encoding="utf-8"))
+        request_path, request = _await_provider_request(
+            root, "*.readiness.request.json"
+        )
         receipt = {
             "schema": request["schema"],
             "provider_id": request["provider_id"],
@@ -136,10 +151,13 @@ def _serve_readiness(root: Path, *, mutate=None):
         }
         if mutate is not None:
             mutate(receipt, request)
-        receipt_path = Path(str(request_path).replace(
-            ".readiness.request.json", ".readiness.receipt.json",
-        ))
-        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        receipt_path = Path(
+            str(request_path).replace(
+                ".readiness.request.json",
+                ".readiness.receipt.json",
+            )
+        )
+        _write_receipt_atomic(receipt_path, receipt)
 
     thread = threading.Thread(target=worker)
     thread.start()
@@ -174,6 +192,7 @@ def test_native_ui_driver_returns_exact_fresh_typed_call_lifecycle(
     connected,
     source_states,
 ):
+    """A complete correlated receipt produces the exact typed lifecycle."""
     expectation = _expectation(expected_result)
     thread = _serve_one_receipt(tmp_path)
     driver = PacketTracerNativeUiCallDriver(
@@ -228,6 +247,7 @@ def test_native_ui_driver_rejects_foreign_stale_or_incomplete_receipts(
     tmp_path,
     defect,
 ):
+    """Identity, freshness, artifact, and teardown defects fail closed."""
     expectation = _expectation()
 
     def mutate(receipt, request):
@@ -245,7 +265,8 @@ def test_native_ui_driver_rejects_foreign_stale_or_incomplete_receipts(
             receipt["evidence_sha256"] = "not-a-sha"
         else:
             receipt["states"] = [
-                item for item in receipt["states"]
+                item
+                for item in receipt["states"]
                 if item["state"] not in {"disconnected", "idle"}
             ]
 
@@ -285,6 +306,8 @@ def test_native_ui_driver_readiness_is_a_fresh_correlated_handshake(
     tmp_path,
     defect,
 ):
+    """Readiness requires the exact current provider receipt."""
+
     def mutate(receipt, request):
         if defect == "foreign":
             receipt["request_id"] = "readiness/foreign"
@@ -307,3 +330,36 @@ def test_native_ui_driver_readiness_is_a_fresh_correlated_handshake(
     assert ready is (not defect)
     assert list(tmp_path.glob("*.readiness.request.json")) == []
     assert list(tmp_path.glob("*.readiness.receipt.json")) == []
+
+
+@pytest.mark.parametrize("transient", ["permission", "partial_json"])
+def test_simulated_readiness_provider_waits_for_complete_readable_request(
+    tmp_path, monkeypatch, transient
+):
+    """A published path can still be locked or have incomplete request bytes."""
+    original_read = Path.read_text
+    reads = 0
+
+    def read_after_publication(path, *args, **kwargs):
+        nonlocal reads
+        if path.parent == tmp_path and path.name.endswith(".readiness.request.json"):
+            reads += 1
+            if reads == 1:
+                if transient == "permission":
+                    raise PermissionError("writer still holds the request")
+                raise json.JSONDecodeError("request bytes incomplete", "", 0)
+        return original_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_after_publication)
+    thread = _serve_readiness(tmp_path)
+    driver = PacketTracerNativeUiCallDriver(
+        exchange_dir=tmp_path,
+        physical_phone_names={},
+        timeout_seconds=2,
+    )
+    ready = driver.probe_readiness("9.0.1.0858", "b" * 64)
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    assert ready is True
+    assert reads >= 2
