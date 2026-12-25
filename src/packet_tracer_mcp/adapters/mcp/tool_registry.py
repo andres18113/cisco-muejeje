@@ -94,6 +94,7 @@ from ...infrastructure.execution.file_bridge import FileBridge
 from ...infrastructure.execution.live_bridge import (
     DEFAULT_PORT,
     PTCommandBridge,
+    bridge_urlopen,
     correlated_http_dispatch,
     correlated_http_send_and_wait,
 )
@@ -913,7 +914,7 @@ def register_tools(
 
     def _http_get(url: str, timeout: float = 2.0):
         try:
-            with urllib.request.urlopen(_signed(url), timeout=timeout) as r:
+            with bridge_urlopen(_signed(url), timeout=timeout) as r:
                 return r.status, r.read().decode("utf-8")
         except Exception:
             return None, None
@@ -923,7 +924,7 @@ def register_tools(
             data = body.encode("utf-8")
             req = urllib.request.Request(_signed(url), data=data, method="POST")
             req.add_header("Content-Type", "text/plain")
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with bridge_urlopen(req, timeout=timeout) as r:
                 return r.status, r.read().decode("utf-8")
         except Exception:
             return None, None

@@ -63,6 +63,26 @@ MAX_BATCH_COMMANDS = 200
 _RID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """A signed bridge request has exactly one destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Leave the reply to the existing HTTP error handling."""
+        return None
+
+
+def bridge_urlopen(request: str | urllib.request.Request, *, timeout: float):
+    """Send a signed request directly to the local bridge, ignoring system proxies."""
+    url = request if isinstance(request, str) else request.full_url
+    parsed = urlparse(url)
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1":
+        raise ValueError("Expected a loopback bridge URL.")
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _RefuseRedirects()
+    )
+    return opener.open(request, timeout=timeout)
+
+
 @dataclass
 class _ResultSlot:
     state: str
@@ -438,7 +458,7 @@ class PacketTracerHttpTransport:
         timeout: float,
     ) -> tuple[int | None, str | None]:
         try:
-            with urllib.request.urlopen(
+            with bridge_urlopen(
                 self._signed_url(url),
                 timeout=timeout,
             ) as response:
@@ -459,7 +479,7 @@ class PacketTracerHttpTransport:
         )
         request.add_header("Content-Type", "text/plain")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with bridge_urlopen(request, timeout=timeout) as response:
                 return response.status, response.read().decode("utf-8")
         except (OSError, urllib.error.URLError):
             return None, None
@@ -618,6 +638,11 @@ class PTCommandBridge:
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            def end_headers(self) -> None:
+                """Never let a webview cache private commands or their replies."""
+                self.send_header("Cache-Control", "no-store")
+                super().end_headers()
+
             def _parse(self):
                 parsed = urlparse(self.path)
                 return parsed.path, parse_qs(parsed.query)
