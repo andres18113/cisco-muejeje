@@ -113,7 +113,7 @@ def window_refusal(capture: Capture) -> str:
 
 
 def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
-    """Type once, then collect at most twelve attributed reads on one channel.
+    """Type once and collect bounded, attributed reads on one channel.
 
     An admission refusal before the start propagates. After the start every
     stop returns the evidence available so far, even on exhausted allowance.
@@ -134,7 +134,10 @@ def capture_lookup(case: Lookup, bound: ProbeChannel) -> Capture:
         dispatch_snapshot=start.get("snapshot"),
         prefer_command_prompt=True,
     )
-    for index in range(12):
+    # The stopped DNS server produced two 15 s timeouts while the command
+    # was still active at read twelve. Wait for the same prompt, never resend.
+    limit = 48 if case is Lookup.STOPPED else 12
+    for index in range(limit):
         try:
             if index:
                 bound.capped_sleep(2.0)

@@ -58,7 +58,7 @@ edge. Check the reader and planner in isolation, then the registered handler
 with injected observations. Demonstrate new rules failing on the prior
 behavior and retain positive controls. Keep full sanitized traces on refusal.
 
-### LIVE work order · SERVER-PT-SP4-02
+### LIVE work order · SERVER-PT-SP4-03
 
 **Approved scope.** The user authorized SP-4 execution and necessary repeats under these controls. Each repeat needs a new, recorded allocation. Never reopen a spent attempt. One measurement probe
 and two acceptance episodes, each in a fresh disposable lab. Freeze the
@@ -131,7 +131,7 @@ unconfirmed cleanup prevents passage.
 | --- | --- | --- |
 | 1. Open the brief and prospective work order | R1–R10 | `0352b7a` |
 | 2a. Prove the probe controls offline, self-review and close the initial findings | R1–R10 | `64b1054` |
-| 2b. Measure and seal P under the user's approval | R1–R7, R9 | First stop sealed, second allocation prepared |
+| 2b. Measure and seal P under the user's approval | R1–R7, R9 | Two stops sealed, third allocation prepared |
 | 3. Derive the opt-in reader and its generated tests from P | R4–R6, R10 | Pending |
 | 4. Add HTTPS by name, freshness and release checks | R1–R7, R10 | Pending |
 | 5. Share the server binding and prove pre-effect refusals | R4, R7, R8 | Pending |
@@ -186,3 +186,14 @@ unconfirmed cleanup prevents passage.
   181 calls and 120 seconds, including the existing conditional simulation
   clock extension. Only a fresh complete forwarding sample for all three
   access ports permits lookup. Expect 268 operations for the experiment.
+
+- **Second P closed.** On `5cc029f`, the three ports forwarded after 12
+  samples. Positive and missing names both returned complete answers.
+  With DNS stopped, the PC reported two 15-second timeouts and had yet to
+  return its prompt on read 12. No web request ran. The campaign closed
+  cleanly after 104 operations. Require its sealed index for the next launch.
+- **Third P allocation.** Use `SERVER-PT-SP4-03`, episode 1, with the same
+  commands, targets, forwarding gate, limits and reserves. Send each command
+  once. Keep 12 reads for each ordinary lookup. For the stopped service only,
+  allow 48 reads spaced two seconds apart after the first, under the stage
+  clock. Require a complete attributed window. Plan 304 experiment operations.

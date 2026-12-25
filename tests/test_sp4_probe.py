@@ -205,3 +205,48 @@ def test_error_response_does_not_publish_credential_fields(terminal, monkeypatch
     result = capture_lookup(Lookup.GOOD, bound)
     assert result.reason and "sensitive" not in result.start["raw"]
     assert result.start["raw"].startswith("ERROR:device failed")
+
+
+@pytest.mark.parametrize(
+    ("case", "limit"),
+    [(Lookup.GOOD, 12), (Lookup.MISSING, 12), (Lookup.STOPPED, 48)],
+)
+@pytest.mark.parametrize("prompt_read", [12, 13, 24, 48, 49])
+def test_lookup_retains_native_timeouts_until_prompt_or_limit(
+    terminal, monkeypatch, case, limit, prompt_read
+):
+    """Two P2 timeout messages are still an open window until the prompt returns."""
+    import json
+
+    engine, ledger, wire, bound = terminal
+    ledger.bind_effect_guard(lambda *_: "")
+    pc, command = case.value
+    header = "\nServer: [192.0.2.10]\nAddress:  192.0.2.10\n"
+    timeout_line = "DNS request timed out.\n\ttimeout was 15000 milli seconds.\n"
+    engine.configure(lookup_body=(header + timeout_line * 2).rstrip("\n"))
+    dispatch = wire.dispatch_and_wait
+    replies = []
+
+    def render(js, timeout):
+        outcome = dispatch(js, timeout)
+        if len(wire.calls) == 1:
+            return outcome
+        data = json.loads(outcome.body)
+        index = len(replies) + 1
+        if index < prompt_read:
+            prefix = data["output"].split(header)[0]
+            data["output"] = prefix + header + timeout_line * min(2, index // 6)
+        replies.append(data)
+        return replace(outcome, body=json.dumps(data))
+
+    monkeypatch.setattr(wire, "dispatch_and_wait", render)
+    result = capture_lookup(case, bound)
+    complete = prompt_read <= limit
+    assert result.reason == ("" if complete else "incomplete_window")
+    assert len(result.polls) == min(prompt_read, limit)
+    assert result.polls == tuple(replies)
+    expected = result.before + command + "\n" + header + timeout_line * 2
+    assert result.polls[-1]["output"] == expected + ("C:\\>" if complete else "")
+    assert ledger.used == len(wire.calls) == len(result.polls) + 1
+    commands = engine.snapshot()["terminal_commands"]
+    assert commands == [{"device": pc, "command": command}]

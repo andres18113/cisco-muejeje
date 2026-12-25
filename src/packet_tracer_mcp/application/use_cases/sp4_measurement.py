@@ -7,11 +7,11 @@ from collections.abc import Mapping
 from ...domain.enterprise.models.service_qualification import stage_definition
 from .sp2_registered_acceptance import verification_refusal
 
-PRIOR_ID = "SERVER-PT-SP4-01"
-PRIOR_INDEX = "98574699a18d3b51ebf2aa74f117f4fc7a7be2b33e5b426f4241e099a53ec13d"
-ID = "SERVER-PT-SP4-02"
+PRIOR_ID = "SERVER-PT-SP4-02"
+PRIOR_INDEX = "77e0b3e53d06d743d514c8af9eb9ab7f4ff43f6b607864dac479236d1fa3e32e"
+ID = "SERVER-PT-SP4-03"
 BRANCH = "feature/server-pt-sp4-https-dns"
-CHARTER = "a8e55697cd39793d57d88e8eb7c97c6897d28d787ee60214be0225a8356c3d0e"
+CHARTER = "52a55b554986ea0282c9f98a938994279ed4034627c97d7c67625457e6bf0966"
 ATTEMPT = hashlib.sha256(f"{ID}:P:1".encode()).hexdigest()[:32]
 
 

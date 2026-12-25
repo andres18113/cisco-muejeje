@@ -1116,9 +1116,9 @@ def _sp4_probe() -> StageDefinition:
                 hypothesis="Can both PC terminals and the HTTPS client be observed?",
                 required=True,
                 procedure="SP4_PROBE",
-                # One STP episode, three terminal windows (start + twelve
-                # reads each), link readiness, DNS, page and client lifecycles.
-                planned_operations=181 + 3 * 13 + 48,
+                # STP, two normal lookups, the longer DNS-off observation,
+                # then link readiness, DNS, page and client lifecycles.
+                planned_operations=181 + 2 * 13 + 49 + 48,
                 capabilities=("dns.nslookup_capture", "https.listener_port_reader"),
             ),
         ),

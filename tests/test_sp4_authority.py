@@ -116,7 +116,7 @@ def test_probe_grant_cannot_be_replayed(tmp_path, monkeypatch, capsys):
     common = ["--campaign", "sp4", "--charter", str(charter), "--episode", "1"]
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
     args = [*common, "--open-episode", "--episode-plan", str(plan)]
-    previous = commission.ServerPtCommissioningStore(tmp_path, "SERVER-PT-SP4-01")
+    previous = commission.ServerPtCommissioningStore(tmp_path, "SERVER-PT-SP4-02")
     dirty = commission.ServerPtCommissioningStore(
         tmp_path / "dirty", previous.campaign_id
     )
