@@ -1,10 +1,11 @@
 # SP-4 · Disposable CP-SCALE regression
 
-**SP4-CP-SCALE-01** The [SP-4 brief](server-pt-sp4-https-dns.md)
+**SP4-CP-SCALE-02** The [SP-4 brief](server-pt-sp4-https-dns.md)
 requires a separate regression after [acceptance](server-pt-sp4-acceptance.md).
 Base the repeat on the sealed E2 commit and tree. The opening binds their
 exact identities through the E2 receipt and the exact descendant executing
-this work order. Limit changes to the CP-SCALE CLI profile, its tests (including the
+this work order. Limit changes to the CP-SCALE CLI profile, replay of the two pinned PoE
+records, cleanup before topology creation, their tests (including the
 phone-control binding check), this brief and its navigation entry. Exclude changes to the service engine, historical evidence,
 the original laboratory, other canonical targets, retention and force exits.
 
@@ -30,6 +31,21 @@ cause of nonreceipt. Both runs restored the lab and exited cleanly.
 The local evidence manifests are
 `d0f81c4fb07186f871e049b5a22dadf1cac5aa7c00678c02990f14e3eb506279` (E1)
 and `3ab45243546a778a6cb433d2cdc4f54899690ecf0838509f839380b01dbcae55` (E2).
+
+## Previous attempt and repeat conditions
+
+SP4-CP-SCALE-01 stopped on `4924153` before building any devices. Its
+fresh store lacked the two published PoE measurements. Cleanup tried to
+use a missing topology. Separate guarded recovery confirmed two fresh
+empty inventories and Realtime, then retired the same process normally.
+The stopped attempt and recovery remain sealed separately.
+
+For this allocation verify the recovery receipt before launch. Rebuild
+only the published 3560-24PS and 3650-24PS snapshot identities from their
+pinned 9.0.1.0858 measurements in a fresh store. Check every binding,
+promotion and stable hash. Verify offline composition on the Windows host
+before spending a launch. Refuse any other evidence. If composition fails
+before any attempted device, verify restoration twice without removal.
 
 ## Checks
 
@@ -62,7 +78,7 @@ and `3ab45243546a778a6cb433d2cdc4f54899690ecf0838509f839380b01dbcae55` (E2).
    `--target-stage full-qualification`, `--authorized-live-target full-qualification`
    and the same approved 40-digit commit for `--authorized-live-sha` and
    `--expected-head`. The flag selects this single profile and its write-once
-   `data/sp4-cp-scale-01/run/` root. Keep the default CLI and manual
+   `data/sp4-cp-scale-02/run/` root. Keep the default CLI and manual
    checkpoints unchanged. Revalidate ownership, grant and source at each
    transition. Prove rejection of skipped, replayed and extra checkpoints.
    Run routing core, router4-switch10, floors 1–3, Router0, Router3 and

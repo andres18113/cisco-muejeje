@@ -7,6 +7,7 @@ import json
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -44,11 +45,20 @@ REQUEST = CPScaleLiveRequest(
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
     """Reserve a fake process identity inside a private coordinator scope."""
-    folder = tmp_path / "data" / "sp4-cp-scale-01"
+    # Bind the real published input records to the disposable output store.
+    restore = cli.restore_cp_scale_poe
+    monkeypatch.setattr(
+        cli,
+        "restore_cp_scale_poe",
+        lambda _root, store, build: restore(
+            Path(__file__).resolve().parents[1], store, build
+        ),
+    )
+    folder = tmp_path / "data" / "sp4-cp-scale-02"
     folder.mkdir(parents=True)
     coordinator = FileCampaignCoordinator(tmp_path / "machine")
     monkeypatch.setattr(sp4, "FileCampaignCoordinator", lambda: coordinator)
-    attempt = hashlib.sha256(b"SP4-CP-SCALE-01").hexdigest()[:32]
+    attempt = hashlib.sha256(b"SP4-CP-SCALE-02").hexdigest()[:32]
     opened = datetime.now(UTC) - timedelta(minutes=1)
     claim = coordinator.claim_lifecycle(attempt_id=attempt)
     reservation = coordinator.reserve_launch(claim)
@@ -76,7 +86,7 @@ def lab(tmp_path, monkeypatch):
         reserve_seconds=1200,
         review_sha256="d" * 64,
         launcher_sha256="e" * 64,
-        authorization=f"SP4-CP-SCALE-01/full-qualification/{SHA}",
+        authorization=f"SP4-CP-SCALE-02/full-qualification/{SHA}",
         attempt_id=attempt,
         launch_reservation_sha256=hashlib.sha256(reservation.read_bytes()).hexdigest(),
         opened_at_utc=opened.isoformat(),
@@ -84,7 +94,7 @@ def lab(tmp_path, monkeypatch):
     verification = dict(
         sha=SHA,
         tree=TREE,
-        scope="SP4-CP-SCALE-01",
+        scope="SP4-CP-SCALE-02",
         approved_target=TARGET,
         review_closed=True,
         review_sha256=proof["review_sha256"],
@@ -202,6 +212,7 @@ def test_repeat_is_exclusive_and_cannot_replace_evidence(lab):
     historical.write_bytes(b"immutable")
     profile = sp4.SP4Repeat.claim(lab.root, REQUEST)
     coordinator = cli.build_coordinator(REQUEST, governed_root=lab.root, repeat=profile)
+    assert coordinator.backend.compose(packet_tracer_version=BUILD).valid
     persistence = coordinator.persistence
     for output in (
         persistence.final_checkpoint_path,

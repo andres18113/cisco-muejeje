@@ -137,6 +137,7 @@ from packet_tracer_mcp.infrastructure.persistence.cp_scale_live import (
     CPScaleLivePersistence,
 )
 
+from .cp_scale_poe_history import restore_cp_scale_poe
 from .cp_scale_sp4 import BRANCH, UPSTREAM, SP4Checkpoint, SP4Repeat
 
 
@@ -311,6 +312,10 @@ def build_coordinator(
     presentation = CPScaleConsolePresentation(persistence.evidence_path)
     active = CPScaleActiveProjection()
     capabilities = CPScaleCapabilityAdapters(output)
+    if repeat is not None:
+        restore_cp_scale_poe(
+            governed_root, capabilities.store, request.packet_tracer_version
+        )
     phone_control_provider = PacketTracerNativeUiPhoneControlProvider(
         governed_root=governed_root,
         store=capabilities.verified_store,
@@ -437,6 +442,9 @@ def run(
     if sp4_repeat:
         try:
             repeat = SP4Repeat.claim(governed_root, request)
+            coordinator = build_coordinator(
+                request, governed_root=governed_root, repeat=repeat
+            )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             print(
                 json.dumps(
@@ -444,9 +452,6 @@ def run(
                 )
             )
             return 2
-        coordinator = build_coordinator(
-            request, governed_root=governed_root, repeat=repeat
-        )
     else:
         coordinator = build_coordinator(request, governed_root=governed_root)
     result = coordinator.run(request)
