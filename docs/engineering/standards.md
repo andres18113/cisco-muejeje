@@ -58,6 +58,7 @@ is removed. The steps are:
    decision of the user when it changes the scope.
 7. **Correct through the rules.** Each blocking finding extends the generator or the
    rules, which must find it on the reviewed version. This replaces another review.
+   An answer that changes a requirement needs the same proof as one that changes code.
    After a second FAIL, stop and report the options to the user.
 8. **LIVE last, then close.** Run it once for a delivery, with nothing else on the
    computer. Report the outcome, every failed or pending check, and the next step.

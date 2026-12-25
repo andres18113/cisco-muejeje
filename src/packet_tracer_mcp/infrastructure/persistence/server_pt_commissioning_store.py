@@ -521,18 +521,23 @@ class ServerPtCommissioningStore:
                 r"retirement-attempt-[0-9]{8}T[0-9]{6}Z\.json", path.name
             ):
                 raise ValueError("retirement attempt name is malformed")
-            raw = path.read_bytes()
-            value = json.loads(raw)
+            value = json.loads(path.read_bytes())
             if not isinstance(value, dict):
                 raise ValueError("retirement attempt is malformed")
-            attempts.append(
-                {
-                    **value,
-                    "_archive_file": path.name,
-                    "_archive_sha256": hashlib.sha256(raw).hexdigest(),
-                }
-            )
+            attempts.append(value)
         return tuple(attempts)
+
+    def retirement_interrupted(self, attempt_id: str) -> bool:
+        """Tell whether an earlier retirement command ended without its result."""
+        if self.verify_index():
+            raise ValueError("retirement history archive is unverified")
+        directory = self._attempt_dir(attempt_id)
+        return any(
+            str(
+                json.loads(path.read_bytes())["retirement_result_before_release"]
+            ).startswith("interrupted:")
+            for path in directory.glob("retirement-claim-release-*.json")
+        )
 
     def save_retirement_claim_release(
         self, attempt_id: str, holder: str, document: Mapping[str, object]

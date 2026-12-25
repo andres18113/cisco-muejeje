@@ -1224,7 +1224,7 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 | --- | --- | --- |
 | S28 | Recovery keeps its rules for generated faults, slow clients and changed leases. | `tests/test_dhcp_recovery_invariants.py`, 400 cases |
 | S29 | The registered handler keeps its rules for generated relay, configuration, start and lease faults: a run with a fault is never `verified`, nothing starts after an unknown or failed action, a failed relay reaches only its own clients and is their cause, every selected pair is in the record, every client that is not verified names a cause, and every reading of the clients before the first effect is in the record. | `tests/test_dhcp_run_invariants.py`, 400 cases |
-| S30 | Another window never costs the answer to the save prompt or the reason of a refusal. Within one retirement command, a refusal caused by another window, before any click, is read again, at most three times, with every check. A click, an error or any other refusal is not repeated by that command. A second command of the operator sends no other close, and may answer only when the record proves that nothing was clicked. Each reading stays in the record. | All 27 sequences of three readings, with three answers each, and `tests/test_save_prompt_resume.py` |
+| S30 | Another window never costs the answer to the save prompt or the reason of a refusal. Within one retirement command, a refusal caused by another window, before any click, is read again, at most three times, with every check. A click, an error or any other refusal is not repeated by that command. Each reading stays in the record. An episode sends at most one close: a later command sends no close, answers no prompt and forces nothing, and records the process and its windows. It may retire the program only when every earlier command proves that it sent no close. An interrupted command proves nothing, and neither does a history that cannot be read. | All 27 sequences of three readings, with three answers each, and `tests/test_second_retirement_command.py`: eight first commands that may have closed, in seven window states, with two later commands each; two first commands that sent nothing; and an unreadable history |
 | S31 | Campaign `SERVER-PT-SP2-REGISTERED-ACCEPTANCE-08` repeats both profiles after the review. Campaign -07 stopped, keeps its charge and cannot be opened. | Authority tests for the eight campaigns |
 
 ### Tasks
@@ -1233,8 +1233,10 @@ A review finding blocks only when a reproduced input inside this table breaks S1
 | --- | --- | --- |
 | Generated rules for recovery and for the handler | S28, S29 | Implemented |
 | Save prompt | S30 | Implemented. E29 and E30 answered it at the first reading, so the repetition has only offline evidence |
+| One close for each episode | S30 | Implemented after E30, offline evidence only |
 | Campaign -08 | S31 | Passed: E29 and E30 |
-| One bounded review | S1 to S31 | FAIL on `acc15ad`; its three findings are closed by the rules |
+| One bounded review | S1 to S31 | FAIL on `acc15ad`. R1 and R2 are closed by the rules. R3 was closed wrongly, and a second review found it open |
+| Second review, of the corrections | S1 to S31 | FAIL on `3f619f6`: R1 and R2 correct, R3 open. Closed by removing the feature |
 
 ### Log
 
@@ -1300,3 +1302,36 @@ As in the earlier runs, the configuration stage as a whole is `partial`: some va
 cannot be read back, and checks outside the authorized scope are skipped. No doubtful
 reading, failed relay or changed window occurred, so those paths have only offline
 evidence.
+
+The attempt times include the start and the stop of the launcher. The sealed records
+measure the episode alone: 10 min 47 s and 27 min 26 s.
+
+### Second review: a later command no longer closes or answers
+
+The operator approved a review of the corrections `acc15ad..3f619f6`. It returned FAIL
+with one blocking finding, confirmed the corrections of R1 and R2, and verified the 175
+sealed files and the reported counts.
+
+- **R3 was open.** After the first command had sent a close, the prompt could disappear
+  while Packet Tracer stayed open. A second command then took the document for a new one,
+  sent another close and answered "No" again, even after an answer that was sent or whose
+  result was not known. The earlier command was consulted only when the windows were
+  refused.
+- **The entry for R3 above is wrong.** It says that a second command only follows a
+  record that proves that nothing was clicked. That was tested with the prompt still
+  visible, and with no other window state. The behaviour dates from `c76ab02`.
+- **Decision.** This is the second finding in this component, so the feature is removed
+  and not extended. On this computer no second command ever answered a prompt: only one
+  episode ran a second command, and Packet Tracer had already closed. If the program is
+  still open after a close, a person closes it.
+- The new test fails on `3f619f6` in 49 of its 61 cases. In 20 of them that version sends
+  a second close or a second answer; the others lack the reason. It also covers two cases
+  that the review did not name: a first command that was interrupted, and a third command
+  after a second one that sent nothing.
+- A command that is killed keeps the shared lock, so a later one is refused before it
+  reads the process.
+- Limits: a command whose record cannot be written leaves no proof of its close, and an
+  interruption is recorded only for the campaigns that hold the shared lock.
+- E29 and E30 are not repeated. One command retired each of them, and a first command
+  still reads, closes, answers and waits in the same order. It now also reads the earlier
+  commands of its episode, which are none. No reviewer has seen this correction.

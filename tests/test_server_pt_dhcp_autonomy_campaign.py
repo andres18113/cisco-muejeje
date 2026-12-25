@@ -454,12 +454,10 @@ def test_other_windows_never_cost_the_answer_or_the_reason(
 
 
 @pytest.mark.parametrize(
-    ("prompt_title", "expected_code", "preexisting", "prior_uncertain"),
+    ("prompt_title", "expected_code"),
     [
-        ("Exit -- Cisco Packet Tracer", 0, False, False),
-        ("Unexpected Prompt", 2, False, False),
-        ("Exit -- Cisco Packet Tracer", 0, True, False),
-        ("Exit -- Cisco Packet Tracer", 2, True, True),
+        ("Exit -- Cisco Packet Tracer", 0),
+        ("Unexpected Prompt", 2),
     ],
 )
 def test_autonomy_retirement_handles_only_the_owned_save_prompt(
@@ -468,8 +466,6 @@ def test_autonomy_retirement_handles_only_the_owned_save_prompt(
     capsys,
     prompt_title,
     expected_code,
-    preexisting,
-    prior_uncertain,
 ):
     """The campaign does not leave its known disposable save dialog open."""
     campaign = server_pt_campaign.DHCP_AUTONOMY_CAMPAIGN
@@ -522,36 +518,6 @@ def test_autonomy_retirement_handles_only_the_owned_save_prompt(
 
     system = SavePromptOS()
     system.on_close = "modal"
-    if preexisting:
-        prior = system.close_window(
-            PID,
-            DOCUMENT.handle,
-            DOCUMENT.identity_digest,
-            set_digest=visible_set_digest((DOCUMENT, LOG)),
-            start_ticks=START_TICKS,
-        )
-        assert prior.sent
-        store.save_retirement_attempt(
-            ATTEMPT,
-            "20260925T200000Z",
-            {
-                "pid": PID,
-                "process_path": PATH,
-                "process_incarnation": INCARNATION,
-                "method": "WM_CLOSE",
-                "requested": True,
-                "requested_at_utc": "2026-09-25T20:00:00+00:00",
-                "close_target": server_pt_commissioning._window_record(DOCUMENT),
-                "actual_exit_observed": False,
-                "refusal": ["save_prompt_unanswered_or_unobservable"],
-                **(
-                    {"save_prompt_response": {"sent": False, "error": "unknown"}}
-                    if prior_uncertain
-                    else {}
-                ),
-            },
-        )
-        store.refresh_index()
     monkeypatch.setattr(server_pt_commissioning, "_PROCESS_CONTROL", system)
     monkeypatch.setattr(server_pt_commissioning, "_RETIREMENT_ISOLATION", _Isolated)
     monkeypatch.setattr(
@@ -580,9 +546,5 @@ def test_autonomy_retirement_handles_only_the_owned_save_prompt(
         assert exit_record["save_prompt_response"]["button"] == "No"
     else:
         assert "answer_no" not in system.calls
-        assert (
-            "save_prompt_prior_close_unproven"
-            if prior_uncertain
-            else "save_prompt_unanswered_or_unobservable"
-        ) in output["refusal"]
+        assert "save_prompt_unanswered_or_unobservable" in output["refusal"]
         assert output["quarantine"] == "owned_lab_open_prompt_unresolved"

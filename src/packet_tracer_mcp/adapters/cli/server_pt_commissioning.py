@@ -95,6 +95,7 @@ from ...application.use_cases.server_pt_phase_grant import (
 )
 from ...application.use_cases.server_pt_process_evidence import (
     RetirementProcessCensus,
+    earlier_close_findings,
     empty_retirement_mailbox,
     exit_evidence_findings,
     exit_was_forced,
@@ -103,7 +104,6 @@ from ...application.use_cases.server_pt_process_evidence import (
     launch_evidence_findings,
     launched_blank,
     observed_process_findings,
-    recoverable_save_prompt_close,
     select_document_window,
     select_owned_save_prompt,
     window_signature_for_launch,
@@ -148,7 +148,6 @@ from ...infrastructure.execution.server_pt_campaign_authority import (
 from ...infrastructure.execution.server_pt_phase_channel import GovernedPhaseChannel
 from ...infrastructure.execution.server_pt_process_control import (
     PowerShellOwnedProcessControl,
-    WindowCloseResult,
 )
 from ...infrastructure.execution.service_qualification_lifecycle import (
     PacketTracerDiagnosticLifecycleReader,
@@ -1877,26 +1876,16 @@ def _retire_claimed(
     target, refusal = select_document_window(
         pid, before, signature=signature, start_ticks=start_ticks
     )
-    recovered_close: Mapping[str, object] | None = None
-    if refusal and campaign.campaign_id in AUTONOMOUS_CAMPAIGN_IDS:
-        try:
-            previous = store.retirement_attempts(attempt_id)
-            document, prior, recovery_findings = recoverable_save_prompt_close(
-                launch,
-                previous,
-                before,
-                signature=signature,
-                start_ticks=start_ticks,
-            )
-        except (OSError, ValueError) as exc:
-            document, prior = None, None
-            recovery_findings = (
-                f"save_prompt_prior_archive_unverified:{type(exc).__name__}",
-            )
-        if document is not None and prior is not None:
-            target, refusal, recovered_close = document, (), prior
-        else:
-            refusal = (*refusal, *recovery_findings)
+    # One episode sends at most one close: a later command only records what it
+    # sees, unless every earlier one proves that it sent none.
+    try:
+        earlier = earlier_close_findings(
+            store.retirement_attempts(attempt_id),
+            interrupted=store.retirement_interrupted(attempt_id),
+        )
+    except (OSError, ValueError, KeyError) as exc:
+        earlier = (f"retirement_history_unverified:{type(exc).__name__}",)
+    refusal = (*earlier, *refusal)
     if not refusal:
         refusal = observed_process_findings(launch, control.observe(pid))
     mailbox_before = _mailbox_state()
@@ -1941,49 +1930,24 @@ def _retire_claimed(
                 },
             )
     requested = _instant()
-    requested_at = (
-        str(recovered_close["requested_at_utc"])
-        if recovered_close is not None
-        else requested[0]
+    # The helper posts only while the process and its visible windows are
+    # still exactly what this census saw.
+    sent = control.close_window(
+        pid,
+        target.handle,
+        target.identity_digest,
+        set_digest=before.visible_set_digest,
+        start_ticks=before.process_start_ticks,
     )
-    if recovered_close is not None:
-        # The indexed prior attempt already posted WM_CLOSE. A second close
-        # would be an unreviewed repeat; this invocation only answers its
-        # still-visible, freshly identified prompt.
-        sent = WindowCloseResult(pid, target.handle, sent=True)
-    else:
-        # The helper posts only while the process and its visible windows are
-        # still exactly what this census saw.
-        sent = control.close_window(
-            pid,
-            target.handle,
-            target.identity_digest,
-            set_digest=before.visible_set_digest,
-            start_ticks=before.process_start_ticks,
-        )
     close: dict[str, object] = {
         **identity,
         "method": "WM_CLOSE",
-        "close_target": (
-            recovered_close["close_target"]
-            if recovered_close is not None
-            else _window_record(target)
-        ),
+        "close_target": _window_record(target),
         "requested": sent.sent,
-        "requested_at_utc": requested_at,
+        "requested_at_utc": requested[0],
         "close_refusal": sent.refusal,
         "close_error": sent.error,
         "window_census_before": _census_record(before),
-        "recovered_prior_close": (
-            {
-                "archive_file": recovered_close.get("_archive_file"),
-                "archive_sha256": recovered_close.get("_archive_sha256"),
-                "requested_at_utc": requested_at,
-                "recovery_alive_observation_at_utc": requested[0],
-            }
-            if recovered_close is not None
-            else None
-        ),
         "mailbox_before_close": mailbox_before,
         "graceful_wait_seconds": RETIREMENT_GRACE_SECONDS,
         "absence_observations": readings,
@@ -2031,8 +1995,6 @@ def _retire_claimed(
     forced: dict[str, object] | None = None
     kill_readings: list[dict[str, object]] = []
     refusal = prompt_refusal if sent.sent else ("close_outcome_unknown",)
-    if recovered_close is not None and not exited and not refusal:
-        refusal = ("save_prompt_recovery_exit_unobserved",)
     if not exited and not refusal:
         again = _timed_reading(control, pid, readings)
         if not again.error and not again.present:

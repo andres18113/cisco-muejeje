@@ -376,58 +376,19 @@ def select_owned_save_prompt(
     return prompts[0], ()
 
 
-def recoverable_save_prompt_close(
-    launch: Mapping[str, object],
-    attempts: tuple[Mapping[str, object], ...],
-    census: object,
-    *,
-    signature: BuildWindowSignature | None,
-    start_ticks: int,
-) -> tuple[object | None, Mapping[str, object] | None, tuple[str, ...]]:
-    """Bind an already-open save prompt to one indexed prior WM_CLOSE."""
-    if not attempts:
-        return None, None, ("save_prompt_prior_close_absent",)
-    prior = attempts[-1]
-    response = prior.get("save_prompt_response")
-    if (
-        prior.get("method") != "WM_CLOSE"
-        or prior.get("requested") is not True
-        or prior.get("pid") != launch.get("pid")
-        or prior.get("process_path") != launch.get("process_path")
-        or prior.get("process_incarnation") != launch.get("process_incarnation")
-        or not isinstance(prior.get("requested_at_utc"), str)
-        or prior.get("actual_exit_observed") is not False
-        or not _document_target_proven(launch, prior.get("close_target"))
-        or (
-            response is not None
-            and (
-                not isinstance(response, Mapping)
-                or response.get("sent") is not False
-                or bool(response.get("error"))
-            )
-        )
+def earlier_close_findings(
+    attempts: tuple[Mapping[str, object], ...], *, interrupted: bool
+) -> tuple[str, ...]:
+    """Withhold a close unless every earlier command proves that it sent none.
+
+    An interrupted command may have sent its close before it could record it.
+    """
+    if interrupted or any(
+        attempt.get("requested") is not False or attempt.get("close_error")
+        for attempt in attempts
     ):
-        return None, None, ("save_prompt_prior_close_unproven",)
-    target = prior["close_target"]
-    documents = [
-        window
-        for window in tuple(getattr(census, "windows", ()) or ())
-        if getattr(window, "handle", None) == target["handle"]
-        and getattr(window, "identity_digest", None) == target["identity_digest"]
-    ]
-    if len(documents) != 1:
-        return None, None, ("save_prompt_prior_document_not_present",)
-    document = documents[0]
-    prompt, findings = select_owned_save_prompt(
-        launch["pid"],
-        census,
-        document=document,
-        signature=signature,
-        start_ticks=start_ticks,
-    )
-    if findings or prompt is None:
-        return None, None, findings or ("save_prompt_not_identified",)
-    return document, prior, ()
+        return ("earlier_close_sent_or_unknown",)
+    return ()
 
 
 #: Win32_Process reports creation to the microsecond (10 ticks); the launch
