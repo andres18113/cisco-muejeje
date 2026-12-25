@@ -158,4 +158,9 @@ def test_probe_grant_cannot_be_replayed(tmp_path, monkeypatch, capsys):
             == 2
         )
     assert len(grants) == 1
-    assert "phase_already_admitted" in capsys.readouterr().out
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "phase_already_admitted" in lines[-1]
+    assert (
+        json.loads(lines[-2])["campaign"]["publication_waived_for_this_attempt_only"]
+        is False
+    )

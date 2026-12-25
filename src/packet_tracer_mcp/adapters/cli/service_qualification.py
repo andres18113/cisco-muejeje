@@ -2330,7 +2330,7 @@ def _campaign_main(
         "attempt_id": attempt,
         "ledger_result": status.get("ledger_result"),
         "archive_findings": status.get("archive_findings", []),
-        "publication_waived_for_this_attempt_only": True,
+        "publication_waived_for_this_attempt_only": authority.waives_publication,
     }
     _print(summary)
     if result.exit_code == 0 and (
