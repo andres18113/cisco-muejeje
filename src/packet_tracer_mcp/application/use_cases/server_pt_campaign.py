@@ -19,6 +19,7 @@ from typing import Protocol
 
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
 from . import sp2_registered_acceptance as registered
+from . import sp4_measurement as sp4
 from .sp2_capacity_successor import (
     CONSOLE_CAMPAIGN_ID,
     CONTINUITY_CAMPAIGN_ID,
@@ -224,6 +225,8 @@ def _registered_campaign(
     )
 
 
+SP4_CAMPAIGN = _registered_campaign(sp4.ID, sp4.CHARTER, f"{sp4.ID}-")
+
 SP2_REGISTERED_STOPPED_CAMPAIGNS = tuple(
     _registered_campaign(
         campaign_id,
@@ -243,6 +246,7 @@ SP2_REGISTERED_CAMPAIGN = _registered_campaign(
 AUTONOMOUS_CAMPAIGN_IDS = frozenset(
     {
         DHCP_AUTONOMY_CAMPAIGN.campaign_id,
+        SP4_CAMPAIGN.campaign_id,
         SP1_ROUTED_CAMPAIGN.campaign_id,
         SP2_CAMPAIGN.campaign_id,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN.campaign_id,
@@ -261,6 +265,7 @@ CAMPAIGNS = {
         FASTLOOP_CAMPAIGN,
         DHCP_FASTLOOP_CAMPAIGN,
         DHCP_AUTONOMY_CAMPAIGN,
+        SP4_CAMPAIGN,
         SP1_ROUTED_CAMPAIGN,
         SP2_CAMPAIGN,
         SP2_CAPACITY_SUCCESSOR_CAMPAIGN,

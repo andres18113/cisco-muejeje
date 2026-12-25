@@ -35,6 +35,7 @@ from .contracts import QualificationBoundaries, bounded
 #: A missing one is a refusal before contact, never a quieter experiment.
 _DIAGNOSTIC_BOUNDARIES: dict[QualificationStage, tuple[str, ...]] = {
     QualificationStage.D_DHCP: ("q3_product_contract", "diagnostic_lifecycle"),
+    QualificationStage.SP4_PROBE: ("sp4_lookup", "diagnostic_lifecycle"),
     QualificationStage.D_WEB: (
         "forwarding_probe",
         "diagnostic_service_runtime",

@@ -82,6 +82,7 @@ from .workflows.sp2_mixed_product import (
 )
 from .workflows.sp2_public_product import run_sp2_public_product
 from .workflows.sp2_remote_relay import run_sp2_remote_relay
+from .workflows.sp4_probe import run_sp4_probe
 from .workflows.web_diagnostics import run_d_web
 
 
@@ -217,6 +218,7 @@ def _local_admission(
             *SP1_ROUTED_STAGES,
             *SP2_STAGES,
             *SP2_PUBLIC_STAGES,
+            QualificationStage.SP4_PROBE,
         )
         and authority is None
     ):
@@ -813,6 +815,7 @@ STAGE_HANDLERS: Mapping[QualificationStage, Callable[[Execution], object]] = (
             QualificationStage.Q0: run_q0,
             QualificationStage.Q1: run_q1,
             QualificationStage.Q3: run_q3,
+            QualificationStage.SP4_PROBE: run_sp4_probe,
             QualificationStage.D_WEB: run_d_web,
             QualificationStage.D_DHCP: run_d_dhcp,
             QualificationStage.Q3_FL_C1: run_q3_fastloop,

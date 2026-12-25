@@ -46,6 +46,7 @@ from ...application.ports.service_qualification import OpenedTransport
 from ...application.server_service_qualification.contracts import campaign_admits_stage
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases import sp2_registered_acceptance as registered
+from ...application.use_cases import sp4_measurement as sp4
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     ServiceStageRuntimes,
@@ -83,6 +84,7 @@ from ...application.use_cases.server_pt_campaign import (
     SP2_CAPACITY_RECOVERY_CAMPAIGN,
     SP2_CAPACITY_SUCCESSOR_CAMPAIGN,
     SP2_REGISTERED_CAMPAIGN,
+    SP4_CAMPAIGN,
     source_authority_findings,
 )
 from ...application.use_cases.server_pt_campaign_ledger import (
@@ -209,6 +211,7 @@ from ...infrastructure.execution.service_qualification_probes import (
     PacketTracerQualificationProbes,
 )
 from ...infrastructure.execution.source_preflight import GitSourceReader
+from ...infrastructure.execution.sp4_probe import capture_sample
 from ...infrastructure.execution.typed_ping import TypedPingExecutor
 from ...infrastructure.persistence.campaign_coordination import (
     FileCampaignCoordinator,
@@ -1679,6 +1682,7 @@ def production_boundaries(governed_root: Path) -> QualificationBoundaries:
         open_transport=_open_transport,
         close_transport=_close_transport,
         fixture_plans=fixture_plans,
+        sp4_lookup=capture_sample,
         build_reader=lambda send_and_wait: ServiceEnvironmentReader(send_and_wait),
         physical_runtime=lambda send_and_wait: PacketTracerPhysicalTopologyRuntime(
             send_and_wait,
@@ -1786,6 +1790,7 @@ def _parser() -> argparse.ArgumentParser:
         choices=(
             "dhcp-fastloop",
             "dhcp-autonomy",
+            "sp4",
             "sp1",
             "sp2",
             capacity_successor.SUCCESSOR_ALIAS,
@@ -1922,6 +1927,7 @@ def main(
             *SP1_ROUTED_STAGES,
             *SP2_STAGES,
             *SP2_PUBLIC_STAGES,
+            QualificationStage.SP4_PROBE,
         ):
             # Experimental profiles exist only under campaign authority.
             _print({"outcome": "refused", "reason": "stage_requires_its_campaign"})
@@ -2043,6 +2049,9 @@ def _campaign_main(
     if args.campaign == "dhcp-autonomy":
         campaign = DHCP_AUTONOMY_CAMPAIGN
         charter_sha256 = DHCP_AUTONOMY_CHARTER_SHA256
+    elif args.campaign == "sp4":
+        campaign = SP4_CAMPAIGN
+        charter_sha256 = sp4.CHARTER
     elif args.campaign == "sp1":
         campaign = SP1_ROUTED_CAMPAIGN
         charter_sha256 = SP1_ROUTED_CHARTER_SHA256
@@ -2111,6 +2120,15 @@ def _campaign_main(
         or args.episode < 1
     ):
         return _campaign_refused("campaign_attempt_or_episode_invalid")
+    probe = campaign.campaign_id == sp4.ID
+    if probe and (
+        args.episode != 1
+        or authorization.attempt_id != sp4.ATTEMPT
+        or authorization.authorization_id != f"{sp4.ID}-{sp4.ATTEMPT}"
+        or request.packet_tracer_build != "9.0.1.0858"
+        or request_refusals(request)
+    ):
+        return _campaign_refused("sp4_probe_out_of_scope")
     if capacity and (
         args.episode != 1
         or authorization.attempt_id
@@ -2159,7 +2177,7 @@ def _campaign_main(
         or launch.get("process_path") != authorization.process_path
         or not launch.get("process_incarnation")
         or (
-            (capacity or public)
+            (capacity or public or probe)
             and (
                 launch.get("charter_sha256") != charter_sha256
                 or launch.get("observed_product_version") != request.packet_tracer_build
@@ -2167,13 +2185,21 @@ def _campaign_main(
         )
     ):
         return _campaign_refused("authorization_differs_from_the_campaign_launch")
-    if public:
+    if public or probe:
         try:
-            opening = registered.bound_opening(
+            policy = sp4 if probe else registered
+            opening = policy.bound_opening(
                 store.ledger_records(), args.episode, attempt
             )
             if (
                 opening is None
+                or (
+                    probe
+                    and (
+                        source.branch != sp4.BRANCH
+                        or opening["instance_token"] != authorization.instance_token
+                    )
+                )
                 or launch.get("episode") != args.episode
                 or launch.get("ci_run_id") != opening["ci_run_id"]
                 or not launched_blank(launch)

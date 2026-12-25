@@ -29,3 +29,6 @@ docs/reference/cp-scale/canonical-live-evidence/poe3a-*/** -text
 
 # The Final-Muejeje reference (FM-REF) is incorporated byte-for-byte.
 docs/reference/final-muejeje/Final-Muejeje.md -text
+
+# Keep the SP-4 work order digest stable on the Windows qualification host.
+docs/engineering/change-briefs/server-pt-sp4-https-dns.md text eol=lf diff

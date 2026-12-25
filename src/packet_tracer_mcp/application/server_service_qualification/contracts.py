@@ -50,6 +50,7 @@ from ..ports.service_qualification import (
 )
 from ..use_cases import sp2_capacity_successor as capacity_successor
 from ..use_cases import sp2_registered_acceptance as registered
+from ..use_cases import sp4_measurement as sp4
 from ..use_cases.apply_configuration import ConfigurationRuntime
 from ..use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -253,10 +254,16 @@ class QualificationBoundaries:
     #: Set only by a validated experimental campaign composition. See
     #: `CampaignQualificationAuthority`.
     campaign_source_authority: CampaignQualificationAuthority | None = None
+    sp4_lookup: Callable[[str, LedgeredTransport], dict[str, Any]] | None = None
 
 
 def campaign_admits_stage(campaign_id: str, definition: StageDefinition) -> bool:
     """Assign maintained qualification stages to exactly their campaign."""
+    if campaign_id == sp4.ID:
+        return (
+            definition.stage is QualificationStage.SP4_PROBE
+            and definition == stage_definition("SP4-P")
+        )
     if campaign_id == registered.CAMPAIGN_ID:
         return any(
             profile.matches(definition)
@@ -308,6 +315,7 @@ class CampaignQualificationAuthority:
     def waives_publication(self) -> bool:
         """Apply the registered charter's published-source requirement."""
         return self.campaign_id not in {
+            sp4.ID,
             *registered.CAMPAIGN_IDS,
             capacity_successor.ENTRY_CAMPAIGN_ID,
         }
@@ -322,6 +330,16 @@ class CampaignQualificationAuthority:
             authorization is not None
             and definition is not None
             and campaign_admits_stage(self.campaign_id, definition)
+            and (
+                self.campaign_id != sp4.ID
+                or (
+                    self.episode == 1
+                    and self.attempt_id == sp4.ATTEMPT
+                    and self.authorization_id == f"{sp4.ID}-{sp4.ATTEMPT}"
+                    and repository.branch == sp4.BRANCH
+                    and request.packet_tracer_build == "9.0.1.0858"
+                )
+            )
             and (
                 self.campaign_id not in capacity_successor.CAPACITY_CAMPAIGN_IDS
                 or self._matches_capacity_work_order(request, definition, authorization)

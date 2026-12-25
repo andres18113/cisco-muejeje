@@ -1,8 +1,8 @@
 # SP-4 · HTTPS and server lookup by name
 
-**Risk L · Step 1 · LIVE authorization pending.** Base `cisco/main` at
+**Step 2a · Prepare the first measurement.** Base `cisco/main` at
 `68ac337980b2c84c75644c7986b4c1654efe402e` (PR #1), branch
-`feature/server-pt-sp4-https-dns`. This increment is documentation only.
+`feature/server-pt-sp4-https-dns`. Step 1 added the brief.
 The planned work affects the public service contract and native evidence.
 
 Each selected fixed-address PC must find the intended server with `nslookup`
@@ -60,10 +60,9 @@ behavior and retain positive controls. Keep full sanitized traces on refusal.
 
 ### LIVE work order · SERVER-PT-SP4-01
 
-**Proposed limits only. No attempt is authorized.** One measurement probe
+**Approved scope.** The user authorized SP-4 execution and necessary repeats under these controls. Each repeat needs a new, recorded allocation. Never reopen a spent attempt. One measurement probe
 and two acceptance episodes, each in a fresh disposable lab. Freeze the
-topology, client list, commands, input hashes and budgets before requesting
-permission. Validate ceilings with offline traces first. Reserve amounts are
+topology, client list, commands, input hashes and budgets before launch. Validate ceilings with offline traces first. Reserve amounts are
 included in the caps and available only for release and cleanup.
 
 | Stage | Expected minutes | Maximum minutes | Maximum operations | Protected minutes / operations |
@@ -85,9 +84,9 @@ and work order. Only an in-model reproduction breaking a written rule blocks.
 Record other findings. Prove corrections, including spec corrections, with
 generated cases that fail on the reviewed version. A second finding in one
 component calls for simplification or withdrawal. At the second FAIL, stop
-and report the cause and options before further work. Close blockers, then
-**ask the user explicitly before P** with its exact scope, source, expected
-duration and limits. Wait for approval. There is no closing audit.
+and report the cause and options before further work. Close blockers and report the exact scope, source, expected
+duration and limits before P. The user has given explicit approval. There is
+no closing audit.
 
 **Before each launch.** Verify explicit approval covering that stage, clean
 published commit and tree, passing affected Linux and Windows checks and
@@ -134,9 +133,9 @@ unconfirmed cleanup prevents passage.
 
 | Task | Specs | Commit / state |
 | --- | --- | --- |
-| 1. Open the brief and prospective work order | R1–R10 | This brief's introducing commit |
+| 1. Open the brief and prospective work order | R1–R10 | `0352b7a` |
 | 2a. Prove the probe controls offline, self-review and close the single bounded review | R1–R10 | Pending |
-| 2b. Request approval, then measure and seal P if approved | R1–R7, R9 | Pending |
+| 2b. Measure and seal P under the user's approval | R1–R7, R9 | Pending |
 | 3. Derive the opt-in reader and its generated tests from P | R4–R6, R10 | Pending |
 | 4. Add HTTPS by name, freshness and release checks | R1–R7, R10 | Pending |
 | 5. Share the server binding and prove pre-effect refusals | R4, R7, R8 | Pending |
@@ -157,6 +156,23 @@ unconfirmed cleanup prevents passage.
   MkDocs built the brief with two pre-existing CP-SCALE link warnings.
   The local quality gate selected no Python files. Runtime tests and native
   verification apply to later increments.
+- **Step 2a design.** The user approved offline preparation. Start
+  at `0352b7a`. Rehearse P on the isolated Node engine with the production
+  ledger, topology, endpoint, web and release paths. Reuse the Q1 wiring
+  with static DNS on both PCs. Capture good and missing names on PC1 and
+  query the good name with DNS off on PC2 to avoid a warmed cache. Restore
+  DNS before HTTPS. Use opaque simulated bodies to test attribution and
+  completeness. Keep the grammar open until native capture.
+- **Authorization update.** The user approved necessary SP-4 runs, with
+  time, cost and quality as priorities. P uses campaign `SERVER-PT-SP4-01`,
+  episode 1, stage `SP4-P` on the branch above. Charge one opening with
+  540 operations and 1,500 seconds. The qualification uses at most 1,200
+  of those seconds and protects 60 operations and 300 seconds inside it.
+  The campaign keeps another 60 operations and 300 seconds for cleanup.
+  Use the fixed commands `nslookup web.sp4.test`, `nslookup missing.sp4.test`,
+  then `nslookup web.sp4.test` on the second PC with DNS stopped.
+  Use the existing qualification and commissioning commands with an owned
+  blank launch, verified source and one graceful retirement. No forced close.
 - **Closure decision.** Run the full offline SP-1, SP-2, Voice, Printer and
   CP-SCALE suites and verify the historical service seals on the final source.
   A CP-SCALE repeat remains the user's decision after E2 passes. It requires

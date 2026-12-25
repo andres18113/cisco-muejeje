@@ -80,6 +80,7 @@ class QualificationStage(StrEnum):
     #: framework: they pass the same request rule, the same repository and
     #: process gates, the same fixed transport, the same ledger and the same
     #: write-ahead record as Q0/Q1/Q3, plus the step binding below.
+    SP4_PROBE = "SP4-P"
     D_WEB = "D-WEB"
     D_DHCP = "D-DHCP"
     #: The versioned experimental Q3 profile of campaign
@@ -453,6 +454,7 @@ STAGE_CEILINGS: dict[QualificationStage, tuple[int, int]] = {
     QualificationStage.Q3: (60, 1200),
     QualificationStage.D_DHCP: (50, 1500),
     QualificationStage.D_WEB: (80, 1800),
+    QualificationStage.SP4_PROBE: (540, 1200),
     # The versioned Q3-FL profiles: their composed worst case is 439, and
     # 362 of it is the two capped forwarding episodes. See `_q3_fastloop`.
     QualificationStage.Q3_FL_C1: (440, 1500),
@@ -1092,6 +1094,42 @@ def _d_dhcp() -> StageDefinition:
             ),
             DiagnosticStageStep("D4-final", "M-DDHCP-4", "observe", ("D0-baseline",)),
         ),
+    )
+
+
+def _sp4_probe() -> StageDefinition:
+    """Bind one disposable, single-VLAN measurement to its exact scope."""
+    web = _d_web()
+    return StageDefinition(
+        stage=QualificationStage.SP4_PROBE,
+        executable=True,
+        purpose="Capture native nslookup windows and HTTPS listener behavior.",
+        fixtures=tuple(
+            replace(item, dns_server=Q1_SERVER_IPV4) if item.name == Q1_PC2 else item
+            for item in web.fixtures
+        ),
+        links=web.links,
+        setup=web.setup,
+        experiments=(
+            ExperimentSpec(
+                id="M-SP4-P",
+                hypothesis="Can both PC terminals and the HTTPS client be observed?",
+                required=True,
+                procedure="SP4_PROBE",
+                # Four readiness reads, two STP samples, three terminal windows
+                # (one start and twelve reads each), DNS, page and client lifecycles.
+                planned_operations=100,
+                capabilities=("dns.nslookup_capture", "https.listener_port_reader"),
+            ),
+        ),
+        reserve=(*web.reserve, PlannedStep("reserve:release", 50)),
+        budget=StageBudget(
+            *STAGE_CEILINGS[QualificationStage.SP4_PROBE], reserve_seconds=300
+        ),
+        allowed_channels=("file",),
+        profile_id="SP4-P",
+        profile_version="1",
+        steps=(DiagnosticStageStep("P-lookup-and-https", "M-SP4-P", "request"),),
     )
 
 
@@ -3684,6 +3722,7 @@ STAGE_DEFINITIONS: dict[QualificationStage, StageDefinition] = {
     QualificationStage.Q3: _q3(),
     QualificationStage.D_DHCP: _d_dhcp(),
     QualificationStage.D_WEB: _d_web(),
+    QualificationStage.SP4_PROBE: _sp4_probe(),
     QualificationStage.Q3_FL_C1: _q3_fastloop(QualificationStage.Q3_FL_C1, 1),
     QualificationStage.Q3_FL_C2: _q3_fastloop(QualificationStage.Q3_FL_C2, 2),
     QualificationStage.Q3_NATIVE_PROBE: _q3_native_probe(),
@@ -4768,6 +4807,8 @@ def promotion_evidence_refusal(
         return "The record's observed build differs from the required build."
     if record.transport.channel != channel:
         return "The record's channel differs; no channel authorizes another."
+    if stage is QualificationStage.SP4_PROBE:
+        return "SP-4 probe captures are not product acceptance."
     if stage in (QualificationStage.D_DHCP, QualificationStage.D_WEB):
         lifecycle = record.diagnostic_lifecycle
         if not lifecycle or lifecycle.get("error"):

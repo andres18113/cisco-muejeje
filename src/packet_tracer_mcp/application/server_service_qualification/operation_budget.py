@@ -13,6 +13,7 @@ from enum import Enum, StrEnum
 
 from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.service_qualification import OperationEntry
+from ..ports.service_qualification import ProbeRefusal
 
 
 class LedgerPhase(StrEnum):
@@ -33,7 +34,7 @@ class LedgerPhase(StrEnum):
     FINALIZATION = "finalization"
 
 
-class OperationRefused(RuntimeError):
+class OperationRefused(ProbeRefusal):
     """Raised when the ledger refuses a call before it is dispatched.
 
     The refusal proves that this one call did not run. It says nothing about

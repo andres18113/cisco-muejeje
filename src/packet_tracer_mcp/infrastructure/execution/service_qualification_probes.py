@@ -186,6 +186,7 @@ _SPECS: dict[str, dict[str, tuple[type, ...]]] = {
         "https_enabled": _OPTIONAL_BOOL,
         "https_process_enabled": _OPTIONAL_BOOL,
     },
+    "dns_disable": {"before": _OPTIONAL_BOOL, "after": _OPTIONAL_BOOL},
     "http_disable": {
         "error": _STR,
         "http_enabled": _OPTIONAL_BOOL,
@@ -1232,6 +1233,16 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
             + "reportResult(JSON.stringify({error:__err,index_written:__iw,"
             "readback:__rb,http_enabled:__he,https_enabled:__se,"
             "https_process_enabled:__sp}));",
+        )
+
+    def disable_dns(self, server: str) -> ProbeReading:
+        """Stop an enabled DnsServerProcess and observe both native booleans."""
+        return self._read(
+            "dns_disable",
+            "var d=ipc.network().getDevice(" + json.dumps(server) + ");"
+            "var p=d?d.getProcess('DnsServer'):null;"
+            "var b=p?p.isEnabled():null;if(b===true){p.setEnable(false);}"
+            "reportResult(JSON.stringify({before:b,after:p?p.isEnabled():null}));",
         )
 
     def disable_http(self, server: str) -> ProbeReading:
