@@ -4,8 +4,8 @@
 requires a separate regression after [acceptance](server-pt-sp4-acceptance.md).
 Base the repeat on the sealed E2 commit and tree. The opening binds their
 exact identities through the E2 receipt and the exact descendant executing
-this work order. Limit the delta to the CP-SCALE CLI profile, its tests and
-the SP-4 regression brief and its navigation entry. Exclude changes to the service engine, historical evidence,
+this work order. Limit changes to the CP-SCALE CLI profile, its tests (including the
+phone-control binding check), this brief and its navigation entry. Exclude changes to the service engine, historical evidence,
 the original laboratory, other canonical targets, retention and force exits.
 
 ## SP-4 acceptance baseline
