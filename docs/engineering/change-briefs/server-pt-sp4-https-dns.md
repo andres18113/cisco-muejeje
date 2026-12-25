@@ -58,7 +58,7 @@ edge. Check the reader and planner in isolation, then the registered handler
 with injected observations. Demonstrate new rules failing on the prior
 behavior and retain positive controls. Keep full sanitized traces on refusal.
 
-### LIVE work order · SERVER-PT-SP4-03
+### LIVE work order · SERVER-PT-SP4-04
 
 **Approved scope.** The user authorized SP-4 execution and necessary repeats under these controls. Each repeat needs a new, recorded allocation. Never reopen a spent attempt. One measurement probe
 and two acceptance episodes, each in a fresh disposable lab. Freeze the
@@ -131,7 +131,7 @@ unconfirmed cleanup prevents passage.
 | --- | --- | --- |
 | 1. Open the brief and prospective work order | R1–R10 | `0352b7a` |
 | 2a. Prove the probe controls offline, self-review and close the initial findings | R1–R10 | `64b1054` |
-| 2b. Measure and seal P under the user's approval | R1–R7, R9 | Two stops sealed, third allocation prepared |
+| 2b. Measure and seal P under the user's approval | R1–R7, R9 | Three stops sealed, fourth allocation prepared |
 | 3. Derive the opt-in reader and its generated tests from P | R4–R6, R10 | Pending |
 | 4. Add HTTPS by name, freshness and release checks | R1–R7, R10 | Pending |
 | 5. Share the server binding and prove pre-effect refusals | R4, R7, R8 | Pending |
@@ -197,3 +197,14 @@ unconfirmed cleanup prevents passage.
   once. Keep 12 reads for each ordinary lookup. For the stopped service only,
   allow 48 reads spaced two seconds apart after the first, under the stage
   clock. Require a complete attributed window. Plan 304 experiment operations.
+
+- **Third P closed.** On `a2bca68` all three ports showed forwarding at
+  29.869 seconds. The auxiliary read crossed the 30-second group boundary
+  at 31.626 seconds. The gate refused the observation. No lookup ran.
+  Cleanup was verified after 84 operations. Require its sealed index.
+- **Fourth P allocation.** Use `SERVER-PT-SP4-04`, episode 1. This single
+  VLAN gets one observation window covering the switch and auxiliary read.
+  Keep the existing total of 120 seconds and 181 calls, capped by the ledger.
+  Sample at most 120 times, one second apart, with no extension. Keep the
+  third allocation's fixture, commands, evidence requirements, 304 planned
+  experiment operations, caps and reserves.

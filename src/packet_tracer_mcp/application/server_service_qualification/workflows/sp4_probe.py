@@ -54,22 +54,20 @@ def _path(ex: Execution, facts: dict[str, Any]) -> str:
     interfaces = tuple(port for device, port in endpoints if device == Q1_SWITCH)
     runtime = ex.run.boundaries.configuration_runtime(ex.bound)
     with ex.ledger.effect_of("sp4:forwarding"):
-        available = min(
-            ex.bound.remaining_seconds(), readiness_gate.READINESS_TOTAL_BUDGET_SECONDS
-        )
-        window = readiness_gate.READINESS_GROUP_DEADLINE_SECONDS
+        # This fixture has one switch and one VLAN. Use one window for
+        # the sample and its auxiliary read, with no second clock or retry.
+        window = readiness_gate.READINESS_TOTAL_BUDGET_SECONDS
         interval = readiness_gate.READINESS_GROUP_INTERVAL_SECONDS
         observation = runtime.observe_access_forwarding(
             Q1_SWITCH,
             DIAGNOSTIC_ACCESS_VLAN,
             interfaces,
-            max_samples=readiness_gate.READINESS_GROUP_MAX_SAMPLES,
+            max_samples=int(window / interval),
             deadline_seconds=window,
             interval_seconds=interval,
-            remaining_seconds=available,
+            remaining_seconds=ex.bound.remaining_seconds(),
             sample_calls=readiness_gate.READINESS_SAMPLE_CALLS,
             episode_calls=readiness_gate.READINESS_EPISODE_CALLS,
-            extension_seconds=max(0.0, available - window - interval),
         )
     forwarding = assess_access_forwarding(observation, label="forwarding")
     facts.update(forwarding.facts)
