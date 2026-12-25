@@ -54,11 +54,11 @@ def lab(tmp_path, monkeypatch):
             Path(__file__).resolve().parents[1], store, build
         ),
     )
-    folder = tmp_path / "data" / "sp4-cp-scale-03"
+    folder = tmp_path / "data" / "sp4-cp-scale-04"
     folder.mkdir(parents=True)
     coordinator = FileCampaignCoordinator(tmp_path / "machine")
     monkeypatch.setattr(sp4, "FileCampaignCoordinator", lambda: coordinator)
-    attempt = hashlib.sha256(b"SP4-CP-SCALE-03").hexdigest()[:32]
+    attempt = hashlib.sha256(b"SP4-CP-SCALE-04").hexdigest()[:32]
     opened = datetime.now(UTC) - timedelta(minutes=1)
     claim = coordinator.claim_lifecycle(attempt_id=attempt)
     reservation = coordinator.reserve_launch(claim)
@@ -86,7 +86,7 @@ def lab(tmp_path, monkeypatch):
         reserve_seconds=1200,
         review_sha256="d" * 64,
         launcher_sha256="e" * 64,
-        authorization=f"SP4-CP-SCALE-03/full-qualification/{SHA}",
+        authorization=f"SP4-CP-SCALE-04/full-qualification/{SHA}",
         attempt_id=attempt,
         launch_reservation_sha256=hashlib.sha256(reservation.read_bytes()).hexdigest(),
         opened_at_utc=opened.isoformat(),
@@ -94,7 +94,7 @@ def lab(tmp_path, monkeypatch):
     verification = dict(
         sha=SHA,
         tree=TREE,
-        scope="SP4-CP-SCALE-03",
+        scope="SP4-CP-SCALE-04",
         approved_target=TARGET,
         review_closed=True,
         review_sha256=proof["review_sha256"],
