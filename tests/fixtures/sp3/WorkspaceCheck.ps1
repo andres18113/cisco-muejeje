@@ -141,6 +141,20 @@ public static class MetadataCheck {
             if(fault=="timeout") Need(visit.ListStage=="timeout" && visit.ReleaseStage=="closed");
             if(!bound) Need(visit.ListStage==fault);
         }
+        foreach (string stage in new string[]{"focus","input","controls","timeout"}) {
+            var visit = new ListFacts();
+            int later = 0;
+            Action unexpected = delegate { ++later; };
+            try {
+                ListProbe.Measure(visit,delegate {},delegate {
+                    visit.ListStage=stage;
+                    visit.Counts=4;
+                    throw new InvalidOperationException("interrupted");
+                },unexpected,unexpected,unexpected,delegate { ++later; return true; });
+            } catch (InvalidOperationException ex) { Need(ex.Message=="interrupted"); }
+            Need(later==0 && visit.Requested && !visit.Bound && !visit.Closed &&
+                visit.Counts==4 && visit.ListStage==stage && visit.ReleaseStage=="not_bound");
+        }
         var timer = Stopwatch.StartNew();
         ViewMenu.BeginRestore(timer);
         Need(timer.IsRunning && timer.ElapsedMilliseconds < 2500);

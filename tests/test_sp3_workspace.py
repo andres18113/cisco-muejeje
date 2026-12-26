@@ -337,3 +337,52 @@ def test_one_autonomous_workspace_list_and_verified_close():
     ]:
         with pytest.raises(ValueError):
             workspace.decode_list(json.dumps(ok | patch).encode())
+
+
+@pytest.mark.parametrize("stage", ["focus", "input", "controls", "timeout"])
+def test_four_buttons_before_interruption_preserve_the_cause_without_binding(stage):
+    """A complete count during a partial walk never licenses a close or cleanup."""
+    menu = dict(
+        Stage="scan",
+        Initial="log",
+        Idle=True,
+        Foreground=True,
+        Attempted=True,
+        Expanded=True,
+        Restored=False,
+        Items=0,
+        HelpMatches=0,
+        Labels=0,
+        Invokable=0,
+        Shortcuts=0,
+        Matches=0,
+    )
+    raw = dict(
+        Menu=menu,
+        Requested=True,
+        Bound=False,
+        Closed=False,
+        Counts=4,
+        Grids=0,
+        Tables=0,
+        First=0,
+        Second=0,
+        Private=0,
+        ListStage=stage,
+        ReleaseStage="not_bound",
+    )
+    for count in range(5):
+        result = workspace.decode_list(json.dumps(raw | dict(Counts=count)).encode())
+        assert result["ListStage"] == stage and result["Counts"] == count
+        assert result["Status"] == "INCONCLUSIVE"
+        assert not any(result[k] for k in ("Bound", "Closed", "Restored"))
+    for fault in (
+        dict(Closed=True),
+        dict(Counts=5),
+        dict(ReleaseStage="closed"),
+        dict(Menu=menu | dict(Restored=True)),
+        dict(Grids=1),
+        dict(ListStage="root"),
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode_list(json.dumps(raw | fault).encode())

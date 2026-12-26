@@ -374,3 +374,10 @@ wire checker rejects arbitrary stage strings and unconfirmed closure.
 Neither a successful close call nor a held session establishes release.
 The Windows simulation drives the same visit coordinator as the probe.
 These changes follow the executable correction rule in the standard.
+
+The follow-up review at `84104b9` found that an interruption after
+the fourth button lost its stage. Four regression cases reproduced
+the rejection. Traversal must finish to bind a window. A count of
+four on an unfinished walk retains the failure stage and grants no
+closure, cleanup or positive observation. The Windows simulation
+also checks that no subsequent action runs in these cases.

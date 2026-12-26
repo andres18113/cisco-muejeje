@@ -211,11 +211,15 @@ def decode_list(raw: bytes) -> dict:
         and (stage == "observed" or not any(f[k] for k in counts - {"Counts"}))
         and f["Closed"] <= f["Bound"] <= f["Requested"] <= menu["Expanded"]
         and f["Counts"] <= 4
-        and (f["Counts"] == 4) == f["Bound"]
+        # A fourth match can precede an interrupted walk or a duplicate.
+        and (not f["Bound"] or f["Counts"] == 4)
+        and (
+            not f["Counts"]
+            or f["Bound"]
+            or stage in ("controls", "focus", "input", "timeout")
+        )
         and f["Tables"] <= f["Grids"]
         and f["First"] + f["Second"] <= 2 * f["Tables"]
-        and (f["Bound"] or not any(f[k] for k in counts - {"Counts"}))
-        and (f["Requested"] or not f["Counts"])
         and (not f["Requested"] or not menu["Restored"] or f["Closed"])
         and (menu["Status"] != "VERIFIED" or f["Requested"])
     ):
