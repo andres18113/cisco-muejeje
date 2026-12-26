@@ -1,4 +1,4 @@
-// One foreground View menu on an owned, credential-free document. Never invoke a child.
+// One foreground View menu. Only the separate ListProbe may request a child action.
 public sealed class MenuFacts {
     public string Stage = "identity", Initial = "unknown";
     public bool Attempted, Expanded, Restored, Idle, Foreground;
@@ -105,20 +105,32 @@ public static class ViewMenu {
         return "View".Equals(name) || "&View".Equals(name);
     }
 
-    static void Scan(AutomationElement parent, int pid, Action guard, WorkspaceFacts rows, int depth) {
+    internal static bool Single(WorkspaceFacts rows) {
+        return rows.Invokable == 1 && rows.Labels == 1 && rows.Matches == 1 && rows.Private == 0;
+    }
+
+    static void Scan(AutomationElement parent, int pid, Action guard, WorkspaceFacts rows, int depth,
+                     ref AutomationElement candidate) {
         foreach (var item in Children(parent,guard)) {
             Require(Public(item,pid,guard));
             var t = Read(item,AutomationElement.ControlTypeProperty,guard);
             if (t == ControlType.Menu && depth == 0) {
-                Scan(item,pid,guard,rows,1);
+                Scan(item,pid,guard,rows,1,ref candidate);
             } else if (t == ControlType.MenuItem) {
+                int before = rows.Invokable;
                 Workspace.Classify(rows,pid,depth+1,true, p => Read(item,p,guard));
+                if (rows.Invokable > before) candidate = item;
                 Require(rows.Private == 0 && rows.Actions <= 64);
             } else Require(t == ControlType.Separator);
         }
     }
 
     public static MenuFacts Run(int pid, long ticks, long document, long log) {
+        return Observe(pid,ticks,document,log,null);
+    }
+
+    internal static MenuFacts Observe(int pid, long ticks, long document, long log,
+                                      Action<AutomationElement,Action,Func<bool>> visit) {
         var f = new MenuFacts();
         var clock = Stopwatch.StartNew();
         var main = new IntPtr(document);
@@ -171,8 +183,16 @@ public static class ViewMenu {
             Measure(f, delegate { guard(); pattern.Expand(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Expanded,
                 delegate {
-                    Scan(view,pid,guard,rows,0);
+                    AutomationElement candidate = null;
+                    Scan(view,pid,guard,rows,0,ref candidate);
                     Require(state() == ExpandCollapseState.Expanded);
+                    if (visit != null && Single(rows)) {
+                        var check = new WorkspaceFacts();
+                        Workspace.Classify(check,pid,1,true,p => Read(candidate,p,guard));
+                        Require(Single(check) && Read(candidate,AutomationElement.ControlTypeProperty,guard) == ControlType.MenuItem);
+                        guard();
+                        visit(candidate,guard,() => InputTick() == input);
+                    }
                 },
                 delegate { guard(); pattern.Collapse(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Collapsed, original,

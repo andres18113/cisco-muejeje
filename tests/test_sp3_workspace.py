@@ -255,3 +255,70 @@ def test_only_observed_automatic_foreground_can_follow_an_idle_request():
     ):
         with pytest.raises(ValueError):
             workspace.decode_menu(json.dumps(sample | change).encode())
+
+
+def test_one_autonomous_workspace_list_and_verified_close():
+    """Only both fixed PC entries, complete scan and verified release establish a pair."""
+    menu = dict(
+        Stage="observed",
+        Initial="log",
+        Attempted=True,
+        Expanded=True,
+        Restored=True,
+        Items=8,
+        HelpMatches=0,
+        Labels=1,
+        Invokable=1,
+        Shortcuts=0,
+        Matches=1,
+        Idle=True,
+        Foreground=True,
+    )
+    for bound, closed, pair, restored in product((True, False), repeat=4):
+        raw = dict(
+            Menu=menu | dict(Restored=restored),
+            Requested=True,
+            Bound=bound,
+            Closed=closed,
+            Counts=4 if bound else 0,
+            Grids=2,
+            Tables=1,
+            First=1,
+            Second=int(pair),
+            Private=0,
+        )
+        if not bound or (not closed and restored):
+            with pytest.raises(ValueError):
+                workspace.decode_list(json.dumps(raw).encode())
+            continue
+        result = workspace.decode_list(json.dumps(raw).encode())
+        assert (result["Status"] == "VERIFIED") is (pair and restored and closed)
+        assert result["Restored"] is (closed and restored)
+    ok = raw | dict(Menu=menu, Bound=True, Closed=True, Counts=4, Second=1)
+    for fault in (
+        dict(Title="raw"),
+        dict(Menu=menu | dict(Matches=2)),
+        dict(Requested=1),
+        dict(Counts=0),
+        dict(Grids=0),
+        dict(First=-1),
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode_list(json.dumps(ok | fault).encode())
+    for fault in (dict(First=2, Second=0), dict(Private=1), dict(Tables=2)):
+        assert (
+            workspace.decode_list(json.dumps(ok | fault).encode())["Status"]
+            == "INCONCLUSIVE"
+        )
+
+    # A missing reply cannot release a requested operation. Even if a worker
+    # reports the list closed, menu compensation remains independently required.
+    for changes in (
+        {"Requested": False},
+        {"Bound": False, "Closed": False, "Counts": 0},
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode_list(json.dumps(ok | changes).encode())
+    for malformed in (b"", b'{"Menu":{},"Menu":{}}', b"{}", b"null", b'["value"]'):
+        with pytest.raises(ValueError):
+            workspace.decode_list(malformed)

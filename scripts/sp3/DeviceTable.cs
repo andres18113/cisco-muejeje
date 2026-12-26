@@ -40,7 +40,7 @@ public static class DeviceTable {
         return item.GetCurrentPropertyValue(AutomationElement.NameProperty,true) as string;
     }
 
-    static void Scan(AutomationElement node, int pid, int depth, TableFacts f, Action guard) {
+    internal static void Scan(AutomationElement node, int pid, int depth, TableFacts f, Action guard, bool extended = false) {
         Require(++f.Nodes <= 192 && depth <= 9, "limit");
         if (!Public(node,pid,guard)) { ++f.Private; return; }
         guard();
@@ -53,12 +53,13 @@ public static class DeviceTable {
             ++f.Grids;
             var grid = (GridPattern)projection;
             guard();
-            if (grid.Current.RowCount == 2 && grid.Current.ColumnCount == 5) {
+            int width = grid.Current.ColumnCount;
+            if (grid.Current.RowCount == 2 && (width == 5 || extended && width == 7)) {
                 ++f.Tables;
                 for (int i=0; i<2; ++i)
                     Count(f,Cell(node,grid,i,0,pid,guard),Cell(node,grid,i,1,pid,guard));
                 guard();
-                Require(grid.Current.RowCount == 2 && grid.Current.ColumnCount == 5,"cell");
+                Require(grid.Current.RowCount == 2 && grid.Current.ColumnCount == width,"cell");
             }
             return;
         }
@@ -68,7 +69,7 @@ public static class DeviceTable {
         guard();
         var child = walker.GetFirstChild(node);
         while (child != null) {
-            Scan(child,pid,depth+1,f,guard);
+            Scan(child,pid,depth+1,f,guard,extended);
             guard();
             child = walker.GetNextSibling(child);
         }

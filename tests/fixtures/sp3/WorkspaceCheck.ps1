@@ -5,6 +5,9 @@ $refs = @("UIAutomationClient","UIAutomationTypes","WindowsBase")
 $base = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/OwnedView.cs).ProviderPath)
 $probe = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/Workspace.cs).ProviderPath)
 $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path scripts/sp3/ViewMenu.cs).ProviderPath)
+foreach ($file in 'DeviceTable.cs','ListProbe.cs') {
+    $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path (Join-Path scripts/sp3 $file)).ProviderPath)
+}
 Add-Type -ReferencedAssemblies $refs -TypeDefinition ($base + [Environment]::NewLine + $probe + @'
 
 public static class MetadataCheck {
@@ -94,6 +97,19 @@ public static class MetadataCheck {
                 foreach(uint tick in new uint[]{0,1,2})
                     Need(ViewMenu.Stable(initial,current,1,tick) ==
                         (initial != 0 && initial == current && tick == 1));
+        foreach(int mask in new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}) {
+            var marks = new HashSet<string>();
+            int index = 0;
+            foreach(string key in new string[]{"Add Device","Remove Device","Add Link","Remove Link"}) {
+                if((mask & (1 << index++)) != 0) ListProbe.Mark(marks,key);
+            }
+            ListProbe.Mark(marks,"Add Device extra");
+            Need((marks.Count == 4) == (mask == 15));
+        }
+        WorkspaceFacts exact = new WorkspaceFacts {Invokable=1,Labels=1,Matches=1};
+        Need(ViewMenu.Single(exact));
+        exact.Matches++;
+        Need(!ViewMenu.Single(exact));
         f.Nodes = 192;
         try { Node(f,5,false,ControlType.MenuItem,true,null,null,true,true); }
         catch (InvalidOperationException ex) { Need(ex.Message=="limit"); return; }

@@ -164,3 +164,42 @@ def decode_menu(raw: bytes) -> dict:
         and f["Matches"] == f["Invokable"] == 1
     )
     return dict(f, Status="VERIFIED" if candidate else "INCONCLUSIVE")
+
+
+def decode_list(raw: bytes) -> dict:
+    """Keep the menu, list attribution, exact PC rows and compensation separate."""
+    if len(raw) > 2048:
+        raise ValueError("size")
+    f = json.loads(raw, object_pairs_hook=_unique)
+    flags = {"Requested", "Bound", "Closed"}
+    counts = {"Counts", "Grids", "Tables", "First", "Second", "Private"}
+    if (
+        type(f) is not dict
+        or set(f) != flags | counts | {"Menu"}
+        or any(type(f[k]) is not bool for k in flags)
+        or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in counts)
+    ):
+        raise ValueError("list schema")
+    menu = decode_menu(json.dumps(f["Menu"]).encode())
+    if not (
+        "Idle" in menu
+        and f["Closed"] <= f["Bound"] <= f["Requested"] <= menu["Expanded"]
+        and f["Counts"] <= 4
+        and (f["Counts"] == 4) == f["Bound"]
+        and f["Tables"] <= f["Grids"]
+        and f["First"] + f["Second"] <= 2 * f["Tables"]
+        and (f["Bound"] or not any(f[k] for k in counts - {"Counts"}))
+        and (f["Requested"] or not f["Counts"])
+        and (not f["Requested"] or not menu["Restored"] or f["Closed"])
+        and (menu["Status"] != "VERIFIED" or f["Requested"])
+    ):
+        raise ValueError("list sequence")
+    restored = menu["Restored"] and (not f["Requested"] or f["Closed"])
+    pair = (
+        menu["Status"] == "VERIFIED"
+        and f["Closed"]
+        and restored
+        and not f["Private"]
+        and f["Tables"] == f["First"] == f["Second"] == 1
+    )
+    return dict(f, Restored=restored, Status="VERIFIED" if pair else "INCONCLUSIVE")

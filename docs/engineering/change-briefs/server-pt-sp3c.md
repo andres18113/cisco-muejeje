@@ -76,6 +76,19 @@ credentials, listener, Java session, public capability change or fetch.
    calling the worker. Keep spec 7 unchanged. Test readiness after
    setup, interruption, lost ownership, expiry and zero or one handoff.
 
+9. SP3-DISCOVERY-10 adds one exact Workspace List invocation on a
+   separate fixture. Retain the idle, ownership, timing, single
+   handoff and recovery rules above. Require one unique, visible,
+   enabled, invokable action under the guarded View menu. Recheck it
+   immediately before invocation. Bind a new foreground window by
+   process, original window pair, causal transition and fixed controls.
+   Require independent device and link controls before reading the first
+   two columns of any two-row device grid. Compare only fixed names and
+   models. Never activate a row or edit a value. Close only the bound
+   list, once, and require two original window checks and confirmed menu
+   collapse. Hold on uncertain release. Test duplicate targets, missing
+   controls, unexpected windows, lost replies and restoration faults.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -85,6 +98,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T5 (6) measure the exact submenu and restoration with no user input.
 - T6 (7) test inactivity bounds and request only the owned foreground.
 - T7 (8) place bounded eligibility waiting immediately before observation.
+- T8 (9) observe list identity, PC rows and release without manual input.
 
 ## Log
 
@@ -322,3 +336,23 @@ reviewed the exact candidate before launch.
 Discovery 09 starts from this commit. It changes when the unattended
 launcher samples readiness. It never repeats a menu action. An
 ineligible session cannot be used to draw conclusions about POP3.
+
+### View menu observation
+
+[Discovery 09](../../reference/server-pt/evidence/sp3c/discovery-09.json)
+at `071b27d2a61e6919e982d164ab694aeea6ca3536` VERIFIED one visible
+invokable candidate among eight enabled actions. The extension log
+initially had focus. After the document gained focus, the observer
+expanded View, read the submenu and confirmed collapse twice. There
+was one exact label and no shortcut or help match. No child action
+was invoked. Realtime restoration, normal retirement and release were
+VERIFIED. Launch, setup, observation, cleanup and retirement took
+0.25, 0.20, 0.14, 0.16 and 0.63 minutes. Total time was 1.37 minutes.
+Both systems passed 79 affected tests and 101 probe checks. Claude
+reviewed the launch before execution.
+
+Discovery 10 starts from this revision. The installed language file
+at lines 63994–64096 identifies the device and link buttons. The two
+test PCs are unconfigured. The window identity check is independent
+of its title. This experiment excludes any device activation, email
+operation, account configuration or production change.
