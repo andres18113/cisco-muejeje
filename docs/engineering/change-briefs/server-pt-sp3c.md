@@ -49,3 +49,31 @@ Java 02 left native release UNKNOWN. A fresh inspection of the installed
 `keyboardShortcuts.htm` documents Shift+W and `AccessibilityBasics.htm`
 identifies the Devices table Name cell. None proves a callable UIA
 selector, PC-level identity, complete rows or a received message.
+
+### First passive observation
+
+T1 and T2 at `04bf1b46bcac1a3bc07ed5b70a7f003c32ea9829` on
+26 December 2026. SP3-DISCOVERY-03 was **INCONCLUSIVE**. The exact PID
+and logical mode matched, with screen reader support off. The foreground
+handle changed during the guarded interval. The helper discarded all
+counts. Zero retained nodes says nothing about menu availability. The
+helper exited and both PCs were removed. Both empty realtime checks,
+the owned normal close and the final census were VERIFIED. The episode
+took 1.79 minutes, about 0.45 launch, 0.34 setup, 0.15 observation,
+0.20 cleanup and 0.65 retirement and coordination. Claude Opus 5.6 via
+Muejeje reviewed the source before launch in job
+`3684e483-40f3-48a7-9514-dd4e74952a4c`. Linux passed 924 affected
+tests, Windows 923 with one WSL-only skip. Both passed 169 probe checks.
+
+### Normal-launch control
+
+Four offline Windows helper runs alternated normal and no-console
+creation. Neither parent nor child observed a changed or zero foreground
+handle in the sampled intervals. This does not identify the LIVE cause.
+The previous launcher requested a hidden initial window. For one separate
+SP3-DISCOVERY-04 attempt use normal Windows launch, no forced focus, the
+same specs 1–4 and a new charge. Identify the interrupted stage without
+saving handles or partial observations. No retries after a focus change.
+The invocation restriction covers discovery. Only the existing guarded
+discard of the owned disposable lab at retirement may answer its save
+prompt. Stop if this control cannot identify a safe entry.

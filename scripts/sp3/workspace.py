@@ -37,6 +37,10 @@ _FIELDS = {
 }
 _STOPS = {
     "focus",
+    "focus_before_root",
+    "focus_root",
+    "focus_scan",
+    "focus_restoration",
     "no_focus",
     "thread",
     "limit",
@@ -56,7 +60,6 @@ def _unique(pairs):
 
 def decode(raw: bytes) -> dict:
     """Refuse unknown fields, combinations, partial scans or provider text."""
-    """Validate the closed helper response, including incomplete observations."""
     if len(raw) > 1024:
         raise ValueError("size")
     f = json.loads(raw, object_pairs_hook=_unique)

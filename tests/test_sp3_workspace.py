@@ -127,3 +127,31 @@ def test_installed_context_script_returns_only_the_three_reviewed_facts():
     assert [json.loads(row) for row in result.stdout.splitlines()] == [
         dict(pid=41, logical=True, accessible=value) for value in (True, False, None)
     ]
+
+
+@pytest.mark.parametrize("stage", ["before_root", "root", "scan", "restoration"])
+def test_focus_stop_identifies_stage_without_retaining_partial_facts(stage):
+    """A focus stop has no title, handle, node counts or usable menu evidence."""
+    stop = dict(
+        Status="INCONCLUSIVE",
+        Reason="focus_" + stage,
+        Foreground="",
+        Nodes=0,
+        Actions=0,
+        Excluded=0,
+        Matches=0,
+        Labels=0,
+        Shortcuts=0,
+        Invokable=0,
+        Private=0,
+    )
+    assert workspace.decode(reading(**stop)) == stop
+    for fault in (
+        {"Foreground": "document"},
+        {"Status": "VERIFIED"},
+        {"Nodes": 1},
+        {"Reason": "focus_arbitrary"},
+        {"Title": "foreign"},
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode(reading(**(stop | fault)))

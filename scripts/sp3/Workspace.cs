@@ -74,6 +74,7 @@ public static class Workspace {
     public static WorkspaceFacts Run(int pid, long ticks, long document, long log) {
         var main = new IntPtr(document);
         var clock = Stopwatch.StartNew();
+        string stage = "before_root";
         try {
             if (Thread.CurrentThread.GetApartmentState() != ApartmentState.MTA)
                 throw new InvalidOperationException("thread");
@@ -87,12 +88,17 @@ public static class Workspace {
                 Stable(initial, GetForegroundWindow().ToInt64());
             };
             guard();
+            stage = "root";
             var root = AutomationElement.FromHandle(main);
+            guard();
             if (root.Current.NativeWindowHandle != main.ToInt32())
                 throw new InvalidOperationException("identity");
+            guard();
+            stage = "scan";
             var f = new WorkspaceFacts();
             Scan(root,pid,f,0,false,guard);
             guard();
+            stage = "restoration";
             if (root.Current.NativeWindowHandle != main.ToInt32() ||
                 OwnedView.Run(pid,ticks,document,log,"restored").Status != "VERIFIED")
                 throw new InvalidOperationException("identity");
@@ -114,7 +120,8 @@ public static class Workspace {
             return new WorkspaceFacts { Reason = "deadline" };
         } catch (Exception ex) {
             switch (ex.Message) {
-                case "focus": case "no_focus": case "thread": case "identity":
+                case "focus": return new WorkspaceFacts { Reason = "focus_" + stage };
+                case "no_focus": case "thread": case "identity":
                 case "provider_owner": case "limit": return new WorkspaceFacts { Reason = ex.Message };
                 default: return new WorkspaceFacts();
             }
