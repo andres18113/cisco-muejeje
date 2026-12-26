@@ -1,0 +1,80 @@
+{
+  "authorization": "SP3-DISCOVERY-05/discovery05/bb252adde90757730f41fa7c41d410db4da9f201",
+  "client_receipt": "UNOBSERVABLE",
+  "close_sent": false,
+  "context": {
+    "accessible": false,
+    "status": "VERIFIED"
+  },
+  "device_table": "INCONCLUSIVE",
+  "disappearance_cause": "UNKNOWN",
+  "environment": {
+    "authenticated_poll": true,
+    "build": "9.0.1.0858",
+    "transport": "http"
+  },
+  "exit_sha256": {
+    "absent-1": "8ab9be8224c8a7530f293b4ba1d78a10a6a0a80813438864ae19ee6f8da1dca9",
+    "absent-2": "9eec1584ca23d50a4d6e40d6c693eeb273c35d66ab56228eaf7980de8aa6b105",
+    "closed": "9a7c4a72c44e4a395f406e6fda0abae2b56fd0bd0bf0633121c6ce4cbab3d904"
+  },
+  "fixture": {
+    "devices": 2,
+    "links": 0,
+    "managed": 0,
+    "observed": true
+  },
+  "hold_recorded_at": "2026-12-26T21:15:55.925399+00:00",
+  "inspection_sha256": {
+    "observation-1": "4a192ac07d5e524a00ec8d27419ab437133b3cf5f0c77ead1464f7fa06a2f362",
+    "observation-2": "4a192ac07d5e524a00ec8d27419ab437133b3cf5f0c77ead1464f7fa06a2f362",
+    "start": "5d1bd8f1ec64e76541b3d0c6fa0e69d46024308ca2e8c62f06c11407c7f4400d"
+  },
+  "inventory_sha256": "046eb09f75b5ef18c2b67c1b23fd0df6954e34a51a1755d0e2a64d4a980466a8",
+  "normal_retirement": "UNKNOWN",
+  "observation_started_at": "2026-12-26T21:13:02.300102+00:00",
+  "observer_seconds": 150.3775062999921,
+  "opened_at_utc": "2026-12-26T21:12:33.512625+00:00",
+  "original_lock_held": true,
+  "original_sha256": {
+    "assisted-stop": "f07454a1f50f88b2b0591d56a75b6f76221bc1b74340862827fc93021d1fd2fc",
+    "charge": "df2d3071360b9176390b6c022ee8963799bcb53e540526e82d5fafef8a0c71c2",
+    "closing": "2251dbfb0855be7932de9b8b7890ad565e294a68519c6df48768f6911d16cb83",
+    "context": "d3aa4d60d45a225a33f1adb9b04d93e40d2e6e8ad6b46c3d77afd4839c16d520",
+    "finished": "0fa6f6fd53831e24925095866c6d7bb513c44cbe6d67d99a2531e8d2e0fedceb",
+    "fixture": "ef3bbaa739a664e2003d79143c51dbdcd47ad90c33c3caa70e1d644cdbb49953",
+    "lab-result": "b50c3f80872689636b955f59d68a2a783474b2c25ed97c034670fb7809356be6",
+    "observer-result": "c1ec4b8ca61dbdcbce55ee735bda2e31bd5c1502207ccdf44ee8bc151276adc0",
+    "opening": "c811a7a67682e06493275f572e075c9caf7f0d90e215a82c58f6869313581618",
+    "ready": "9637cadf6ec4522786fb1c1076eed90e3cbda5cee3c14841cfac8cfb17e25e41",
+    "retirement-hold": "3ffcf34df00a9b416dd3d6e33ba3aff3d6fdbb217bdab7549eaf104cc940eafb",
+    "signal-close": "7eae15e1300520360d4cda34a2270a73817dc1cc680d94f51ad1288a88e3c0aa",
+    "signal-open": "d889ab0e3e051327227cc3d38a8232ed7f80d87896fc704b7c6cc52b0d54ec05",
+    "started": "45e918d69bd49e002db539949880d784a080f7c164379c2514ee0a5cc0cd8c0d",
+    "verification": "b6584f95495132b77af6c02814f9cdf7bb25c567c7de643ceddab7c694c9a57e"
+  },
+  "outcome": "FAILED",
+  "release": {
+    "at": "2026-12-26T21:24:28.101700+00:00",
+    "exit_cause": "UNKNOWN",
+    "exit_census": {
+      "campaign_lock_present": false,
+      "error": "",
+      "pending": [],
+      "processes": []
+    },
+    "outcome": "VERIFIED",
+    "scope": "lock_release"
+  },
+  "review_job": "0fcc3cd7-06db-4746-9b64-8cc212917c45",
+  "scope": "SP3-DISCOVERY-05",
+  "setup_seconds": 22.197153500048444,
+  "source_sha": "bb252adde90757730f41fa7c41d410db4da9f201",
+  "source_tree": "d7d35e028c85836f9b585912bef07ae81c1257db",
+  "stop": {
+    "Reason": "ownership_or_worker",
+    "Status": "UNKNOWN"
+  },
+  "subsequent_empty_realtime_observations": 2,
+  "window_identity": "UNKNOWN"
+}

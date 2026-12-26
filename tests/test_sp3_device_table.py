@@ -116,3 +116,46 @@ def test_user_sequence(fault):
     assert len(calls) == int(fault not in {"timeout", "cancel"})
     assert "private" not in json.dumps(facts)
     assert events == ["open", "close"]
+
+
+@pytest.mark.parametrize(
+    "fault,reason",
+    [
+        ("window", "unexpected_window"),
+        ("ownership", "ownership_check"),
+        ("worker", "worker"),
+        ("signal", "close_signal"),
+    ],
+)
+def test_safe_stop_distinguishes_refusals(fault, reason):
+    """No provider text or action follows a rejected UI boundary."""
+    facts = {}
+    events = []
+
+    def observe():
+        if not events:
+            return 0
+        if fault == "window":
+            return table.window(
+                [row(11), row(12), row(13, title="sensitive")], 1, 11, 12
+            )
+        if fault == "ownership":
+            raise ValueError("sensitive")
+        return 13
+
+    def probe(_):
+        if fault == "worker":
+            raise RuntimeError("sensitive")
+        return {"Status": "VERIFIED"}
+
+    def signal(event):
+        events.append(event)
+        if event == "close" and fault == "signal":
+            raise BrokenPipeError("sensitive")
+
+    assert table.assisted(
+        observe, probe, signal, facts.__setitem__, lambda: False, 360, clock=lambda: 0
+    ) == (False, False)
+    assert facts["assisted-stop"] == dict(Status="UNKNOWN", Reason=reason)
+    assert "sensitive" not in json.dumps(facts)
+    assert events == ["open", "close"]

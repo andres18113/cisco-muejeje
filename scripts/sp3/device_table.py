@@ -4,6 +4,10 @@ import json
 import time
 
 
+class _UnexpectedWindow(ValueError):
+    """An owned window could not be bound to the requested list."""
+
+
 def window(rows, pid: int, document: int, log: int) -> int:
     """Recognize a single owned addition to the launcher's validated document and log."""
     visible = [r for r in rows if r.visible]
@@ -24,7 +28,7 @@ def window(rows, pid: int, document: int, log: int) -> int:
         or extra[0].enabled is not True
         or extra[0].title != "Workspace List"
     ):
-        raise ValueError("unexpected window")
+        raise _UnexpectedWindow("unexpected window")
     return extra[0].handle
 
 
@@ -80,10 +84,13 @@ def assisted(
     released = True
     stable = True
     expected = 0
+    stage = "ownership_check"
     try:
         if observe() != 0 or cancelled() or clock() >= deadline - 150:
             return False, False
+        stage = "open_signal"
         signal("open")
+        stage = "ownership_check"
         try:
             while clock() < deadline - 150 and not cancelled():
                 candidate = observe()
@@ -91,17 +98,22 @@ def assisted(
                     expected = candidate
                     if cancelled() or clock() >= deadline - 150:
                         break
+                    stage = "worker"
                     released = False
                     try:
                         report = probe(expected)
                     except (ValueError, TimeoutError):
                         report = {"Status": "INCONCLUSIVE", "Reason": "wire"}
                     released = True
+                    stage = "ownership_check"
                     stable = observe() == expected
                     break
                 sleep(0.5)
         finally:
+            previous = stage
+            stage = "close_signal"
             signal("close")
+            stage = previous
         empty = 0
         while clock() < deadline and empty < 2:
             handle = observe()
@@ -113,9 +125,11 @@ def assisted(
                 sleep(1)
         if cancelled() or clock() >= deadline or not stable or empty != 2:
             report = {"Status": "INCONCLUSIVE", "Reason": "interrupted"}
+        stage = "evidence"
         save("device-table", report)
         safe = released and stable and empty == 2 and clock() < deadline
         return safe and report["Status"] == "VERIFIED", safe
-    except (Exception, KeyboardInterrupt):
-        save("assisted-stop", {"Status": "UNKNOWN", "Reason": "ownership_or_worker"})
+    except (Exception, KeyboardInterrupt) as error:
+        reason = "unexpected_window" if isinstance(error, _UnexpectedWindow) else stage
+        save("assisted-stop", {"Status": "UNKNOWN", "Reason": reason})
         return False, False

@@ -115,3 +115,63 @@ budget. No accessibility preference change or extra device interaction.
 
 T4 (1–5) qualify only the assisted device projection. No production
 promotion, dialog activation or client fetch.
+
+### Refusal diagnostics after assisted discovery
+
+6. A failed observation must identify the failing step. In particular,
+   distinguish a rejected window, a failed ownership check, a worker
+   failure and a failed close signal without persisting input text or
+   changing the hold. Reproduce all four faults against `bb252ad`.
+   T5 is an offline diagnostic correction only.
+
+### Assisted result and incident
+
+**FAILED** for [Discovery 05](../../reference/server-pt/evidence/sp3c/discovery-05.json)
+at `bb252adde90757730f41fa7c41d410db4da9f201`. The Windows observer
+continued after the WSL shell exited with signal 15. The IPC identity,
+logical mode, original window pair and two-PC fixture were verified
+before the manual opening signal. No device table result was retained.
+The observer stopped with a combined ownership or worker error and held
+the session. Later censuses found an additional visible Qt window with
+an empty title. The required title was `Workspace List`. This mismatch
+is a plausible explanation. The original error does not prove the cause
+or the identity of that window.
+
+The user reported closing the list. Two owned windows remained. The
+original process, lock, spent reservation and launch matched. The recovery
+check refused before any removal. Two separate read-only observations
+then found the original empty Realtime baseline, zero links and zero PCs.
+The disappearance of the two PCs is unexplained. The user authorized
+retirement of the matching blank document. The window guard stopped
+before any close. Subsequent censuses found no Packet Tracer process.
+No matching crash or hang record was found in the Windows Application
+log query for event IDs 1000, 1001 and 1002. The exit cause and normal
+retirement remain **UNKNOWN**. We did not issue a device removal, a
+close or an answer to a save prompt during this attempt or recovery.
+
+**VERIFIED** for release of the original lock only. The operator matched
+the original holder against the spent launch reservation, checked the
+prior empty observations, confirmed the original owner absent and
+confirmed two empty process and pending-work censuses. The final census
+confirmed lock release. The original failed closing record remains
+unchanged. In minutes, launch took 0.48, setup 0.37, observation and
+human coordination 2.51, initial hold and overhead 0.01, and subsequent
+investigation and release 8.54. Total time to release was 11.91 minutes.
+
+The pre-LIVE review by Claude Opus 5.6 via Muejeje covered the single
+assisted session. Both systems passed 72 affected checks and 75 probe
+checks. Claude reviewed the guarded recovery path in job
+`92273110-6429-478f-9e6c-f4f4472e127d`. The subsequent read-only
+diagnostic, blank-only path and absent-process finalizer were narrower
+operator actions checked locally. Claude did not review those variants.
+Four fault cases reproduced the opaque stop on the measured commit.
+The offline correction distinguishes an unrecognized window, ownership
+check, worker error and close signal failure. It does not regrade the
+native observation.
+
+**BLOCKED** for automatic POP3 proof. No credentials, sends, fetches,
+Java connections, preference changes or listener registrations occurred.
+The catalog remains unchanged. Before another attempt, establish a
+positive, title-independent identity for the list and explain the
+inventory transition. Do not relax the window check to accept any
+untitled Qt window. A device table alone cannot establish PC receipt.
