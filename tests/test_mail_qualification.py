@@ -323,6 +323,22 @@ def test_mailbox_marker_and_exact_body_cannot_disagree(stage):
     assert assess_mail_attempt(rows).disposition == "inconclusive"
 
 
+def test_an_empty_mailbox_cannot_have_matching_message_fields():
+    """Mutate each empty view independently while preserving the callback trace."""
+    trace = _sample()
+    checked = 0
+    for stage, row in trace.items():
+        for side in ("client", "server"):
+            if side not in row or row[side]["count"]:
+                continue
+            for field in ("from", "rcpt", "subject", "body"):
+                rows = deepcopy(trace)
+                rows[stage][side][field] = True
+                assert not assess_mail_attempt(rows).retrieved, (stage, side, field)
+                checked += 1
+    assert checked == 40
+
+
 @pytest.mark.parametrize("kind", ["sent", "received", "error", "overflow"])
 def test_observer_must_be_quiet_before_dispatch(kind):
     """Even a later matching pair cannot clear evidence of a premature callback."""

@@ -31,7 +31,10 @@ def _box(row, key, *, exact=False):
         and box["count"] == int(exact)
         and box["match"] is exact
         and box.get("contains", exact) is exact
-        and (not exact or _yes(box, "from", "rcpt", "subject", "body"))
+        and all(
+            box.get(field, False) is exact
+            for field in ("from", "rcpt", "subject", "body")
+        )
     )
 
 

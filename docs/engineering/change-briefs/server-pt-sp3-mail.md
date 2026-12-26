@@ -53,8 +53,8 @@ readback, changes to seals and private process exit as product cleanup.
 7. CH-01 and CH-02. Reproduce the inconsistent selection, enforce the fixed binding and describe cross-invocation prerequisites.
 8. MAIL-04 through MAIL-07. Review and run disposable controls. Grade native observations with offline regressions. Keep catalog and replay grants unchanged.
 
-9. P0-A. Replay the sealed controls and inventory the independent reader.
-10. P0-B and P0-C. Test the fallback against failure sequences, document the decision and verify existing public refusals.
+9. P0-A at `e2c9ca9`. Replay the sealed controls and inventory the independent reader.
+10. P0-B and P0-C at `e2c9ca9`. Test the fallback against failure sequences, document the decision and verify existing public refusals.
 
 ## Log
 
@@ -252,7 +252,9 @@ misrouting. Keep the private assessor behind the manifest check.
   `tests/test_mail_qualification.py` enumerates 625 counter combinations,
   interrupted prefixes and field faults. Eleven new cases exposed premature
   events and conflicting presence or content flags in the private grader.
-  The corrected rules retain all sealed outcomes.
+  Review also identified a synthetic empty mailbox with a matching message
+  field. The original grader still credited receipt. Forty generated mutations
+  now reject that contradiction. All sealed outcomes are unchanged.
 - The service mail integration and script harness tests keep per-pair
   outcomes below VERIFIED, preserve the response-loss reservation and
   dispatch no event-dependent read. Offline tests do not qualify a product.
