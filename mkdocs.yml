@@ -102,6 +102,7 @@ nav:
       - Enterprise Planning: architecture/enterprise-planning.md
       - Enterprise Hardware Planner: architecture/enterprise-hardware.md
       - SP-3 Receipt and Listener Investigation: architecture/sp3-observability.md
+      - SP-3 Multiple Messages and Windows Reader: architecture/sp3-batch-research.md
       - Packet Tracer Capability Discovery: architecture/packet-tracer-capability-discovery.md
       - Capability Probes QA: qa/capability-probes.md
       - Server-PT Qualification QA: qa/server-services-qualification.md

@@ -24,6 +24,16 @@ the SP-3 branch. Treat the evidence and proposed process boundaries as high
 risk. Limit the work to research, a compile-only SDK fixture and offline
 plan enumeration. Exclude new connections, product changes and LIVE work.
 
+The P0-C multiple-message study and P0-A Windows preparation start at clean
+`f8d6488` on this branch. Treat potential evidence and reader boundaries
+as high risk. Use only offline test models, production plan compilation,
+the existing simulated engine and owned synthetic Windows controls.
+No Packet Tracer session, account credentials, listener, bridge mutation,
+production reader, claim change or qualification. Java stays secondary.
+The one compiler correction in scope preserves the requested recipient
+when multiple PCs share an account. Keep public schemas, pair selection,
+configure-only behavior, service gates and all effect rules unchanged.
+
 ## Specs
 
 | Case | Evidence required |
@@ -46,6 +56,10 @@ plan enumeration. Exclude new connections, product changes and LIVE work.
 | P0-B | If the reader is insufficient, separate listener registration, activity, deactivation, removal request, release proof, late events and retained state. Exercise duplicates, delays, foreign, stale and cross-run events, lost replies, partial registration, exceptions, unknown release, cancellation and deadline. |
 | P0-C | Require documented implementable observation and safe in-session cleanup together before P1. Keep public mail blocked if either is unknown. Preserve positive private observations without converting them to production evidence. |
 | P0-D | Compare the native mail browser and Java extension SDK against the existing contract. Verify the documented signatures offline, enumerate directed workloads on three PCs and identify a discriminating test for each remaining gap. Keep both P0 and P1 BLOCKED without new evidence. |
+| P0-C.1 | Group only the planned pairs by recipient PC and account. Model one fetch per group. Require an exact complete server copy before fetch and an exact new client multiset afterwards. Generate missing, duplicate, foreign, stale and reordered rows, wrong identities, lost replies and unsafe cleanup. Keep unresolved sends quarantined. |
+| P0-C.2 | Exercise repeated sends with the existing simulated engine. Distinguish compiled intent, attempted effect and observation. Quantify which workloads need a new settlement contract. Do not retry or free a claim. |
+| P0-C.3 | Retain recipient identity from each compiled pair. Generate shared accounts, case variants, permutations, explicit and default pairs. Every recipient row must identify the requested PC even when the address is ambiguous. |
+| P0-A.1 | Prepare Windows UI Automation on synthetic owned controls only. Check ownership, decoy separation, password exclusion, completeness limits and teardown. Model identity drift, cancellation and failed cleanup. No real inbox or text capture. Keep Java secondary if ownership or coverage is insufficient. |
 
 ## Tasks
 
@@ -62,7 +76,10 @@ plan enumeration. Exclude new connections, product changes and LIVE work.
 9. P0-A at `e2c9ca9`. Replay the sealed controls and inventory the independent reader.
 10. P0-B and P0-C at `e2c9ca9`. Test the fallback against failure sequences, document the decision and verify existing public refusals.
 
-11. P0-D. Investigate the stock application, alternative event ownership, transport constraints and per-recipient scheduling in parallel with SP-4 verification.
+11. P0-D at `f8d6488`. Investigate the stock application, alternative event ownership, transport constraints and per-recipient scheduling in parallel with SP-4 verification.
+12. P0-C.1 and P0-C.2. Test exact recipient batches and current send constraints offline.
+13. P0-A.1. Prepare and exercise an isolated synthetic Windows reader. Record remaining conditions for a private structure-only experiment.
+14. P0-C.3. Reproduce and remove the lossy reverse lookup from mailbox to PC.
 
 ## Log
 
@@ -292,3 +309,22 @@ runtime and mail harness. A completed claim also refuses a subsequent
 send on the same PC. After review the report added this limit and the
 reproducible SDK inventory. The fixture now checks `dateTime` too. The
 local compiler checked the revised fixture without opening a connection.
+
+### P0-C multiple messages and P0-A Windows preparation
+
+The [research report](../../architecture/sp3-batch-research.md) records
+the synthetic tests, installed references and proposed two-sender trial.
+Eight generated variants exposed recipient misassignment when multiple PCs
+shared an address. Carry the planned destination through compilation.
+Per-pair observations alone cannot establish joint presence. Windows
+UI Automation projected two equal string items as one. The offline model
+therefore requires independent full counts and exact group correlation.
+P0 and P1 remain BLOCKED. Java remains a secondary investigation.
+
+Claude Opus 5.6 reviewed the compiler, synthetic model and Windows fixture
+through Muejeje. Four generated post-fetch faults reproduced a lost
+reservation in the model. Separate pre-fetch and post-fetch checks now
+preserve the reservation on uncertainty. An additional fault reproduced
+two accounts on one PC. The model refuses that input. The lead verified
+these changes, the lease dependency regression, the hidden duplicate and
+empty-window controls and the final report after the static review.

@@ -358,6 +358,7 @@ class ServiceCompiler:
         expectations: list[ServiceVerificationExpectation] = []
         foundation_requirements: dict[str, FoundationalServiceRequirement] = {}
         source_requirements: dict[str, ServiceRequirement] = {}
+        mail_recipients: dict[str, str] = {}
         action_ids_by_service: dict[str, list[str]] = {}
 
         lookup_requested = any(
@@ -590,6 +591,7 @@ class ServiceCompiler:
                     client_ids,
                     devices,
                     issues,
+                    mail_recipients,
                 )
             elif service_type is ServiceType.DHCP:
                 service_actions = self._dhcp_actions(
@@ -743,6 +745,7 @@ class ServiceCompiler:
                 source_requirements,
                 devices,
                 foundations,
+                mail_recipients,
             )
             lease_by_client = {
                 item.client_device_id: item.id
@@ -1102,6 +1105,7 @@ class ServiceCompiler:
         client_ids: list[str],
         devices: dict[str, DevicePlan],
         issues: list[ConfigurationIssue],
+        mail_recipients: dict[str, str],
     ) -> list[ServiceAction]:
         """Compile the SMTP family: server, accounts, clients and messages.
 
@@ -1229,6 +1233,10 @@ class ServiceCompiler:
             if sender not in clients or recipient not in clients:
                 continue
             source, target = clients[sender], clients[recipient]
+            # Multiple PCs can share an address. Retain the planned device
+            # while the pair is known, before actions are dependency-ordered.
+            reference = _stable_id("message", service_id, sender, recipient)
+            mail_recipients[reference] = recipient
             sends.append(
                 SendMailMessage(
                     id=_stable_id("email-send", service_id, sender, recipient),
@@ -1236,7 +1244,7 @@ class ServiceCompiler:
                     depends_on=sorted(
                         {source.id, accounts[target.username.casefold()].id}
                     ),
-                    message_ref=_stable_id("message", service_id, sender, recipient),
+                    message_ref=reference,
                     sender_mail_id=source.mail_id,
                     recipient_mail_id=target.mail_id,
                     recipient_username=target.username,
@@ -2120,7 +2128,9 @@ class ServiceCompiler:
         issues[:] = [item for item in issues if item.subject not in removed]
         return kept
 
-    def _expectations(self, services, actions, requirements, devices, foundations):
+    def _expectations(
+        self, services, actions, requirements, devices, foundations, mail_recipients
+    ):
         by_service: dict[str, list[ServiceAction]] = defaultdict(list)
         for action in actions:
             by_service[action.service_id].append(action)
@@ -2224,6 +2234,7 @@ class ServiceCompiler:
                     self._mail_expectations(
                         service,
                         service_actions,
+                        mail_recipients=mail_recipients,
                         pop3_on_host=any(
                             item.service_type is ServiceType.POP3
                             and item.host_device_id == service.host_device_id
@@ -2688,6 +2699,7 @@ class ServiceCompiler:
         service: ServiceDefinition,
         service_actions: list[ServiceAction],
         *,
+        mail_recipients: Mapping[str, str],
         pop3_on_host: bool,
         devices: dict[str, DevicePlan],
     ) -> list[ServiceVerificationExpectation]:
@@ -2709,7 +2721,6 @@ class ServiceCompiler:
             for item in service_actions
             if isinstance(item, ConfigureEmailClient)
         }
-        by_mail = {item.mail_id: device for device, item in clients.items()}
         for client_id, action in sorted(clients.items()):
             rows.append(
                 ServiceVerificationExpectation(
@@ -2733,7 +2744,7 @@ class ServiceCompiler:
             item for item in service_actions if isinstance(item, SendMailMessage)
         ):
             sender = send.host_device_id
-            recipient = by_mail[send.recipient_mail_id]
+            recipient = mail_recipients[send.message_ref]
             pair = {
                 "message_ref": send.message_ref,
                 "sender_mail_id": send.sender_mail_id,

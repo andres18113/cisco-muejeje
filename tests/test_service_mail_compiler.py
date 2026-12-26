@@ -132,6 +132,7 @@ def _pairs(plan) -> set[tuple[str, str]]:
         if isinstance(item, ConfigureEmailClient)
     }
     by_mail = {mail: device for device, mail in configured.items()}
+    assert len(by_mail) == len(configured), "Pair helper requires unique addresses"
     return {
         (item.host_device_id, by_mail[item.recipient_mail_id]) for item in _sends(plan)
     }
@@ -451,3 +452,69 @@ def test_binding_nonces_changes_a_copy_and_never_the_compiled_plan():
         if "message_ref" in item.expected:
             assert item.expected["nonce"] == nonces[item.expected["message_ref"]]
     assert json.loads(before)["id"] == bound.id
+
+
+@pytest.mark.parametrize("username", ["user2", "USER2"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_shared_account_keeps_each_planned_recipient(username, reverse, explicit):
+    """Sharing a mailbox cannot reassign a pair to the last configured PC."""
+    clients = [
+        {"client_device_id": _pc(i), "username": name}
+        for i, name in enumerate(("user1", "user2", username, "user4"), 1)
+    ]
+    if reverse:
+        clients.reverse()
+    pairs = [(1, 2), (4, 3), (1, 3)] if explicit else None
+    payload = _payload(4, pairs=pairs, email_clients=clients)
+    plan = _plan(payload)
+    ordinary = _plan(_payload(4, pairs=pairs))
+    assert plan.message_refs() == ordinary.message_refs()
+
+    def recipient_rows(compiled):
+        return {
+            (row.action_id, row.kind): (row.client_device_id, row.client_device_name)
+            for row in compiled.verification_expectations
+            if row.kind
+            in {
+                ServiceVerificationKind.SMTP_DELIVERED,
+                ServiceVerificationKind.POP3_RETRIEVE,
+                ServiceVerificationKind.EMAIL_END_TO_END,
+            }
+        }
+
+    rows = recipient_rows(plan)
+    assert len(rows) == 3 * (3 if explicit else 4)
+    assert rows == recipient_rows(ordinary)
+    assert not _sends(_plan(_payload(4, email_clients=clients, mode="configure_only")))
+
+
+def test_shared_account_does_not_transfer_the_lease_dependency():
+    """Lease dependencies follow the intended recipient even on a shared account."""
+    clients = [
+        {"client_device_id": _pc(i), "username": user}
+        for i, user in enumerate(("user1", "user2", "USER2"), 1)
+    ]
+    payload = _payload(3, pairs=[(1, 2)], email_clients=clients)
+    site = payload["sites"][0]
+    site["endpoints"][0]["addressing_preference"] = "dhcp"
+    site["endpoints"][1]["segment_role"] = "data"
+    site["services"].append(
+        {
+            "name": "lab-dhcp",
+            "service_type": "dhcp",
+            "host_device_id": "endpoint/hq/default/server/001",
+            "segment_id": "hq-data",
+            "client_device_ids": [_pc(i) for i in range(1, 4)],
+            "dhcp_pool": {},
+        }
+    )
+    rows = _plan(payload).verification_expectations
+    leases = {
+        r.client_device_id: r.id
+        for r in rows
+        if r.kind == ServiceVerificationKind.DHCP_LEASE
+    }
+    [delivery] = [r for r in rows if r.kind == ServiceVerificationKind.SMTP_DELIVERED]
+    assert leases[_pc(2)] in delivery.depends_on
+    assert leases[_pc(3)] not in delivery.depends_on
