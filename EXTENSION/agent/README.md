@@ -1,0 +1,276 @@
+# Cisco-Muejeje Agent 1.0.0
+
+This is an experimental standalone PT Script Module for **Windows Packet Tracer
+9.0.1.0858**. It has a fixed operation registry and runs without a webview.
+There is no V5, V6, PTBuilder, raw JavaScript or legacy HTTP dependency in
+this module. The existing server and mail workflows remain separate.
+
+## Build locally
+
+Use a clean checkout with its own editable installation and Node for the tests.
+In PowerShell at the repository root, run the following.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_agent_build.py tests/test_agent_query.py
+.\.venv\Scripts\python.exe -m scripts.build_agent
+.\.venv\Scripts\python.exe -m scripts.package_agent
+```
+
+The generated `dist/agent/main.js` is the **only** import into Packet Tracer.
+The script of the same name under `EXTENSION/agent/` is just one component.
+The offline build concatenates original reviewed sources in a fixed order.
+The build ID identifies those inputs. The manifest also hashes the assembled
+bytes. Cisco's authoring UI must save the actual encrypted `.pts` separately.
+Keep a trusted local copy of the manifest outside the mailbox.
+
+## Controller
+
+For the supported local Windows profile, configure a dedicated stdio MCP
+server with the absolute checkout-local Python executable, repository root
+as working directory, and these arguments.
+
+```text
+-m packet_tracer_mcp.agent_server --manifest dist/agent/manifest.json
+```
+
+Start one controller per new module session. Use `pt_agent_status` to handshake
+and `pt_query_topology` to read inventory. One operator, one controller and
+one active simulator are assumed. Stop if the target or active workspace is
+uncertain. No automatic channel fallback is attempted.
+
+The default interface only reads. The separate `--operations` switch is for
+authorized testing after native qualification. It exposes typed tools for
+device and link creation, module inventory and installation, static and DHCP
+addressing, three fixed IOS observations and hostname changes. It cannot
+execute arbitrary programs. A module installation may power cycle the device
+and lose unsaved changes. Review the exact operation, device and arguments
+before accepting any native prompt. Never approve a request you did not make.
+
+## Trust and recovery
+
+This deployment assumes trusted writers under `%LOCALAPPDATA%` on one
+machine. The observed development profile had additional inherited permissions.
+No ACLs are changed. Identity fields and digests help detect mismatches and
+do not authenticate another local process. Keep secrets out of names and
+arguments. A writable mailbox can contain misleading data or unauthorized
+requests. A local approval protects mutations only within the typed module.
+
+An operation uses a fresh ID, an increasing sequence number, a claim before
+the first native action, and an exact request-bound receipt. Uncertain outcomes
+remain unresolved. Use `pt_agent_settle` to check the same pending ID. Never
+repeat a change based on a timeout. If the controller exits, preserve the
+prior session directory and start a fresh session for read-only inspection.
+Unresolved mutation journals prevent further changes. A matching topology
+alone cannot prove that a particular command caused the result.
+
+The proposed limits are one in-flight operation, 10,000 requests including
+the handshake per session, 256 KiB per request and 1 MiB per reply. Retain
+old sessions until the operator reconciles their state. The protocol does
+not provide rollback of partial device effects or exactly-once execution.
+
+## T2 — Build and read-only qualification
+
+Treat the next steps as an operator procedure. The offline tests cannot establish
+that a particular Packet Tracer build accepts the module. Allow 40 minutes on
+the isolated target. Record actual minutes per phase. Use only the exact scope
+authorized for the current attempt after local checks and independent review.
+
+1. **Preflight, 5 minutes.** Use one Windows profile with a standard
+   `C:\Users\<user>\AppData\Local` path, one Packet Tracer 9.0.1.0858 process
+   and an empty unsaved workspace. Record the clean implementation SHA, build
+   manifest, actual simulator version, authorized scope and initial inventory
+   of loaded modules. If a legacy or unrelated third-party module is active,
+   another controller is running or the workspace has existing devices, stop.
+   Do not close an operator's lab or change ACLs to proceed.
+2. **Authoring, 10 minutes.** Open the scripting interface under
+   **Extensions → Scripting → New PT Script Module**. Use a blank template. Set the ID to `org.ciscomuejeje.agent` and the version to
+   `1.0.0`. Select **On Startup** in this isolated profile.
+   Import only the assembled `main.js` in the Script Engine tab. Keep that
+   exact script ID. Record the actual privilege labels selected on General.
+   Select the minimum for the window/version and user folder, local file I/O,
+   and logical network inventory. Do not grant unrelated privileges. Use **Info → 6. Saving → Export** to create a
+   new `.pts` and record its SHA-256. Add or start the saved module once in
+   **Configure PT Script Modules**. Avoid starting a second editor copy.
+3. **Identity and observation, 10 minutes.** Find one fresh `engine.json`
+   under `%LOCALAPPDATA%\packet-tracer-mcp\agent\v1\<session>`. Require the
+   manifest's ID, build, protocol, version and simulator version. Check the
+   readback using the checkout-local interpreter with
+   `scripts/build_agent.py --output dist/agent --verify-loaded <session-path>/loaded.txt`.
+   Distinguish a missing readback from a byte mismatch. Read-only diagnostics
+   can run without readback. Neither condition qualifies mutations. Run the
+   normal MCP topology query through the pinned agent with no webview open.
+   Expect a successful hello and an inventory of zero devices and zero links.
+   Record the session and exact receipts. A reply alone does not demonstrate
+   the claim was observable by the host *before* the native call. Keep that
+   stronger property pending until a dedicated measurement demonstrates it.
+4. **Idle, 10 minutes.** Observe heartbeat freshness and idle CPU against an
+   unloaded baseline. Check UI responsiveness and continued access to the
+   empty workspace. This build requests 100 ms timers. Measure actual behavior
+   before tuning. No mutation should be requested or confirmed during T2.
+5. **Cleanup, 5 minutes.** Stop and remove only the module from this attempt,
+   retain the exported artifact and evidence, and compare workspace and module
+   inventory to the starting state. Observe `state: stopped` if published.
+   A missing heartbeat alone cannot establish shutdown. Report any residue.
+
+## T5 — Separate authorization for a bounded device creation
+
+T2 does not grant this permission. Estimate 20 minutes for a stand-alone T5
+attempt on the same qualified build, including cleanup. Before any mutation,
+prove the checkout-local executable and package origin in the exact process,
+with neither the retired namespace nor pytest loaded. Require successful
+readback, fresh identity, an empty disposable lab, one operator and permission
+for both the chosen device and its manual removal.
+
+1. Validate that the public path for typed creation and readback exists in
+   the candidate. Stop if it is unavailable. Record the expected device name,
+   model, type and coordinates before dispatch. Never substitute raw code.
+2. Dispatch the single reviewed request. Confirm only the exact matching
+   `device.create` operation, arguments and ID in the simulator. **No** is the
+   default and escape action. Approval expires at the original deadline.
+   A missing prompt, a second prompt for that operation or a different
+   target ends the attempt.
+3. Keep the receipt and query inventory independently. Require exactly one
+   matching device. A timeout, wrong identity, unknown result or partial
+   change stops the run. Preserve the evidence and seek an operator decision.
+   Never repeat a mutation on another transport.
+4. Remove only the confirmed owned device within the authorized cleanup scope.
+   Read the inventory again and require the original empty workspace. Record
+   observed timing, cleanup and any outstanding requests. Stop at the second
+   failed attempt and report the cause and options before further work.
+
+## Native references and limits
+
+The installed `help/default/` pages on the 9.0.1 target label the API **8.1.0**.
+The following are documented interfaces, not observations of a running agent.
+
+- `scriptModules.htm`, `scriptModules_scriptingInterface.htm`,
+  `scriptModules_scriptEngine.htm` and `scriptModules_tips.htm` cover the
+  standalone module type, privileges, lifecycle, timers and debug output.
+- `IpcAPI/class_i_p_c.html` and `IpcAPI/class_app_window.html` cover
+  `appWindow()`, `systemFileManager()`, `getVersion()`, `getUserFolder()`
+  and `showMessageBox`. The native question uses icon 4, Yes 0x4000 and
+  No 0x10000. The exact privilege labels, version suffix and folder layout
+  require target confirmation. A redirected profile is unsupported.
+- `IpcAPI/class_system_file_manager.html` documents directory and file
+  existence, recursive directory creation, file listing, byte size, content
+  reads and UTF-8 plain text writes. Atomic writes and crash durability
+  remain unverified. The module never deletes requests.
+- `IpcAPI/class_c_script_module.html` documents `getScriptCode(QString id)`.
+  The binding of that interface through the optional `_ScriptModule` global,
+  the mapping of filenames to script IDs and exact source preservation are
+  uncertain. Never treat self-reported metadata as proof of publisher identity.
+
+### T7 — Mail transport decision
+
+Keep the two deployments separate. The agent advertises no mail capability.
+Its Python adapter rejects mail names, credential fields, executable payloads
+and nested values before the first mailbox write. The mailbox is for ordinary
+topology data. A typed string field cannot recognize a password deliberately
+supplied as a device label. Callers must keep credentials in the secret resolver.
+
+S2-09 remains in force. The A7 and A9 checks in
+`application/use_cases/apply_enterprise_services.py` require authenticated HTTP
+and resolve every secret before effects. The existing SP3 host, authorization,
+claim, recovery and evidence paths remain unchanged. Never forward a file
+deployment to HTTP, even after a failed dispatch.
+
+A first-party mail implementation still needs a separately qualified,
+authenticated HTTP path with the same admission, privacy, execution and
+evidence semantics. An agent-only install cannot configure, send or verify
+mail. This blocks full mail cutover and retirement of legacy components.
+
+## T8 — Offline performance and recovery rehearsal
+
+Run `.venv/bin/python -m scripts.benchmark_agent --seed 20261226` from the
+checkout. Replace the interpreter path on Windows. The default campaign runs
+100,000 seeded schedules against the assembled JavaScript, with in-memory
+files, simulated hardware, a virtual clock and simulated decisions. It checks
+cleanup followed by duplicate publication, stale work after restart, a dropped
+receipt followed by publication retry, expiration, denial and retained inputs.
+Each schedule also spans one to three extra polls. An effect counter inside
+the simulated workspace fails the command on any extra or missing creation.
+
+For 0, 10 and 41 disconnected devices, the harness warms up with 20 topology
+observations and reports nearest-rank p50, p95 and p99 over 1,000 samples per
+size. The measured interval is one Node VM scheduler tick including synthetic
+IPC and reply generation. It excludes real polling delay, controller time,
+disk I/O, rendering and Cisco runtime costs. Record the build hash, Node
+version, seed and host. Repeat timings under comparable load. These measurements
+cannot qualify idle CPU, UI responsiveness, CP-SCALE or LIVE latency.
+
+Before a real upgrade, rehearse in an isolated environment. Use the registered
+operator path and separate authorization for each native exercise.
+
+1. Stop new dispatch. Record the previous host, artifact and manifest hashes.
+   Preserve every unsettled session before removing the old module.
+2. Reconcile only with an exact matching receipt or a separate read-only
+   observation. Record uncertainty in attribution. Do not clear a pending
+   journal, replay a request or move it to another session to force progress.
+3. Start the new pair in a clean session. Verify identity, script readback,
+   fresh inventory and refusal of unresolved prior mutations.
+4. On a failed upgrade, stop the new pair. Restore only the previous qualified
+   first-party pair and repeat the read-only checks. Before a first release,
+   disable LIVE and keep offline planning available. Record residue, elapsed
+   minutes and unresolved work. Never install a legacy module to recover.
+
+## Native operation references
+
+Checked locally on 2026-12-26 against Cisco Packet Tracer 9.0.1, help/default/IpcAPI.
+The reference reports Extensions API 8.1.0. These documented interfaces require
+native validation in the target runtime. No code from PTBuilder was imported.
+
+| Files in IpcAPI | Native surface relied on |
+| --- | --- |
+| class_i_p_c.html, class_app_window.html, class_workspace.html | network(), hardwareFactory(), appWindow(), getActiveWorkspace(), getLogicalWorkspace() |
+| class_network.html | getDevice(name), getDeviceCount(), getDeviceAt(i), getLinkCount(), getLinkAt(i) |
+| class_device.html | getName(), setName(name), getType(), getModel(), getXCoordinate(), getYCoordinate(), getPort(name), getPortCount(), getPortAt(i) |
+| class_port.html, class_host_port.html | getOwnerDevice(), getName(), getLink(), getIpAddress(), getSubnetMask(), setDhcpClientFlag(bool), setIpSubnetMask(ip,ip), setDefaultGateway(ip), setDnsServerIp(ip) |
+| class_cable.html, class_antenna.html | getPort1(), getPort2(), getPort() |
+| class_logical_workspace.html | addDevice(DeviceType, string, double, double) returns a name. createLink(QString, string, QString, string, CONNECT_TYPES) returns bool. Use documented types 0 through 40 and creation codes 8100 through 8114. |
+| class_hardware_factory.html, class_device_factory.html, class_device_descriptor.html | devices(), getDescriptor(type,model), getModel(), getType() |
+
+The existing MCP topology and export tools establish display requirements for
+port labels and antenna links. The descriptor traversal in poe_delivery_runtime.py
+demonstrates the observed pattern for checking (type, model) before changes.
+
+The initial operation set covers topology.observe, device.create, link.create,
+endpoint.static and endpoint.dhcp. Each caller must validate arguments and check
+one-use authorization before dispatch. Creation and configuration results report
+the handler's completion, with final verification reserved for fresh observation.
+Antenna links use null for both fields on the absent second endpoint. Require a null
+getLink() return before connecting a port, and refuse mismatched port identities.
+A partial native change may have occurred when an IPC method throws. No rollback
+or automatic retry is attempted. These five handlers never change device power or
+replace hardware.
+
+## Additional bounded module and IOS capabilities
+
+The extended registry also supplies module.observe, module.install, ios.query and
+ios.hostname. None is qualified for production by these offline tests.
+
+- class_device.html documents getRootModule(), getDescriptor(), getPower(),
+  setPower(bool), addModule(string,ModuleType,string) and type IDs through 19.
+  class_device_descriptor.html documents isModuleTypeSupported(type).
+- class_module.html documents getSlotPath(), getModuleCount(), getModuleAt(i),
+  getModuleType(), getSlotCount(), getSlotTypeAt(slot) and getDescriptor().
+  class_hardware_factory.html and class_module_factory.html provide modules()
+  and getDescriptor(type,model). class_module_descriptor.html supplies getType()
+  and getModel(). The module handler looks up the exact model against the slot's
+  allowed type. Accept only a vacant root slot with a canonical index. Refuse
+  occupancy ambiguity and partial observations. Power cycling may lose unsaved
+  changes. The caller must authorize power_cycle=true. No hot swapping, boot
+  skipping, nested installation, removal or inferred module equivalence.
+- class_cisco_device.html documents getConsoleLine(), getIpcTerminalLine(),
+  enterCommand(string,string), getHostName() and setHostName(string).
+  class_terminal_line.html provides getPrompt(), getOwnerDevice(), getMode()
+  and getCommandInput(). class_console_line.html provides getOutput(). Both
+  IOS handlers require an idle console in enable mode. The fixed query
+  additionally requires an idle IPC terminal in enable mode. No mode elevation,
+  password prompts or pager automation. Unknown JS representations of the
+  documented (CommandStatus,string) pair stop the query, as do a nonzero
+  status and unreadable output. Only the query's own return text is exposed.
+  The hostname operation uses the typed setter and checks getHostName(). This
+  changes the device hostname and does not imply a saved startup configuration.
+- Qualification must measure availability of those methods, terminal modes,
+  pair representation, slot numbering, restoration and readback on the exact
+  targeted build before relying on those effects.
