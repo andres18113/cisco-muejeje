@@ -82,3 +82,23 @@ claim, retry a send or close a user session to recover. Public release
 requires measured operation-specific grants, authenticated ownership,
 restart-safe reservations, bounded cleanup and evidence that delayed
 work cannot escape the authorized session.
+
+## Decision after the isolated trial
+
+The [POP3-off trial](../reference/server-pt/evidence/sp3b4/README.md)
+establishes that an active POP3 listener is unnecessary for the measured
+send and mailbox reads after paired provisioning. Keep the public
+request and stored status contracts separate from POP3 retrieval.
+Retain the configuration dependency until provisioning itself is measured.
+
+The trial's retained nonce allows reconstruction of synthetic content.
+Use an opaque public message reference and protect the internal comparison
+material. Do not export the nonce or any reversible content in the
+public response. Treat even synthetic evidence as deployment-private.
+
+Before exposing sends, prove expiry or revocation of queued commands in
+the authorized session and contain credential lifetime. Test loss before
+dequeue separately from loss after execution. If transport work cannot
+be accounted for, keep dispatch UNKNOWN and further use BLOCKED.
+Read access to an authorized stored result can be designed independently.
+It never grants permission to probe an arbitrary mailbox.
