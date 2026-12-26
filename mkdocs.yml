@@ -107,6 +107,7 @@ nav:
       - SP-3A Public Mail Configuration: engineering/change-briefs/server-pt-sp3a.md
       - SP-3B SMTP Dispatch and Server Delivery: engineering/change-briefs/server-pt-sp3b.md
       - SP-3B.4 Independent Server Mailbox Observation: engineering/change-briefs/server-pt-sp3b4.md
+      - SP-3B.5 Mail Command Lifetime and Authorization: engineering/change-briefs/server-pt-sp3b5.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md

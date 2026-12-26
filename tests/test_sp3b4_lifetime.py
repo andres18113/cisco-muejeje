@@ -1,7 +1,6 @@
 """Probe the local HTTP queue and durable send boundary without Packet Tracer."""
 
 import json
-import re
 import secrets
 import subprocess
 import sys
@@ -25,6 +24,7 @@ from packet_tracer_mcp.domain.enterprise.services.mail_census import MailCensus
 from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
     packet_tracer_service_capabilities,
 )
+from packet_tracer_mcp.infrastructure.execution import live_bridge as live
 from packet_tracer_mcp.infrastructure.execution.enterprise_service_runtime import (
     PacketTracerEnterpriseServiceRuntime,
 )
@@ -95,10 +95,13 @@ def _http(bridge, path, body=None, *, authorized=True):
         connection.close()
 
 
-def test_timed_out_send_survives_in_queue_but_cannot_be_resubmitted(
+def test_timed_out_send_is_revoked_and_cannot_be_resubmitted(
     tmp_path, monkeypatch, caplog
 ):
-    """Wait expiry leaves executable work. Neither late replies nor restart release a PC."""
+    """Revoke queued work without releasing a PC on a late reply or restart."""
+    rid = secrets.token_hex(16)
+    monkeypatch.setattr(live, "next_rid", lambda: rid)
+    monkeypatch.setattr(live, "NEXT_LONGPOLL_SECONDS", 0.04)
     token = secrets.token_hex(32)
     monkeypatch.setenv("PT_MCP_BRIDGE_TOKEN", token)
     bridge = PacketTracerHttpTransport(port=0, token=token)
@@ -121,13 +124,8 @@ def test_timed_out_send_survives_in_queue_but_cannot_be_resubmitted(
         assert _http(bridge, "/next", authorized=False)[0] == 401
         status, script = _http(bridge, "/next")
         assert status == 200
-        if (
-            script.count(".sendMail(") != 1
-            or nonce not in script
-            or synthetic not in script
-        ):
-            pytest.fail("Timed-out SMTP request was not observed exactly once")
-        (rid,) = re.findall(r"&rid=([0-9a-f]{32})", script)
+        if script:
+            pytest.fail("A revoked SMTP request remained executable")
         assert _http(bridge, "/result?rid=" + rid, "late", authorized=False)[0] == 401
         # A subsequent read has its own result slot. The old response cannot fill it.
         fresh = secrets.token_hex(16)

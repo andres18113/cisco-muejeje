@@ -1635,6 +1635,7 @@ def register_tools(
                 base_url=_BRIDGE_URL,
                 port=_BRIDGE_PORT,
                 token=get_bridge_token(),
+                owner=_bridge_instance,
                 http_post=_http_post,
                 http_get=_http_get,
             )
@@ -1670,6 +1671,7 @@ def register_tools(
                 base_url=_BRIDGE_URL,
                 port=_BRIDGE_PORT,
                 token=get_bridge_token(),
+                owner=_bridge_instance,
                 http_connect_post=status_only_post,
                 http_get=_http_get,
             )
