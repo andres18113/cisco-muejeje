@@ -1,0 +1,126 @@
+{
+  "manifest": [
+    "f6e545434b9893418f09ad63d5a4dc44c06e0baf098cc8e8e0cd200c869ed949  charge.json",
+    "e408334ca8c672ebdb4fc248c89eb022e7d1b5958ce750726735a319a56cfe23  close.json",
+    "569bbcf80fc25a4b533f91b02fbf9bcf621f434364930e5af0f7a9027b10c3bf  closing.json",
+    "d4fad0eedef9fc069c2498811bc8aa0b2de3043a0b068f21845590b62f306f52  created-process.json",
+    "86e84914ff749d69ce74047459c1265ad1f2ae8cffe0852ccac190378b039d25  finished.json",
+    "540d356d0f256ff703d23317b018f0ce6415689a7ee33d40b0849954579962ff  guard-after-close.json",
+    "d634318d05c17ee787b3db3334bc143bdf700b0d4a2177873299c3ebad0e391b  lab-error.json",
+    "0a6fe08f9bc8712c660c3fe0ce1703668f56f0c81bf08a281bd7987568fe7b1e  lab-result.json",
+    "748615ceecef558e651dad71c621f35b33d2f42b2cd2d9b594c5b2a14363c2b2  launch-census.json",
+    "f328c7a1e907d427b5dbffff6d45e818a51912df72f28caf0d18f533b370d049  launch.json",
+    "702adb0decb5ca7b2815f574b3c5311c0927cd2e5b6f5dbda7a1652a04da7454  native-start-process.json",
+    "1dfb1d6991b597536e696c7e0fc7e16269b587ddbb16ff6ebaef142e207c94f5  opening.json",
+    "9488327e80cc992bd2ae1a0cb61161a6023ace712d712a38ecf967cde55eb3ef  owned-save-prompt.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  pre-open-census.json",
+    "3bc05b2feadb7b9912eac367007818fbf795674c553db5fb285f74ddfdcb3e96  retirement-census.json",
+    "922c3d92cce75c3d7762f62cd70ffdc7e67a4fe08023c77b1942a910447e15e8  retirement.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  start-process.stderr",
+    "2d0a668c200e28e099b1624b41a101c8a9b621c8e23b2684ba0bcd94a24b1de2  start-process.stdout",
+    "912cc3682fc4b920f4d4888d36fac50c0ff16893c000eec4b94ab35c06e7103e  started.json",
+    "d1542f38b31e985ef1f487540f4ca62e837dfc8febc42970104569f9bcb85a2c  verification.json"
+  ],
+  "native": {
+    "closing": {
+      "attempt_id": "eb41b37e622631c9e0579e816782d282",
+      "closed_at_utc": "2026-12-26T15:30:11.512149+00:00",
+      "controls_complete": false,
+      "elapsed_seconds": 67.910745,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "INCONCLUSIVE",
+      "outcome_scope": "qualification procedure and retirement only",
+      "release_findings": [],
+      "retired": true,
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    },
+    "finished": {
+      "at": "2026-12-26T15:29:31.084455+00:00",
+      "controls_complete": false,
+      "restored": true
+    },
+    "lab-error": {
+      "error": "PermissionError",
+      "phase": "poll",
+      "reason": "unavailable"
+    },
+    "lab-result": {
+      "account_scripts": 0,
+      "calls": 0,
+      "controls_complete": false,
+      "forbidden_denied": 0,
+      "password_scripts": 0,
+      "restored": true,
+      "seconds_by_phase": {
+        "cleanup": 0.0,
+        "fixture": 0.48,
+        "poll": 0.67
+      },
+      "send_attempts": [],
+      "untouched": true
+    },
+    "opening": {
+      "attempt_id": "eb41b37e622631c9e0579e816782d282",
+      "authorization": "SP3B-POS-01/pos/afdead1ea7119684890b6906e8e8fc34285167c5",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "launch_reservation_sha256": "a77a8fa9ce4578258cf2e1de8cc21d6434bae7a220df8299d1304f08b82dacdf",
+      "launcher_sha256": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "max_seconds": 1800,
+      "opened_at_utc": "2026-12-26T15:29:03.155613+00:00",
+      "reserve_seconds": 300,
+      "review_sha256": "213adc680d27fae3147745cd82eef87f4a66feb3d7bda86f0fcd339cd37ba2d7",
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "target": "pos"
+    },
+    "verification": {
+      "approved": true,
+      "base_sha": "61a44fd31a4b15eb53279523d651b7d0e65fdbe4",
+      "base_tree": "2a2d6c634b30a5148801c8de967824238f83c841",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "checks": {
+        "gate": {
+          "exit": 0,
+          "sha256": "57d94c97c6d0a6ddfe10fe4b4d282a9c6a7978146a754fdaea761e1ffa46b284"
+        },
+        "linux": {
+          "exit": 0,
+          "sha256": "5acb8649e8411ef0729441634e8e0f7ccf1172728745f2bc58e42eb39941c758"
+        },
+        "probes": {
+          "exit": 0,
+          "sha256": "5c265d7b89d42a943f0351b22bac682314e333b363cdda4709f5f3b466cd814b"
+        },
+        "windows": {
+          "exit": 0,
+          "sha256": "8f68c4007fce937344b4157f87f74516fe24c5aa225623bb30d508885dd9422f"
+        }
+      },
+      "files": {
+        "awake.py": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe",
+        "docs/engineering/change-briefs/server-pt-sp3b.md": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+        "lab.py": "94461810226ff33f3386afa9f29ff04bcb31619c0551c3c4215335fcb33d796d",
+        "receipt.py": "53f38e8fac61fe251a8be509c1456d7b7cb90332c09ec9318b09e5620104b54a",
+        "run.py": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+        "sp3b.py": "ff0113f18879d7fb606b21b90350b46e4d4d37b0c6294715db1b0e79153c8e9f",
+        "test_lab.py": "915cb6a7b0acbe727a34dd48de70930707ce0ea1b7b1e3afb789b847b792e6c5",
+        "test_public.py": "37a23ca87f411d730c33028d02650348a3d0dc8b428b794f58d253bbb04cde53",
+        "test_retire.py": "960629bf7b83d08c4e341a4eca104579616405b6222964480409be1b1ea0e169",
+        "test_send_gate.py": "7a13ad6a740f3ef995b2a98ecf5bb41bf8522d87a8429000a6d947a249ee3e15"
+      },
+      "launcher": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "review_sha256": "213adc680d27fae3147745cd82eef87f4a66feb3d7bda86f0fcd339cd37ba2d7",
+      "scope": "SP3B-POS-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "target": "pos",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "wrapper": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe"
+    }
+  }
+}

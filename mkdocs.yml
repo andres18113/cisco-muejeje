@@ -81,6 +81,7 @@ nav:
       - Server-PT WEB-05 crash: engineering/postmortems/server-pt-web-05.md
       - Server-PT observation extracts: reference/server-pt/evidence/sp3-controls/README.md
       - SP-3A Configuration Observations: reference/server-pt/evidence/sp3a/README.md
+      - SP-3B SMTP and Server Mailbox Observations: reference/server-pt/evidence/sp3b/README.md
       - SP-2 Post-Mortem: engineering/postmortems/sp2-2026-12.md
       - SP-2 Reviews Post-Mortem: engineering/postmortems/sp2-reviews-2026-12-24.md
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
