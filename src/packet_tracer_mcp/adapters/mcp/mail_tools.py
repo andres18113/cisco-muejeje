@@ -230,7 +230,8 @@ def _bind_mail_tools(
     def admitted(mode: str) -> bool:
         caps = capabilities()
         return caps.dispatch and (
-            mode == "dispatch_only" or (mode == "dispatch_and_observe" and caps.observe)
+            (mode == "dispatch_only" and caps.dispatch_only)
+            or (mode == "dispatch_and_observe" and caps.observe)
         )
 
     def active(grant: AccountGrant) -> bool:

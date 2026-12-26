@@ -13,7 +13,10 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from broker import GitHubHead
+if __package__:
+    from .broker import GitHubHead
+else:
+    from broker import GitHubHead
 
 from packet_tracer_mcp.adapters.mcp.mail_identity import mail_owner
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
@@ -68,7 +71,16 @@ class Operator:
         self.sha = sha
         self.subject = principal()
         self.head = GitHubHead(BRANCH)
-        self.operation = str(uuid4())
+        self.reference = None
+        if mode == "status":
+            receipt = (
+                ROOT / "docs/reference/server-pt/evidence/sp3b6c/sp3b6c-a1-01.json"
+            )
+            observed = json.loads(receipt.read_bytes())["request"]
+            self.operation = observed["operation_id"]
+            self.reference = observed["message_ref"]
+        else:
+            self.operation = str(uuid4())
         self.file = root / "mail-access.json"
         self.grant = None
         self.phase = "new"
@@ -119,8 +131,10 @@ class Operator:
             self.revoke()
         elif action == "issue":
             require(
-                self.mode == "live"
-                and self.phase in ("bound", "settled")
+                (
+                    (self.mode == "live" and self.phase in ("bound", "settled"))
+                    or (self.mode == "status" and self.phase == "bound")
+                )
                 and time.monotonic() - self.started < 1500
             )
             resource = msg["resource"]
@@ -128,6 +142,13 @@ class Operator:
             fields = msg["grant"]
             raw = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
             pin = digest(raw)
+            if self.mode == "status":
+                binding = digest(json.dumps(fields, sort_keys=True).encode())
+                require(
+                    digest(json.dumps(["mail-reference", binding]).encode())
+                    == self.reference
+                )
+            fields = fields.copy()
             request = MailRequest(**fields.pop("request"))
             grant = AccountGrant(request=request, **fields)
             owner = mail_owner(ISSUER, resource, self.subject, CLIENT)
@@ -142,9 +163,11 @@ class Operator:
                 and request.mode == "dispatch_and_observe"
                 and pin == msg["pin"]
             )
-            lookup = self.phase == "settled"
+            rotation = self.phase == "settled"
+            lookup = rotation or self.mode == "status"
             require(
-                (lookup and self.grant == pin) or (not lookup and self.grant is None)
+                (rotation and self.grant == pin)
+                or (not rotation and self.grant is None)
             )
             self.grant = pin
             self.phase = "reader" if lookup else "issued"
@@ -174,7 +197,8 @@ def main() -> int:
     """Never echo raw child output or private protocol failures."""
     mode, sha = sys.argv[1:]
     require(
-        mode in ("provision", "check", "live") and re.fullmatch("[0-9a-f]{40}", sha)
+        mode in ("provision", "check", "live", "status")
+        and re.fullmatch("[0-9a-f]{40}", sha)
     )
     require(
         subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == sha
@@ -190,9 +214,20 @@ def main() -> int:
         if mode == "live"
         else f"{path}/provision.py {mode} {sha}"
     )
+    if mode == "status":
+        args = f"-m scripts.sp3_mail_operator.status {sha}"
     cmd += r"& .\.venv\Scripts\python.exe -B " + args + "; exit $LASTEXITCODE"
     with tempfile.TemporaryDirectory(prefix="mail-authority-") as directory:
         op = Operator(Path(directory), mode, sha)
+        if mode in ("live", "status"):
+            tip, heads = op.head._read(IDENTITY)
+            if mode == "live":
+                require(len(heads) == 1)
+            else:
+                require(
+                    len(heads) == 3
+                    and tip == "156992ad90c87b6573861ea009b6a6f0f25fe137"
+                )
         print("Operator authenticated", mode, sha, BRANCH, flush=True)
         proc = subprocess.Popen(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
@@ -237,7 +272,12 @@ def main() -> int:
                 rc
                 or errors
                 or op.phase
-                != {"provision": "created", "check": "bound", "live": "reader"}[mode]
+                != {
+                    "provision": "created",
+                    "check": "bound",
+                    "live": "reader",
+                    "status": "reader",
+                }[mode]
             )
         )
 

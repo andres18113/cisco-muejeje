@@ -98,15 +98,12 @@ def operator(clients, roots, setup_record, execution_lab, tmp_path):
 
 
 @pytest.mark.anyio
-async def test_sdk_operator_flow(operator, monkeypatch, caplog):
-    """Default catalog stays empty. All three qualifications exercise one send."""
+async def test_sdk_operator_flow(operator, caplog):
+    """Exercise the measured defaults on the SDK without synthetic qualifications."""
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
     op = operator
-    empty = await op.client(op.open())
-    assert await _tools_with_token(empty, op.token) == set()
-    _qualify(monkeypatch, 0, 1, 2)
     live = op.open()
     client = await op.client(live)
     async with streamable_http_client(
@@ -114,6 +111,10 @@ async def test_sdk_operator_flow(operator, monkeypatch, caplog):
     ) as streams:
         async with ClientSession(*streams[:2]) as session:
             await session.initialize()
+            assert {t.name for t in (await session.list_tools()).tools} == {
+                REQUEST,
+                STATUS,
+            }
             sent = await session.call_tool(REQUEST, op.lab.args)
             assert not sent.isError
             first = sent.content[0].text

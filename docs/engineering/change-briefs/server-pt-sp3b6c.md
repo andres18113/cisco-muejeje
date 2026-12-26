@@ -107,7 +107,7 @@ The method rechecks history and ownership before releasing the lock.
 Missing witness, uncertain transfer or cleanup retains the hold.
 Do not clear pending operations or replace the ledger to recover.
 
-### Checks and limits
+### Checks and limits before commissioning
 
 - `tests/test_sp3b6c_budget.py` reproduced late admission and late credit.
   The clock now runs after the guard. The 16-read path uses 33 monitor
@@ -125,9 +125,8 @@ Do not clear pending operations or replace the ledger to recover.
   grants only inside tests. The default catalog is exercised separately.
 - No issuer or policy binding was found in the checkout or relevant Linux
   and Windows environment names. No independently administered witness or
-  owned native deployment was identified. Default dispatch, observation,
-  stored status and LIVE qualification remain BLOCKED. Existing setup
-  support remains unchanged.
+  owned native deployment was identified at that stage. Dispatch, observation,
+  stored status and LIVE qualification were BLOCKED. See the measured scope below.
 
 ### Review and queued authorization
 
@@ -181,3 +180,37 @@ for the reviewed A1 release and exact grant. It runs the same SDK tools,
 bridge and runtime. The normal operator always reads the default catalog.
 There is no tool, environment switch or configuration key for commissioning.
 Use the observed result to decide each default capability separately.
+
+### Recording the measured scope
+
+The commissioning run used only `dispatch_and_observe`. A dispatch
+record alone could also admit `dispatch_only` without any native trial
+of that path. Require a separate qualification for the latter. Exercise
+the default catalog with the SDK, bind every default row to published
+evidence, retain missing-record and corruption cases, and test refusal
+before any bridge effect. Recover status on the original deployed ledger
+using the OS operator, the recorded operation and opaque message binding.
+Allow only read authority on recovery. Check the response digest, original
+head and revocation. This must not start Packet Tracer or create a grant.
+
+The [native A1 record](../../reference/server-pt/evidence/sp3b6c/README.md)
+supersedes the earlier deployment block for the measured scope. The
+pre-LIVE Claude review covered the commissioning source at `c62d8ce`.
+Before launch, 1,572 affected checks and 137 campaign checks passed on
+each system. Linux also passed 11,323 tests with 23 skipped. The
+cross-system rehearsal used a temporary witness and a simulated send.
+
+For a read-only check on the original WSL and Windows installation, use
+the same OS operator, private GitHub account, unmodified matching checkout
+on each side, original private grant and settled ledger. Leave Packet
+Tracer closed. Run from the Linux repository root.
+
+```bash
+.venv/bin/python -B scripts/sp3_mail_operator/issuer.py status "$(git rev-parse HEAD)"
+```
+
+Require exit zero, `receipt_matched`, `unchanged_revoked` and zero
+operator refusals. The issuer binds the private grant to the public
+message reference and checks the recorded settlement commit. It permits
+one status credential for up to three minutes. A mismatch requires
+investigation. Never provision a replacement or submit the message again.

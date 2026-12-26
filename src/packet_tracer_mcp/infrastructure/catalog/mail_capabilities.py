@@ -18,7 +18,26 @@ from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
     BASELINE_PACKET_TRACER_VERSION,
 )
 
-_QUALIFICATIONS: tuple[ClientOperationCapability, ...] = ()
+_QUALIFICATIONS = tuple(
+    ClientOperationCapability(
+        key=f"{model}:{operation}",
+        model=model,
+        operation=operation,
+        support=CapabilityStatus.SUPPORTED,
+        provenance=CapabilityProvenance.RECORDED_RUN,
+        source="docs/reference/server-pt/evidence/sp3b6c/sp3b6c-a1-01.json",
+        packet_tracer_version="9.0.1.0858",
+        build="9.0.1.0858",
+        executed_sha="c62d8cef835a42dbc2f8ecf44cc76e33ca6157ff",
+        transport=channel,
+        run_id="2026-12-26T20-21-20Z-8bdbff3f",
+    )
+    for model, operation, channel in (
+        ("PC-PT", "pt_request_mail_dispatch", "http"),
+        ("Server-PT", "pt_request_mail_observe", "http"),
+        ("MCP", "pt_mail_status", "stored"),
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +47,7 @@ class MailCapabilities:
     dispatch: bool = False
     observe: bool = False
     status: bool = False
+    dispatch_only: bool = False
 
 
 def _run_id(value: str) -> bool:
@@ -85,4 +105,6 @@ def mail_capabilities(build: str, transport: str) -> MailCapabilities:
         observe=http
         and _qualified(build, "Server-PT", "pt_request_mail_observe", "http"),
         status=_qualified(build, "MCP", "pt_mail_status", "stored"),
+        dispatch_only=http
+        and _qualified(build, "PC-PT", "pt_request_mail_dispatch_only", "http"),
     )

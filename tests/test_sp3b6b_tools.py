@@ -185,7 +185,7 @@ async def test_authenticated_sdk_request_and_recovered_lookup(
     lab = _Lab(clients, roots, setup_record, execution_lab, mode)
     if loss:
         lab.lab.engine.lose_answers_for = "__s.sendMail("
-    _qualify(monkeypatch, 0, 1, 2)
+    _qualify(monkeypatch, 0, 1, 2, 3)
     host = await lab.host()
     tools = await _tools(host)
     assert set(tools) == {REQUEST, STATUS}
@@ -247,10 +247,11 @@ async def test_authenticated_sdk_request_and_recovered_lookup(
 
 
 @pytest.mark.anyio
-async def test_default_no_registration_and_grant_combinations(
+async def test_empty_catalog_and_grant_combinations(
     clients, roots, setup_record, execution_lab, monkeypatch
 ):
-    """The unmodified catalog cannot register either route."""
+    """An empty catalog cannot register either route."""
+    _qualify(monkeypatch)
     lab = _Lab(clients, roots, setup_record, execution_lab, "dispatch_and_observe")
     assert not await _tools(await lab.host())
     for d, o, s in product([False, True], repeat=3):
@@ -309,7 +310,7 @@ async def test_read_authority_is_independent_after_loss(
 ):
     """The host can qualify a send without qualifying stored status or delivery."""
     lab = _Lab(clients, roots, setup_record, execution_lab, "dispatch_only")
-    _qualify(monkeypatch, 0)
+    _qualify(monkeypatch, 0, 3)
     host = await lab.host()
     assert set(await _tools(host)) == {REQUEST}
     result = json.loads(await _call(host, REQUEST, lab.args))
@@ -428,3 +429,15 @@ async def test_cancel_scope_preserves_reservation(
     assert result["cleanup"]["transport_unresolved"] is True
     assert await _call(host, REQUEST, lab.args) == evidence
     assert wire.events == events
+
+
+@pytest.mark.anyio
+async def test_default_rejects_unmeasured_mode(
+    clients, roots, setup_record, execution_lab
+):
+    """A valid send-only grant cannot consume the combined native measurement."""
+    lab = _Lab(clients, roots, setup_record, execution_lab, "dispatch_only")
+    host = await lab.host()
+    assert REQUEST in await _tools(host)
+    assert await _call(host, REQUEST, lab.args) == "BLOCKED"
+    assert not lab.steps and not lab.lab.wire.events and not lab.lab.resolved

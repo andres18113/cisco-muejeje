@@ -1,7 +1,10 @@
 """Independent B6B qualifications cannot change the SP-3A setup snapshot."""
 
+import hashlib
+import json
 from dataclasses import FrozenInstanceError
 from itertools import product
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +24,7 @@ _KEYS = (
     ("PC-PT", "pt_request_mail_dispatch", "http"),
     ("Server-PT", "pt_request_mail_observe", "http"),
     ("MCP", "pt_mail_status", "stored"),
+    ("PC-PT", "pt_request_mail_dispatch_only", "http"),
 )
 
 
@@ -41,15 +45,16 @@ def _trial(index):
     )
 
 
-def test_unqualified_default_host():
+def test_unqualified_default_host(monkeypatch):
     """No private SMTP trial, recorded setup or status implementation is a grant."""
+    monkeypatch.setattr(mail, "_QUALIFICATIONS", ())
     result = mail.mail_capabilities(_BUILD, "http")
     assert result == mail.MailCapabilities(False, False, False)
     with pytest.raises(FrozenInstanceError):
         result.status = True
 
 
-@pytest.mark.parametrize("permitted", list(product([False, True], repeat=3)))
+@pytest.mark.parametrize("permitted", list(product([False, True], repeat=4)))
 def test_independent_records_do_not_change_the_setup_catalog(monkeypatch, permitted):
     """Both execution rights are transport-bound. Stored lookup uses no PT channel."""
 
@@ -75,7 +80,7 @@ def test_independent_records_do_not_change_the_setup_catalog(monkeypatch, permit
     assert setup() == original
 
 
-@pytest.mark.parametrize("index", range(3))
+@pytest.mark.parametrize("index", range(4))
 def test_every_grant_requires_exact_provenance(index, monkeypatch):
     """Generated single-field mutations and duplicate records cannot authorize work."""
     valid = _trial(index)
@@ -103,8 +108,63 @@ def test_every_grant_requires_exact_provenance(index, monkeypatch):
         for value in values
     ]
     corrupt.extend([(valid, valid), (valid.model_dump(),)])
-    others = tuple(_trial(i) for i in range(3) if i != index)
-    expected = mail.MailCapabilities(*(i != index for i in range(3)))
+    others = tuple(_trial(i) for i in range(4) if i != index)
+    expected = mail.MailCapabilities(*(i != index for i in range(4)))
     for bad in corrupt:
         monkeypatch.setattr(mail, "_QUALIFICATIONS", others + bad)
         assert mail.mail_capabilities(_BUILD, "http") == expected
+
+
+def test_default_qualifications_match_native_record():
+    """Pin the exact native receipt, clean shutdown and independent status read."""
+    rows = mail._QUALIFICATIONS
+    assert [(r.model, r.operation, r.transport) for r in rows] == list(_KEYS[:3])
+    assert mail.mail_capabilities(_BUILD, "http") == mail.MailCapabilities(
+        True, True, True
+    )
+    assert mail.mail_capabilities(_BUILD, "file") == mail.MailCapabilities(status=True)
+    source = "docs/reference/server-pt/evidence/sp3b6c/sp3b6c-a1-01.json"
+    evidence = json.loads((Path(__file__).resolve().parents[1] / source).read_bytes())
+    request = evidence["request"]
+    lookup = evidence["lookup"]
+    setup = evidence["admission"]
+    closing = evidence["closing"]
+    for row in rows:
+        assert row.source == source
+        assert row.executed_sha == closing["source_sha"]
+        assert row.build == setup["build"] == _BUILD
+        assert row.run_id == request["configuration_run_id"] == setup["run_id"]
+    assert setup["operation"] == request["operation_id"]
+    assert setup["transport"] == "http"
+    assert request["mode"] == "dispatch_and_observe"
+    digest = request.pop("evidence_sha256")
+    assert (
+        digest
+        == lookup["evidence_sha256"]
+        == hashlib.sha256(
+            json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+    )
+    for name in ("baseline", "dispatch", "server_copy", "delivery"):
+        assert request[name]["status"] == "VERIFIED"
+        assert (
+            request[name]["provenance"]["record_sha256"]
+            == evidence["setup"]["record_sha256"]
+        )
+    assert request["authentication"]["status"] == "UNKNOWN"
+    assert request["client_receipt"]["status"] == "UNOBSERVABLE"
+    for i, sample in enumerate(request["samples"]):
+        assert sample["sequence"] == i
+        assert sample["counts"] == sample["matches"] == [0, int(i > 0)]
+    assert [s["elapsed_ms"] for s in request["samples"]] == [0, 9210, 14910]
+    assert lookup["status"] == "VERIFIED"
+    assert lookup["same_bytes"] and lookup["head_unchanged"] and lookup["revoked"]
+    assert request["cleanup"] == dict(
+        reader="VERIFIED", reservation_retained=True, transport_unresolved=False
+    )
+    assert (
+        closing["controls_complete"]
+        and closing["retired"]
+        and evidence["lab"]["restored"]
+    )
+    assert closing["writer_release"] == closing["outcome"] == "VERIFIED"
