@@ -6,11 +6,14 @@ send the close only when every earlier command proves that it sent none.
 """
 
 import json
+import time
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from packet_tracer_mcp.adapters.cli import sp2_registered_authority
+from packet_tracer_mcp.infrastructure.persistence import campaign_coordination
 from tests.test_server_pt_dhcp_autonomy_campaign import (
     DOCUMENT,
     LOG,
@@ -62,13 +65,17 @@ SENT_NOTHING = ("close_refused", "windows_refused")
 
 
 class _Clock(datetime):
-    """The command's clock; each command starts at a later second."""
+    """Share one simulated timeline across opening, reservation and retirement."""
 
     shift = 0
+    epoch = datetime(2026, 12, 26, tzinfo=UTC)
+    start = time.monotonic()
 
     @classmethod
     def now(cls, tz=None):
-        return datetime.now(tz) + timedelta(seconds=cls.shift)
+        elapsed = time.monotonic() - cls.start
+        now = cls.epoch + timedelta(seconds=elapsed + cls.shift)
+        return now.astimezone(tz) if tz else now.astimezone().replace(tzinfo=None)
 
 
 class _OwnedOS(_FakeOS):
@@ -134,12 +141,13 @@ class _OwnedOS(_FakeOS):
 @pytest.fixture
 def lab(tmp_path, future_review, monkeypatch, capsys):  # noqa: F811
     """Return a runner of retirement commands on one launched episode."""
+    for module in (commissioning, campaign_coordination, sp2_registered_authority):
+        monkeypatch.setattr(module, "datetime", _Clock)
     assert _open(tmp_path, 1) == 0
     with monkeypatch.context() as setup:
         assert _record_launch(tmp_path, 1, future_review, setup) == 0
     attempt = policy.attempt_id_for(1)
     store = commissioning.ServerPtCommissioningStore(tmp_path, policy.CAMPAIGN_ID)
-    monkeypatch.setattr(commissioning, "datetime", _Clock)
     monkeypatch.setattr(commissioning, "_RETIREMENT_ISOLATION", _Isolated)
     monkeypatch.setattr(commissioning, "_RETIREMENT_COORDINATOR", lambda: future_review)
     monkeypatch.setattr(commissioning, "_MAILBOX_DIR", lambda: tmp_path / "mailbox")
@@ -224,3 +232,12 @@ def test_an_unreadable_retirement_history_sends_nothing(lab, monkeypatch):
     assert code == 2
     assert output["refusal"] == ["retirement_history_unverified:ValueError"]
     assert (system.posted, system.answered) == ([], [])
+
+
+def test_clock_before_process_birth_never_posts_close(lab):
+    """A command earlier than the simulated process birth has no authority."""
+    system, command = lab("no_prompt")
+    code, output = command(-1)
+    assert code == 2
+    assert (system.posted, system.answered) == ([], [])
+    assert output["reason"] == "retirement_unestablished:ValueError"
