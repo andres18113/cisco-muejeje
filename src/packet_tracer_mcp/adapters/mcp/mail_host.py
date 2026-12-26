@@ -3,14 +3,35 @@
 from collections.abc import Sequence
 from typing import Any
 
-from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ContentBlock, TextContent
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
 
+from packet_tracer_mcp.adapters.mcp.mail_envelope import MailEnvelope
 from packet_tracer_mcp.adapters.mcp.mail_identity import current_mail_identity
 from packet_tracer_mcp.adapters.mcp.mail_input import decode_mail_call
 from packet_tracer_mcp.application.use_cases.authorized_mail import MailIdentity
+
+
+class _MailVerifier:
+    """Keep provider exceptions and foreign audience details out of SDK logs."""
+
+    def __init__(self, verifier: TokenVerifier, resource: str) -> None:
+        self._verifier = verifier
+        self._resource = resource
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        """Preserve the verified token unchanged or yield no identity."""
+        try:
+            result = await self._verifier.verify_token(token)
+            if isinstance(result, AccessToken) and result.resource == self._resource:
+                return result
+        except Exception:
+            return None
+        return None
 
 
 class MailHost(FastMCP):
@@ -47,8 +68,20 @@ class MailHost(FastMCP):
             stateless_http=True,
             json_response=True,
             auth=settings,
-            token_verifier=verifier,
+            token_verifier=_MailVerifier(verifier, resource),
         )
+
+    def streamable_http_app(self) -> Starlette:
+        """Validate mail envelopes inside SDK authentication, before routing."""
+        app = super().streamable_http_app()
+        app.user_middleware.append(
+            Middleware(
+                MailEnvelope,
+                limit=self.settings.max_request_body_size,
+                listed=lambda name: self._tool_manager.get_tool(name) is not None,
+            )
+        )
+        return app
 
     def identify(self) -> MailIdentity | None:
         """Read a fresh principal under this host's configured policy."""

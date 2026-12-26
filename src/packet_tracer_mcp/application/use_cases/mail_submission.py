@@ -12,12 +12,15 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailRequest as MailRequest,
 )
+from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
 
 
 class MailLedger(Protocol):
     """Protected write-once storage with globally unique operation and sender keys."""
 
-    def lookup(self, owner: str, operation: str) -> tuple[str, str, str, str] | None:
+    def lookup(
+        self, owner: str, operation: str
+    ) -> tuple[str, str, str, str] | tuple[str, str, str, str, MailTrace | None] | None:
         """Return only the matching principal's stored result."""
         ...
 
@@ -35,6 +38,8 @@ class MailLedger(Protocol):
         dispatch: str,
         copy: str,
         delivery: str,
+        *,
+        trace: MailTrace | None = None,
     ) -> bool:
         """Record one terminal outcome for the matching reservation."""
         ...
@@ -47,6 +52,16 @@ class MailResult:
     dispatch: str
     copy: str
     delivery: str
+
+
+@dataclass(frozen=True)
+class MailReport(MailResult):
+    """A single authorized snapshot, with no owner credentials or message nonce."""
+
+    request: MailRequest
+    reference: str
+    setup_digest: str
+    trace: MailTrace | None
 
 
 _DENIED = MailResult("BLOCKED", "UNKNOWN", "UNKNOWN")
@@ -72,7 +87,7 @@ class MailSubmission:
         *,
         authenticated_owner: Callable[[], str | None],
         current_setup: Callable[[], bool],
-        perform: Callable[[Callable[[], bool]], tuple[str, str]],
+        perform: Callable[[Callable[[], bool]], tuple[str, str] | MailTrace],
         allow_replay: Callable[[], bool] | None = None,
     ) -> None:
         """Bind the host authentication, verified setup and private execution ports."""
@@ -106,9 +121,23 @@ class MailSubmission:
         row = self._ledger.lookup(self._grant.owner, self._operation)
         if row is None:
             return None
-        binding, dispatch, copy, delivery = row
+        binding, dispatch, copy, delivery, *detail = row
         if binding != self._binding or not self._authorized():
             return _DENIED
+        if detail:
+            (trace,) = detail
+            grant = self._grant
+            if trace is not None and not trace.valid(grant.request.mode):
+                return _DENIED
+            return MailReport(
+                dispatch,
+                copy,
+                delivery,
+                grant.request,
+                _hash(["mail-reference", self._binding]),
+                grant.record,
+                trace,
+            )
         return MailResult(dispatch, copy, delivery)
 
     def status(self, deployment_id: str, operation_id: str) -> MailResult:
@@ -130,6 +159,16 @@ class MailSubmission:
         if self._allow_replay is not None and self._allow_replay() is not True:
             return _DENIED
         return result
+
+    def _unsettled(self) -> MailResult:
+        """Return the winner's own pending evidence, never infer settlement on loss."""
+        if not self._authorized():
+            return _DENIED
+        request = self._grant.request
+        result = self.status(request.deployment_id, request.operation_id)
+        if isinstance(result, MailReport) and result.trace is None:
+            return result
+        return _UNCERTAIN
 
     def execute(self, request: MailRequest) -> MailResult:
         """Admit a single submission. A lost response never enables another."""
@@ -162,7 +201,15 @@ class MailSubmission:
         if not self._current():
             return _DENIED
         try:
-            dispatch, copy = self._perform(self._current)
+            observation = self._perform(self._current)
+            extra = {}
+            if isinstance(observation, MailTrace):
+                if not observation.valid(request.mode):
+                    return self._unsettled()
+                dispatch, copy = observation.dispatch, observation.copy
+                extra["trace"] = observation
+            else:
+                dispatch, copy = observation
             if request.mode == "dispatch_only":
                 copy = "UNKNOWN"
             delivery = copy if dispatch == "VERIFIED" else "UNKNOWN"
@@ -174,10 +221,11 @@ class MailSubmission:
                     dispatch,
                     copy,
                     delivery,
+                    **extra,
                 )
                 is not True
             ):
-                return _UNCERTAIN
+                return self._unsettled()
         except Exception:
-            return _UNCERTAIN if self._authorized() else _DENIED
+            return self._unsettled()
         return self.status(request.deployment_id, request.operation_id)

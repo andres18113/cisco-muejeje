@@ -10,14 +10,17 @@ each transaction. The original private format has no rollback authority.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
 import stat
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import asdict
 from pathlib import Path
 
+from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailSample, MailTrace
 from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
     MailHeadWitness,
     SQLiteMailWitness,
@@ -57,6 +60,9 @@ def _regular(path: Path) -> os.stat_result:
 
 class MailOperationStore:
     """Serialize reservations and settlement across threads and processes."""
+
+    _guarded_schema = _GUARDED_SCHEMA
+    _unresolved = _UNRESOLVED
 
     def __init__(self, root: Path, identity: str) -> None:
         """Reopen only a complete ledger belonging to the pinned deployment."""
@@ -125,7 +131,7 @@ class MailOperationStore:
         for path in (store._pin, store._db):
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         with store._transaction(initial=True) as conn:
-            conn.execute(_GUARDED_SCHEMA if store.guarded else _SCHEMA)
+            conn.execute(store._guarded_schema if store.guarded else _SCHEMA)
         return store
 
     def _verify_witness(
@@ -153,7 +159,7 @@ class MailOperationStore:
         """Cover the deployment, file identities, exact schema and every row."""
         if conn.execute(
             "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL"
-        ).fetchall() != [((_GUARDED_SCHEMA if self.guarded else _SCHEMA),)]:
+        ).fetchall() != [((self._guarded_schema if self.guarded else _SCHEMA),)]:
             raise OSError(_ERROR)
         digest = hashlib.sha256(self._identity.encode())
         for path in (self._db, self._pin):
@@ -204,7 +210,7 @@ class MailOperationStore:
     def has_unresolved(self) -> bool:
         """Report whether any reservation may still reach Packet Tracer."""
         with self._transaction() as conn:
-            return conn.execute(_UNRESOLVED).fetchone() is not None
+            return conn.execute(self._unresolved).fetchone() is not None
 
     def reserve(
         self, owner: str, operation: str, binding: str, sender: str, message: str
@@ -213,7 +219,7 @@ class MailOperationStore:
         params = (owner, operation, binding, sender, message)
         _digests(*params)
         with self._transaction() as conn:
-            if self.guarded and conn.execute(_UNRESOLVED).fetchone() is not None:
+            if self.guarded and conn.execute(self._unresolved).fetchone() is not None:
                 return False
             return (
                 conn.execute(
@@ -223,7 +229,9 @@ class MailOperationStore:
                 == 1
             )
 
-    def lookup(self, owner: str, operation: str) -> tuple[str, str, str, str] | None:
+    def lookup(
+        self, owner: str, operation: str
+    ) -> tuple[str, str, str, str] | tuple[str, str, str, str, MailTrace | None] | None:
         """Read only the matching owner's recorded outcomes."""
         _digests(owner, operation)
         with self._transaction() as conn:
@@ -240,11 +248,14 @@ class MailOperationStore:
         dispatch: str,
         copy: str,
         delivery: str,
+        *,
+        trace: MailTrace | None = None,
     ) -> bool:
         """Settle a pending operation once without releasing any unique key."""
         _digests(owner, operation, binding)
         if not (
-            all(type(x) is str for x in (dispatch, copy, delivery))
+            trace is None
+            and all(type(x) is str for x in (dispatch, copy, delivery))
             and dispatch in _DISPATCH
             and copy in _COPY
             and delivery == (copy if dispatch == "VERIFIED" else "UNKNOWN")
@@ -255,6 +266,101 @@ class MailOperationStore:
                 conn.execute(
                     "UPDATE operations SET dispatch=?,copy=?,delivery=?,finished=1 WHERE owner=? AND operation=? AND binding=? AND finished=0",
                     (dispatch, copy, delivery, owner, operation, binding),
+                ).rowcount
+                == 1
+            )
+
+
+class MailReportStore(MailOperationStore):
+    """Require a guarded ledger with atomic evidence storage for tool results.
+
+    The schema is deliberately distinct. Never upgrade an existing ledger
+    in place or provision a replacement to bypass a pending reservation.
+    """
+
+    # A lost read can outlive the synchronous reader even after a confirmed send.
+    _unresolved = """SELECT 1 FROM operations
+        WHERE finished=0 OR dispatch='UNKNOWN'
+        OR copy IN ('UNOBSERVABLE','INCONCLUSIVE') LIMIT 1"""
+    _guarded_schema = _GUARDED_SCHEMA.replace(
+        "finished INTEGER", "trace TEXT, finished INTEGER"
+    )
+
+    def _bind(self, root: Path, identity: str, witness: MailHeadWitness | None) -> None:
+        if witness is None:
+            raise ValueError("Mail reports require an independent witness.")
+        super()._bind(root, identity, witness)
+
+    def lookup(
+        self, owner: str, operation: str
+    ) -> tuple[str, str, str, str, MailTrace | None] | None:
+        """Read one coherent snapshot or refuse unreadable history."""
+        _digests(owner, operation)
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT binding,dispatch,copy,delivery,trace,finished FROM operations WHERE owner=? AND operation=?",
+                (owner, operation),
+            ).fetchone()
+        if row is None:
+            return None
+        binding, dispatch, copy, delivery, raw, finished = row
+        if not finished and raw is None and dispatch == copy == delivery == "UNKNOWN":
+            return binding, dispatch, copy, delivery, None
+        try:
+            data = json.loads(raw)
+            samples = tuple(
+                MailSample(
+                    sequence=x["sequence"],
+                    elapsed_ms=x["elapsed_ms"],
+                    counts=tuple(x["counts"]),
+                    matches=tuple(x["matches"]),
+                )
+                for x in data.pop("samples")
+            )
+            trace = MailTrace(**data, samples=samples)
+            if finished == 1 and self._encode(trace, dispatch, copy, delivery) == raw:
+                return binding, dispatch, copy, delivery, trace
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+        raise OSError(_ERROR)
+
+    @staticmethod
+    def _encode(
+        trace: MailTrace | None, dispatch: str, copy: str, delivery: str
+    ) -> str:
+        if not (
+            type(trace) is MailTrace
+            and all(type(x) is str for x in (dispatch, copy, delivery))
+            and (dispatch, copy) == (trace.dispatch, trace.copy)
+            and delivery == (copy if dispatch == "VERIFIED" else "UNKNOWN")
+            and trace.valid(
+                "dispatch_only"
+                if trace.copy_reason == "not_requested"
+                else "dispatch_and_observe"
+            )
+        ):
+            raise ValueError("Invalid mail observation.")
+        return json.dumps(asdict(trace), sort_keys=True, separators=(",", ":"))
+
+    def finish(
+        self,
+        owner: str,
+        operation: str,
+        binding: str,
+        dispatch: str,
+        copy: str,
+        delivery: str,
+        *,
+        trace: MailTrace | None = None,
+    ) -> bool:
+        """Seal the terminal observations and outcomes in one witnessed commit."""
+        _digests(owner, operation, binding)
+        raw = self._encode(trace, dispatch, copy, delivery)
+        with self._transaction() as conn:
+            return (
+                conn.execute(
+                    "UPDATE operations SET dispatch=?,copy=?,delivery=?,trace=?,finished=1 WHERE owner=? AND operation=? AND binding=? AND finished=0",
+                    (dispatch, copy, delivery, raw, owner, operation, binding),
                 ).rowcount
                 == 1
             )

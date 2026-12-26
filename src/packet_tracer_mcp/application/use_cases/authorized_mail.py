@@ -14,6 +14,7 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     AccountGrant,
     is_digest,
 )
+from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
 
 _DENIED = MailResult("BLOCKED", "UNKNOWN", "UNKNOWN")
 
@@ -89,7 +90,9 @@ class AuthorizedMail:
         policy: Callable[[str, str, str], MailPolicy | None],
         recover: Callable[[str], AccountGrant | None],
         current_setup: Callable[[AccountGrant], bool],
-        perform: Callable[[AccountGrant, Callable[[], bool]], tuple[str, str]],
+        perform: Callable[
+            [AccountGrant, Callable[[], bool]], tuple[str, str] | MailTrace
+        ],
     ) -> None:
         """Bind server-controlled dependencies without opening a live connection."""
         self._ledger = ledger

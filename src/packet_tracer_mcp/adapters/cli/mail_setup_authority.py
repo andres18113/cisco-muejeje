@@ -16,7 +16,10 @@ from packet_tracer_mcp.domain.enterprise.models.deployment import (
     DeploymentManifest,
     deployment_manifest_semantic_hash,
 )
-from packet_tracer_mcp.domain.enterprise.models.mail_authorization import AccountGrant
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
+    AccountGrant,
+    MailRequest,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
     EnablePop3Service,
@@ -272,6 +275,38 @@ def verify_mail_setup(
         return False
 
 
+def mail_clients(
+    fixture: Sp3aFixture, request: MailRequest
+) -> tuple[ConfigureEmailClient, ConfigureEmailClient]:
+    """Resolve the single approved pair without accepting caller-supplied addresses."""
+    clients = [
+        a for a in fixture.service_plan.actions if isinstance(a, ConfigureEmailClient)
+    ]
+    by_id = {a.host_device_id: a for a in clients}
+    if type(request) is MailRequest and len(clients) == len(by_id) == 2:
+        sender = by_id.get(request.sender_device_id)
+        recipient = by_id.get(request.recipient_device_id)
+        if (
+            sender
+            and recipient
+            and sender != recipient
+            and sender.smtp_server == recipient.smtp_server
+        ):
+            return sender, recipient
+    raise ValueError("Invalid mail pair")
+
+
+def account_binding(
+    sender: ConfigureEmailClient, recipient: ConfigureEmailClient
+) -> tuple[str, str, str]:
+    """Derive the physical sender and both account pins from setup."""
+    return (
+        sender.host_device_name,
+        hashlib.sha256(sender.mail_id.encode()).hexdigest(),
+        hashlib.sha256(recipient.mail_id.encode()).hexdigest(),
+    )
+
+
 def verify_mail_grant(
     grant: AccountGrant,
     store: ServiceRunRecordStore,
@@ -305,20 +340,10 @@ def verify_mail_grant(
             )
         ):
             return False
-        clients = {
-            item.host_device_id: item
-            for item in fixture.service_plan.actions
-            if isinstance(item, ConfigureEmailClient)
-        }
-        sender = clients[grant.request.sender_device_id]
-        recipient = clients[grant.request.recipient_device_id]
-        return (
-            len(clients) == 2
-            and sender.host_device_name == grant.sender_name
-            and hashlib.sha256(sender.mail_id.encode()).hexdigest()
-            == grant.sender_account
-            and hashlib.sha256(recipient.mail_id.encode()).hexdigest()
-            == grant.recipient_account
+        return account_binding(*mail_clients(fixture, grant.request)) == (
+            grant.sender_name,
+            grant.sender_account,
+            grant.recipient_account,
         )
     except Exception:
         return False
