@@ -34,6 +34,12 @@ The one compiler correction in scope preserves the requested recipient
 when multiple PCs share an account. Keep public schemas, pair selection,
 configure-only behavior, service gates and all effect rules unchanged.
 
+The P0-A1 work order, reservation investigation and secondary SDK trial
+start at clean `4745d28621874b07bd64cef17f48640be67b43a4` on the SP-3 branch.
+This high-risk evidence work prepares one bounded structure experiment
+and evaluates P0-A2. Execute only offline probes here. No production
+claim release, live observer, listener grant or transport change.
+
 ## Specs
 
 | Case | Evidence required |
@@ -60,6 +66,10 @@ configure-only behavior, service gates and all effect rules unchanged.
 | P0-C.2 | Exercise repeated sends with the existing simulated engine. Distinguish compiled intent, attempted effect and observation. Quantify which workloads need a new settlement contract. Do not retry or free a claim. |
 | P0-C.3 | Retain recipient identity from each compiled pair. Generate shared accounts, case variants, permutations, explicit and default pairs. Every recipient row must identify the requested PC even when the address is ambiguous. |
 | P0-A.1 | Prepare Windows UI Automation on synthetic owned controls only. Check ownership, decoy separation, password exclusion, completeness limits and teardown. Model identity drift, cancellation and failed cleanup. No real inbox or text capture. Keep Java secondary if ownership or coverage is insufficient. |
+| P0-A1 | Bound one future empty-view observation on the target and decoy. Define its ownership, allowed properties, refusals, budgets, evidence, release and restoration. Keep the synthetic fixture separate. |
+| P0-C.4 | Force replay before and after simulated reservation loss with normal replies, lost replies, exceptions and a successor. Determine whether a mailbox match and sequence can authorize release. |
+| P0-B.1 | Execute the Cisco Java registry offline with intercepted subscription writes. Check observer routing, silent and active removal, delayed events and exceptions. Separate local from native claims. |
+| P0-A2 | Evaluate feasibility of exact client content after one fetch. Require a reliable independent count, distinct field controls, ownership, causality and safe in-session cleanup. |
 
 ## Tasks
 
@@ -77,9 +87,11 @@ configure-only behavior, service gates and all effect rules unchanged.
 10. P0-B and P0-C at `e2c9ca9`. Test the fallback against failure sequences, document the decision and verify existing public refusals.
 
 11. P0-D at `f8d6488`. Investigate the stock application, alternative event ownership, transport constraints and per-recipient scheduling in parallel with SP-4 verification.
-12. P0-C.1 and P0-C.2. Test exact recipient batches and current send constraints offline.
-13. P0-A.1. Prepare and exercise an isolated synthetic Windows reader. Record remaining conditions for a private structure-only experiment.
-14. P0-C.3. Reproduce and remove the lossy reverse lookup from mailbox to PC.
+12. P0-C.1 and P0-C.2 at `4745d28`. Test exact recipient batches and current send constraints offline.
+13. P0-A.1 at `4745d28`. Prepare and exercise an isolated synthetic Windows reader. Record remaining conditions for a private structure-only experiment.
+14. P0-C.3 at `4745d28`. Reproduce and remove the lossy reverse lookup from mailbox to PC.
+15. P0-A1 and P0-A2. Record the prospective authorization and separate feasibility decision.
+16. P0-C.4 and P0-B.1. Inject delayed sends and callbacks offline and record the limits.
 
 ## Log
 
@@ -328,3 +340,23 @@ preserve the reservation on uncertainty. An additional fault reproduced
 two accounts on one PC. The model refuses that input. The lead verified
 these changes, the lease dependency regression, the hidden duplicate and
 empty-window controls and the final report after the static review.
+
+### P0-A1 authorization and offline trials
+
+The user requested “Prepare the specific authorization for P0-A1” and
+“Also, try it using the Java SDK.” Earlier instructions explicitly
+authorized repeated SP-3 LIVE work after review and said “Do not wait
+for my authorization.” The [P0-A1 work order](server-pt-sp3-p0-a1.md)
+defines one future structure-only observation. The missing adapter,
+fixed selectors and exact-source release checks prevent execution.
+No launch receipt was issued and no attempt was spent. The
+[offline findings and P0-A2 decision](../../architecture/sp3-release-research.md)
+separate SDK callback behavior from native release. Forced loss of a claim
+in the double allowed delayed replay. Keep production reservations intact.
+P0-A2, P0 and P1 remain BLOCKED.
+
+The static Claude review found that equal empty windows did not distinguish
+swapped ownership. The revised work order requires independent assignments,
+both visibility orders, a decoy refusal and fixed opening and restoration
+effects. Synthetic swap and drift checks exercise that rule. The lead
+checked these changes and the revised SDK assertions after review.
