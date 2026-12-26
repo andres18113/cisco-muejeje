@@ -68,6 +68,14 @@ credentials, listener, Java session, public capability change or fetch.
    Windows focus restrictions. No information about other applications,
    input contents or input times is recorded. The rest of spec 6 holds.
 
+8. SP3-DISCOVERY-09 waits for an eligible interval after setup, inside
+   the existing observation allowance. Poll only a Boolean session
+   inactivity check for up to 120 seconds and reserve at least 45 seconds
+   for the worker. Recheck ownership, cancellation and remaining time
+   before the single handoff. If no interval qualifies, retire without
+   calling the worker. Keep spec 7 unchanged. Test readiness after
+   setup, interruption, lost ownership, expiry and zero or one handoff.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -76,6 +84,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T4 (1–5) test the installed action labels and measure unattended exposure.
 - T5 (6) measure the exact submenu and restoration with no user input.
 - T6 (7) test inactivity bounds and request only the owned foreground.
+- T7 (8) place bounded eligibility waiting immediately before observation.
 
 ## Log
 
@@ -295,3 +304,21 @@ The tick can regress. Restrict elapsed time to under 24 hours and
 require equality between samples. This is a limited inactivity check.
 Windows can deny [SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
 Only an observed owned foreground licenses the menu operation.
+
+### Inactivity during setup
+
+[Discovery 08](../../reference/server-pt/evidence/sp3c/discovery-08.json)
+at `18319f083e9098ba2a61e4ed135921bb2d557747` was INCONCLUSIVE.
+The launch check qualified. At the observation boundary, the idle
+check returned false. The reason is UNKNOWN. The probe made no
+foreground request and did not expand a menu. Both independent idle
+checks also returned false in a later offline reading. Two empty
+Realtime observations, normal retirement and lock release were VERIFIED.
+The run took 1.34 minutes. Launch took 0.24, setup 0.21, observation
+0.10, cleanup 0.16 and retirement with coordination 0.63 minutes.
+Both systems passed 79 affected tests and 95 probe checks. Claude
+reviewed the exact candidate before launch.
+
+Discovery 09 starts from this commit. It changes when the unattended
+launcher samples readiness. It never repeats a menu action. An
+ineligible session cannot be used to draw conclusions about POP3.
