@@ -4,6 +4,7 @@ $ErrorActionPreference="Stop"
 $refs = @("UIAutomationClient","UIAutomationTypes","WindowsBase")
 $base = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/OwnedView.cs).ProviderPath)
 $probe = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/Workspace.cs).ProviderPath)
+$probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path scripts/sp3/ViewMenu.cs).ProviderPath)
 Add-Type -ReferencedAssemblies $refs -TypeDefinition ($base + [Environment]::NewLine + $probe + @'
 
 public static class MetadataCheck {
@@ -67,6 +68,25 @@ public static class MetadataCheck {
             catch (InvalidOperationException ex) { refused = ex.Message == (changed == 0 ? "no_focus" : "focus"); }
             Need(refused);
         }
+        foreach (string fault in new string[]{"none","expand","read","close","lost","after"}) {
+            bool open = false;
+            int expansions = 0, closes = 0, checks = 0;
+            MenuFacts m = new MenuFacts();
+            try {
+                ViewMenu.Measure(m,
+                    delegate { ++expansions; open = true; if (fault == "expand") throw new Exception(); },
+                    delegate { return open; },
+                    delegate { if (fault == "read") throw new Exception(); },
+                    delegate { ++closes; if (fault == "close") throw new Exception(); open = false; },
+                    delegate { return !open && fault != "lost"; },
+                    delegate { ++checks; return fault != "after" || checks == 1; });
+            } catch (Exception) {}
+            Need(expansions == 1 && closes == 1);
+            Need(m.Restored == (fault == "none" || fault == "read" || fault == "expand"));
+            Need((m.Stage == "observed" && m.Restored) == (fault == "none"));
+        }
+        Need(!ViewMenu.MayFocus(30,10,20) && !ViewMenu.MayFocus(0,10,20) &&
+            ViewMenu.MayFocus(20,10,20) && ViewMenu.MayFocus(10,10,20));
         f.Nodes = 192;
         try { Node(f,5,false,ControlType.MenuItem,true,null,null,true,true); }
         catch (InvalidOperationException ex) { Need(ex.Message=="limit"); return; }

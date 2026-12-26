@@ -42,12 +42,29 @@ credentials, listener, Java session, public capability change or fetch.
    foreground changes and malformed counts. No manual or synthetic input,
    menu expansion, application invocation, credentials or messages.
 
+6. SP3-DISCOVERY-07 is one autonomous test of the View menu on the
+   same disposable fixture. Start from the exact original document and
+   log. Only when the log has focus may the probe ask Windows once to
+   foreground the owned document. Require native foreground readback.
+   Resolve a unique enabled visible View item on the document menu bar.
+   Check ownership, non-password metadata and its initially collapsed
+   state. Expand once, compare immediate menu action metadata with the
+   installed label and shortcut and collapse the same item. No item
+   invocation, global input, message access or preference changes.
+   Mark release separately. Require confirmed collapse and two checks
+   of the original window set before cleanup after an expansion attempt.
+   An ambiguous helper exit, timeout or lost reply after handoff holds
+   the session. Test foreign focus, duplicate actions, malformed facts,
+   failed expansion and failed restoration. All other ownership, time,
+   observation and retirement bounds remain in force.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
 - T2 (1–4) test the operator, review and measure the owned session.
 - T3 (1–4) record exact scope and assess the next discriminating step.
 - T4 (1–5) test the installed action labels and measure unattended exposure.
+- T5 (6) measure the exact submenu and restoration with no user input.
 
 ## Log
 
@@ -224,3 +241,25 @@ Cisco help `workspaceViewport.htm` links the View menu example in
 `images/workspace-viewport-physical-menu.png` showing this exact action.
 The two additional source labels for the device table at 58005–58042
 also leave its effective column count UNKNOWN. No catalog or SDK change.
+
+### Unattended menu discovery
+
+[Discovery 06](../../reference/server-pt/evidence/sp3c/discovery-06.json)
+was INCONCLUSIVE at `1750683ca7965b79ae72515148ac6050819794da`.
+The extension log had focus. The scanner excluded 17 of 55 nodes,
+including one without a confirmed non-password flag. None of the 28
+eligible actions matched a target label, shortcut or description.
+One visible View menu exposed ExpandCollapse. This is the first
+directly observed route to the submenu. The helper exited, both PCs
+were removed, two empty Realtime readings matched and normal retirement
+and lock release were VERIFIED. In minutes, launch took 0.44, setup
+0.29, observation 0.15, cleanup 0.24 and retirement with coordination
+0.67. Total time was 1.80 minutes. Both systems passed 77 affected
+checks and 189 probe tests. Claude Opus 5.6 reviewed the source before
+launch via Muejeje. Its job ID is in the record.
+
+For Discovery 07 start from the Discovery 06 commit. The new probe
+checks only the menu bar and its View submenu. It never treats the
+earlier excluded node as safe. The independent window set, fixed
+process and authenticated context still guard the operation. Only
+the named expansion and its compensation are in scope.

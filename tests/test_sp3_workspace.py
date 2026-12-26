@@ -189,3 +189,41 @@ def test_installed_action_and_help_are_distinct_evidence():
         workspace.decode(
             reading(**(help_only | dict(Status="VERIFIED", Reason="candidate")))
         )
+
+
+def test_expansion_and_compensation_are_independent():
+    """A close request alone never licenses removal or a positive result."""
+    for attempted, expanded, restored, unique in product((False, True), repeat=4):
+        facts = dict(
+            Stage="observed" if expanded else "expand" if attempted else "focus",
+            Attempted=attempted,
+            Expanded=expanded,
+            Restored=restored,
+            Items=3 if expanded else 0,
+            HelpMatches=0,
+            Labels=(1 if unique else 2) if expanded else 0,
+            Invokable=int(expanded),
+            Shortcuts=int(expanded),
+            Matches=(1 if unique else 2) if expanded else 0,
+            Initial="log",
+        )
+        if expanded and not attempted:
+            with pytest.raises(ValueError):
+                workspace.decode_menu(json.dumps(facts).encode())
+            continue
+        result = workspace.decode_menu(json.dumps(facts).encode())
+        assert (result["Status"] == "VERIFIED") is (expanded and restored and unique)
+        assert result["Restored"] is restored
+        for fault in (
+            dict(Initial="secret"),
+            dict(Title="sensitive"),
+            dict(Stage="raw"),
+            dict(Restored=1),
+            dict(Items=65),
+            dict(Matches=5),
+            dict(Labels=-1),
+            dict(Invokable=4),
+            dict(Shortcuts=True),
+        ):
+            with pytest.raises(ValueError):
+                workspace.decode_menu(json.dumps(facts | fault).encode())

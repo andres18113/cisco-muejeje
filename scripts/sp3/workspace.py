@@ -114,3 +114,44 @@ def decode(raw: bytes) -> dict:
     if (f["Status"], f["Reason"]) != expected:
         raise ValueError("verdict")
     return f
+
+
+def decode_menu(raw: bytes) -> dict:
+    """Require a complete observation and independent restoration for a candidate."""
+    flags = {"Attempted", "Expanded", "Restored"}
+    counts = {"Items", "Labels", "Invokable", "Shortcuts", "Matches", "HelpMatches"}
+    if len(raw) > 1024:
+        raise ValueError("size")
+    f = json.loads(raw, object_pairs_hook=_unique)
+    if (
+        type(f) is not dict
+        or set(f) != flags | counts | {"Initial", "Stage"}
+        or f["Initial"] not in ("unknown", "log", "document", "other")
+        or any(type(f[k]) is not bool for k in flags)
+        or any(type(f[k]) is not int or not 0 <= f[k] <= 64 for k in counts)
+    ):
+        raise ValueError("menu schema")
+    if f["Stage"] in ("identity", "focus", "bar", "item", "state"):
+        valid = not f["Attempted"] and not f["Expanded"]
+    elif f["Stage"] == "expand":
+        valid = f["Attempted"] and not f["Expanded"]
+    elif f["Stage"] in ("scan", "observed"):
+        valid = f["Attempted"] and f["Expanded"]
+    else:
+        valid = False
+    if not (
+        valid
+        and (not f["Attempted"] or f["Initial"] in ("log", "document"))
+        and (f["Stage"] == "observed" or not any(f[k] for k in counts))
+        and f["Invokable"] <= f["Labels"]
+        and max(f["Labels"], f["Shortcuts"], f["HelpMatches"])
+        <= f["Matches"]
+        <= min(f["Items"], f["Labels"] + f["Shortcuts"] + f["HelpMatches"])
+    ):
+        raise ValueError("menu sequence")
+    candidate = (
+        f["Stage"] == "observed"
+        and f["Restored"]
+        and f["Matches"] == f["Invokable"] == 1
+    )
+    return dict(f, Status="VERIFIED" if candidate else "INCONCLUSIVE")
