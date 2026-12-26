@@ -5091,7 +5091,7 @@ class PacketTracerEnterpriseServiceRuntime:
             f"for(var i=n-1;i>=0&&out.scanned<{MAILBOX_SCAN_LIMIT};i--){{"
             f"var m=ms[i];out.scanned++;if(String(m.subject)==={text}){{"
             f"if(String(m.from)==={sender}&&String(m.rcpt)==={recipient}"
-            f"&&String(m.content).indexOf({text})>=0){{out.matches++;}}"
+            f"&&String(m.content)==={text}){{out.matches++;}}"
             "else{out.mismatched++;}}}out.truncated=n>out.scanned;}}"
             "reportResult(JSON.stringify(out));"
         )

@@ -33,6 +33,9 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ServiceVerificationKind,
     secret_refs,
 )
+from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
+    sp1_topology_intent,
+)
 from packet_tracer_mcp.domain.enterprise.services.service_compiler import (
     ServiceCompiler,
 )
@@ -157,17 +160,41 @@ def test_two_clients_form_a_ring_of_two_pairs():
     assert _pairs(plan) == {(_pc(1), _pc(2)), (_pc(2), _pc(1))}
 
 
-def test_n_clients_form_a_ring_and_never_all_pairs():
-    """n=4 yields n pairs, each client sending once and receiving once."""
-    plan = _plan(_payload(4))
+@pytest.mark.parametrize("count", [4, 20, 200])
+def test_n_clients_form_a_ring_and_never_all_pairs(count):
+    """Each client sends once and receives once, even for a large population."""
+    plan = _plan(_payload(count))
     pairs = _pairs(plan)
-
-    assert len(pairs) == 4
-    assert sorted(sender for sender, _ in pairs) == [_pc(i) for i in range(1, 5)]
-    assert sorted(receiver for _, receiver in pairs) == [_pc(i) for i in range(1, 5)]
+    clients = [_pc(i) for i in range(1, count + 1)]
+    assert len(pairs) == len(_sends(plan)) == len(set(plan.message_refs())) == count
+    assert len([a for a in plan.actions if isinstance(a, EnsureEmailAccount)]) == count
+    assert sorted(sender for sender, _ in pairs) == clients
+    assert sorted(receiver for _, receiver in pairs) == clients
     assert all(sender != receiver for sender, receiver in pairs)
-    # The all-pairs workload would be n*(n-1) = 12 sends.
-    assert len(_sends(plan)) == 4
+
+
+def test_directed_inter_site_pair_uses_one_server_address_without_native_dns():
+    """Exercise the MAIL-02 plan without authorizing network activity."""
+    seed = _payload(pairs=[(1, 2)])
+    smtp, pop = seed["sites"][0]["services"]
+    payload = sp1_topology_intent(seed["address_space"])
+    hq = payload["sites"][0]
+    hq["services"] = [smtp, pop]
+    hq["endpoints"].pop()
+    hq["endpoints"][1]["role"] = "server"
+    recipient = "endpoint/br2/default/user_pc/001"
+    smtp["email_clients"][1]["client_device_id"] = recipient
+    smtp["email_pairs"][0]["recipient_device_id"] = recipient
+    plan = _plan(payload)
+    assert _pairs(plan) == {(_pc(1), recipient)}
+    (send,) = _sends(plan)
+    clients = [a for a in plan.actions if isinstance(a, ConfigureEmailClient)]
+    assert len(clients) == 2
+    assert all(c.smtp_server == c.pop3_server == send.smtp_server for c in clients)
+    assert all(
+        row.kind is not ServiceVerificationKind.NSLOOKUP
+        for row in plan.verification_expectations
+    )
 
 
 def test_explicit_pairs_replace_the_default_ring():

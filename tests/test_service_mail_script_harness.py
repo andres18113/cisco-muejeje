@@ -840,6 +840,19 @@ def test_a_nonce_message_with_other_fields_contradicts_the_pair():
     assert row.cause == "nonce_message_fields_mismatch"
 
 
+@pytest.mark.parametrize(("prefix", "suffix"), [("", "0"), ("other ", ""), ("", "\n")])
+def test_body_containing_the_marker_is_not_the_exact_message(prefix, suffix):
+    """Keep a longer nonce or a quoted copy out of supporting delivery evidence."""
+    _needs_node()
+    engine = _MailEngine()
+    body = prefix + mail_message_text("n0nce1") + suffix
+    _seed_account(engine, "user2", [_mail("n0nce1", content=body)])
+    row = _runtime(engine).verify(_delivered())
+    assert row.observation is ObservationFact.CONTRADICTED
+    assert row.cause == "nonce_message_fields_mismatch"
+    assert row.observed["matches"] == 0
+
+
 def test_a_missing_message_is_unknown_at_the_deadline_never_failed():
     """Absence within the window is not proof the message was not sent."""
     _needs_node()
