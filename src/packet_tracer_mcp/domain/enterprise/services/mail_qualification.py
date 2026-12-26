@@ -30,14 +30,34 @@ def _box(row, key, *, exact=False):
         and type(box["count"]) is int
         and box["count"] == int(exact)
         and box["match"] is exact
+        and box.get("contains", exact) is exact
         and (not exact or _yes(box, "from", "rcpt", "subject", "body"))
     )
 
 
+# The sealed callbacks include field-presence flags. Older readings omit them.
+_FIELDS = {
+    "sent": {"dest", "subject", "body", "responseType"},
+    "received": {"sender", "subject", "body", "dateTime"},
+    "error": {"responseType"},
+}
+
+
 def _event(e, kind):
+    if "fields" in e:
+        fields = e["fields"]
+        expected = _FIELDS[kind]
+        if (
+            not isinstance(fields, Mapping)
+            or not _yes(fields, *expected)
+            or any(flag is not (key in expected) for key, flag in fields.items())
+        ):
+            return False
+    body = kind != "error"
     if (
         not _yes(e, "source", "timely", "class_ok", "id_ok", "name_ok")
         or "unreadable" in e
+        or e.get("contains", body) is not body
         or any(e[k] is not (k == kind) for k in ("sent", "received", "error"))
     ):
         return False
@@ -109,6 +129,8 @@ def assess_mail_attempt(readings: Mapping[str, object]) -> MailAssessment:
                 and ("origin" not in r or _box(r, "origin"))
                 for r in (setup, observe, send)
             )
+            or observe.get("events", []) != []
+            or observe.get("overflow", False) is not False
             or not _yes(send, "attempted")
             or not _events(send, ())
         ):

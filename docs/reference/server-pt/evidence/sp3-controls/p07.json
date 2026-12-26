@@ -1,0 +1,637 @@
+{
+  "manifest": [
+    "0ec600ad3b640cfcab10fecb46f327684c1ce1e82cbd85da0e152ee204a110d3  docs/engineering/change-briefs/server-pt-sp3-mail.md",
+    "b146e0c4caad4bcebf65110c1a2fae436e10d3d11203602db2b1a9fc86941ed7  lead/ORDER.md",
+    "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe  lead/awake.py",
+    "0357c6d3c1c4949ac4d77b037794aa9067c8b624fef4a266bce565ae45d556dc  lead/gate.log",
+    "027c96e7eac0fd14d25bec487c5a4fe1dfbeb269652e4416e1ec3544174b4351  lead/lab.py",
+    "2aeaf84aec66c0b36dffe12cf0c1d54259720524207a156ca5d997cb26e3f878  lead/linux.log",
+    "512ef34757fc9d71a67f2ba3da03a1861d627b318f59ede39549719798e1eea2  lead/mail-live.log",
+    "7a311fceec056842e61350c78105d46eca11b86d37ee30942f212b55630c095e  lead/mail-pre.log",
+    "4c07f2f7da2ede02b6194dea4e7ce93d1022752bd457431fe55a0582f8ebaf93  lead/mail.json",
+    "037cdd4088566fbce10c9bb470de23d508832b3faf6804159cd14cb4635baf6a  lead/mail_probe.py",
+    "0839ababae7f7922d46fd08d0c2c26cea28b257a7a2e2dbef6ab70bd11803791  lead/native-brief.md",
+    "677535bdf7579d6273211cd6e13600691b3d9d3dba12c17f75d3ff18073bad34  lead/p0-brief.md",
+    "07132520ef77cca516612752dd607ebb45a040834fb198098a61c44609feff0d  lead/probes.log",
+    "877f8f7b88b0ce9a3ae211124f05bfbbe3e9341793699347c0a679ffd3a5fcb5  lead/review.md",
+    "8586575c7a8f7d3cbc0288f142f5a4a7b82b1538492198d0b0b1ecd3f9111b79  lead/run.py",
+    "09866945493f6a925815fdfa32c210233ad9090d634637cf5e318b5d293d24e9  lead/test_lab.py",
+    "5fb1942e1ae89ae5cab4ec98c4c4fc023b5661a593bef7f79bd767cbe42f47a8  lead/test_mail_probe.py",
+    "e7a0d49f631a9972d2623903d411ddfbfa171de7168e63b92477e8d4414377c3  lead/test_web_control.py",
+    "14fec5179682bd6b90c2effbde8e0b8a183b0a7289e284d3c165a03a37c5110e  lead/web_control.py",
+    "454c505b3dcdb85c7e3ff56cfc42b54e221dec3e9eed40777bd9165ed0a5bce2  lead/windows.log",
+    "77bfcb396329b4ea620923f23a5de5ddbe3f4a01c4af1a05512e32e51e531cf8  native/addresses.json",
+    "52ef93619bcdca7d0bbdbac56d35e1e74f6fd7a715b5bc5156c9cf527efeef3e  native/baseline.json",
+    "9b3f04d29492a9464d4e43b6e530cc5e24865fc25893d7a4fccd77442ad63281  native/charge.json",
+    "56f0b434fd3f98594a6b0d84489f259a367e365d145d22ea26de1ae3a03723d6  native/close.json",
+    "39f4e99d0554a5c1ee42df0195d0e7e99fa4b91f2bd7d6acc5f9d8cffdafddc5  native/closing.json",
+    "a556291b507320d4a9f4e7bb875242a43ee239253633637e282c944577eccfb3  native/created-process.json",
+    "381dba72890b67a9ef0871c03a7961850c08ba0b29ec07a71d00445b5fbf5d11  native/device-0.json",
+    "c33b4a64d92c4ea10b4460eed934c07f9a8645d832ce2013cbed069a252f8c9f  native/device-1.json",
+    "c27442ec8f6271066b02111049ae662c4352a1234e612b2a84996acf3be068ea  native/device-2.json",
+    "1fb2fda61bf1b2649bab951c6eb26f495f9f3e6dba89f8319fcf0400853aa911  native/device-3.json",
+    "45138860fa715437570ebc6c2df8b9ed21b9494ba7d5ce5eee87555dec9a0532  native/environment.json",
+    "ceaca81a0faa7da4b52a7115cb92cd1b58083e3534c9ccd4bf707fc6c6bb7219  native/fetch.json",
+    "c8f12cfd6d13ef4577f01ef56aa48d8ce9d793dc4dd8de6f85414170b86b050f  native/finished.json",
+    "9bd1ca4ac47d711c934f0b734e793daf8998a879fb0e8765a634bb78f47c0099  native/forwarding.json",
+    "6c00262ba540facdf8f540a1ae9e9a8e7a0178c197f37da322f9b1e191e2c390  native/lab-result.json",
+    "760e6ed002217f977c1760ecbd4205059d6c0ccc12c7a683fb9ddd140d358455  native/launch-census.json",
+    "230bc309b1ed834e37cec11ced9c86097fd692ce9cf45d97282b27076fc1eecc  native/launch.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-0.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-1.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-2.json",
+    "93c7543cb5661cb006427b9dfa72a1702aed13c6323c418a771a766ff5831ae3  native/native-start-process.json",
+    "6b8781dd4b15ea4cb06cc851eafa00e339d7318f916817598453b15d5bd48752  native/opening.json",
+    "c8c4140e4ef6f92efa2d493ccdbe9db5fc2497b354314b67c36e4ae9e1c98455  native/owned-save-prompt.json",
+    "6bc0a7e1cd2d9bbec8bef665d231d7f54551b02d429ce189c107b98f41aea8aa  native/pop-00.json",
+    "5ee2552965b9e407824f1b83e48e475c5583e5c350b26b82672a1c1f91a1db75  native/pop-01.json",
+    "cb1eb6b31134222beab754b3c71cb7ef1239d7066b626fc49faf8023c6371a00  native/pop-02.json",
+    "426e4cf6cb536e759f6e8aee44dcd74d1cea1ea7497a9b126ecf8f4f4a703847  native/pop-03.json",
+    "69e837a632272652b9e93951f1627f95905962b881e220bf943723a5e10bb53f  native/pop-04.json",
+    "30834ad86db4a7676760f66a2817062e831e1da26e3fd135ba0e3002ab68882e  native/pop-05.json",
+    "a8c115e3a93367281292f93deacb90a22eebd86b5d86e7061db4099f2b7d9acf  native/pop-06.json",
+    "7ef423edca564aaa33c9bab9eb729b264cdfcbbe9b399469b9090000fbbc53c6  native/pop-07.json",
+    "fc526e857b58ed045e84f9afb942a4a554f1210d5ec7823d67d5ccdeafd0e336  native/pop-08.json",
+    "6f5b24e4851d56c13d133a8259e3383c94a4fe7db100fca8fe3442ae6bc8cd5e  native/pop-09.json",
+    "51848a8d3c83109c729f739bddc7065e74a3ce7fa09d87d1579456d697d3df85  native/pop-10.json",
+    "5c03b3d1ae10dec491b00003cd1f0f1092b1dee006947c95bafa3acbae116f67  native/pop-11.json",
+    "380acf69601ff6c71d740e0feb4be2f5908032763fd24202268ac8ebed236d89  native/pop-12.json",
+    "163b98a4bc2ec3345f7a5713677409bdd779e9138759d00fdfc9cada9914285a  native/pop-13.json",
+    "442d86976de5c4184a6f258495abf0ff4ec942b44b18d7fd4e72b85a48a5d181  native/pop-14.json",
+    "ac1ac34f265b5e7b7786849c195d0b222412a052822c2a2b40c103ffb7e1cbef  native/pop-15.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  native/pre-open-census.json",
+    "8f79992f868377771e3f637565ac2a419cbfd584d4b447005cd258624f09d66a  native/ready.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3A.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3B.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SV.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SW.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-1.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-2.json",
+    "fc71bd67599eaf1111a227522d1a71fb207f3850e9ae552ea08971c6771e2ff1  native/retirement-census.json",
+    "e665ef32c0c5727fc55f16aaf51c8896b72694d8c17ccf54ca06594bc0a5e05c  native/retirement.json",
+    "b3e427e23186c1f950b7ba9af381d16ade837b559bf00dd0aa9bfe2e1dd42c5f  native/send.json",
+    "1a56866f84f6e0817461a7b96cba2ee7c7c56b944e22646e4fd9bc0dd59d7d46  native/setup.json",
+    "7b1ed301d8af4c7f481103eb915e5c44d6879af83f9da5de16ec0796416fa4e0  native/smtp-00.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  native/start-process.stderr",
+    "942d21c9496de6b83d12bd408aa3b784e81133ca93d4829c55e9991109f34a87  native/start-process.stdout",
+    "c6da709149aa38c335d9e06e6834dd2cdcb8b667a41ab6a7199ecdc7e8de5463  native/started.json",
+    "0396098de17a9263f9bfd2b7f1f14db4331ef17389b8120656b1b3cb7da5fc2a  native/summary.json",
+    "637c0d9d7187759427b53a28080cf4df4f66243e98a2fb63f7c0b812ca43405f  native/topology.json",
+    "fe0c69f8d26446e90f617cab00ad0c24a02c0d08e309e956c9e44e0e7988503d  native/verification.json"
+  ],
+  "native": {
+    "baseline": {
+      "devices": [],
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true
+    },
+    "closing": {
+      "attempt_id": "3bf382ba2256397f0a597ab6b4ad9fba",
+      "closed_at_utc": "2026-12-26T01:22:28.775188+00:00",
+      "elapsed_seconds": null,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "stopped",
+      "release_findings": [],
+      "source_sha": "f2353d6d22608cd2174b1aa9fe9b885ecffed9bc",
+      "source_tree": "22b52cbd45c082d92f662fbf8519369ac1493334"
+    },
+    "environment": {
+      "authenticated_poll": true,
+      "build": "9.0.1.0858",
+      "channel": "http"
+    },
+    "fetch": {
+      "a": true,
+      "attempted": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 8144,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "body": true,
+        "contains": true,
+        "count": 1,
+        "from": true,
+        "match": true,
+        "rcpt": true,
+        "read": true,
+        "subject": true
+      },
+      "smtp": true
+    },
+    "finished": {
+      "at": "2026-12-26T01:21:54.882403+00:00",
+      "observed": false,
+      "restored": true
+    },
+    "lab-result": {
+      "before_cleanup_seconds": 88.10883540008217,
+      "calls": 164,
+      "cleanup": true,
+      "cleanup_seconds": 3.3937360999407247,
+      "measurement": false,
+      "phase": "mail"
+    },
+    "opening": {
+      "attempt_id": "3bf382ba2256397f0a597ab6b4ad9fba",
+      "authorization": "SP3-MAIL-P07/mail/f2353d6d22608cd2174b1aa9fe9b885ecffed9bc",
+      "charter_sha256": "0839ababae7f7922d46fd08d0c2c26cea28b257a7a2e2dbef6ab70bd11803791",
+      "launch_reservation_sha256": "d0fe3200681aaf57eae2b1f60c4984815cd8a9ac286738ea6d137a8c8b1fa700",
+      "launcher_sha256": "8586575c7a8f7d3cbc0288f142f5a4a7b82b1538492198d0b0b1ecd3f9111b79",
+      "max_seconds": 900,
+      "opened_at_utc": "2026-12-26T01:19:59.831300+00:00",
+      "reserve_seconds": 240,
+      "review_sha256": "877f8f7b88b0ce9a3ae211124f05bfbbe3e9341793699347c0a679ffd3a5fcb5",
+      "source_sha": "f2353d6d22608cd2174b1aa9fe9b885ecffed9bc",
+      "source_tree": "22b52cbd45c082d92f662fbf8519369ac1493334",
+      "target": "mail"
+    },
+    "pop-00": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 8194,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-01": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 10272,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-02": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 12356,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-03": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 14414,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-04": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 16479,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-05": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 18533,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-06": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 20573,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-07": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 22631,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-08": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 24713,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-09": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 26787,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-10": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 28865,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-11": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 30959,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-12": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 33020,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-13": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 35080,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-14": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 37138,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "pop-15": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 39200,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "ready": {
+      "calls": 132,
+      "seconds": 48.881667500012554
+    },
+    "restored-1": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "restored-2": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "send": {
+      "a": true,
+      "attempted": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 4679,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "setup": {
+      "a": true,
+      "addA": true,
+      "addB": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "freeA": true,
+      "freeB": true,
+      "ms": 2234,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "smtp-00": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ms": 5738,
+      "ok": true,
+      "owner": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "body": true,
+        "contains": true,
+        "count": 1,
+        "from": true,
+        "match": true,
+        "rcpt": true,
+        "read": true,
+        "subject": true
+      },
+      "smtp": true
+    },
+    "started": {
+      "at": "2026-12-26T01:20:23.365327+00:00"
+    },
+    "summary": {
+      "last": "pop-15",
+      "nonce": "67a8aaf90eeee11fc2418973c9218ada",
+      "status": "UNOBSERVABLE"
+    }
+  }
+}

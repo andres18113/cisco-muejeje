@@ -14,6 +14,11 @@ high risk. Keep historical archives immutable. Exclude changes to the
 deployment identity contract, cross-channel product admission and
 promotion of unqualified mail capabilities.
 
+P0 starts at clean `f2353d6d22608cd2174b1aa9fe9b885ecffed9bc` in this
+checkout. Evidence and resource lifetime are high risk. Investigate offline
+before any integration. Exclude new grants, speculative IPC calls, credential
+readback, changes to seals and private process exit as product cleanup.
+
 ## Specs
 
 | Case | Evidence required |
@@ -32,6 +37,9 @@ promotion of unqualified mail capabilities.
 | CH-01 | A channel asserted in the observed deployment fingerprint must match selection before secrets, retention and effects. Exercise both contradictory selections, both mixed plans and a second invocation against the original deployment. Keep standalone and legacy fixtures. |
 | CH-02 | Specify a future same-deployment handoff. Leave all existing single-channel checks in force. Use static IPs for independent mail testing. |
 | MAIL-07 | Grade the SMTP acknowledgement, server copy and recipient event separately. Use the P06 counterexample, lost replies, corrupt fields and generated faults. No credential or raw message data in evidence. |
+| P0-A | Replay P01, P04, P05, P06 and C03 unchanged. Trace PC-side reads in the installed IPC reference and runtime. Require target PC and account, exact sender, recipient, subject, body and run identifier, post-action freshness, clean baseline and multiplicity. |
+| P0-B | If the reader is insufficient, separate listener registration, activity, deactivation, removal request, release proof, late events and retained state. Exercise duplicates, delays, foreign, stale and cross-run events, lost replies, partial registration, exceptions, unknown release, cancellation and deadline. |
+| P0-C | Require documented implementable observation and safe in-session cleanup together before P1. Keep public mail blocked if either is unknown. Preserve positive private observations without converting them to production evidence. |
 
 ## Tasks
 
@@ -44,6 +52,9 @@ promotion of unqualified mail capabilities.
 6. WEB-08. Verify the incident, audit source and preserve native results. Record the post-mortem and listener isolation tests.
 7. CH-01 and CH-02. Reproduce the inconsistent selection, enforce the fixed binding and describe cross-invocation prerequisites.
 8. MAIL-04 through MAIL-07. Review and run disposable controls. Grade native observations with offline regressions. Keep catalog and replay grants unchanged.
+
+9. P0-A. Replay the sealed controls and inventory the independent reader.
+10. P0-B and P0-C. Test the fallback against failure sequences, document the decision and verify existing public refusals.
 
 ## Log
 
@@ -138,3 +149,121 @@ because the stopped launcher has no completed duration.
 support offline replay. They preserve source, observation, authorization and
 cleanup provenance. They cannot qualify the current product, site-to-site
 mail, a population size or credentials in a different run.
+
+### P0 receipt and release
+
+**P0 BLOCKED. P1 BLOCKED.** On 25 December 2026 the user required a
+documented receipt reader or an exact callback with safe in-session release
+before public integration. Neither path meets both requirements. Keep
+R-EVT-05 and R-MAIL-05, the fixed transport and the existing catalog.
+No production observer, retry, POP3 dispatch or new grant was introduced.
+
+**P0-A.** The installed Packet Tracer 9.0.1 help under
+`help/default/IpcAPI` identifies its API as 8.1.0. The search covered 26
+`search/all_*.js` indexes, 671 class/struct member lists within 2,205 HTML
+files, the Script Engine event guide and the implementation. The simplest
+candidate is the target PC's EmailClient → getEmailUser() → getMailBox()
+→ getMails(). The similarly named user reached through EmailServer is
+server-side. In `enterprise_service_runtime.py` the client reader checks
+configuration and the mailbox reader uses the server user.
+
+| Requirement | Documented surface and observation | P07 execution |
+| --- | --- | --- |
+| Target PC and account | `class_pc.html`, `class_email_client.html`, `class_email_user.html`, `class_process.html`. Check device and owner, username, address and configured server before and after. Both accounts were fresh. | VERIFIED |
+| Sender, recipient, subject and content | `class_mail_box.html` and `struct_mail.html` expose from, rcpt, subject, content and dateTime. One exact server entry before fetch. No PC entry to compare. | VERIFIED on server, UNOBSERVABLE on PC |
+| Run identity | No documented immutable message ID. Compare the full fresh random marker in both subject and body. Check the per-step response token before retaining only sanitized facts. | VERIFIED on server, UNOBSERVABLE on PC |
+| Receipt after action | `class_pop3_client.html` documents that getMailIpc always returns true. A disappearing server entry and an empty client view cannot establish receipt. | UNOBSERVABLE |
+| Prior messages and duplicates | Empty initial views, one matching server entry, no visible client entry in any poll. No client history or complete sequence counter establishes absence of hidden, duplicate or delayed receipts. | VERIFIED for sampled baseline, UNKNOWN for actual receipt multiplicity |
+
+The PC configuration guide describes a human viewer. The activity assessment
+items and `class_device_dialog.html` expose configuration or window controls.
+There is no documented inbox mapping through `class_file_manager.html`.
+Packet headers can expose credentials and cannot establish what the client
+retained. Do not inspect them or call password getters.
+
+**Private executions.** Offline replay checked the original seals before
+using any grade. [Extracts](../../reference/server-pt/evidence/sp3-controls/README.md)
+retain the native source identities. Historical wire values remain unchanged.
+
+| Attempt | Scope of the result |
+| --- | --- |
+| P01 | VERIFIED exact server copy and matching POP callback payload. Independent receipt UNOBSERVABLE. The client list was empty in six reads, only one after fetch. |
+| P04 | SMTP operation FAILED with code 11. Recipient list empty at observation. Exact error cause UNKNOWN. |
+| P05 | Server copy VERIFIED. POP operation FAILED with client error 9. The exact copy remained. The error carries no message identity. |
+| P06 | Delivery INCONCLUSIVE. SMTP returned 2 while the recipient was absent. No retry. |
+| C03 | HTTPS mode, correct marker, endpoint and client release VERIFIED with HTTP off. HTTP rejection INCONCLUSIVE. |
+| P07 | Server copy VERIFIED. Client receipt UNOBSERVABLE without listeners. |
+
+P07 ran once on published `f2353d6`, build 9.0.1.0858, authenticated HTTP,
+after a bounded review and 62 offline checks. One send, one fetch, no
+registration. Both mailboxes were readable. The exact server count went
+from one to zero. All 16 post-fetch PC lists were empty from 50 ms to
+31.056 s after the fetch response. This bounds the observation to that
+window. The launcher returned nonzero because client receipt was unobserved.
+Both workspace checks and process retirement were VERIFIED. Of 148.94 s
+total, launch through readiness took 72.42 s, the mail window 39.23 s,
+restoration 3.39 s and retirement through closure 33.90 s. No resend.
+
+**P0-B.** `help/default/scriptModules_scriptEngine.htm` describes
+registerEvent and the callback source className, objectUuid and eventName.
+`class_smtp_client.html` and `class_pop3_client.html` describe events and
+cancelSend/cancelReceive. Cancellation is an operation on mail traffic.
+No documented cancellation of the subscription follows from it.
+mailReceived carries sender, subject, dateTime and body. It lacks recipient
+and immutable message ID. Binding a callback to its own first UUID cannot
+independently authenticate the intended PC.
+
+| Fact | Required distinction | P01 |
+| --- | --- | --- |
+| Registration | Three calls returned. There is no subscription inventory. | VERIFIED calls, UNKNOWN inventory |
+| Activity | The send and receive callbacks fired. Silence of the error listener says nothing about its installation. | VERIFIED for two, UNKNOWN for one |
+| Deactivation | Three local gates were set inert. | VERIFIED for local gates |
+| Unregister | Two requests ran without exception. A silent source may never provide a UUID. | VERIFIED attempts |
+| Confirmed release | No independent mail subscription census or positive control for every listener. | UNKNOWN |
+| Delayed callbacks | No independent queue drain. Inert callbacks can still run. | UNKNOWN |
+| Native references and residual data | Deleting the local key cannot prove that native references to closures or payloads were released. | UNKNOWN |
+
+`EXTENSION/script-engine/main.js` uses the undocumented
+`_ScriptModule.unregisterIpcEventByID` with a known menu identity.
+`class_i_p_c.html` describes looking up an object by a known UUID.
+Neither provides an ID for a silent mail emitter. A sibling event from the
+same emitter might provide an ID, but leaves a wholly silent emitter and
+detachment unresolved. The [two Q0 controls](../../reference/server-pt/evidence/q-batch-0850de3/BATCH-STATUS.md)
+concern HostPort.ipChanged only. In each, the inert callback ran once
+and recorded zero events. Process exit in a disposable lab establishes
+nothing about continued-session release.
+
+**Executable checks.** The private P01 JavaScript ran against an instrumented
+Node double. Its separate registry counted installs, invocations and source
+reads before and after cleanup. With the same marker, effective removal
+and silent no-op produced identical saved observations but left one versus
+three inert registrations. A lost reply and a cleanup denied before dispatch
+both produced an unknown receipt, with one inert versus three active.
+A same-class foreign first UUID and a foreign owner also yielded identical
+observations. These are offline counterexamples, not claims about native
+misrouting. Keep the private assessor behind the manifest check.
+
+- The local `data/services/sp3-tools/p0-listener` suite runs 17 original and
+  39 fault cases, including registration exceptions before and after install,
+  late, stale, duplicate, foreign and cross-run callbacks, release exceptions,
+  cancellation and budget loss. The private harness stays with the lab.
+- Portable `tests/test_sp3_native_records.py` verifies all six extracts, both
+  Q0 controls and rejects all 127 nonempty P01/P05 phase swaps before grading.
+  `tests/test_mail_qualification.py` enumerates 625 counter combinations,
+  interrupted prefixes and field faults. Eleven new cases exposed premature
+  events and conflicting presence or content flags in the private grader.
+  The corrected rules retain all sealed outcomes.
+- The service mail integration and script harness tests keep per-pair
+  outcomes below VERIFIED, preserve the response-loss reservation and
+  dispatch no event-dependent read. Offline tests do not qualify a product.
+
+**Reopening P0.** Prefer a documented client store that exposes a stable
+per-account received message and a complete bounded history. Repeat the
+listener-free experiment with prior messages, duplicate deliveries and two
+clients. Otherwise require an independently bound emitter, registration
+handle available before any event, and observable detachment and queue
+drain even on partial registration, cancellation or reply loss. Exercise a
+delayed control event on a surviving session and verify no retained state.
+A permanent broker would change ownership and isolation and cannot bypass
+these requirements. Any viable strategy still needs fresh Q2 evidence at
+its own source and a registered-path run before a product claim.

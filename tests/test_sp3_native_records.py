@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,7 @@ _SEALS = {
     "p04": "20b96418441a60e81cb7853ad6d9ce97c31b5ba55f3afde1a5ab85285ae218aa",
     "p05": "d61ea7a2dc8e0b43713109d43fd722237fdf449f5e3faaf3050418c9fcb44a1b",
     "p06": "7847772da95cf7917686ef643ab7730baf0bb0970d0e19f0a7fa0d0be9a7e783",
+    "p07": "0faddf9b41823801b7f85b387aa639a8a69a3ae4487be14490e11de06bf6401f",
     "c03": "8c565c0eb0e7ba2ec7a783db50dff1e60ae6bc8146c1acbfe37dfbff2a98d45d",
 }
 
@@ -31,8 +34,15 @@ def _digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _bundle(label):
+    return json.loads((_ROOT / f"{label}.json").read_bytes())
+
+
 def _read(label):
-    bundle = json.loads((_ROOT / f"{label}.json").read_bytes())
+    return _verify(label, _bundle(label))
+
+
+def _verify(label, bundle):
     lines = bundle["manifest"]
     assert _digest(("\n".join(lines) + "\n").encode()) == _SEALS[label]
     members = {}
@@ -41,10 +51,17 @@ def _read(label):
         assert path not in members
         members[path] = digest
     records = bundle["native"]
-    for phase, payload in records.items():
+
+    def verify_payload(phase, payload):
         # Reconstruct the exact byte stream emitted by the Windows recorder.
         raw = json.dumps(payload, sort_keys=True, indent=2).replace("\n", "\r\n")
-        assert _digest(raw.encode()) == members[f"native/{phase}.json"]
+        assert _digest(raw.encode()) == members[f"native/{phase}.json"], phase
+
+    for phase, payload in records.items():
+        verify_payload(phase, payload)
+    if label == "c03":
+        for case in records["web-summary"]["cases"]:
+            verify_payload(case["label"] + "-result", case["result"])
     opening, closing = records["opening"], records["closing"]
     mail = label != "c03"
     scope = ("SP3-MAIL-" if mail else "SP4-WEB-") + label.upper()
@@ -70,7 +87,12 @@ def _read(label):
     assert closing["exit_census"] == dict(
         pending=[], processes=[], campaign_lock_present=False, error=""
     )
-    assert closing["outcome"] == ("stopped" if label == "p06" else "completed")
+    completed = label not in {"p06", "p07"}
+    assert closing["outcome"] == ("completed" if completed else "stopped")
+    assert closing["release_findings"] == []
+    assert records["finished"]["observed"] is completed
+    assert records["lab-result"]["measurement"] is completed
+    assert records["lab-result"]["cleanup"] is True
     return records
 
 
@@ -108,6 +130,96 @@ def test_sealed_mail_control(label, smtp, pop, delivered, retrieved, disposition
     assert grade.smtp_acknowledged is (smtp == 2)
     assert grade.delivered is delivered and grade.retrieved is retrieved
     assert grade.disposition == disposition
+    for row in phases.values():
+        if "client" in row:
+            assert row["client"] == dict(read=True, count=0, match=False)
+    registrations, attempts = (3, 2) if "fetch" in records else (1, 1)
+    assert records["observe"]["registered"] == registrations
+    assert records["release"]["inert"] == registrations
+    assert records["release"]["release_attempts"] == attempts
+    if label == "p01":
+        assert records["summary"]["client_match"] is False
+        event = records["pop-00"]["events"][1]
+        assert event["received"] is True and event["fields"]["dest"] is False
+        assert records["fetch"]["server"]["match"] is True
+        assert records["pop-00"]["server"]["count"] == 0
+    elif label == "p05":
+        assert records["pop-00"]["server"] == records["fetch"]["server"]
+        assert records["pop-00"]["events"][1]["error"] is True
+    else:
+        assert "fetch" not in records and "pop-00" not in records
+        if label == "p04":
+            assert records["smtp-00"]["server"]["count"] == 0
+        else:
+            assert grade.cause == "recipient_absent"
+            assert "server" not in records["smtp-00"]
+
+
+def test_cross_attempt_splices_cannot_reach_the_private_grader():
+    """Reject every nonempty subset of differing P01 rows inserted into P05."""
+    source = _read("p01")
+    target = _bundle("p05")
+    different = [
+        k
+        for k in ("setup", "observe", "send", "smtp-00", "fetch", "pop-00", "release")
+        if source[k] != target["native"][k]
+    ]
+    assert {"pop-00", "release"} <= set(different)
+    for size in range(1, len(different) + 1):
+        for subset in combinations(different, size):
+            native = {**target["native"], **{k: source[k] for k in subset}}
+            with pytest.raises(AssertionError, match="^(" + "|".join(subset) + r")\b"):
+                _verify("p05", {**target, "native": native})
+
+
+def test_sealed_listener_free_window_never_exposes_the_message_on_the_pc():
+    """P07 measured server delivery followed by 16 empty independent PC reads."""
+    r = _read("p07")
+    assert r["opening"]["source_sha"] == "f2353d6d22608cd2174b1aa9fe9b885ecffed9bc"
+    start = datetime.fromisoformat(r["opening"]["opened_at_utc"])
+    end = datetime.fromisoformat(r["closing"]["closed_at_utc"])
+    assert 0 < (end - start).total_seconds() <= r["opening"]["max_seconds"]
+    assert r["summary"]["status"] == "UNOBSERVABLE"
+    polls = [f"pop-{i:02d}" for i in range(16)]
+    assert {k for k in r if k.startswith("pop-")} == set(polls)
+    assert r[polls[-1]]["ms"] - r[polls[0]]["ms"] >= 30_000
+    previous = -1
+    for phase in ["setup", "send", "smtp-00", "fetch", *polls]:
+        row = r[phase]
+        assert type(row["ms"]) is int and row["ms"] > previous
+        previous = row["ms"]
+        assert all(
+            row[k] is True
+            for k in (
+                "ok",
+                "owner",
+                "smtp",
+                "pop",
+                "domain",
+                "a",
+                "b",
+                "sender",
+                "recipient",
+            )
+        )
+        assert row.get("attempted", False) is (phase in {"send", "fetch"})
+        assert row["client"] == dict(read=True, count=0, match=False)
+        if phase in {"smtp-00", "fetch"}:
+            assert row["server"]["count"] == 1
+            assert all(
+                row["server"][k] is True
+                for k in (
+                    "read",
+                    "match",
+                    "from",
+                    "rcpt",
+                    "subject",
+                    "body",
+                    "contains",
+                )
+            )
+        else:
+            assert row["server"] == dict(read=True, count=0, match=False)
 
 
 def test_sealed_client_controls_before_and_after_http_shutdown():
@@ -116,6 +228,7 @@ def test_sealed_client_controls_before_and_after_http_shutdown():
     summary = rows["web-summary"]
     assert summary["completed"] and not summary["verified"]
     assert rows["web-initial"]["http"] is True
+    assert rows["web-initial"]["https"] is True
     for label in ("web-http-off-state", "web-https-after-check", "web-http-off-check"):
         state = rows[label]
         assert state["http"] is False and state["https"] is True and state["ok"] is True
@@ -130,6 +243,8 @@ def test_sealed_client_controls_before_and_after_http_shutdown():
     for case, mode in zip(cases, ("http", "https", "https", "http"), strict=True):
         result = case["result"]
         obs = result["observed"]
+        assert case["enabled"] is (case["label"] != "web-http-off")
+        assert obs["selected_url_is_input"] is True
         assert obs["client_mode"] == mode and obs["client_mode_type"] == "boolean"
         assert obs["selected_url"] == f"{mode}://{summary['address']}/"
         assert obs["owner_device"] == case["client"] and obs["owner_read"] is True
@@ -142,6 +257,7 @@ def test_sealed_client_controls_before_and_after_http_shutdown():
             for t in trace
         )
         if case["label"] == "web-http-off":
+            assert result["cause"] == "no_response_within_deadline"
             assert (
                 result["observation"] == "inconclusive"
                 and result["status"] == "unknown"
@@ -151,3 +267,32 @@ def test_sealed_client_controls_before_and_after_http_shutdown():
             assert result["fresh_evidence"] and result["status"] == "verified"
             assert obs["marker"] == case["marker"] == summary["marker"]
             assert trace[-1]["content_changed"] and trace[-1]["marker_present"]
+
+
+@pytest.mark.parametrize("channel", ["file", "http"])
+def test_q0_inert_listener_was_invoked_without_recording_an_event(channel):
+    """A historical HostPort control demonstrates why an empty event log is insufficient."""
+    root = _ROOT.parent / "q-batch-0850de3"
+    (path,) = (root / f"q0-{channel}").glob("*.json")
+    raw = path.read_bytes()
+    line = f"{_digest(raw)}  {path.relative_to(root).as_posix()}"
+    assert line in (root / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines()
+    results = {
+        row["experiment_id"]: row["facts"] for row in json.loads(raw)["measurements"]
+    }
+    fired, silent = results["M-UNREG-1"], results["M-UNREG-2"]
+    assert fired["event"] == silent["event"] == "ipChanged"
+    assert fired["release_attempt"]["attempted"] is True
+    assert fired["post_release"] == {
+        "cb1_invocations_after_release": 0,
+        "control_invocations_after_trigger": 1,
+    }
+    assert silent["cb2_registered"] is True
+    assert silent["zero_event_precondition"] is True
+    assert silent["unregister_attempted"] is False
+    assert silent["post_release"] == {
+        "cb2_invocations_after_inert": 1,
+        "cb2_events_recorded_after_inert": 0,
+        "control_invocations_after_trigger": 1,
+    }
+    assert silent["safe_zero_event_release_established"] is False

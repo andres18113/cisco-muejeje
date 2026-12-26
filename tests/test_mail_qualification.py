@@ -1,6 +1,7 @@
 """Synthetic SP-3 phase observations, independent of native files and labels."""
 
 from copy import deepcopy
+from itertools import product
 
 import pytest
 
@@ -270,3 +271,102 @@ def test_mailbox_copy_cannot_override_a_non_success_callback(code):
     grade = assess_mail_attempt(rows)
     assert not grade.smtp_acknowledged and not grade.delivered
     assert not grade.retrieved and grade.disposition == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    "kind,params,present",
+    [
+        (
+            "sent",
+            dict(smtp=11, fetch=False),
+            {"dest", "subject", "body", "responseType"},
+        ),
+        ("received", {}, {"sender", "subject", "body", "dateTime"}),
+        ("error", dict(pop=9), {"responseType"}),
+    ],
+)
+def test_callback_flags_must_match_the_observed_fields(kind, params, present):
+    """Mutate every copy so equality across phases cannot mask a contradiction."""
+    rows = _sample(**params)
+    events = [
+        event
+        for phase in rows.values()
+        for event in phase.get("events", [])
+        if event[kind]
+    ]
+    fields = {
+        field: field in present
+        for field in ("sender", "dest", "body", "subject", "dateTime", "responseType")
+    }
+    for event in events:
+        event.update(fields=fields, contains=kind != "error")
+    assert assess_mail_attempt(rows).disposition != "inconclusive"
+    for field, value in fields.items():
+        for invalid in (not value, int(value)):
+            fields[field] = invalid
+            assert assess_mail_attempt(rows).disposition == "inconclusive", (
+                field,
+                invalid,
+            )
+        fields[field] = value
+    for event in events:
+        event["contains"] = kind == "error"
+    assert assess_mail_attempt(rows).disposition == "inconclusive"
+
+
+@pytest.mark.parametrize("stage", ["send", "smtp-00", "fetch", "pop-00"])
+def test_mailbox_marker_and_exact_body_cannot_disagree(stage):
+    """The marker cannot be absent in an exact copy or present in an empty box."""
+    rows = _sample()
+    box = rows[stage]["server"]
+    box["contains"] = not box["match"]
+    assert assess_mail_attempt(rows).disposition == "inconclusive"
+
+
+@pytest.mark.parametrize("kind", ["sent", "received", "error", "overflow"])
+def test_observer_must_be_quiet_before_dispatch(kind):
+    """Even a later matching pair cannot clear evidence of a premature callback."""
+    rows = _sample(pop=9 if kind == "error" else None)
+    observer = rows["observe"]
+    observer.update(events=[], overflow=False)
+    assert assess_mail_attempt(rows).disposition != "inconclusive"
+    if kind == "overflow":
+        observer["overflow"] = True
+    else:
+        observer["events"] = [e for e in rows["release"]["events"] if e[kind]]
+    assert assess_mail_attempt(rows).disposition == "inconclusive"
+
+
+def test_only_the_measured_listener_counts_can_retain_the_private_observation():
+    """Exhaust the bounded counter space, including partial installs and exceptions."""
+    rows = _sample()
+    for registered, inert, attempted, errors in product(range(5), repeat=4):
+        rows["observe"]["registered"] = registered
+        rows["release"].update(
+            inert=inert, release_attempts=attempted, release_errors=errors
+        )
+        assessment = assess_mail_attempt(rows)
+        # Two callbacks emitted. Even this trace cannot establish detachment
+        # of either listener or release of the silent error listener.
+        counts = (registered, inert, attempted, errors)
+        assert assessment.retrieved is (counts == (3, 3, 2, 0)), counts
+        assert assessment.delivered
+
+
+@pytest.mark.parametrize("interruption", ["cancel", "budget", "lost_reply"])
+def test_interruption_at_any_boundary_cannot_be_repaired_by_a_summary(interruption):
+    """Generate every interrupted prefix, with and without a finalizer response."""
+    rows = _sample()
+    phases = ("setup", "observe", "send", "smtp-00", "fetch", "pop-00", "release")
+    for boundary in range(len(phases)):
+        prefix = {phase: rows[phase] for phase in phases[:boundary]}
+        if interruption == "lost_reply":
+            prefix[phases[boundary]] = {"unobserved": True}
+        # Cancellation can still reach the finalizer. An exhausted budget
+        # leaves just the prefix. Never synthesize a missing phase.
+        if interruption == "cancel" and boundary < len(phases) - 1:
+            prefix["release"] = rows["release"]
+        prefix["summary"] = dict(observed=True, release_verified=True)
+        grade = assess_mail_attempt(prefix)
+        assert grade.cause and not grade.retrieved, (boundary, interruption)
+        assert grade.disposition == "inconclusive"
