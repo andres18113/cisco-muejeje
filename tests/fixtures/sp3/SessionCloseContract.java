@@ -29,6 +29,7 @@ public final class SessionCloseContract extends PacketTracerSessionFactoryImpl {
         openSessions = new ArrayList<>(List.of(session));
         List<String> calls = new ArrayList<>();
         attach(session, "packetTracerConnection", PacketTracerConnection.class, (p, m, args) -> {
+            if (m.getName().equals("isConnected")) return true;
             check(m.getName().equals("disconnect"));
             calls.add("disconnect");
             if (fault == Fault.DISCONNECT) throw new IOException();
@@ -49,6 +50,7 @@ public final class SessionCloseContract extends PacketTracerSessionFactoryImpl {
         var events = new IPCEventManager(session);
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
+        put(session, "eventManager", events);
         if (fault == Fault.HELD_INTERRUPT) {
             events.registerNotifier(e -> {
                 if (e instanceof InterruptedException) entered.countDown();
@@ -58,11 +60,11 @@ public final class SessionCloseContract extends PacketTracerSessionFactoryImpl {
                     Thread.currentThread().interrupt();
                 }
             });
-            put(session, "eventManager", events);
             events.start();
         }
         try {
             check(session.isIpcReady() && !session.isShutdown() && session.connection() != null);
+            check(session.getEventManager() == events && session.isConnected());
             boolean threw = false;
             try {
                 if (viaFactory) close();
@@ -152,7 +154,21 @@ public final class SessionCloseContract extends PacketTracerSessionFactoryImpl {
         put(session, name, Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
+    @SuppressWarnings("removal") // JDK 17 policy assertion only. Never create a socket.
+    private static void denySocket() {
+        var manager = System.getSecurityManager();
+        check(manager != null);
+        try {
+            manager.checkConnect("127.0.0.1", 39000);
+            throw new AssertionError("socket policy unexpectedly permits connect");
+        } catch (SecurityException expected) {
+            // The permission check itself must be denied.
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        denySocket();
+        System.out.println("VERIFIED denied connect permission");
         var out = System.out;
         System.setOut(new PrintStream(OutputStream.nullOutputStream()));
         LogManager.getLogManager().reset();

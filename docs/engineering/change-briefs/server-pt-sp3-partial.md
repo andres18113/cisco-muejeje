@@ -131,8 +131,12 @@ constructors through the JDK serialization constructor and uses reflection
 on version-specific fields. Neither technique belongs in the product.
 No SDK negotiation, Packet Tracer process or native subscription participates.
 
-The revised private probe measures only local reference detachment
-after a returned close. The old operator is bound to the earlier
+The revised private probe distinguishes readiness, peer permission and
+read failures. Its independent close result distinguishes a thrown
+close, unset shutdown flag, unreadable local state, attached connection
+and local detachment. A denied permission check confirmed the test JVM
+could not open the target socket. No socket was created. The ordinary
+session fixture observed a connected reference before invoking close. The old operator is bound to the earlier
 inventory. Do not pair it with a new helper, promote a local observation
 to confirmed release or retrospectively regrade Java-02.
 
@@ -163,6 +167,23 @@ composition refusal before any device action. Only SMTP
 `configure_only` suppresses sending. Setting the POP3 mode alone does
 not control the sender. No default catalog grant changed.
 
-Ten Java helper cases and nine SDK checks passed with sockets denied.
+Twenty-one Java helper cases and nine SDK checks passed with sockets denied.
 The earlier helper failed the injected post-close accessor check. Old
 evidence stays bound to its original sources and checks.
+
+
+### Integration record
+
+SP-4 pull request 2 merged at `3656667`. Its tree matched the tested
+`3e61e8b` exactly. The maintainer authorized local checks while GitHub
+declined to start the job for account billing. Linux passed 10,599 cases
+and Windows passed 10,600 across two disjoint shards. The two test-only
+changes retain the real filesystem redirect test without Windows link
+privileges and correct a simulated clock that previously mixed host
+and fixture time.
+
+SP-3 commit `644780a` delivered the mode guard and the first SDK checks.
+Merge `bb49d96` retained both navigation sections. The SP-4 resolver,
+frozen work order and sealed web records matched main. All 796 affected
+cases passed on Linux after integration. The follow-up SDK diagnostics
+are separate from the immutable Java-02 operator inventory.

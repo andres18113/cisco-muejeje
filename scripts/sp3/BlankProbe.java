@@ -6,6 +6,7 @@ import com.cisco.pt.ptmp.PacketTracerSessionFactory;
 import com.cisco.pt.ptmp.impl.PacketTracerSessionFactoryImpl;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.util.function.Predicate;
 import java.util.logging.LogManager;
 
 public final class BlankProbe {
@@ -34,50 +35,75 @@ public final class BlankProbe {
         return System.in.read() == expected;
     }
 
+    // Distinguish a returned close from each subsequent local observation.
+    // The factory retains the entry. isConnected() dereferences the cleared field.
+    // These codes cannot establish worker exit or native listener release.
+    private static String detach(PacketTracerSession session) {
+        String reason = "CLOSE_THROW";
+        try {
+            session.close();
+            reason = "SHUTDOWN_THROW";
+            if (!session.isShutdown()) return "SHUTDOWN_FALSE";
+            reason = "CONNECTION_THROW";
+            return session.connection() == null ? "LOCAL_DETACHED" : "ATTACHED";
+        } catch (Exception | LinkageError failure) {
+            return reason;
+        }
+    }
+
     static String observe(PacketTracerSessionFactory factory, PrintStream replies) {
-        String phase = "BASELINE";
+        return observe(factory, replies, owned -> inspect(new IPCFactory(owned).getIPC(), owned));
+    }
+
+    static String observe(PacketTracerSessionFactory factory, PrintStream replies,
+                          Predicate<PacketTracerSession> read) {
+        String reason = "BASELINE_THROW";
         PacketTracerSession owned = null;
-        boolean detached = false;
+        String local = "";
         try {
             if (factory.openSessionCount() != 0 || !permit('O')) return "NO_OPEN";
-            phase = "OPEN";
+            reason = "OPEN_UNKNOWN";
             try {
                 owned = factory.openSession("127.0.0.1", 39000);
             } catch (java.net.ConnectException refusal) {
                 if (factory.openSessionCount() == 0) return "CONNECT_REFUSED";
                 throw refusal;
             }
-            phase = "READY";
+            if (owned == null) return "OPEN_NO_SESSION";
             long started = System.nanoTime();
-            while (owned != null && owned.isConnected() && !owned.isIpcReady()
-                    && !owned.isShutdown() && System.nanoTime() - started < 1_500_000_000L) {
-                Thread.sleep(50);
-            }
-            if (owned != null && owned.isConnected() && owned.isIpcReady()
-                    && !owned.isShutdown() && factory.openSessionCount() == 1) {
-                replies.println("LINK");
-                phase = "PEER";
-                if (permit('R')) {
-                    phase = "READ";
-                    if (inspect(new IPCFactory(owned).getIPC(), owned)) phase = "MATCH";
+            while (true) {
+                reason = "READY_SHUTDOWN_THROW";
+                if (owned.isShutdown()) { reason = "READY_SHUTDOWN"; break; }
+                reason = "READY_CONNECTED_THROW";
+                if (!owned.isConnected()) { reason = "READY_DISCONNECTED"; break; }
+                reason = "READY_IPC_THROW";
+                boolean ready = owned.isIpcReady();
+                if (System.nanoTime() - started >= 1_500_000_000L) {
+                    reason = "READY_TIMEOUT";
+                    break;
                 }
+                if (!ready) {
+                    reason = "READY_INTERRUPTED";
+                    Thread.sleep(50);
+                    continue;
+                }
+                reason = "READY_COUNT_THROW";
+                if (factory.openSessionCount() != 1) { reason = "READY_COUNT"; break; }
+                reason = "PEER_THROW";
+                replies.println("LINK");
+                if (replies.checkError()) break;
+                if (!permit('R')) { reason = "PEER_DENIED"; break; }
+                reason = "READ_THROW";
+                reason = read.test(owned) ? "MATCH" : "READ_MISMATCH";
+                break;
             }
         } catch (Exception | LinkageError failure) {
-            // Neither SDK diagnostics nor external values are evidence fields.
+            // Never emit diagnostics or provider values.
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
         } finally {
-            if (owned != null) {
-                try {
-                    owned.close();
-                    // 9.0.0.0 clears the connection before isConnected can
-                    // safely read it. The factory also retains the entry.
-                    // This observation says nothing about native release.
-                    detached = owned.isShutdown() && owned.connection() == null;
-                } catch (Exception | LinkageError failure) {
-                    detached = false;
-                }
-            }
+            if (owned != null) local = "_" + detach(owned);
         }
-        return phase + (detached ? "_LOCAL_DETACHED" : "_UNKNOWN");
+        return reason + local;
     }
 
     public static void main(String[] args) {
