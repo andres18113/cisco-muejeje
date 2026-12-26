@@ -95,6 +95,7 @@ nav:
       - Server-PT SP-4 HTTPS and DNS Brief: engineering/change-briefs/server-pt-sp4-https-dns.md
       - Server-PT SP-4 Public Acceptance: engineering/change-briefs/server-pt-sp4-acceptance.md
       - Server-PT SP-4 Results and CP-SCALE Regression: engineering/change-briefs/server-pt-sp4-cp-scale.md
+      - Server-PT SP-4 Web and DNS Verification: engineering/change-briefs/server-pt-sp4-verification.md
       - Server-PT SP-3 SMTP and POP3: engineering/change-briefs/server-pt-sp3-mail.md
       - SP-3 P0-A1 Empty Browser Work Order: engineering/change-briefs/server-pt-sp3-p0-a1.md
       - SP-3 Windows and Java Discovery: engineering/change-briefs/server-pt-sp3-discovery.md
