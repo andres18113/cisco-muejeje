@@ -387,3 +387,23 @@ Menu collapse can be observed while a requested list remains unaccounted
 for. Seven regression cases failed on that revision. The reader now
 retains both observations independently and keeps the lab on hold until
 the requested list is confirmed closed. The effect code is unchanged.
+
+### Authenticated polling
+
+[Discovery 10](../../reference/server-pt/evidence/sp3c/discovery-10.json)
+at `d0e0ac769c9af4378a25db5f44e47213526334ab` was INCONCLUSIVE.
+The launcher recorded a runtime error during the poll phase. A fresh
+authenticated connection was not confirmed. No cause can be attributed
+to the credential, client or port. No commands, fixture creation or
+observer call occurred. Normal retirement and release were VERIFIED.
+Launch took 0.29 minutes, startup 0.79, cleanup 0.01 and retirement
+with coordination 0.63 minutes. Total time was 1.72 minutes. Both
+systems passed 86 affected and 108 probe tests. The review chain
+and native file digests are in the record.
+
+Discovery 11 starts from that commit under spec 9 with an independent
+reservation and unchanged UI worker. Distinguish a failure to bind from
+a missing poll. Allow up to 75 seconds within the existing setup budget.
+If the bridge starts without a fresh poll, retain only whether it saw
+any unauthorized request and whether a poll was ever observed. Test
+both outcomes and ensure no token identifiers, paths or headers escape.
