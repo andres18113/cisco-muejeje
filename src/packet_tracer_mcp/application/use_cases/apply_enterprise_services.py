@@ -139,6 +139,7 @@ from ...domain.enterprise.services.service_capability_resolution import (
     resolve_verification_capability,
 )
 from ...domain.enterprise.services.service_compiler import (
+    ServiceCompiler,
     bind_dhcp_process_start,
 )
 from ...domain.enterprise.services.service_path_closure import (
@@ -1756,18 +1757,49 @@ def apply_enterprise_services(
         )
 
     # -- A7: compose, deriving policy once canonical identities exist ------
-    capabilities = (
-        packet_tracer_service_capabilities(
-            manifest.backend_version,
-            named_services=any(
-                service.nslookup or service.verify_by_name
-                for site in intent.sites
-                for service in site.services
-            ),
+    mail_configuration = ServiceCompiler.mail_configuration_pair(
+        [
+            (str(index), service)
+            for index, site in enumerate(intent.sites)
+            for service in site.services
+        ]
+    )
+    if mail_configuration and transport_selection.channel != SECRET_CHANNEL:
+        return refuse(
+            "A7",
+            ServiceEntryRefusal.SECRET_TRANSPORT_UNAVAILABLE,
+            "Mail configuration requires authenticated HTTP. No fallback is permitted.",
         )
+    measured = packet_tracer_service_capabilities(
+        manifest.backend_version,
+        mail_configuration_channel=transport_selection.channel
+        if mail_configuration
+        else "",
+        named_services=any(
+            service.nslookup or service.verify_by_name
+            for site in intent.sites
+            for service in site.services
+        ),
+    )
+    capabilities = (
+        measured
         if capability_catalog is None
         else capability_catalog(manifest.backend_version)
     )
+    if mail_configuration and any(
+        capabilities.get(key) != measured.get(key)
+        for key in (
+            "Server-PT:smtp",
+            "Server-PT:pop3",
+            "PC-PT:configure_email_client",
+            "PC-PT:email_client_state",
+        )
+    ):
+        return refuse(
+            "A7",
+            ServiceEntryRefusal.CAPABILITY_UNKNOWN,
+            "Mail setup records differ from the authenticated HTTP measurement.",
+        )
     # Recorded Server-PT operation bindings are exact-build evidence. A supplied
     # catalog, including an injected one, cannot carry them across builds.
     foreign_bindings = sorted(

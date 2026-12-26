@@ -233,24 +233,25 @@ temporary client release. HTTP and HTTPS on one Server-PT share a page.
 Conflicting content is refused before writes. A timeout alone cannot show a
 listener rejected the connection. No certificate or encryption claim follows.
 
-**Mail (SMTP/POP3) can be planned but remains BLOCKED for execution.**
-For configuration without sending, use `verification_mode: configure_only`
-on SMTP and omit message pairs. The SMTP default is `effectful`. Setting
-only POP3 to `configure_only` leaves the SMTP mode unchanged. The DHCP
-mode `state_only` is invalid for either mail service. It stops the whole
-plan at composition, even for an optional service.
+**Mail configuration** uses the authenticated HTTP bridge on build
+`9.0.1.0858`. Call `pt_apply_enterprise_services` on the deployed topology.
+Set `verification_mode` to `state_only` on **both** required services,
+`smtp` and `pop3`, at the same site with the same Server-PT host. Leave
+verification enabled and omit `email_pairs`. Paired `configure_only` also
+selects this path. An omitted mode defaults to `effectful`. A lone
+`state_only` or a mixed pair containing it stops composition.
 
-An `smtp` service carries `domain_name`, `email_accounts` (a
-`username` and an opaque `secret_ref` each), `email_clients`, optional
-`email_pairs` and `verification_mode`. A `pop3` service on the same host adds
-its enable and retrieval rows. Every mail operation is `UNKNOWN` in the
-capability catalog, so a required mail service is refused before the first
-effect (`service_ineligible`) and an optional one is excluded and reported per
-selected client. No argument or catalog override exists to change that. The
-candidate runtime behind it -- credential references resolved from
-`PT_MCP_SECRET_<REF>` on the HTTP channel only, a pre-effect claim per client,
-mailbox presence as supporting evidence only, and no send or retrieval event
-observed -- is described in the
+On SMTP supply the domain in `domain_name`, one `email_accounts` entry
+per user with `username` and `secret_ref`, and one `email_clients` entry per
+PC with `client_device_id` and `username`. Use only opaque references.
+Provision each value in the MCP process environment. For example,
+`mail.alice` maps to `PT_MCP_SECRET_MAIL_ALICE`. References that collapse
+to the same key are refused. Never put passwords in the intent.
+
+Check each service's direct readback and each PC's client state. Existing
+accounts retain their credentials. Authentication stays UNKNOWN. Sending,
+server delivery and POP3 retrieval stay BLOCKED. See the
+[configuration checks](engineering/change-briefs/server-pt-sp3a.md) and
 [E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
 
 **Scoped native Server-PT DHCP.** A `dhcp` service names the canonical

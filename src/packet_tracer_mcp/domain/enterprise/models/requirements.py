@@ -85,7 +85,7 @@ class ServiceRequirement(BaseModel):
     email_accounts: list[EmailAccountRequirement] = Field(default_factory=list)
     email_clients: list[EmailClientRequirement] = Field(default_factory=list)
     email_pairs: list[EmailPairRequirement] = Field(default_factory=list)
-    #: `configure_only` configures and reads back; `effectful` also sends.
+    #: Paired mail state_only or configure_only reads configuration without sending.
     verification_mode: Literal["effectful", "configure_only", "state_only"] = (
         "effectful"
     )

@@ -361,6 +361,7 @@ class ServiceCompiler:
         mail_recipients: dict[str, str] = {}
         action_ids_by_service: dict[str, list[str]] = {}
 
+        configuration_pair = self.mail_configuration_pair(requirements)
         lookup_requested = any(
             req.nslookup or req.verify_by_name for _, req in requirements
         )
@@ -376,14 +377,24 @@ class ServiceCompiler:
                     )
                 )
                 continue
-            if service_type in _MAIL_TYPES and requirement.verification_mode not in {
-                "configure_only",
-                "effectful",
-            }:
+            if (
+                service_type in _MAIL_TYPES
+                and requirement.verification_mode == "state_only"
+                and not configuration_pair
+            ):
                 issues.append(
                     _error(
                         ConfigurationIssueCode.EMAIL_MODE_INVALID,
-                        "Mail requires configure_only or effectful verification.",
+                        "Mail state_only requires one matched SMTP and POP3 pair with individual accounts and no messages.",
+                        service_id,
+                    )
+                )
+                continue
+            if configuration_pair and service_id in source_requirements:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                        "Mail configuration requires distinct service identities.",
                         service_id,
                     )
                 )
@@ -894,6 +905,47 @@ class ServiceCompiler:
         aliases = {item.value: item for item in ServiceType}
         return aliases.get(normalized)
 
+    @classmethod
+    def mail_configuration_pair(
+        cls, requirements: list[tuple[str, ServiceRequirement]]
+    ) -> bool:
+        """One co-located, explicitly selected configuration with N identities."""
+        mail = [
+            (site, cls._service_type(item), item)
+            for site, item in requirements
+            if cls._service_type(item) in _MAIL_TYPES
+        ]
+        if len(mail) != 2 or {kind for _, kind, _ in mail} != _MAIL_TYPES:
+            return False
+        if (
+            len(
+                {
+                    (site, item.host_device_id, item.verification_mode)
+                    for site, _, item in mail
+                }
+            )
+            != 1
+        ):
+            return False
+        if any(
+            item.verification_mode not in {"configure_only", "state_only"}
+            or not item.verification_required
+            or not item.required
+            or item.email_pairs
+            for _, _, item in mail
+        ):
+            return False
+        smtp = next(item for _, kind, item in mail if kind is ServiceType.SMTP)
+        pop = next(item for _, kind, item in mail if kind is ServiceType.POP3)
+        users = {item.username.casefold() for item in smtp.email_accounts}
+        return (
+            bool(users)
+            and not (pop.email_accounts or pop.email_clients or pop.domain_name)
+            and len(users) == len(smtp.email_accounts) == len(smtp.email_clients)
+            and users == {item.username.casefold() for item in smtp.email_clients}
+            and len(users) == len({item.secret_ref for item in smtp.email_accounts})
+        )
+
     @staticmethod
     def _host(
         requirement: ServiceRequirement,
@@ -1280,7 +1332,7 @@ class ServiceCompiler:
         service_id: str,
     ) -> list[tuple[str, str]]:
         """Return the explicit pairs, or the default ring, in stable order."""
-        if requirement.verification_mode == "configure_only":
+        if requirement.verification_mode in {"configure_only", "state_only"}:
             if requirement.email_pairs:
                 issues.append(
                     _error(

@@ -141,6 +141,19 @@ const deliver = (to, mail) => {
   }
 };
 const serverProcess = (dev, name) => {
+  // A single SP-3A batch can also enable and populate these existing services.
+  if (name === 'DnsServer' || name === 'HttpServer') {
+    if (!dev[name]) { dev[name] = {enabled: false, entries: {}}; }
+    const state = dev[name];
+    return {
+      isEnabled: () => state.enabled,
+      setEnable: (v) => { state.enabled = !!v; },
+      getARecordWithAddress: (host, ip) => state.entries[host] === ip,
+      addARecordToNameServerDb: (host, ip) => { state.entries[host] = ip; return true; },
+      getPage: (path) => state.entries[path] || '',
+      setPageContents: (path, text) => { state.entries[path] = text; },
+    };
+  }
   if (name === 'SmtpServer') {
     return {
       isEnabled: () => { guard('smtp.isEnabled'); return dev.smtp.enabled; },

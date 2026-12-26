@@ -32,6 +32,7 @@ from ..models.hardware import (
 )
 from ..models.link_performance import LinkMedia
 from ..models.roles import DeviceRole
+from ..models.service_plan import ServiceType
 from ..models.topology import TopologyPattern
 from .device_selector import DeviceSelector
 from .hierarchy_planner import iter_zone_plans
@@ -376,6 +377,21 @@ class RedundancyPlanner:
             for child in children
             for parent in parents[:parent_count]
         ]
+
+
+def _needs_service_gateway(site: SitePlan) -> bool:
+    """Use a measured inter-VLAN gateway for named probes and mail setup."""
+    if any(service.nslookup or service.verify_by_name for service in site.services):
+        return True
+    for mode in ("configure_only", "state_only"):
+        protocols = {
+            service.service_type
+            for service in site.services
+            if service.verification_mode == mode
+        }
+        if {ServiceType.SMTP, ServiceType.POP3} <= protocols:
+            return True
+    return False
 
 
 class HardwarePlanner:
@@ -991,13 +1007,7 @@ class HardwarePlanner:
             min_uplinks=1,
             requires_layer3=(
                 role is not DeviceRole.EDGE_ROUTER
-                or (
-                    len(site.segments) > 1
-                    and any(
-                        service.nslookup or service.verify_by_name
-                        for service in site.services
-                    )
-                )
+                or (len(site.segments) > 1 and _needs_service_gateway(site))
             ),
         )
         selection = selector.select(

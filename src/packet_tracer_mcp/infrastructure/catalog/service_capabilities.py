@@ -197,9 +197,13 @@ _MAIL_UNKNOWN_SOURCE = (
 )
 
 
-def _mail_profiles(version: str) -> list[ServiceCapabilityProfile]:
-    """SMTP and POP3 on the server: documented, not measured, so UNKNOWN."""
+_MAIL_SETUP = "SP-3 P07 setup, authenticated HTTP, p07.json, f2353d6d22608cd2174b1aa9fe9b885ecffed9bc"
+
+
+def _mail_profiles(version: str, configuration: bool) -> list[ServiceCapabilityProfile]:
+    """Separate measured configuration from unqualified message behavior."""
     unknown = CapabilityStatus.UNKNOWN
+    state = CapabilityStatus.SUPPORTED if configuration else unknown
     readiness = _readiness(
         "mail_behavioral_verification",
         verify=ReadinessStatus.UNKNOWN,
@@ -213,14 +217,18 @@ def _mail_profiles(version: str) -> list[ServiceCapabilityProfile]:
         ServiceCapabilityProfile(
             service_type=service_type,
             compile_support=CapabilityStatus.SUPPORTED,
-            application_support=unknown,
-            action_application_support={item.value: unknown for item in actions},
-            direct_readback_support=unknown,
+            application_support=state,
+            action_application_support={item.value: state for item in actions},
+            direct_readback_support=state,
             behavioral_verification_support=unknown,
-            source=_MAIL_UNKNOWN_SOURCE,
+            source=_MAIL_SETUP if configuration else _MAIL_UNKNOWN_SOURCE,
             packet_tracer_version=version,
             capability_readiness={"behavioral_verification": readiness},
-            provenance=CapabilityProvenance.DOCUMENTARY_BASELINE,
+            provenance=(
+                CapabilityProvenance.RECORDED_RUN
+                if configuration
+                else CapabilityProvenance.DOCUMENTARY_BASELINE
+            ),
         )
         for service_type, actions in (
             (
@@ -235,10 +243,31 @@ def _mail_profiles(version: str) -> list[ServiceCapabilityProfile]:
     ]
 
 
-def _mail_operations(version: str) -> list[ClientOperationCapability]:
-    """Every S2 operation on the model that performs it, each UNKNOWN."""
+def _mail_operations(
+    version: str, configuration: bool
+) -> list[ClientOperationCapability]:
+    """P07 observed PC configuration and non-secret readback only."""
     return [
-        _operation(
+        ClientOperationCapability(
+            key=f"{model}:{operation.value}",
+            model=model,
+            operation=operation.value,
+            support=CapabilityStatus.SUPPORTED,
+            source=_MAIL_SETUP,
+            packet_tracer_version=version,
+            build=version,
+            transport="http",
+            executed_sha="f2353d6d22608cd2174b1aa9fe9b885ecffed9bc",
+            run_id="3bf382ba2256397f0a597ab6b4ad9fba",
+            provenance=CapabilityProvenance.RECORDED_RUN,
+        )
+        if configuration
+        and operation
+        in {
+            ServiceActionType.CONFIGURE_EMAIL_CLIENT,
+            ServiceVerificationKind.EMAIL_CLIENT_STATE,
+        }
+        else _operation(
             model,
             operation.value,
             CapabilityStatus.UNKNOWN,
@@ -519,7 +548,7 @@ def _unknown_records(version: str) -> list[object]:
     known = {item.key for item in operations}
     operations.extend(
         item.model_copy(update={"source": source})
-        for item in [*_mail_operations(version), *_dhcp_operations(version)]
+        for item in [*_mail_operations(version, False), *_dhcp_operations(version)]
         if item.key not in known
     )
     operations.append(
@@ -586,6 +615,7 @@ def packet_tracer_service_capabilities(
     packet_tracer_version: str = BASELINE_PACKET_TRACER_VERSION,
     *,
     named_services: bool = False,
+    mail_configuration_channel: str = "",
 ) -> ServiceCapabilityRecords:
     """Return the capability records for one exact Packet Tracer build.
 
@@ -594,14 +624,18 @@ def packet_tracer_service_capabilities(
     so, because "we have no record of this build" is an answer and an absence
     that a caller could read as permission is not.
     """
+    mail_setup = (
+        packet_tracer_version == BASELINE_PACKET_TRACER_VERSION
+        and mail_configuration_channel == "http"
+    )
     version = packet_tracer_version or BASELINE_PACKET_TRACER_VERSION
     if version == BASELINE_PACKET_TRACER_VERSION:
         records: list[object] = [
             *_baseline_profiles(version),
-            *_mail_profiles(version),
+            *_mail_profiles(version, mail_setup),
             *_dhcp_profiles(version),
             *_baseline_client_operations(version),
-            *_mail_operations(version),
+            *_mail_operations(version, mail_setup),
             *_dhcp_operations(version),
             _native_dhcp_binding(version),
         ]

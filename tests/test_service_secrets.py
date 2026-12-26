@@ -449,3 +449,13 @@ def test_an_owned_client_release_error_crosses_the_boundary_too():
     for form in _forms(ALPHA):
         assert form not in rendered
     assert " ".join(ALPHA.split()) not in rendered
+
+
+@pytest.mark.parametrize("ref", ["mail_alice", "MAIL.ALICE", "mail-alice"])
+def test_distinct_references_cannot_alias_one_environment_key(ref):
+    """A reference alias would silently configure another account with this value."""
+    resolver = EnvironmentSecretResolver({"PT_MCP_SECRET_MAIL_ALICE": "opaque-value"})
+    first = resolver.resolve("mail.alice")
+    assert resolver.resolve("mail.alice") is first
+    with pytest.raises(SecretUnavailable, match="reference_collision"):
+        resolver.resolve(ref)

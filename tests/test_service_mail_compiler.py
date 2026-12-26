@@ -531,3 +531,86 @@ def test_state_only_cannot_authorize_mail(protocol, pairs):
     result = _compile(payload)
     assert result.plan is None
     assert ConfigurationIssueCode.EMAIL_MODE_INVALID in {i.code for i in result.issues}
+
+
+@pytest.mark.parametrize("count", [1, 2, 6, 9])
+def test_paired_state_only_reads_every_client_without_message_operations(count):
+    """Verify both services and every PC without generating a mail transaction."""
+    payload = _payload(count, mode="state_only")
+    payload["sites"][0]["services"][1]["verification_mode"] = "state_only"
+    plan = _plan(payload)
+    assert not _sends(plan)
+    rows = plan.verification_expectations
+    assert len(rows) == count + 2
+    assert {
+        row.client_device_id
+        for row in rows
+        if row.kind is ServiceVerificationKind.EMAIL_CLIENT_STATE and row.required
+    } == {_pc(i) for i in range(1, count + 1)}
+    assert all(row.required for row in rows)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "smtp_pairs",
+        "pop_pairs",
+        "missing",
+        "duplicate",
+        "shared",
+        "wrong_site",
+        "unchecked",
+    ],
+)
+def test_paired_state_only_fails_closed(fault):
+    """An ambiguous or incompletely verified pair cannot select state_only."""
+    payload = _payload(2, mode="state_only")
+    services = payload["sites"][0]["services"]
+    smtp, pop = services
+    pop["verification_mode"] = "state_only"
+    if fault.endswith("_pairs"):
+        target = pop if fault == "pop_pairs" else smtp
+        target["email_pairs"] = [
+            {"sender_device_id": _pc(1), "recipient_device_id": _pc(2)}
+        ]
+    elif fault == "missing":
+        services.pop()
+    elif fault == "duplicate":
+        services.append(dict(pop, name="second-pop"))
+    elif fault == "shared":
+        smtp["email_clients"][1]["username"] = "user1"
+    elif fault == "wrong_site":
+        pop["host_device_id"] = "endpoint/other/default/server/001"
+    else:
+        pop["verification_required"] = False
+    assert _compile(payload).plan is None
+
+
+@pytest.mark.parametrize("mode", ["state_only", "configure_only"])
+def test_configuration_services_require_distinct_identities(mode):
+    """Equal canonical IDs would merge unrelated actions and readbacks."""
+    payload = _payload(2, mode=mode)
+    smtp, pop = payload["sites"][0]["services"]
+    pop.update(name="LAB Mail", verification_mode=mode)
+    assert smtp["name"] == "lab-mail"
+    assert _compile(payload).plan is None
+
+
+def test_state_only_is_independent_of_input_order():
+    """Generate all permutations of three account and client lists."""
+    from itertools import permutations
+
+    payload = _payload(3, mode="state_only")
+    smtp, pop = payload["sites"][0]["services"]
+    pop["verification_mode"] = "state_only"
+    reference = _plan(payload)
+    users = tuple(smtp["email_accounts"])
+    clients = tuple(smtp["email_clients"])
+    for accounts in permutations(users):
+        for order in permutations(clients):
+            smtp["email_clients"] = list(order)
+            smtp["email_accounts"] = list(accounts)
+            plan = _plan(payload)
+            assert plan.actions == reference.actions
+            assert plan.verification_expectations == reference.verification_expectations
+            assert not _sends(plan)

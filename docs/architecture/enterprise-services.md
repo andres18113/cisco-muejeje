@@ -247,9 +247,10 @@ written `in_progress` in the same evaluation before the effect and becomes
 `completed` or `unknown`; a foreign claim refuses, this operation's own claim
 reports the earlier effect as unknown, and product code never resets one. The
 claim bounds duplicates only within one evaluation, an inference the HTTP
-channel has not qualified, so every mail operation stays UNKNOWN in the
-capability catalog and UNKNOWN/UNMEASURED in the replay registry until a Q2
-record exists. Secret-bearing actions are admitted only on the authenticated
+channel has not qualified. Message operations stay UNKNOWN.
+[SP-3A](../engineering/change-briefs/server-pt-sp3a.md) scopes P07 setup and
+non-secret readback to a required configuration pair on the measured
+build over authenticated HTTP. This path creates no message or claim. Secret-bearing actions are admitted only on the authenticated
 HTTP channel, after every reference resolved, and every resolved value is
 redacted from runtime rows in raw, JSON-escaped and URL-encoded form.
 
@@ -408,7 +409,7 @@ conservative baseline for `Server-PT`:
 | NTP enable | supported | supported | synchronization unobservable |
 | TFTP enable | supported | supported | transfer unobservable |
 | TFTP file publication | unknown | unknown | unobservable |
-| SMTP/POP3 enable, accounts, clients | unknown | unknown | unknown; supporting mailbox presence only |
+| SMTP/POP3 enable, accounts, clients | P07 configuration scope | P07 non-secret state | UNKNOWN |
 | SMTP send, POP3 retrieval | unknown | unknown | gated by the event fallback |
 | Scoped native Server-PT DHCP `state_only` | supported within the exact policy above | full physical policy read-back | two stable attributed clients in episodes 9/10; cold dependent HTTP observed |
 | Generic/named Server-PT DHCP | unknown | unknown | unknown |

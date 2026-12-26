@@ -105,7 +105,13 @@ def register_service_tools(
         Server-PT DHCP is admitted only for the exact policies measured on
         build 9.0.1.0858: one segment with one or two clients, and two routed
         cohorts of 11 and 54 clients with two relayed named pools. Any other
-        DHCP policy and mail remain UNKNOWN.
+        DHCP policy remains UNKNOWN.
+
+        For mail setup on that build, use authenticated HTTP and set both
+        required SMTP and POP3 services on one server to state_only. Supply
+        one opaque secret_ref per account and one account per PC. Omit
+        email_pairs. Readback checks settings only. Authentication, sending,
+        delivery and retrieval remain unqualified.
 
         These opt-in checks require file transport on build 9.0.1.0858.
         For fixed PCs, set nslookup=true on DNS to require an exact terminal
