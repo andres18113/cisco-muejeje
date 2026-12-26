@@ -3,8 +3,8 @@
 Risk L. Start from clean `cc30e66abb85f055ca1fb58c1d79d430c109bb94`
 in `cisco-muejeje` on `feature/server-pt-sp3-mail`. Bind one externally
 authorized operator to the existing isolated mail host. Preserve the
-[tool contract](server-pt-sp3b6b.md). No new issuer, user directory,
-background service, setup changes, POP3 operation or catalog override.
+[tool contract](server-pt-sp3b6b.md). No new user directory,
+background service, setup changes, POP3 operation or caller-selected catalog override.
 
 ## Specs
 
@@ -27,11 +27,25 @@ background service, setup changes, POP3 operation or catalog override.
    from synthetic runs. Native qualification requires the real operator,
    independent witness and current owned deployment.
 
+6. Operational continuation from `333e206736c068a56d183025700c445f27a8e9b5`.
+   Allow a separate OS-authenticated operator issuer for this deployment.
+   Restrict it to one reviewed launch, subject, audience, operation and
+   lifetime. No credentials in artifacts. Require a separate remote
+   conditional head, deny competing successors and refuse local restoration.
+7. Exercise the real authenticated operator host under a single-use A1
+   commissioning decision before recording public capability provenance.
+   No fabricated catalog entries. Verify the exact send, two server samples,
+   restart, no resend, retirement, cleanup and revocation. Qualify the
+   default host only with the measured operations on the measured build.
+
 ## Tasks
 
 - T1 (4) correct and measure deadline and guard behavior.
 - T2 (1–3) compose the single-operator verifier, policy, store and lease.
 - T3 (1–5) exercise the public path offline, review and assess deployment.
+
+- T4 (1–3, 6) provision the OS-authenticated operator and external witness.
+- T5 (4–7) qualify the host through the controlled native campaign.
 
 ## Log
 
@@ -137,3 +151,33 @@ order or extension of expiry can prevent settlement and require operator
 reconciliation. Renew between operations. The bridge cannot recall
 collected bytes, revoke a native operation in progress or establish the
 native clock from a local test. Preserve the hold on uncertain outcomes.
+
+
+### Operational continuation
+
+Risk L, same checkout and branch. The operator approved an OS-authenticated
+issuer for the actual deployment. The AWS profiles were expired. Use an
+operator process outside the Windows product with a private pipe and a
+dedicated history in the private GitHub repository. The product receives
+no GitHub credentials. Only opaque digests go into the remote history.
+Trust the remote administrator separately from the lab restore set.
+Never overwrite a head on conflict or provision a replacement on recovery.
+No protection is claimed against a compromised administrator.
+
+The one-shot WSL commissioning parent is `scripts/sp3_mail_operator/issuer.py`.
+The reviewed Windows campaign files are staged under the operator's
+`data/services/sp3-tools/sp3b6c/a1` directory. They are scoped to the
+attempt and cannot be reused for another deployment. The parent checks
+its UID, checkout, Windows caller SID and remote account. It issues only
+the approved operation and a lookup-only rotation over a private child
+pipe. The application sees a temporary approval through the local WSL
+share. A stopped parent cannot settle new operations. Keep the account
+and administration of the remote witness trusted. The Windows application
+receives no GitHub authorization. A separately provisioned authority is
+required for other operators.
+
+The commissioning class specializes only the private admission decision
+for the reviewed A1 release and exact grant. It runs the same SDK tools,
+bridge and runtime. The normal operator always reads the default catalog.
+There is no tool, environment switch or configuration key for commissioning.
+Use the observed result to decide each default capability separately.

@@ -32,7 +32,10 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailRequest,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
-from packet_tracer_mcp.infrastructure.catalog.mail_capabilities import mail_capabilities
+from packet_tracer_mcp.infrastructure.catalog.mail_capabilities import (
+    MailCapabilities,
+    mail_capabilities,
+)
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
@@ -178,6 +181,30 @@ def register_mail_tools(
     and continuously guards the session, including unresolved handoffs.
     A status-only deployment needs neither a transport nor a setup reader.
     """
+    _bind_mail_tools(
+        host,
+        ledger=ledger,
+        build=build,
+        policy=policy,
+        recover=recover,
+        execution=execution,
+        session=session,
+        admission=mail_capabilities,
+    )
+
+
+def _bind_mail_tools(
+    host: MailHost,
+    *,
+    admission: Callable[[str, str], MailCapabilities],
+    ledger: MailReportStore,
+    build: str,
+    policy: Callable[[str, str, str], MailPolicy | None],
+    recover: Callable[[str], AccountGrant | None],
+    execution: MailExecution | None = None,
+    session: MailSession | None = None,
+) -> None:
+    """Share exact handlers between the governed operator and its qualification lab."""
     if (
         type(host) is not MailHost
         or type(ledger) is not MailReportStore
@@ -189,10 +216,10 @@ def register_mail_tools(
         if type(execution) is MailExecution and type(session) is MailSession
         else ""
     )
-    initial = mail_capabilities(build, transport)
+    initial = admission(build, transport)
 
     def capabilities():
-        return mail_capabilities(build, transport)
+        return admission(build, transport)
 
     def rights(owner: str, deployment: str, operation: str) -> MailPolicy | None:
         access = policy(owner, deployment, operation)

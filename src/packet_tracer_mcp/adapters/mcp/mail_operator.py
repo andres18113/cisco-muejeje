@@ -23,7 +23,7 @@ from packet_tracer_mcp.adapters.cli.mail_execution import MailExecution
 from packet_tracer_mcp.adapters.mcp.mail_envelope import unique_fields
 from packet_tracer_mcp.adapters.mcp.mail_host import MailHost
 from packet_tracer_mcp.adapters.mcp.mail_identity import MAIL_SCOPES, mail_owner
-from packet_tracer_mcp.adapters.mcp.mail_tools import MailSession, register_mail_tools
+from packet_tracer_mcp.adapters.mcp.mail_tools import MailSession, _bind_mail_tools
 from packet_tracer_mcp.application.use_cases.authorized_mail import MailPolicy
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
@@ -32,6 +32,7 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     AccountGrant,
     is_digest,
 )
+from packet_tracer_mcp.infrastructure.catalog.mail_capabilities import mail_capabilities
 from packet_tracer_mcp.infrastructure.persistence.campaign_coordination import (
     CampaignClaim,
     FileCampaignCoordinator,
@@ -72,6 +73,10 @@ def _subset(values: object, allowed: frozenset[str]) -> bool:
 
 class OperatorMail:
     """Bind an existing witnessed deployment to one trusted FastMCP caller."""
+
+    # The deployed host always uses the default catalog. A reviewed lab can
+    # specialize this boundary without changing process-wide capability state.
+    _admission = staticmethod(mail_capabilities)
 
     def __init__(
         self,
@@ -126,8 +131,9 @@ class OperatorMail:
         else:
             bound = None
         self.host = MailHost(issuer=issuer, resource=resource, verifier=self)
-        register_mail_tools(
+        _bind_mail_tools(
             self.host,
+            admission=self._admission,
             ledger=self._ledger,
             build=SERVER_PT_BUILD,
             policy=self._policy,
