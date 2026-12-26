@@ -1,0 +1,78 @@
+# Private synthetic MTA classifier check, no windows or Packet Tracer.
+param([string]$Kit=$PSScriptRoot)
+$ErrorActionPreference="Stop"
+$refs = @("UIAutomationClient","UIAutomationTypes","WindowsBase")
+$base = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/OwnedView.cs).ProviderPath)
+$probe = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/Workspace.cs).ProviderPath)
+Add-Type -ReferencedAssemblies $refs -TypeDefinition ($base + [Environment]::NewLine + $probe + @'
+
+public static class MetadataCheck {
+    static void Need(bool ok) {
+        if (!ok) throw new InvalidOperationException("test");
+    }
+    static bool Node(WorkspaceFacts f, int owner, object password, ControlType kind,
+                     bool scope, string label, string accelerator, bool canInvoke, bool enabled, string help = null) {
+        return Workspace.Classify(f, 5, 2, scope, delegate(AutomationProperty p) {
+            if (p == AutomationElement.ProcessIdProperty) return owner;
+            if (owner != 5) throw new Exception("cross_process");
+            if (p == AutomationElement.IsPasswordProperty) return password;
+            if (!false.Equals(password)) throw new Exception("private");
+            if (p == AutomationElement.ControlTypeProperty) return kind;
+            if (!scope || (kind != ControlType.MenuItem && kind != ControlType.Button)) throw new Exception("unexpected_metadata");
+            if (p == AutomationElement.IsEnabledProperty) return enabled;
+            if (!enabled) throw new Exception("disabled");
+            if (p == AutomationElement.IsOffscreenProperty) return false;
+            if (p == AutomationElement.HelpTextProperty) return help;
+            if (p == AutomationElement.IsExpandCollapsePatternAvailableProperty) return true;
+            if (p == AutomationElement.NameProperty) return label;
+            if (p == AutomationElement.AcceleratorKeyProperty) return accelerator;
+            if (p == AutomationElement.IsInvokePatternAvailableProperty) return canInvoke;
+            throw new Exception("property");
+        });
+    }
+    public static void Run() {
+        WorkspaceFacts f = new WorkspaceFacts();
+        foreach (object flag in new object[] {true, null, AutomationElement.NotSupported})
+            Need(!Node(f,5,flag,ControlType.MenuItem,true,null,null,true,true));
+        foreach (ControlType kind in new ControlType[] {ControlType.Edit,ControlType.Document,ControlType.Text})
+            Need(!Node(f,5,false,kind,true,null,null,true,true));
+        Node(f,5,false,ControlType.Button,false,null,null,true,true);
+        Node(f,5,false,ControlType.MenuItem,true,null,null,true,false);
+        Node(f,5,false,ControlType.MenuItem,true,"Workspace List extra","Ctrl+Shift+W",true,true);
+        Need(f.Matches == 0 && f.Labels == 0 && f.Shortcuts == 0);
+        Node(f,5,false,ControlType.MenuItem,true,"Workspace List","",true,true);
+        Need(f.Invokable == 1 && f.Matches == 1 && f.Labels == 1);
+        Node(f,5,false,ControlType.MenuItem,true,"arbitrary","Shift+W",false,true);
+        Need(f.Shortcuts == 1 && f.Matches == 2);
+        WorkspaceFacts a = new WorkspaceFacts();
+        const string help = "View the workspace as a tabular list of devices and links.";
+        Node(a,5,false,ControlType.MenuItem,true,"Show Workspace List","Shift+W",true,true,help);
+        Need(a.Labels == 1 && a.Matches == 1 && a.Invokable == 1);
+        Node(a,5,false,ControlType.MenuItem,true,"Show Workspace List...","",true,true,help);
+        Need(a.Labels == 1 && a.Matches == 2 && a.Invokable == 1);
+        Node(a,5,false,ControlType.MenuItem,true,"View","",true,true);
+        Need(a.Matches == 2 && a.HelpMatches == 2 && a.ActionLabels == 1 &&
+            a.ViewMenus == 1 && a.Expandable == 1);
+        WorkspaceFacts button = new WorkspaceFacts();
+        Node(button,5,false,ControlType.Button,true,"Show Workspace List","",true,true);
+        Need(button.Matches == 1 && button.ActionLabels == 1 && button.Invokable == 1);
+        bool rejected = false;
+        try { Node(f,6,false,ControlType.MenuItem,true,null,null,true,true); }
+        catch (InvalidOperationException ex) { rejected = ex.Message=="provider_owner"; }
+        Need(rejected);
+        Workspace.Stable(10,10);
+        foreach (long changed in new long[] {0,10,20,30}) {
+            bool refused = false;
+            try { Workspace.Stable(changed, changed == 0 ? 0 : changed + 1); }
+            catch (InvalidOperationException ex) { refused = ex.Message == (changed == 0 ? "no_focus" : "focus"); }
+            Need(refused);
+        }
+        f.Nodes = 192;
+        try { Node(f,5,false,ControlType.MenuItem,true,null,null,true,true); }
+        catch (InvalidOperationException ex) { Need(ex.Message=="limit"); return; }
+        throw new Exception("limit");
+    }
+}
+'@)
+[MetadataCheck]::Run()
+"VERIFIED synthetic metadata, scope, privacy, activation flags, ambiguity, owner, focus, limit"

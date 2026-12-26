@@ -35,6 +35,7 @@ _FIELDS = {
     "Invokable",
     "Matches",
 }
+_ACTION_FIELDS = {"ActionLabels", "HelpMatches", "ViewMenus", "Expandable"}
 _STOPS = {
     "focus",
     "focus_before_root",
@@ -63,30 +64,38 @@ def decode(raw: bytes) -> dict:
     if len(raw) > 1024:
         raise ValueError("size")
     f = json.loads(raw, object_pairs_hook=_unique)
+    if type(f) is not dict:
+        raise ValueError("schema")
+    # Historical records predate these four counts. Never accept a partial set.
+    fields = _FIELDS | _ACTION_FIELDS if _ACTION_FIELDS.intersection(f) else _FIELDS
     if (
-        type(f) is not dict
-        or set(f) != _FIELDS | {"Status", "Reason", "Foreground"}
+        set(f) != fields | {"Status", "Reason", "Foreground"}
         or type(f["Reason"]) is not str
-        or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in _FIELDS)
+        or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in fields)
     ):
         raise ValueError("schema")
     if f["Reason"] in _STOPS:
         if (
             f["Status"] != "INCONCLUSIVE"
             or f["Foreground"] != ""
-            or any(f[k] for k in _FIELDS)
+            or any(f[k] for k in fields)
         ):
             raise ValueError("partial")
         return f
     union = f["Matches"]
+    descriptions = f.get("HelpMatches", 0)
     if not (
         f["Nodes"] > 0
         and f["Foreground"] in ("document", "other", "log")
         and f["Private"] <= f["Excluded"]
         and f["Actions"] + f["Excluded"] <= f["Nodes"]
-        and max(f["Labels"], f["Shortcuts"])
+        and f.get("ActionLabels", 0) <= f["Labels"]
+        and f.get("Expandable", 0)
+        <= f.get("ViewMenus", 0)
+        <= f["Actions"] - f["Labels"]
+        and max(f["Labels"], f["Shortcuts"], descriptions)
         <= union
-        <= min(f["Actions"], f["Labels"] + f["Shortcuts"])
+        <= min(f["Actions"], f["Labels"] + f["Shortcuts"] + descriptions)
         and f["Invokable"] <= f["Labels"]
     ):
         raise ValueError("counts")

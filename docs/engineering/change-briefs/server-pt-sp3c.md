@@ -32,11 +32,22 @@ credentials, listener, Java session, public capability change or fetch.
    restoration is uncertain. Limit the attempt to 900 seconds, with
    180 seconds for observation and 240 reserved for cleanup.
 
+5. SP3-DISCOVERY-06 runs unattended on the same type of fresh fixture
+   under specs 1–4. Check both exact action names, the exact Cisco help
+   string and the documented shortcut on eligible controls. Count each
+   control once even when several properties match. A description or
+   shortcut alone never grants candidate status. Report the View menu's
+   expansion pattern separately. Keep previously valid readings valid.
+   Check wrong strings, disabled and private controls, multiple matches,
+   foreground changes and malformed counts. No manual or synthetic input,
+   menu expansion, application invocation, credentials or messages.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
 - T2 (1–4) test the operator, review and measure the owned session.
 - T3 (1–4) record exact scope and assess the next discriminating step.
+- T4 (1–5) test the installed action labels and measure unattended exposure.
 
 ## Log
 
@@ -192,3 +203,24 @@ prove what was visible at the instant the observer stopped.
 | First classification | `a066ed68e1ac7b2a4ea54c50df1c4c196f2535fd1fef23b3a1c387c25ae61f64` |
 | Second classification | `a066ed68e1ac7b2a4ea54c50df1c4c196f2535fd1fef23b3a1c387c25ae61f64` |
 | After user closure | `71592b29fa2ed69097f64e0936ddf3b6d651cf9c71bfb68752fac3a2bf45370b` |
+
+### Operator account and direct entry
+
+The operator subsequently confirmed clearing the two PCs and closing
+Packet Tracer manually. This explains the observed changes in Discovery
+05. The telemetry cannot attribute either action independently. The
+original observation and failed retirement record remain unchanged.
+
+Continue at clean `e5c355d615619f961de28f8e9f8d608200a7ea81`, risk L.
+The operator requires fully autonomous operation. No user-assisted
+steps are authorized for further work. The original list path is
+retired from execution. Cisco's installed `languages/default.ts` for
+9.0.1 supplies the action `Show Workspace List` at line 13659, the
+description at 13883, the View menu at 14650 and the dialog title
+`Workspace List` at 63997. The old classifier compared the title only.
+These strings establish comparison targets. Actual UI Automation
+exposure, unique identity and invocability need independent observations.
+Cisco help `workspaceViewport.htm` links the View menu example in
+`images/workspace-viewport-physical-menu.png` showing this exact action.
+The two additional source labels for the device table at 58005–58042
+also leave its effective column count UNKNOWN. No catalog or SDK change.

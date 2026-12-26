@@ -155,3 +155,37 @@ def test_focus_stop_identifies_stage_without_retaining_partial_facts(stage):
     ):
         with pytest.raises(ValueError):
             workspace.decode(reading(**(stop | fault)))
+
+
+def test_installed_action_and_help_are_distinct_evidence():
+    """The same action can expose a name, a shortcut and help at once."""
+    fields = dict(ActionLabels=1, HelpMatches=1, ViewMenus=1, Expandable=1)
+    assert workspace.decode(reading(**fields))["Matches"] == 1
+    help_only = fields | dict(
+        ActionLabels=0,
+        Labels=0,
+        Shortcuts=0,
+        Invokable=0,
+        Status="INCONCLUSIVE",
+        Reason="metadata_only",
+    )
+    assert workspace.decode(reading(**help_only))["HelpMatches"] == 1
+    for change in (
+        dict(ActionLabels=2),
+        dict(HelpMatches=2),
+        dict(ViewMenus=3),
+        dict(Expandable=True),
+        dict(ViewMenus=0),
+        dict(Expandable=2),
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode(reading(**(fields | change)))
+    for missing in fields:
+        with pytest.raises(ValueError):
+            workspace.decode(
+                reading(**{k: v for k, v in fields.items() if k != missing})
+            )
+    with pytest.raises(ValueError):
+        workspace.decode(
+            reading(**(help_only | dict(Status="VERIFIED", Reason="candidate")))
+        )
