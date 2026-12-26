@@ -277,6 +277,8 @@ def test_one_autonomous_workspace_list_and_verified_close():
     for bound, closed, pair, restored in product((True, False), repeat=4):
         raw = dict(
             Menu=menu | dict(Restored=restored),
+            ListStage="observed",
+            ReleaseStage="closed" if closed else "close",
             Requested=True,
             Bound=bound,
             Closed=closed,
@@ -294,7 +296,9 @@ def test_one_autonomous_workspace_list_and_verified_close():
         result = workspace.decode_list(json.dumps(raw).encode())
         assert (result["Status"] == "VERIFIED") is (pair and restored and closed)
         assert result["Restored"] is (closed and restored)
-    ok = raw | dict(Menu=menu, Bound=True, Closed=True, Counts=4, Second=1)
+    ok = raw | dict(
+        Menu=menu, Bound=True, Closed=True, Counts=4, Second=1, ReleaseStage="closed"
+    )
     for fault in (
         dict(Title="raw"),
         dict(Menu=menu | dict(Matches=2)),
@@ -322,3 +326,14 @@ def test_one_autonomous_workspace_list_and_verified_close():
     for malformed in (b"", b'{"Menu":{},"Menu":{}}', b"{}", b"null", b'["value"]'):
         with pytest.raises(ValueError):
             workspace.decode_list(malformed)
+    for fault in ("timeout", "input", "focus", "scan"):
+        negative = ok | dict(ListStage=fault, First=0, Second=0, Grids=0, Tables=0)
+        result = workspace.decode_list(json.dumps(negative).encode())
+        assert result["Restored"] and result["Status"] == "INCONCLUSIVE"
+    for patch in [
+        dict(ListStage="raw"),
+        dict(ReleaseStage="close"),
+        dict(ListStage="window_count"),
+    ]:
+        with pytest.raises(ValueError):
+            workspace.decode_list(json.dumps(ok | patch).encode())

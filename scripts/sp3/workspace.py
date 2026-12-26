@@ -175,14 +175,40 @@ def decode_list(raw: bytes) -> dict:
     counts = {"Counts", "Grids", "Tables", "First", "Second", "Private"}
     if (
         type(f) is not dict
-        or set(f) != flags | counts | {"Menu"}
+        or set(f) != flags | counts | {"Menu", "ListStage", "ReleaseStage"}
         or any(type(f[k]) is not bool for k in flags)
         or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in counts)
     ):
         raise ValueError("list schema")
     menu = decode_menu(json.dumps(f["Menu"]).encode())
+    stage, release = f["ListStage"], f["ReleaseStage"]
     if not (
         "Idle" in menu
+        and stage
+        in (
+            "not_requested",
+            "invoke",
+            "window",
+            "window_count",
+            "ownership",
+            "focus",
+            "input",
+            "root",
+            "controls",
+            "scan",
+            "observed",
+            "timeout",
+        )
+        and release
+        in ("not_bound", "recheck", "pattern", "close", "confirmation", "closed")
+        and (stage != "not_requested") == f["Requested"]
+        and (release != "not_bound") == f["Bound"]
+        and (release == "closed") == f["Closed"]
+        and (
+            not f["Bound"] or stage in ("scan", "observed", "timeout", "input", "focus")
+        )
+        and (stage not in ("scan", "observed") or f["Bound"])
+        and (stage == "observed" or not any(f[k] for k in counts - {"Counts"}))
         and f["Closed"] <= f["Bound"] <= f["Requested"] <= menu["Expanded"]
         and f["Counts"] <= 4
         and (f["Counts"] == 4) == f["Bound"]
@@ -197,6 +223,7 @@ def decode_list(raw: bytes) -> dict:
     restored = menu["Restored"] and (not f["Requested"] or f["Closed"])
     pair = (
         menu["Status"] == "VERIFIED"
+        and stage == "observed"
         and f["Closed"]
         and restored
         and not f["Private"]

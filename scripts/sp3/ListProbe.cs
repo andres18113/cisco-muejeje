@@ -1,6 +1,7 @@
 // Single autonomous visit to the list. No device row action or application access.
 public sealed class ListFacts {
     public MenuFacts Menu;
+    public string ListStage = "not_requested", ReleaseStage = "not_bound";
     public bool Requested, Bound, Closed;
     public int Counts, Grids, Tables, First, Second, Private;
 }
@@ -46,51 +47,101 @@ public static class ListProbe {
         }
     }
 
+    internal static void Measure(ListFacts f, Action invoke, Action bind, Action scan,
+                                 Action startCleanup, Action close, Func<bool> confirmed) {
+        f.Requested = true;
+        f.ListStage = "invoke";
+        invoke();
+        f.ListStage = "window";
+        bind();
+        Require(f.Counts == 4);
+        f.Bound = true;
+        try {
+            f.ListStage = "scan";
+            scan();
+            f.ListStage = "observed";
+        } catch (TimeoutException) {
+            f.ListStage = "timeout";
+        } finally {
+            f.ReleaseStage = "recheck";
+            startCleanup();
+            close();
+            f.ReleaseStage = "confirmation";
+            if (confirmed()) {
+                f.Closed = true;
+                f.ReleaseStage = "closed";
+            }
+        }
+    }
+
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
                       long document, long log) {
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
-        before();
-        f.Requested = true;
-        action.Invoke();
-        Thread.Sleep(500);
-        var added = OwnedView.Run(pid,ticks,document,log,"unfocused");
-        Require(added.Attributed && added.Focused && added.Windows == 3 && added.Candidate > 0);
-        var target = new IntPtr(added.Candidate);
-        var clock = Stopwatch.StartNew();
+        var target = IntPtr.Zero;
+        AutomationElement root = null;
+        var clock = new Stopwatch();
         bool closing = false;
         Action guard = delegate {
-            Require((closing || quiet()) && clock.ElapsedMilliseconds < 5000 && GetForegroundWindow() == target
-                && OwnedView.SameProcess(target,pid) && OwnedView.SameProcess(new IntPtr(document),pid)
+            if (clock.ElapsedMilliseconds >= (closing ? 2500 : 5000)) throw new TimeoutException();
+            if (!closing && !quiet()) {
+                f.ListStage = "input";
+                throw new InvalidOperationException();
+            }
+            if (GetForegroundWindow() != target) {
+                if (!closing) f.ListStage = "focus";
+                throw new InvalidOperationException();
+            }
+            Require(OwnedView.SameProcess(target,pid) && OwnedView.SameProcess(new IntPtr(document),pid)
                 && OwnedView.SameProcess(new IntPtr(log),pid));
         };
-        guard();
-        var root = AutomationElement.FromHandle(target);
-        guard();
-        Require(root.Current.NativeWindowHandle == target.ToInt32());
-        var marks = new HashSet<string>();
-        int count = 0;
-        Buttons(root,pid,0,guard,marks,ref count);
-        f.Counts = marks.Count;
-        Require(f.Counts == 4);
-        f.Bound = true;
-        try {
-            var table = new TableFacts();
-            DeviceTable.Scan(root,pid,0,table,guard,true);
-            guard();
-            f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
-            f.Second=table.Second; f.Private=table.Private;
-        } finally {
-            closing = true;
-            var check = OwnedView.Run(pid,ticks,document,log,"unfocused");
-            Require(check.Attributed && check.Focused && check.Candidate == added.Candidate);
-            guard();
-            var window = (WindowPattern)root.GetCurrentPattern(WindowPattern.Pattern);
-            guard();
-            window.Close();
-            Thread.Sleep(400);
-            f.Closed = OwnedView.Run(pid,ticks,document,log,"restored").Status == "VERIFIED";
-        }
+        before();
+        Measure(f, delegate { action.Invoke(); },
+            delegate {
+                Thread.Sleep(500);
+                var added = OwnedView.Run(pid,ticks,document,log,"unfocused");
+                f.ListStage = "window_count";
+                Require(added.Windows == 3);
+                f.ListStage = "ownership";
+                Require(added.Attributed && added.Candidate > 0);
+                f.ListStage = "focus";
+                Require(added.Focused);
+                target = new IntPtr(added.Candidate);
+                clock.Start();
+                guard();
+                f.ListStage = "root";
+                root = AutomationElement.FromHandle(target);
+                guard();
+                Require(root.Current.NativeWindowHandle == target.ToInt32());
+                f.ListStage = "controls";
+                var marks = new HashSet<string>();
+                int count = 0;
+                try { Buttons(root,pid,0,guard,marks,ref count); }
+                catch(TimeoutException) { f.ListStage = "timeout"; throw; }
+                finally { f.Counts = marks.Count; }
+            },
+            delegate {
+                var table = new TableFacts();
+                DeviceTable.Scan(root,pid,0,table,guard,true);
+                guard();
+                f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
+                f.Second=table.Second; f.Private=table.Private;
+            },
+            delegate { closing=true; clock.Restart(); },
+            delegate {
+                var check = OwnedView.Run(pid,ticks,document,log,"unfocused");
+                Require(check.Attributed && check.Focused && check.Candidate == target.ToInt64());
+                guard();
+                f.ReleaseStage = "pattern";
+                var window = (WindowPattern)root.GetCurrentPattern(WindowPattern.Pattern);
+                guard();
+                f.ReleaseStage = "close";
+                window.Close();
+            },
+            delegate {
+                Thread.Sleep(400);
+                return OwnedView.Run(pid,ticks,document,log,"restored").Status == "VERIFIED";
+            });
     }
 
     public static ListFacts Run(int pid, long ticks, long document, long log) {

@@ -34,6 +34,8 @@ public static class ViewMenu {
     }
 
     // A thrown Expand may have opened the menu. Never repeat either effect.
+    internal static void BeginRestore(Stopwatch timer) { timer.Restart(); }
+
     internal static void Measure(MenuFacts f, Action expand, Func<bool> expanded,
                                  Action scan, Action collapse, Func<bool> collapsed,
                                  Func<bool> original, Action beginCleanup) {
@@ -150,7 +152,7 @@ public static class ViewMenu {
             }
             bool restoring = false;
             Action guard = delegate {
-                Require(clock.ElapsedMilliseconds < (restoring ? 10000 : 7500)
+                Require(clock.ElapsedMilliseconds < (restoring ? 2500 : 7500)
                     && (restoring || InputTick() == input) && OwnedView.SameProcess(main,pid)
                     && OwnedView.SameProcess(new IntPtr(log),pid) && GetForegroundWindow() == main);
             };
@@ -196,7 +198,7 @@ public static class ViewMenu {
                 },
                 delegate { guard(); pattern.Collapse(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Collapsed, original,
-                delegate { restoring = true; });
+                delegate { restoring = true; BeginRestore(clock); });
             if (f.Stage == "observed" && f.Restored) {
                 f.HelpMatches=rows.HelpMatches; f.Items=rows.Actions; f.Labels=rows.Labels; f.Invokable=rows.Invokable;
                 f.Shortcuts=rows.Shortcuts; f.Matches=rows.Matches;

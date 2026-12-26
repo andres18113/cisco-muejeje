@@ -356,3 +356,21 @@ at lines 63994–64096 identifies the device and link buttons. The two
 test PCs are unconfigured. The window identity check is independent
 of its title. This experiment excludes any device activation, email
 operation, account configuration or production change.
+
+### List release controls
+
+Claude's static review via Muejeje (job
+`bd87a40f-9f8c-47a7-8484-e719cbdc3612`) blocked `c0873b5` before
+any launch. The list close shared the scan clock. Menu restoration
+also used time already spent in the list. The isolated original C#
+guards refused compensation at 5,001 and 13,000 milliseconds.
+An interrupted list visit also lacked a distinct recorded stage.
+
+The revised visit reserves independent 2.5-second clocks for list
+closure and menu compensation under the existing 35-second supervisor.
+Generated faults cover invocation loss, unexpected window counts, focus,
+expiry after attribution, close failure and missing confirmation. The
+wire checker rejects arbitrary stage strings and unconfirmed closure.
+Neither a successful close call nor a held session establishes release.
+The Windows simulation drives the same visit coordinator as the probe.
+These changes follow the executable correction rule in the standard.

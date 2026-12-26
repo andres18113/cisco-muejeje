@@ -110,6 +110,40 @@ public static class MetadataCheck {
         Need(ViewMenu.Single(exact));
         exact.Matches++;
         Need(!ViewMenu.Single(exact));
+        foreach (string fault in new string[]{"ok","invoke","window_count","focus","timeout","close","confirmation"}) {
+            int issued=0, closes=0;
+            var visit = new ListFacts();
+            long elapsed=0;
+            Action start = delegate { elapsed=0; };
+            try {
+                ListProbe.Measure(visit,
+                    delegate { ++issued; if (fault == "invoke") throw new Exception(); },
+                    delegate {
+                        if (fault == "window_count" || fault == "focus") {
+                            visit.ListStage=fault;
+                            throw new Exception();
+                        }
+                        visit.Counts=4;
+                    },
+                    delegate { elapsed=5001; if (fault == "timeout") throw new TimeoutException(); },
+                    start,
+                    delegate {
+                        Need(elapsed==0);
+                        ++closes;
+                        if (fault == "close") throw new Exception();
+                    },
+                    delegate { return fault!="confirmation"; });
+            } catch(Exception) {}
+            Need(issued == 1);
+            bool bound = fault=="ok" || fault=="timeout" || fault=="close" || fault=="confirmation";
+            Need(visit.Bound==bound && closes==(bound?1:0));
+            Need(visit.Closed==(fault=="ok" || fault=="timeout"));
+            if(fault=="timeout") Need(visit.ListStage=="timeout" && visit.ReleaseStage=="closed");
+            if(!bound) Need(visit.ListStage==fault);
+        }
+        var timer = Stopwatch.StartNew();
+        ViewMenu.BeginRestore(timer);
+        Need(timer.IsRunning && timer.ElapsedMilliseconds < 2500);
         f.Nodes = 192;
         try { Node(f,5,false,ControlType.MenuItem,true,null,null,true,true); }
         catch (InvalidOperationException ex) { Need(ex.Message=="limit"); return; }
