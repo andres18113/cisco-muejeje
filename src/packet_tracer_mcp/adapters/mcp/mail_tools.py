@@ -217,7 +217,7 @@ def register_mail_tools(
         )
 
     def perform(grant: AccountGrant, current: Callable[[], bool]) -> MailTrace:
-        if execution is None or not current():
+        if execution is None:
             raise RuntimeError("Mail authority unavailable")
         return execution(grant, current)
 

@@ -300,3 +300,32 @@ def test_no_retry_or_false_delivery_on_fault(execution_lab, fault):
         assert trace.copy != "VERIFIED" and len(trace.samples) == 1
     assert "synthetic-only-secret" not in repr(trace)
     assert not engine.state["forbidden_calls"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "message_ref",
+        "host_device_id",
+        "host_device_name",
+        "sender_mail_id",
+        "recipient_mail_id",
+    ],
+)
+def test_switched_request_cannot_enter_runtime(execution_lab, monkeypatch, field):
+    """A changed action after reservation must stop before credential resolution."""
+    from packet_tracer_mcp.adapters.cli import mail_execution
+
+    lab = execution_lab
+    reserve = mail_execution.dispatch_once
+
+    def switch(directory, action, submit, **kwargs):
+        def changed(item):
+            return submit(item.model_copy(update={field: "other"}))
+
+        return reserve(directory, action, changed, **kwargs)
+
+    monkeypatch.setattr(mail_execution, "dispatch_once", switch)
+    trace = lab.execute(lab.grant, lambda: True)
+    assert trace.dispatch == "UNKNOWN"
+    assert not lab.resolved and not lab.engine.state["sends"]

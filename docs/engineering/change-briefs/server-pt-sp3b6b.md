@@ -123,3 +123,20 @@ protected witness and session ownership through uncertain handoff.
 No such deployment was available. The default server exposes neither
 new tool. Each operation needs its own public qualification before use.
 Private Packet Tracer evidence remains historical.
+
+### Review and corrections
+
+Claude Opus 5.6 via Muejeje reviewed `48692f3` statically in job
+`90357662-0297-47ec-8bda-f4fcd937fbaf`. It ran no tests and identified
+no blocking defect. The follow-up exercises actual AnyIO cancellation
+before and after dispatch. If cancellation interrupts settlement, even a
+positive send reply can leave stored dispatch UNKNOWN. The reservation
+survives and status never retries. Removed a repeated source and session
+check between reservation and the first guarded read. Measure guard
+latency on the deployment before native qualification.
+
+The full suite identified a runtime invocation outside the application
+layer. Five injected action changes after reservation also reached the
+runtime. The application now compares the whole action with the approved
+plan before invoking the injected runtime. The architecture test remains
+unchanged. These corrections postdate the review.

@@ -391,3 +391,40 @@ async def test_lost_post_read_keeps_transport_hold(
     ledger = MailReportStore.open_guarded(lab.root, IDENTITY, lab.witness)
     assert ledger.has_unresolved()
     assert not ledger.reserve(*[str(i) * 64 for i in range(1, 6)])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("after_send", [False, True])
+async def test_cancel_scope_preserves_reservation(
+    clients, roots, setup_record, execution_lab, monkeypatch, after_send
+):
+    """Actual worker cancellation before or after the send leaves an uncertain hold."""
+    import anyio
+
+    lab = _Lab(clients, roots, setup_record, execution_lab, "dispatch_and_observe")
+    _qualify(monkeypatch, 0, 1, 2)
+    host = await lab.host()
+    wire = lab.lab.wire
+    name = "dispatch_and_wait" if after_send else "send_and_wait"
+    original = getattr(wire, name)
+
+    def cancel(script, timeout):
+        result = original(script, timeout)
+        anyio.from_thread.run_sync(scope.cancel)
+        return result
+
+    monkeypatch.setattr(wire, name, cancel)
+    with anyio.CancelScope() as scope:
+        await _call(host, REQUEST, lab.args)
+    assert scope.cancel_called
+    assert wire.events == (["profile", "server", "send"] if after_send else ["profile"])
+    assert len(lab.lab.engine.state["sends"]) == int(after_send)
+    assert len(lab.lab.resolved) == int(after_send)
+    events = list(wire.events)
+    reader = await lab.host(reader=True)
+    evidence = await _call(reader, STATUS, lab.status)
+    result = json.loads(evidence)
+    assert result["dispatch"]["status"] == "UNKNOWN"
+    assert result["cleanup"]["transport_unresolved"] is True
+    assert await _call(host, REQUEST, lab.args) == evidence
+    assert wire.events == events

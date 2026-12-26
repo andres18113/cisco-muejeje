@@ -18,6 +18,7 @@ from packet_tracer_mcp.application.ports.secret_resolver import (
     SecretResolver,
     SecretValue,
 )
+from packet_tracer_mcp.application.use_cases.mail_submission import reserved_mail_sender
 from packet_tracer_mcp.application.use_cases.monitor_server_mail import (
     MailboxScope,
     monitor_server_mail,
@@ -194,19 +195,16 @@ class MailExecution:
                 raise RuntimeError(_REFUSAL)
             return outcome
 
-        def submit(request):
-            runtime = PacketTracerEnterpriseServiceRuntime(
-                lambda: [],
-                lambda *_: None,
-                dispatch_and_wait=dispatch,
-                secret_resolver=SenderOnly(),
-            )
-            return runtime.apply_actions([request])
-
+        runtime = PacketTracerEnterpriseServiceRuntime(
+            lambda: [],
+            lambda *_: None,
+            dispatch_and_wait=dispatch,
+            secret_resolver=SenderOnly(),
+        )
         receipt = dispatch_once(
             self.reservations,
             action,
-            submit,
+            reserved_mail_sender(runtime, action),
             channel=wire.bridge_transport,
             build=self.fixture.manifest.backend_version,
             deployment_id=grant.request.deployment_id,

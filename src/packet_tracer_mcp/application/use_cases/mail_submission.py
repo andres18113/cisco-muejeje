@@ -6,6 +6,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Protocol
 
+from packet_tracer_mcp.application.use_cases.apply_services import ServiceRuntime
+from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    RuntimeActionMutation,
+)
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailGrant as MailGrant,
 )
@@ -13,6 +17,7 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailRequest as MailRequest,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
+from packet_tracer_mcp.domain.enterprise.models.service_plan import SendMailMessage
 
 
 class MailLedger(Protocol):
@@ -70,6 +75,20 @@ _UNCERTAIN = MailResult("UNKNOWN", "UNKNOWN", "UNKNOWN")
 
 def _hash(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def reserved_mail_sender(
+    runtime: ServiceRuntime, expected: SendMailMessage
+) -> Callable[[SendMailMessage], list[RuntimeActionMutation]]:
+    """Bind the single runtime invocation to the original pre-reservation action."""
+    planned = expected.model_copy(deep=True)
+
+    def submit(action: SendMailMessage) -> list[RuntimeActionMutation]:
+        if type(action) is not SendMailMessage or action != planned:
+            raise ValueError("Mail request changed after reservation")
+        return runtime.apply_actions([planned])
+
+    return submit
 
 
 class MailSubmission:
