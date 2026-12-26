@@ -214,3 +214,37 @@ operator refusals. The issuer binds the private grant to the public
 message reference and checks the recorded settlement commit. It permits
 one status credential for up to three minutes. A mismatch requires
 investigation. Never provision a replacement or submit the message again.
+
+### Default host recovery
+
+**VERIFIED** on 26 December 2026 at
+`e298b7708975d94d5b3658938b248f127026808d` on Windows and WSL. With
+Packet Tracer closed, the OS operator matched the original subject,
+grant and recorded settlement. A fresh default host advertised only
+`pt_mail_status`. The official client received the original canonical
+response byte for byte. The issuer revoked the status credential and
+the independent head stayed unchanged. The child exited zero with zero
+operator refusals. A subsequent Windows census found zero Packet Tracer
+processes, listeners on port 44961 or PEM files in the private directory.
+The status transcript SHA-256 was
+`978ce7d4396af00571575d04663b520f0ec782daf7acb82344593bb4ed1d3341`.
+
+The [published receipt](../../reference/server-pt/evidence/sp3b6c/sp3b6c-a1-01.json)
+contains the original request result and first lookup. The commissioning
+operator separately checked the wrong-recipient refusal, status-only
+tool list, empty exit census and three linked witness heads. Those
+checks are operator observations. The native transcript SHA-256 was
+`9998ff110b4ed90f72372a373ea0b3ebe6aa7f0edaa9d8db722b7fed3588d432`.
+
+The default catalog selects records by build, operation and transport.
+The setup authority separately requires the exact paired A1 fixture.
+The default host executed the combined request against a simulated
+bridge in tests. Only the commissioning host sent the native message.
+No second native request was submitted after catalog promotion.
+
+Claude Opus 5.6 via Muejeje reviewed the promotion and recovery files
+statically in job `c8892752-fab4-45ec-b928-53d280d7a9f6`. The reviewer
+had no Git access and did not run tests. The review found no blocking
+defect. Diagnostic detail on a failed recovery is limited to the last
+completed stage and sanitized refusal. The deployment-specific check
+requires the original settled tip and the original local endpoint.

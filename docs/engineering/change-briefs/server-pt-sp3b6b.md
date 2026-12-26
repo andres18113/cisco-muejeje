@@ -8,6 +8,11 @@ unavailable. Production exposure, real mail and capability promotion
 remain blocked without the B6A prerequisites and independent qualification.
 No POP3 fetch, listener changes, new identity provider or public override.
 
+On 26 December 2026 the [B6C deployment](server-pt-sp3b6c.md#default-host-recovery)
+superseded the B6B decisions below for paired A1 dispatch with server
+observation and stored status. The stand-alone dispatch mode remains
+BLOCKED. The general MCP host still exposes neither mail tool.
+
 ## Specs
 
 1. Preserve the existing public setup tool and the default service catalog
@@ -102,7 +107,7 @@ a previous ledger, restore the witness alongside it or issue on replay.
 The comparison nonce stays in the private grant. The public result carries
 an opaque reference and a digest of sanitized evidence.
 
-| Capability | Default decision | Offline evidence |
+| Capability | Decision at B6B | Offline evidence |
 | --- | --- | --- |
 | Paired setup on 9.0.1.0858 over authenticated HTTP | SUPPORTED within its existing scope | Unchanged setup snapshot and surface |
 | SMTP dispatch | BLOCKED | SDK call, single generated send, response loss and replay |
