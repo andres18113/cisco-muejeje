@@ -231,4 +231,75 @@ router.enterCommand = () => null;
 assert.throws(() => show.run(query));
 assert.equal(rename.run({name: "other", hostname: "Edge-2"}).hostname, "Edge-2");
 assert.equal(cli[1], "Edge-2");
-console.log("PASS typed operations, inventory, device, link, endpoint, module and IOS guards");
+
+// A handler may report a refusal only before crossing the effect boundary.
+// Include faults with the same text as a known guard to exercise provenance.
+function boundary(operation, args, starts, code) {
+    let entered = 0;
+    let failure;
+    try {
+        operation.run(args, () => { ++entered; });
+    } catch (caught) {
+        failure = caught;
+    }
+    assert.ok(failure);
+    assert.equal(entered, starts);
+    assert.equal(operation.refusalCode(failure), code);
+}
+const noEffect = [effects.length, changes.length, cli.length];
+boundary(maker, create, 0, "DUPLICATE_NAME");
+boundary(linker, {...pair, port_a: "bad"}, 0, "PORT_MISSING");
+boundary(linker, pair, 0, "PORT_NOT_FREE");
+boundary(fixed, {...address, port: "bad"}, 0, "PORT_MISSING");
+boundary(addCard, install, 0, "SLOT_OCCUPIED");
+boundary(show, query, 0, "CONSOLE_BUSY");
+boundary(rename, {name: "missing", hostname: "A"}, 0, "DEVICE_MISSING");
+assert.deepEqual([effects.length, changes.length, cli.length], noEffect);
+assert.equal(maker.refusalCode({code: "DUPLICATE_NAME"}), null);
+
+// Once power can change, even a successful restoration cannot undo the claim.
+cards.length = 0;
+const setPower = router.setPower;
+router.setPower = value => {
+    setPower(value);
+    if (!value) throw new Error("SLOT_OCCUPIED");
+};
+boundary(addCard, install, 1, null);
+assert.equal(power, true);
+router.setPower = setPower;
+router.addModule = () => false;
+boundary(addCard, install, 1, null);
+assert.equal(power, true);
+
+// These second checks intentionally encounter a real guard from a preflight
+// path, but only after a mutable call has returned.
+router.addModule = (slot, type) => {
+    cards.push({getSlotPath: () => slot, getModuleType: () => type,
+        getDescriptor: () => ({getModel: () => ""})});
+    return true;
+};
+boundary(addCard, install, 1, null);
+const addDevice = workspace.addDevice;
+workspace.addDevice = (...args) => {
+    const nativeName = addDevice(...args);
+    network.getDevice = name => name === "race" ? router : byName(name);
+    return nativeName;
+};
+boundary(maker, {...create, name: "race"}, 1, null);
+network.getDevice = byName;
+
+const free = {...pair, port_a: "Eth0", port_b: "Eth1"};
+workspace.createLink = () => false;
+boundary(linker, free, 1, null);
+port.setDhcpClientFlag = () => { throw new Error("PORT_MISSING"); };
+boundary(fixed, address, 1, null);
+boundary(ops["endpoint.dhcp"], endpoint, 1, null);
+
+hostname = "R1";
+router.enterCommand = () => null;
+boundary(show, query, 1, null);
+router.setHostName = () => { throw new Error("CONSOLE_BUSY"); };
+boundary(rename, {name: "other", hostname: "Edge-3"}, 1, null);
+router.getPower = () => { throw new Error("CONSOLE_BUSY"); };
+boundary(show, query, 0, null);
+console.log("PASS native operations, pre-effect refusals and post-entry uncertainty");

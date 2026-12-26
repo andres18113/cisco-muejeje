@@ -144,6 +144,55 @@ def identity_for(doc: dict, session: str, build: str) -> AgentIdentity:
     )
 
 
+# Only failures known to precede every native effect can release a mutation.
+_BEFORE_HANDLER = {
+    "EXPIRED",
+    "INVALID_ARGUMENTS",
+    "HELLO_REQUIRED",
+    "UNSUPPORTED_OPERATION",
+    "SOURCE_UNVERIFIED",
+    "NOT_AUTHORIZED",
+    "AUTHORIZATION_UNAVAILABLE",
+    "SESSION_CLOSED",
+    "REQUEST_CHANGED",
+    "RESULT_TOO_LARGE",
+    "RESULT_NOT_SERIALIZABLE",
+}
+_UNCERTAIN = {"HANDLER_FAILED", "RESULT_TOO_LARGE", "RESULT_NOT_SERIALIZABLE"}
+_ENDPOINT_REFUSALS = {"DEVICE_MISSING", "PORT_MISSING", "UNSUPPORTED_HOST_PORT"}
+_IOS_REFUSALS = {
+    "DEVICE_MISSING",
+    "IOS_UNAVAILABLE",
+    "CONSOLE_BUSY",
+    "PROMPT_NOT_READY",
+}
+_BEFORE_EFFECT = {
+    "device.create": {
+        "MODEL_UNAVAILABLE",
+        "INVALID_COUNT",
+        "UNKNOWN_DEVICE_NAME",
+        "DUPLICATE_NAME",
+    },
+    "link.create": {"DEVICE_MISSING", "PORT_MISSING", "SAME_PORT", "PORT_NOT_FREE"},
+    "endpoint.static": _ENDPOINT_REFUSALS,
+    "endpoint.dhcp": _ENDPOINT_REFUSALS,
+    "module.install": {
+        "DEVICE_MISSING",
+        "POWER_UNOBSERVABLE",
+        "INVALID_COUNT",
+        "MODULE_UNOBSERVABLE",
+        "SLOT_MISSING",
+        "UNKNOWN_SLOT_PATH",
+        "SLOT_OCCUPIED",
+        "MODULE_TYPE_UNSUPPORTED",
+        "MODULE_MODEL_UNAVAILABLE",
+        "MODULE_INSTALL_UNAVAILABLE",
+    },
+    "ios.hostname": _IOS_REFUSALS,
+    "ios.query": _IOS_REFUSALS | {"IPC_LINE_BUSY"},
+}
+
+
 def receipt(
     doc: dict, key: RequestKey, name: str, body: str, identity: AgentIdentity
 ) -> DispatchResult:
@@ -179,11 +228,16 @@ def receipt(
             or value["last_seq"] != 1
         ):
             raise AgentError("HANDSHAKE_MISMATCH")
+    elif outcome == "REFUSED" and value is None:
+        allowed = _BEFORE_EFFECT.get(name, set()) if started else _BEFORE_HANDLER
+        if code not in allowed:
+            raise AgentError("INVALID_RECEIPT")
     elif (
-        outcome not in ("REFUSED", "UNKNOWN")
-        or code == "OK"
+        outcome != "UNKNOWN"
+        or not started
+        or name == "hello"
         or value is not None
-        or (outcome == "REFUSED" and started)
+        or code not in _UNCERTAIN
     ):
         raise AgentError("INVALID_RECEIPT")
     return DispatchResult(key, outcome, started, code, value, identity)

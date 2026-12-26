@@ -21,12 +21,13 @@ from .protocol import BUILD, READS, arguments, read_object, receipt
 from .session import checked, discover, mailbox_root, persist
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Pending:
     identity: AgentIdentity
     key: RequestKey
     name: str
     body: str
+    terminal: DispatchResult | None = None
 
 
 class MailboxAgent:
@@ -192,21 +193,26 @@ class MailboxAgent:
     def _observe(self, active: _Pending) -> DispatchResult:
         key = active.key
         file = f"{key.op}.json"
-        try:
-            reply = read_object(checked(self._root, key.session, "out", file))
-            result = receipt(reply, key, active.name, active.body, active.identity)
-        except FileNotFoundError:
-            return self._unknown(active, "RECEIPT_MISSING")
-        except OSError:
-            return self._unknown(active, "RECEIPT_UNREADABLE")
-        except AgentError as exc:
-            return self._unknown(active, exc.code)
-        if result.outcome == "UNKNOWN":
-            return result
+        # Pin the first complete, matching receipt across cleanup retries.
+        # A handler failure ends polling even when its native effects are unknown.
+        if active.terminal is None:
+            try:
+                reply = read_object(checked(self._root, key.session, "out", file))
+                active.terminal = receipt(
+                    reply, key, active.name, active.body, active.identity
+                )
+            except FileNotFoundError:
+                return self._unknown(active, "RECEIPT_MISSING")
+            except OSError:
+                return self._unknown(active, "RECEIPT_UNREADABLE")
+            except AgentError as exc:
+                return self._unknown(active, exc.code)
+        result = active.terminal
         try:
             checked(self._root, key.session, "in", file).unlink(missing_ok=True)
             checked(self._root, key.session, "mark", file).unlink(missing_ok=True)
-            self._journal(key, active.name).unlink()
+            if active.name in READS or result.outcome != "UNKNOWN":
+                self._journal(key, active.name).unlink()
         except (AgentError, OSError):
             return self._unknown(active, "CLEANUP_PENDING")
         self._active = None

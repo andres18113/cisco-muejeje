@@ -12,7 +12,11 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from packet_tracer_mcp.agent_server import create_server, render_topology
-from packet_tracer_mcp.infrastructure.agent import AgentError, MailboxAgent
+from packet_tracer_mcp.infrastructure.agent import (
+    AgentError,
+    AgentRequest,
+    MailboxAgent,
+)
 from scripts.build_agent import assemble
 
 
@@ -72,6 +76,13 @@ def test_agent_independence(tmp_path):
         status = server._tool_manager.get_tool("pt_agent_status").fn()
         assert manifest["build"] in status
         assert agent.pending is None
+        missing = agent.dispatch(AgentRequest("module.observe", {"name": "NOPE"}))
+        assert missing.outcome in ("REFUSED", "UNKNOWN")
+        assert agent.pending is None
+        assert (
+            server._tool_manager.get_tool("pt_query_topology").fn()
+            == "DEVICES:0|LINKS:0\n"
+        )
         assert child.poll() is None
     finally:
         if child.poll() is None:

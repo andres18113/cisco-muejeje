@@ -1,8 +1,11 @@
 // The registry is built without touching IPC. Only the kernel calls run(),
 // after validating arguments, binding the session and checking authorization.
 function cmOperations(ipc) {
+    // Only explicit guards throw these private, fixed-code objects. Never
+    // interpret an IPC exception's message as a successful refusal.
+    function GuardFailure(code) { this.code = code; }
     function requireFact(condition, code) {
-        if (!condition) { throw new Error(code); }
+        if (!condition) { throw new GuardFailure(code); }
     }
 
     function label(value) {
@@ -55,7 +58,27 @@ function cmOperations(ipc) {
             }
             return true;
         }
-        return {mutates: mutates, validate: validate, run: handler};
+        // A guard may also be used after a partial action, e.g. during
+        // module readback. Only pre-entry guards may become a refusal.
+        function Refusal(code) { this.code = code; }
+        function run(args, onEnter) {
+            var started = false;
+            function enter() {
+                started = true;
+                if (onEnter) { onEnter(); }
+            }
+            try { return handler(args, enter); }
+            catch (failure) {
+                if (mutates && !started && failure instanceof GuardFailure) {
+                    throw new Refusal(failure.code);
+                }
+                throw failure;
+            }
+        }
+        function refusalCode(failure) {
+            return failure instanceof Refusal ? failure.code : null;
+        }
+        return {mutates: mutates, validate: validate, run: run, refusalCode: refusalCode};
     }
 
     function workspace() {
@@ -137,7 +160,7 @@ function cmOperations(ipc) {
         return snapshot;
     }
 
-    function createDevice(args) {
+    function createDevice(args, enter) {
         var net = ipc.network();
         var descriptor = ipc.hardwareFactory().devices().getDescriptor(args.type, args.model);
         requireFact(descriptor && descriptor.getType() === args.type &&
@@ -152,6 +175,7 @@ function cmOperations(ipc) {
             previous["#" + current] = true;
         }
         requireFact(!previous["#" + args.name] && !net.getDevice(args.name), "DUPLICATE_NAME");
+        enter();
         var nativeName = workspace().addDevice(args.type, args.model, args.x, args.y);
         requireFact(label(nativeName) && !previous["#" + nativeName] &&
             net.getDeviceCount() === total + 1, "UNCONFIRMED_ADD");
@@ -166,12 +190,13 @@ function cmOperations(ipc) {
         return {created: true, name: args.name, type: args.type, model: args.model};
     }
 
-    function createLink(args) {
+    function createLink(args, enter) {
         var net = ipc.network();
         var a = portAt(net, args.device_a, args.port_a);
         var b = portAt(net, args.device_b, args.port_b);
         requireFact(args.device_a !== args.device_b || args.port_a !== args.port_b, "SAME_PORT");
         requireFact(a.getLink() === null && b.getLink() === null, "PORT_NOT_FREE");
+        enter();
         var success = workspace().createLink(
             args.device_a, args.port_a, args.device_b, args.port_b, args.cable
         );
@@ -179,13 +204,14 @@ function cmOperations(ipc) {
         return {created: true};
     }
 
-    function configurePort(args, dhcp) {
+    function configurePort(args, dhcp, enter) {
         var port = portAt(ipc.network(), args.name, args.port);
         // Resolve all methods before the first change. No alternate interface.
         requireFact(typeof port.setDhcpClientFlag === "function" &&
             (dhcp || (typeof port.setIpSubnetMask === "function" &&
                 typeof port.setDefaultGateway === "function" &&
                 typeof port.setDnsServerIp === "function")), "UNSUPPORTED_HOST_PORT");
+        enter();
         port.setDhcpClientFlag(dhcp);
         if (!dhcp) {
             port.setIpSubnetMask(args.address, args.mask);
@@ -220,7 +246,7 @@ function cmOperations(ipc) {
         return {power: power, modules: modules};
     }
 
-    function installModule(args) {
+    function installModule(args, enter) {
         var d = exactDevice(args.name);
         var before = moduleInventory(d);
         var slot = Number(args.slot);
@@ -241,6 +267,7 @@ function cmOperations(ipc) {
             "MODULE_MODEL_UNAVAILABLE");
         requireFact(typeof d.addModule === "function" && typeof d.setPower === "function",
             "MODULE_INSTALL_UNAVAILABLE");
+        enter();
         try {
             if (before.power) { d.setPower(false); }
             requireFact(d.getPower() === false, "POWER_OFF_UNCONFIRMED");
@@ -287,12 +314,13 @@ function cmOperations(ipc) {
         return d;
     }
 
-    function queryIos(args) {
+    function queryIos(args, enter) {
         var d = idleRouter(args.name);
         var line = d.getIpcTerminalLine();
         requireFact(line.getOwnerDevice().getName() === args.name &&
             line.getCommandInput() === "" && line.getMode() === "enable" &&
             line.getPrompt() === d.getHostName() + "#", "IPC_LINE_BUSY");
+        enter();
         var result = d.enterCommand(commands[args.query], "enable");
         // Cisco specifies a pair. Fail closed on other JS representations.
         var tuple = Array.isArray(result) && result.length === 2;
@@ -303,9 +331,10 @@ function cmOperations(ipc) {
         return {query: args.query, status: status, output: text};
     }
 
-    function setHostname(args) {
+    function setHostname(args, enter) {
         var d = idleRouter(args.name);
         // Cisco exposes a typed hostname setter. Avoid a CLI mode change.
+        enter();
         d.setHostName(args.hostname);
         requireFact(d.getHostName() === args.hostname, "HOSTNAME_UNCONFIRMED");
         return {hostname: args.hostname};
@@ -337,8 +366,8 @@ function cmOperations(ipc) {
         }, createLink),
         "endpoint.static": operation(true, {
             name: label, port: label, address: ipv4, mask: mask, gateway: ipv4, dns: ipv4
-        }, function (args) { return configurePort(args, false); }),
+        }, function (args, enter) { return configurePort(args, false, enter); }),
         "endpoint.dhcp": operation(true, {name: label, port: label},
-            function (args) { return configurePort(args, true); })
+            function (args, enter) { return configurePort(args, true, enter); })
     };
 }

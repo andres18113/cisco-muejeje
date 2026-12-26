@@ -55,7 +55,14 @@ class TestReconcileWiring:
     """Exercise the registered tool through a local recording transport."""
 
     @pytest.mark.parametrize(
-        "reply,link_ok", [(None, True), ("MISSING", True), ("OK", False), ("OK", True)]
+        "reply,link_ok",
+        [
+            (None, True),
+            ("UNOBSERVABLE", True),
+            ("MISSING", True),
+            ("OK", False),
+            ("OK", True),
+        ],
     )
     def test_classic_deployment_never_resends_mutations(
         self, monkeypatch, reply, link_ok
@@ -95,6 +102,15 @@ class TestReconcileWiring:
         assert transport.send.call_count == 1
         assert "configureIosDevice" in transport.send.call_args.args[0]
         assert result.startswith("[OK]" if reply == "OK" and link_ok else "[ERROR]")
+
+        if reply in (None, "UNOBSERVABLE"):
+            assert "UNOBSERVABLE devices" in result
+            assert "MISSING devices" not in result
+        if reply == "MISSING":
+            assert "MISSING devices" in result
+            assert "UNOBSERVABLE devices" not in result
+        if reply != "OK":
+            assert "Do not repeat" in result
 
     def test_lwadddevice_has_global_fallback(self):
         """Keep the old module's accepted laptop fallback during migration."""

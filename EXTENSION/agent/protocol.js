@@ -117,8 +117,20 @@ function cmExecute(agent, request, raw, paths, marker) {
     }
 
     var value;
-    try { value = operation.run(request.args); }
+    var effectPossible = false;
+    function beforeMutation() { effectPossible = true; }
+    try { value = operation.run(request.args, beforeMutation); }
     catch (failure) {
+        /* A handler start is observable even when a typed prerequisite refuses
+         * the operation. Never infer safety from a native exception's text. */
+        if (operation.mutates && !effectPossible && typeof operation.refusalCode === "function") {
+            var reason = null;
+            try { reason = operation.refusalCode(failure); }
+            catch (unreadable) { /* Keep the result ambiguous. */ }
+            if (typeof reason === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(reason) && reason !== "OK") {
+                return cmReceipt(agent, request, raw, true, "REFUSED", reason, null);
+            }
+        }
         if (operation.mutates) agent.uncertain = true;
         return cmReceipt(agent, request, raw, true, "UNKNOWN", "HANDLER_FAILED", null);
     }

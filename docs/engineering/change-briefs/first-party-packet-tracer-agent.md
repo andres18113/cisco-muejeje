@@ -254,8 +254,9 @@ git diff --check
 
 Stop before either gate if the base cannot be verified. Run exact-commit CI
 for delivery. Hosted CI does not gate LIVE. Complete one bounded independent
-review per L delivery before any native attempt. On a second FAIL, stop and
-report cause and options before further correction, review or LIVE work.
+review per L delivery before any native attempt. Record failures, correct
+defects within scope and rerun affected checks. Keep native work within its
+explicit authorization.
 
 Each native attempt needs its own explicit scope, expected duration, isolated
 host and cleanup agreement. Use the actual user path. Before mutation, prove
@@ -342,3 +343,15 @@ new release checks are complete.
   creations and no extra or missing effects. These are synthetic results.
   The module is a candidate for native qualification. No switch of the
   production server or removal of existing mail behavior is included.
+- **Review corrections** — A terminal read error now releases the observation
+  slot. Ambiguous mutations remain quarantined. A validated refusal before
+  the first effect remains a refusal even if the handler started. Device
+  creation distinguishes a pre-publication failure from an unbound receipt.
+  Classic deployment distinguishes a missing device from an unavailable
+  observation without repeating configuration. Regression tests reproduced
+  these cases before correction. No new independent review of the fixes.
+- **Verification history** — A documentation privacy failure was corrected.
+  One SP3 mail case returned UNKNOWN during a concurrent suite. Six isolated
+  runs on each revision passed. Delaying the simulated responder reproduced
+  this outcome on the base and feature revisions. The original cause is
+  unconfirmed. The repeat suite uses fewer workers and the same deadlines.

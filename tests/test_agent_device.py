@@ -125,6 +125,21 @@ def test_no_retry_or_false_attribution(outcome, code):
     assert not result["verified"]
 
 
+def test_pre_effect_refusal_after_handler_entry():
+    """An entered handler may refuse a model before creating anything."""
+    agent = _Agent()
+    agent.steps[1] = replace(
+        agent.steps[1],
+        outcome="REFUSED",
+        started=True,
+        code="MODEL_UNAVAILABLE",
+        value=None,
+    )
+    result = create_device(agent, _TARGET)
+    assert result["dispatch"] == "REFUSED" and not result["verified"]
+    assert len(agent.calls) == 2
+
+
 @pytest.mark.parametrize(
     "bad", [{"type": 1}, {"model": "other"}, {"y": 455}, {"name": "R2"}]
 )
@@ -194,3 +209,13 @@ def test_existing_lab_requires_preservation(drift):
     agent.steps[2] = _reply(4, _inventory(_TARGET, dict(old, x=0) if drift else old))
     result = create_device(agent, _TARGET, allow_existing=True)
     assert result["verified"] is (not drift)
+
+
+def test_failed_source_preflight_is_not_a_submission():
+    """An adapter rejection before publication is different from a lost receipt."""
+    agent = _Agent()
+    agent.steps[1] = AgentError("LOADED_SOURCE_UNAVAILABLE")
+    result = create_device(agent, _TARGET)
+    assert result["dispatch"] == "NOT_SUBMITTED"
+    assert result["code"] == "LOADED_SOURCE_UNAVAILABLE"
+    assert len(agent.calls) == 2

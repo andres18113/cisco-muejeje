@@ -100,7 +100,12 @@ def create_device(
             return report("UNSUPPORTED_OPERATION")
 
         def request(name: str, body: dict):
+            nonlocal dispatch
             result = agent.dispatch(AgentRequest(name, body))
+            if name == "device.create":
+                # Adapter exceptions precede publication. Validate any
+                # returned receipt before upgrading the dispatch fact.
+                dispatch = "UNKNOWN"
             key = result.key
             if (
                 result.identity != identity
@@ -147,10 +152,9 @@ def create_device(
         if allow_existing is not True and (prior or links):
             return report("EMPTY_LAB_REQUIRED")
 
-        dispatch = "UNKNOWN"
         created = request("device.create", target.copy())
         if created.outcome != "COMPLETED":
-            if created.outcome == "REFUSED" and created.started is False:
+            if created.outcome == "REFUSED" and type(created.started) is bool:
                 dispatch = "REFUSED"
             return report(created.code)
         expected = {

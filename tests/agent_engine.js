@@ -16,6 +16,7 @@ function fixture(withReadback = true) {
     const timers = new Map();
     const f = { disk, effects: 0, reads: 0, now: 1798318300000, answer: 0x10000 };
     let id = 0;
+    const refusal = new Error("DUPLICATE_NAME");
     const fm = {
         directoryExists: p => dirs.has(p),
         makeDirectory(p) { dirs.add(p); return true; },
@@ -55,7 +56,16 @@ function fixture(withReadback = true) {
             "device.create": {
                 mutates: true,
                 validate: a => Object.keys(a).length === 1 && a.name === "R1",
-                run() { f.effects++; if (f.fault) throw Error("private"); return {created: true}; }
+                refusalCode(error) { return error === refusal ? "DUPLICATE_NAME" : null; },
+                run(args, onEnter) {
+                    if (f.fault === "early") throw refusal;
+                    if (f.fault === "foreign") throw new Error("DUPLICATE_NAME");
+                    if (onEnter) onEnter();
+                    f.effects++;
+                    if (f.fault === "late") throw refusal;
+                    if (f.fault) throw Error("private");
+                    return {created: true};
+                }
             },
             "topology.observe": {
                 mutates: false,
@@ -214,6 +224,34 @@ for (const fail of ["/out/", "/mark/"]) {
     const f = fixture();
     f.result = {data: "a".repeat(1048576)};
     assert.equal(f.send("topology.observe").code, "RESULT_TOO_LARGE");
+}
+{
+    // A typed precondition failed inside the handler before its first native mutation.
+    const f = fixture();
+    f.answer = 0x4000;
+    f.fault = "early";
+    const rejected = f.send("device.create");
+    assert.equal(rejected.started, true);
+    assert.equal(rejected.outcome, "REFUSED");
+    assert.equal(rejected.code, "DUPLICATE_NAME");
+    assert.equal(rejected.value, null);
+    assert.equal(f.effects, 0);
+    f.fault = null;
+    assert.equal(f.send("device.create").outcome, "COMPLETED");
+    assert.equal(f.effects, 1);
+}
+for (const fault of ["late", "foreign"]) {
+    // A matching error string cannot establish provenance or absence of effects.
+    const f = fixture();
+    f.answer = 0x4000;
+    f.fault = fault;
+    const unknown = f.send("device.create");
+    assert.equal(unknown.outcome, "UNKNOWN");
+    assert.equal(unknown.started, true);
+    assert.equal(unknown.code, "HANDLER_FAILED");
+    f.fault = null;
+    assert.equal(f.send("device.create").outcome, "REFUSED");
+    assert.equal(f.effects, fault === "late" ? 1 : 0);
 }
 console.log("Agent lifecycle, admission, replay, expiry and failure tests passed");
 

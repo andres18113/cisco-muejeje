@@ -56,6 +56,7 @@ class Peer:
         self.requests = []
         self.responses = {}
         self.pause = False
+        self.outcomes = {}
         self.stop = Event()
         self.thread = Thread(target=self._serve)
 
@@ -86,7 +87,7 @@ class Peer:
                 )
                 self.responses[path.stem] = reply
                 if not self.pause or hello:
-                    self.publish(path.stem)
+                    self.publish(path.stem, **self.outcomes.get(request["name"], {}))
 
     def publish(self, file_id, **overrides):
         """Publish a controlled result including optional corruptions."""
@@ -335,10 +336,22 @@ def test_mutating_result_stays_unverified(peer, tmp_path, fake_preflight):
         value=None,
     )
     result = client.settle(pending.key)
-    assert result.outcome == "UNKNOWN" and result.started
-    with pytest.raises(AgentError):
+    assert (result.outcome, result.started, result.code) == (
+        "UNKNOWN",
+        True,
+        "HANDLER_FAILED",
+    )
+    assert client.pending is None
+    assert (peer.folder / f"mutation-{pending.key.op}.pending").is_file()
+    assert not (peer.folder / "in" / f"{pending.key.op}.json").exists()
+    with pytest.raises(AgentError, match="PRIOR_MUTATION_UNRESOLVED"):
         client.dispatch(CREATE)
     assert len(peer.requests) == 2
+    peer.pause = False
+    assert client.dispatch(QUERY).outcome == "COMPLETED"
+    with pytest.raises(AgentError, match="PRIOR_MUTATION_UNRESOLVED"):
+        client.dispatch(CREATE)
+    assert len(peer.requests) == 3
 
 
 @pytest.mark.parametrize(
@@ -394,3 +407,116 @@ def test_typed_operations(name, valid, invalid):
     assert arguments(AgentRequest(name, valid)) == valid
     with pytest.raises(AgentError):
         arguments(AgentRequest(name, {**valid, **invalid}))
+
+
+@pytest.mark.parametrize(
+    "code", ["HANDLER_FAILED", "RESULT_NOT_SERIALIZABLE", "RESULT_TOO_LARGE"]
+)
+def test_bound_read_error_releases_controller(peer, tmp_path, code):
+    """A known failed observation cannot permanently consume the dispatch slot."""
+    path = peer.folder / "engine.json"
+    identity = json.loads(path.read_text(encoding="utf-8-sig"))
+    identity["capabilities"].append("module.observe")
+    path.write_text(json.dumps(identity), encoding="utf-8")
+    peer.outcomes["module.observe"] = dict(
+        outcome="UNKNOWN", code=code, value=None, started=True
+    )
+    client = MailboxAgent(BUILD, tmp_path, timeout=0.3)
+    result = client.dispatch(AgentRequest("module.observe", {"name": "NOPE"}))
+    assert (result.outcome, result.started, result.code, result.value) == (
+        "UNKNOWN",
+        True,
+        code,
+        None,
+    )
+    assert client.pending is None
+    assert not list(peer.folder.glob("*.pending"))
+    assert not list((peer.folder / "in").iterdir())
+    assert client.dispatch(QUERY).outcome == "COMPLETED"
+    assert [r["seq"] for r in peer.requests] == [1, 2, 3]
+
+
+def test_only_bound_terminal_error_releases_a_late_read(peer, tmp_path):
+    """Neither a foreign handler error nor inconsistent response fields settle."""
+    peer.pause = True
+    client = MailboxAgent(BUILD, tmp_path, timeout=0.25)
+    key = client.dispatch(QUERY).key
+    error = dict(outcome="UNKNOWN", started=True, code="HANDLER_FAILED", value=None)
+    for bad in (
+        {"op": "0" * 32},
+        {"request": "{}"},
+        {"seq": 123},
+        {"started": False},
+        {"value": {}},
+        {"code": "UNRECOGNIZED"},
+        {"outcome": "REFUSED"},
+    ):
+        peer.publish(key.op, **{**error, **bad})
+        result = client.settle(key)
+        assert result.started is None and result.outcome == "UNKNOWN"
+        assert client.pending == key
+        with pytest.raises(AgentError, match="SETTLEMENT_REQUIRED"):
+            client.dispatch(QUERY)
+    peer.publish(key.op, **error)
+    assert client.settle(key).code == "HANDLER_FAILED"
+    assert client.pending is None
+    peer.pause = False
+    assert client.dispatch(QUERY).outcome == "COMPLETED"
+
+
+@pytest.mark.usefixtures("fake_preflight")
+def test_cleanup_retry_cannot_downgrade_a_mutation_error(peer, tmp_path, monkeypatch):
+    """After host cleanup fails, a replacement success cannot clear quarantine."""
+    peer.pause = True
+    client = MailboxAgent(BUILD, tmp_path, source_sha256=SOURCE_SHA, timeout=0.25)
+    key = client.dispatch(CREATE).key
+    peer.publish(
+        key.op, outcome="UNKNOWN", started=True, code="HANDLER_FAILED", value=None
+    )
+    with monkeypatch.context() as context:
+
+        def deny_cleanup(*args, **kwargs):
+            raise PermissionError
+
+        context.setattr(Path, "unlink", deny_cleanup)
+        assert client.settle(key).code == "CLEANUP_PENDING"
+    peer.publish(key.op)
+    assert client.settle(key).code == "HANDLER_FAILED"
+    assert client.pending is None
+    assert (peer.folder / f"mutation-{key.op}.pending").is_file()
+
+
+@pytest.mark.usefixtures("fake_preflight")
+def test_only_operation_specific_pre_effect_refusals_clear_the_journal(peer, tmp_path):
+    """A known duplicate may be refused after the handler starts but before effects."""
+    peer.pause = True
+    client = MailboxAgent(BUILD, tmp_path, source_sha256=SOURCE_SHA, timeout=0.25)
+    key = client.dispatch(CREATE).key
+    for code in (
+        "HANDLER_FAILED",
+        "DEVICE_MISSING",
+        "SLOT_OCCUPIED",
+        "EXPIRED",
+        "UNRECOGNIZED",
+    ):
+        peer.publish(key.op, outcome="REFUSED", started=True, code=code, value=None)
+        assert client.settle(key).code == "INVALID_RECEIPT"
+        assert client.pending == key
+    peer.publish(
+        key.op, outcome="REFUSED", started=True, code="DUPLICATE_NAME", value=None
+    )
+    result = client.settle(key)
+    assert (result.outcome, result.started, result.code) == (
+        "REFUSED",
+        True,
+        "DUPLICATE_NAME",
+    )
+    assert client.pending is None
+    assert not list(peer.folder.glob("mutation-*.pending"))
+    peer.pause = False
+    assert client.dispatch(QUERY).outcome == "COMPLETED"
+    assert [r["name"] for r in peer.requests] == [
+        "hello",
+        "device.create",
+        "topology.observe",
+    ]

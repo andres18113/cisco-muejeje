@@ -1223,25 +1223,22 @@ def register_tools(
             if command_delay:
                 time.sleep(command_delay)
 
-        dev_ok = 0
-        dev_fail = []
-        for dev in plan.devices:
-            device_literal = json.dumps(dev.name)
+        def _observe_device(name: str) -> str:
+            device_literal = json.dumps(name)
             js = (
                 "try {"
                 "  var d = ipc.network().getDevice(" + device_literal + ");"
                 "  reportResult(d ? 'OK' : 'MISSING');"
-                "} catch(e) { reportResult('MISSING'); }"
+                "} catch(e) { reportResult('UNOBSERVABLE'); }"
             )
-            r = _bridge_send_and_wait(
-                js,
-                timeout=5.0,
-                channel=operation_channel,
-            )
-            if r == "OK":
-                dev_ok += 1
-            else:
-                dev_fail.append(dev.name)
+            result = _bridge_send_and_wait(js, timeout=5.0, channel=operation_channel)
+            return result if result in ("OK", "MISSING") else "UNOBSERVABLE"
+
+        dev_fail = [
+            dev.name for dev in plan.devices if _observe_device(dev.name) != "OK"
+        ]
+        unresolved = []
+        dev_ok = len(plan.devices) - len(dev_fail)
 
         def _verify_link(lnk):
             expectation = LinkExpectation(
@@ -1279,24 +1276,13 @@ def register_tools(
             # Re-verificar dispositivos fallidos
             still_missing_dev = []
             for name in dev_fail:
-                device_literal = json.dumps(name)
-                js = (
-                    "try {"
-                    "  var d = ipc.network().getDevice(" + device_literal + ");"
-                    "  reportResult(d ? 'OK' : 'MISSING');"
-                    "} catch(e) { reportResult('MISSING'); }"
-                )
-                if (
-                    _bridge_send_and_wait(
-                        js,
-                        timeout=5.0,
-                        channel=operation_channel,
-                    )
-                    == "OK"
-                ):
+                observed = _observe_device(name)
+                if observed == "OK":
                     dev_ok += 1
                 else:
                     still_missing_dev.append(name)
+                    if observed == "UNOBSERVABLE":
+                        unresolved.append(name)
             dev_fail = still_missing_dev
 
             # Re-verificar links fallidos
@@ -1318,14 +1304,18 @@ def register_tools(
             (
                 "[OK] Topología física desplegada y observada en Packet Tracer."
                 if not dev_fail and not link_fail
-                else "[ERROR] Despliegue físico incompleto; no se emitió manifest."
+                else "[ERROR] Physical deployment not verified. No manifest issued."
             ),
             f"  Transporte fijado: {operation_channel} (sin replay silencioso)",
             f"  Comandos enviados: {sent}",
             f"  Dispositivos: {dev_ok}/{len(plan.devices)} verificados",
         ]
         if dev_fail:
-            report.append(f"  FAILED devices: {', '.join(dev_fail)}")
+            missing = [name for name in dev_fail if name not in unresolved]
+            if missing:
+                report.append(f"  MISSING devices: {', '.join(missing)}")
+            if unresolved:
+                report.append(f"  UNOBSERVABLE devices: {', '.join(unresolved)}")
         report.append(f"  Enlaces: {link_ok}/{len(plan.links)} verificados")
         if link_fail:
             report.append("  FAILED links:")
@@ -1333,6 +1323,7 @@ def register_tools(
                 report.append(f"    - {f}")
 
         if dev_fail or link_fail:
+            report.append("  Do not repeat mutations. Inspect current state first.")
             return "\n".join(report)
 
         report.append(
