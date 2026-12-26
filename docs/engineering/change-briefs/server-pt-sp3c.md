@@ -133,7 +133,7 @@ logical mode, original window pair and two-PC fixture were verified
 before the manual opening signal. No device table result was retained.
 The observer stopped with a combined ownership or worker error and held
 the session. Later censuses found an additional visible Qt window with
-an empty title. The required title was `Workspace List`. This mismatch
+a nonempty title different from `Workspace List`. This mismatch
 is a plausible explanation. The original error does not prove the cause
 or the identity of that window.
 
@@ -174,4 +174,21 @@ Java connections, preference changes or listener registrations occurred.
 The catalog remains unchanged. Before another attempt, establish a
 positive, title-independent identity for the list and explain the
 inventory transition. Do not relax the window check to accept any
-untitled Qt window. A device table alone cannot establish PC receipt.
+additional Qt window. A device table alone cannot establish PC receipt.
+
+
+### Window census correction
+
+I read the eighth Boolean (Qt class) as the seventh (empty
+title). Decoding the original rows by field position confirmed both
+censuses had three visible windows. The extra window belonged to the
+original process. It was enabled and its title was nonempty. Neither
+the title nor a window identifier is published. After the user closed
+the list only the original pair remained. These later samples cannot
+prove what was visible at the instant the observer stopped.
+
+| Observation | SHA-256 of local Boolean census |
+| --- | --- |
+| First classification | `a066ed68e1ac7b2a4ea54c50df1c4c196f2535fd1fef23b3a1c387c25ae61f64` |
+| Second classification | `a066ed68e1ac7b2a4ea54c50df1c4c196f2535fd1fef23b3a1c387c25ae61f64` |
+| After user closure | `71592b29fa2ed69097f64e0936ddf3b6d651cf9c71bfb68752fac3a2bf45370b` |
