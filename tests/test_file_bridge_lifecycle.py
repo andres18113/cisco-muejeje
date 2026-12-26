@@ -35,6 +35,7 @@ from packet_tracer_mcp.infrastructure.execution.file_bridge import (
 
 @pytest.fixture
 def bridge(tmp_path) -> FileBridge:
+    """Keep the test mailbox separate from operator state."""
     return FileBridge(tmp_path, cancel_observation_seconds=0.25)
 
 
@@ -133,6 +134,7 @@ def _running(work):
 
 # -- A. timeout antes del claim ------------------------------------------
 
+
 def test_a_timed_out_request_is_withdrawn_so_it_cannot_run_later(bridge):
     """El caso que origino todo: nadie leyo el req y el caller se rindio."""
     assert bridge.send_and_wait("reportResult('x')", timeout=0.2) is None
@@ -145,6 +147,7 @@ def test_a_timed_out_request_is_withdrawn_so_it_cannot_run_later(bridge):
 
 
 def test_the_withdrawn_request_leaves_no_response_behind(bridge):
+    """Leave no response after withdrawal."""
     bridge.send_and_wait("reportResult('x')", timeout=0.2)
 
     assert _responses(bridge) == []
@@ -152,7 +155,10 @@ def test_the_withdrawn_request_leaves_no_response_behind(bridge):
 
 # -- B. timeout con la evaluacion ya en curso ----------------------------
 
-def test_a_response_arriving_during_cancellation_is_reported_as_executed(patient_bridge):
+
+def test_a_response_arriving_during_cancellation_is_reported_as_executed(
+    patient_bridge,
+):
     """El Script Engine ya habia leido el req: cancelar no deshace nada."""
     engine = _ScriptEngine(patient_bridge)
 
@@ -166,27 +172,30 @@ def test_a_response_arriving_during_cancellation_is_reported_as_executed(patient
 
     assert result is None
     assert patient_bridge.last_disposition is RequestDisposition.EXECUTED_LATE
-    assert _responses(patient_bridge) == [], "La respuesta tardia debe descartarse, no quedar"
+    assert _responses(patient_bridge) == [], (
+        "La respuesta tardia debe descartarse, no quedar"
+    )
 
 
-def test_a_request_already_consumed_by_the_engine_is_reported_as_executed(bridge):
-    """El Script Engine borra el req solo DESPUES de escribir su respuesta."""
+def test_purge_without_a_reply_is_ambiguous(bridge):
+    """The engine also removes expired requests without evaluating them."""
     original = bridge._write_atomic
 
-    def consume_immediately(path, text):
+    def purge_immediately(path, text):
         original(path, text)
         if path.name.startswith("req_"):
             path.unlink()
 
-    bridge._write_atomic = consume_immediately
-
+    bridge._write_atomic = purge_immediately
     assert bridge.send_and_wait("reportResult('x')", timeout=0.2) is None
-    assert bridge.last_disposition is RequestDisposition.EXECUTED_LATE
+    assert bridge.last_disposition is RequestDisposition.IN_FLIGHT_UNKNOWN
 
 
 # -- C/D. una respuesta vieja nunca es de una operacion nueva ------------
 
+
 def test_two_sequential_requests_do_not_share_a_name(bridge):
+    """Do not reuse request names."""
     engine = _ScriptEngine(bridge)
 
     bridge.send_and_wait("reportResult('1')", timeout=0.15)
@@ -212,7 +221,9 @@ def test_request_names_do_not_repeat_across_process_restarts(tmp_path):
 
 # -- E. el camino feliz sigue intacto ------------------------------------
 
+
 def test_a_response_that_arrives_in_time_is_returned_and_consumed(bridge):
+    """Consume the reply within the deadline."""
     engine = _ScriptEngine(bridge)
 
     with _running(lambda: engine.publish(engine.await_request(), "ok")):
@@ -228,6 +239,7 @@ def test_a_response_that_arrives_in_time_is_returned_and_consumed(bridge):
 
 
 # -- G. nada afirma que el comando no se ejecuto -------------------------
+
 
 def test_no_disposition_claims_the_command_never_ran():
     """El nombre viejo, CANCELLED_UNCLAIMED, afirmaba mas de lo observable.
@@ -251,7 +263,9 @@ def test_an_engine_that_already_claimed_the_request_is_never_reported_as_cancell
 
     def finish_the_evaluation_after_the_withdrawal():
         name = engine.await_withdrawal()
-        assert engine.claimed_source is not None, "el motor no alcanzo a leer el contenido"
+        assert engine.claimed_source is not None, (
+            "el motor no alcanzo a leer el contenido"
+        )
         engine.publish(name, "ejecutado")
 
     with _running(finish_the_evaluation_after_the_withdrawal):
@@ -262,6 +276,7 @@ def test_an_engine_that_already_claimed_the_request_is_never_reported_as_cancell
 
 
 # -- H. reejecucion duplicada del motor ----------------------------------
+
 
 def test_a_request_left_behind_by_the_engine_is_retired_by_the_server(bridge):
     """`removeFile` del motor va en un try/catch que traga el error.
@@ -303,7 +318,11 @@ def test_a_fire_and_forget_request_is_also_retired_from_the_mailbox(bridge):
 
 # -- F. limpieza acotada --------------------------------------------------
 
-def test_stale_files_of_this_process_are_purged_but_not_those_of_others(bridge, tmp_path):
+
+def test_stale_files_of_this_process_are_purged_but_not_those_of_others(
+    bridge, tmp_path
+):
+    """Only the original owner may retire stale entries."""
     mine = f"req_{__import__('os').getpid()}_{bridge._boot}_000999.js"
     (tmp_path / mine).write_text("viejo", encoding="utf-8")
     foreign = tmp_path / "req_4321_cafebabe_000001.js"
