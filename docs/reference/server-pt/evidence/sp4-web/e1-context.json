@@ -1,0 +1,622 @@
+{
+  "attempt_id": "014e18da66e1e98c9376228695493828",
+  "coordination_residue": [],
+  "dirty_state": "clean",
+  "engine_residue": [],
+  "facts": {
+    "controls": [
+      {
+        "case": "HTTPS-06",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_46a3f92e639c_https MCP4-1964119c4d1f7c7e",
+        "pc": "HQ-HQ-A-LAB-PC-01",
+        "positive_id": "svc/verify-https-name/8144b38a15de9149",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "composed_behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-06-svc/verify-https-name/8144b38a15de9149",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "HQ-HQ-A-LAB-PC-01",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://missing-c6cb5cd4.example.local/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.223,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.47,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.805,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "missing-c6cb5cd4.example.local"
+      },
+      {
+        "case": "HTTPS-06",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_46a3f92e639c_https MCP4-1964119c4d1f7c7e",
+        "pc": "HQ-HQ-A-LAB-PC-02",
+        "positive_id": "svc/verify-https-name/bd22dde9ab56446a",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "composed_behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-06-svc/verify-https-name/bd22dde9ab56446a",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "HQ-HQ-A-LAB-PC-02",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://missing-c6cb5cd4.example.local/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.322,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.573,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.83,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "missing-c6cb5cd4.example.local"
+      },
+      {
+        "case": "HTTPS-07",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_46a3f92e639c_https MCP4-1964119c4d1f7c7e",
+        "pc": "HQ-HQ-A-LAB-PC-01",
+        "positive_id": "svc/verify-http-ip/d14eaee28fe56310",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-07-svc/verify-http-ip/d14eaee28fe56310",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "HQ-HQ-A-LAB-PC-01",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://10.70.0.5/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.326,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.552,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.814,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "10.70.0.5"
+      }
+    ],
+    "deployment": {
+      "backend": "packet_tracer",
+      "backend_version": "9.0.1.0858",
+      "bindings": [
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-DNS-01",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "72b65a8c502d7211d0d462694d8aabd90e0addd9d27ac941e7a2baad24babf29",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/dns_server/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-PC-01",
+          "identity_method": "composite_fingerprint",
+          "model": "PC-PT",
+          "ports": [
+            "Bluetooth",
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "ca6bb3b9426db924b16a93ab59e8473610b160846495b64eecb4bedeabcf3565",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/user_pc/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-PC-02",
+          "identity_method": "composite_fingerprint",
+          "model": "PC-PT",
+          "ports": [
+            "Bluetooth",
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "8d3b9616ea17568aa3da40234185bb867c97286235844a12dfd3f14ee3fcbfb7",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/user_pc/002"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-WEB-01",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "71a972073e73a31912dd8907983c75ac70db6ef03f96144179720eee49d7c18c",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/web_server/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-WEB-02",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "51c64969cf933e340d4532c658ff1f8b44e27bf67a8a7855b6c74a4886478bac",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/web_server/002"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-HQ-A-LAB-WEB-03",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "1028a5a544ce6343998269a1842060ca92586f7776ec0ffabb568c352f256559",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/hq/a/lab/web_server/003"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-EDGE-RTR-01",
+          "identity_method": "composite_fingerprint",
+          "model": "1941",
+          "ports": [
+            "GigabitEthernet0/0",
+            "GigabitEthernet0/1",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "2039dc38d832d46a4b3a0a59af8532de05547e6e0efdd90e6044f1042dfdecf2",
+          "runtime_identifier": "",
+          "semantic_device_id": "r-edge-hq-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-LAB-ACCESS-SW-01",
+          "identity_method": "composite_fingerprint",
+          "model": "2960-24TT",
+          "ports": [
+            "FastEthernet0/1",
+            "FastEthernet0/10",
+            "FastEthernet0/11",
+            "FastEthernet0/12",
+            "FastEthernet0/13",
+            "FastEthernet0/14",
+            "FastEthernet0/15",
+            "FastEthernet0/16",
+            "FastEthernet0/17",
+            "FastEthernet0/18",
+            "FastEthernet0/19",
+            "FastEthernet0/2",
+            "FastEthernet0/20",
+            "FastEthernet0/21",
+            "FastEthernet0/22",
+            "FastEthernet0/23",
+            "FastEthernet0/24",
+            "FastEthernet0/3",
+            "FastEthernet0/4",
+            "FastEthernet0/5",
+            "FastEthernet0/6",
+            "FastEthernet0/7",
+            "FastEthernet0/8",
+            "FastEthernet0/9",
+            "GigabitEthernet0/1",
+            "GigabitEthernet0/2",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "677b5883b5ff813dc90acaba895f500b110f05716439a9494f9bd08b9d23d302",
+          "runtime_identifier": "",
+          "semantic_device_id": "sw-acc-hq-lab-01"
+        }
+      ],
+      "created_at": "2026-12-25T19:18:46.370250Z",
+      "deployment_id": "qualification/2026-12-25T19-18-34Z-d63e0714",
+      "environment_fingerprint": {
+        "backend": "packet_tracer",
+        "backend_version": "9.0.1.0858",
+        "bridge_transport": "file",
+        "capability_snapshot_version": "",
+        "extension_version": "",
+        "platform": "",
+        "runtime_mode": "logical-workspace"
+      },
+      "link_bindings": [],
+      "physical_topology_hash": "f574034a2136eea80d6ffc09a0ee66669d4b0adbda36dba9e2d1ee30cfe38aa5",
+      "semantic_hash": "8713213811afe858f0303914cbf826735b87bdb5bf1dca360e6d4978e7d3e990"
+    },
+    "device_catalog_sha256": "381a5bee4a1994d4e983abcae370af2dc1b38fbc59fafb79d2d215d75597b3b9",
+    "disabled_listeners": {
+      "HQ-HQ-A-LAB-WEB-02": {
+        "cause": "",
+        "dispatch": "accepted",
+        "observed": true,
+        "payload": {
+          "listeners": {
+            "http_enabled": false,
+            "http_port_number": 80,
+            "http_port_number_type": "number",
+            "https_enabled": false,
+            "https_port_number": 80,
+            "https_port_number_type": "number",
+            "https_process_enabled": false
+          },
+          "ports": {}
+        },
+        "result": "correlated",
+        "step": "readiness"
+      }
+    },
+    "entry_surface": "registered_mcp_product",
+    "handler": "pt_apply_enterprise_services",
+    "inputs": {
+      "deployment_id": "qualification/2026-12-25T19-18-34Z-d63e0714",
+      "intent_json": "{\"address_space\": \"10.70.0.0/16\", \"internet_required\": true, \"name\": \"SP4-E1\", \"routing_preference\": \"static\", \"sites\": [{\"buildings\": [{\"floors\": [{\"name\": \"A\", \"zones\": [{\"endpoint_groups\": [{\"name\": \"data\", \"requirements\": [{\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"user_pc\"}]}, {\"name\": \"servers\", \"requirements\": [{\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"dns_server\", \"segment_role\": \"servers\"}, {\"addressing_preference\": \"static\", \"count\": 3, \"role\": \"web_server\", \"segment_role\": \"servers\"}, {\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"user_pc\", \"segment_role\": \"servers\"}]}], \"name\": \"lab\"}]}], \"name\": \"HQ\"}], \"name\": \"HQ\", \"services\": [{\"address\": \"10.70.0.2\", \"client_device_ids\": [\"endpoint/hq/hq/a/lab/user_pc/001\", \"endpoint/hq/hq/a/lab/user_pc/002\"], \"dns_records\": [{\"address\": \"10.70.0.4\", \"hostname\": \"http.sp4-46a3f92e639c.lab.example\"}, {\"address\": \"10.70.0.5\", \"hostname\": \"https.sp4-46a3f92e639c.lab.example\"}, {\"address\": \"10.70.0.6\", \"hostname\": \"both.sp4-46a3f92e639c.lab.example\"}], \"host_device_id\": \"endpoint/hq/hq/a/lab/dns_server/001\", \"name\": \"sp4-dns\", \"nslookup\": true, \"service_type\": \"dns\"}, {\"address\": \"10.70.0.4\", \"client_device_ids\": [\"endpoint/hq/hq/a/lab/user_pc/001\", \"endpoint/hq/hq/a/lab/user_pc/002\"], \"host_device_id\": \"endpoint/hq/hq/a/lab/web_server/001\", \"hostname\": \"http.sp4-46a3f92e639c.lab.example\", \"http_content\": \"SP4_46a3f92e639c_http\", \"name\": \"sp4-http-http\", \"service_type\": \"http\", \"verify_by_name\": true}, {\"address\": \"10.70.0.5\", \"client_device_ids\": [\"endpoint/hq/hq/a/lab/user_pc/001\", \"endpoint/hq/hq/a/lab/user_pc/002\"], \"host_device_id\": \"endpoint/hq/hq/a/lab/web_server/002\", \"hostname\": \"https.sp4-46a3f92e639c.lab.example\", \"http_content\": \"SP4_46a3f92e639c_https\", \"name\": \"sp4-https-https\", \"service_type\": \"https\", \"verify_by_name\": true}, {\"address\": \"10.70.0.6\", \"client_device_ids\": [\"endpoint/hq/hq/a/lab/user_pc/001\", \"endpoint/hq/hq/a/lab/user_pc/002\"], \"host_device_id\": \"endpoint/hq/hq/a/lab/web_server/003\", \"hostname\": \"both.sp4-46a3f92e639c.lab.example\", \"http_content\": \"SP4_46a3f92e639c_both\", \"name\": \"sp4-both-http\", \"service_type\": \"http\", \"verify_by_name\": true}, {\"address\": \"10.70.0.6\", \"client_device_ids\": [\"endpoint/hq/hq/a/lab/user_pc/001\", \"endpoint/hq/hq/a/lab/user_pc/002\"], \"host_device_id\": \"endpoint/hq/hq/a/lab/web_server/003\", \"hostname\": \"both.sp4-46a3f92e639c.lab.example\", \"http_content\": \"SP4_46a3f92e639c_both\", \"name\": \"sp4-both-https\", \"service_type\": \"https\", \"verify_by_name\": true}], \"type\": \"hq\"}]}",
+      "packet_tracer_version": "9.0.1.0858",
+      "run_label": "SP-4 qualification/2026-12-25T19-18-34Z-d63e0714"
+    },
+    "listeners": {
+      "HQ-HQ-A-LAB-WEB-01": {
+        "cause": "",
+        "dispatch": "accepted",
+        "observed": true,
+        "payload": {
+          "listeners": {
+            "http_enabled": true,
+            "http_port_number": 80,
+            "http_port_number_type": "number",
+            "https_enabled": false,
+            "https_port_number": 80,
+            "https_port_number_type": "number",
+            "https_process_enabled": false
+          },
+          "ports": {}
+        },
+        "result": "correlated",
+        "step": "readiness"
+      },
+      "HQ-HQ-A-LAB-WEB-02": {
+        "cause": "",
+        "dispatch": "accepted",
+        "observed": true,
+        "payload": {
+          "listeners": {
+            "http_enabled": false,
+            "http_port_number": 80,
+            "http_port_number_type": "number",
+            "https_enabled": true,
+            "https_port_number": 80,
+            "https_port_number_type": "number",
+            "https_process_enabled": true
+          },
+          "ports": {}
+        },
+        "result": "correlated",
+        "step": "readiness"
+      },
+      "HQ-HQ-A-LAB-WEB-03": {
+        "cause": "",
+        "dispatch": "accepted",
+        "observed": true,
+        "payload": {
+          "listeners": {
+            "http_enabled": true,
+            "http_port_number": 80,
+            "http_port_number_type": "number",
+            "https_enabled": true,
+            "https_port_number": 80,
+            "https_port_number_type": "number",
+            "https_process_enabled": true
+          },
+          "ports": {}
+        },
+        "result": "correlated",
+        "step": "readiness"
+      }
+    },
+    "record_matches": true,
+    "service_catalog_sha256": "e33c09ed844efc4766e7525e790920d556efded90e5e453e05d0fc09bafcb99c"
+  },
+  "manifest": [
+    "c015e23078e38c70f33c897e24a1f72d5a507e7f733f3307f70ce788e14b93a4  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-exit.json",
+    "eafad7f4e9c8a909893d0220d786006f4c154ce3ae28d670f41dee01a14bcf78  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-exit.sha256",
+    "ca5944cc9d5da0dbef7322349b565ebf8d7aec4dca59c0ea4da4474a004c780a  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-launch.json",
+    "52f2a858643f3540f762b52d1c140752fbd300d865f29e6b4c53605cc5de4f7b  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-launch.sha256",
+    "50deed08fe8188326cacbadd6010f3ccec076a3e7230e4398558268dfbe76381  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-archive-admission.json",
+    "810ca0dbe4e4442639a44ee04ba176e0fe96f8e0f555e175ca80c1cc03c14265  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-archive-admission.sha256",
+    "c9a7dfca9ded22e9e1747fc3c8559fde68afc92fd2892347bb66859acf5af3f7  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-status.json",
+    "c11de588af51a47c93ae31fe0ec84c7d8cc5d74d522b835b6a6845cf19b090c2  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-status.sha256",
+    "fc939ff9d3f55c1af429cbf2b6127e108426775fd62fdd3297a0447780a78727  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/retirement-claim-release-a483d83855494945b76be2737604a603.json",
+    "b72300408874108b0de88d314e241d4edcfa8c416308caef7a6165943a413b7c  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/retirement-claim-release-a483d83855494945b76be2737604a603.sha256",
+    "625768449d500e9ccfd217f0d28a82d50de2685a4d34a8b86e9f9bb35e3b71a0  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-product-record.json",
+    "27f953aac946770d169695acd28305f4db8860cf81b50ddd4ab0c233f95aaed5  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-product-record.sha256",
+    "de879800f56867654302135ea381d9bacac260e83a73eb4a8e12567fb228ea5b  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-qualification-record.json",
+    "c68c139c0d6fb4fcea9cdd8798292303232140be9e9af0f60a9b77beb236fb83  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-qualification-record.sha256",
+    "7fc46288dac886d780f92823f102345ab50a0cb241edb098f23230f138c2e897  data/commissioning/SERVER-PT-SP4-06/current-status.json",
+    "49fe0e9d284f4dab4a03eddb2f22672fb8172bf84be3c81103640ca5d5eb6ff1  data/commissioning/SERVER-PT-SP4-06/index.json",
+    "023196d6981c5c693370777b8389aa19b72e08e76c77acd0ab2678a367e69c3a  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-014e18da66e1e98c9376228695493828-qualification-admission.json",
+    "30ea19640a65b7a6ce17124523bb2c899240f9796d841dba296e995c96f47525  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-014e18da66e1e98c9376228695493828-qualification-result.json",
+    "dae56e6fc070ab4178e3ec19e30b08ebc1a0bca1b02216d773dbc47b5be647bb  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-closing.json",
+    "c2e411a65294fe9ec23813f7ff3ac0c9f8a04b13f0c33ae638e0e54b8dd62ef8  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-opening.json",
+    "6c0478e4134afe742d655285f5b83dcb0c30cf98e336fea52627f3e164ebcf67  data/services/product-qualification/qualification_2026-12-25T19-18-34Z-d63e0714/2026-12-25T19-18-46Z-2ca74472.json",
+    "c21a275c8c5e1ef7bc81baa5be14eea71de023ff0ba8215b3ccbe5debdc56db1  data/services/qualification/sp4-e1/sp4-e1-2026-12-25T19-18-34Z-d63e0714.json",
+    "b7e5de2773a19ef31bfee6f8070375ece1517ee11af1d9891ade6d08727662db  data/services/sp4-governed/014e18da66e1e98c9376228695493828/close-episode-exit.json",
+    "519aa0bb71ff3ef363e6cb07188539c2b00e5575fc8b58bd5c71dba65a101dd1  data/services/sp4-governed/014e18da66e1e98c9376228695493828/close-episode-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/close-episode.stderr",
+    "3fd34747c00c06a1666ac0133ebeb2b4c389addcdb557fa0fc6ce92592d201d6  data/services/sp4-governed/014e18da66e1e98c9376228695493828/close-episode.stdout",
+    "34d0ae1927c06316f8574fc9775736b81581106a1977c8a7249a4844da565556  data/services/sp4-governed/014e18da66e1e98c9376228695493828/created-process.json",
+    "3e3d39ff155fa266cd49e610f192314809cd076be50615dba0488d24c646eab6  data/services/sp4-governed/014e18da66e1e98c9376228695493828/episode-close.json",
+    "ad535af9e8dcd283ec556fd5f213ec5a10b4f0890bde021786ed0a7326f48de3  data/services/sp4-governed/014e18da66e1e98c9376228695493828/episode-plan.json",
+    "2afcb4bb2cbb6978b33b6ef06025d83ac8f7e25afa98a5b9b77ab22f7cf23dc5  data/services/sp4-governed/014e18da66e1e98c9376228695493828/exit-census.json",
+    "8713ab481add088899865ec966132c3e04becde0bf8bb2b0cab64e49090f804a  data/services/sp4-governed/014e18da66e1e98c9376228695493828/indexed-opening.json",
+    "0417e7cda164536a88d4bf07e687e4d05eea71b6b992cbd07a0aa20f3f70f9d7  data/services/sp4-governed/014e18da66e1e98c9376228695493828/launch-capture.json",
+    "c8fbc26f56dd06f22a398f7888aed59d2a2591e75b440a1794fbe986187a2d44  data/services/sp4-governed/014e18da66e1e98c9376228695493828/launch-claim-release.json",
+    "96fcd69172f255368376225e14010706dedf161d97f1ef940b6c064e890499b5  data/services/sp4-governed/014e18da66e1e98c9376228695493828/native-start-process.json",
+    "32088d1cb9d2d9009566ca77d1dd3a456328a3ba39a2384abdb9238612d29a28  data/services/sp4-governed/014e18da66e1e98c9376228695493828/open-episode-exit.json",
+    "fd76ee61759ac5162556a9be63c61e278ca753500af4f44272d7e4fe7ee554c7  data/services/sp4-governed/014e18da66e1e98c9376228695493828/open-episode-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/open-episode.stderr",
+    "ffbe81083469def90e8926981d9b71cfb5b840edaea99417cb4c8b72cca32b2d  data/services/sp4-governed/014e18da66e1e98c9376228695493828/open-episode.stdout",
+    "e20057028bf07c96f7d29cc82d82a35ebac0a6da168b414c13463985be5a36e3  data/services/sp4-governed/014e18da66e1e98c9376228695493828/pre-open-census.json",
+    "76b80f61e492d7d15f3329de16e11a8500a6333b8f5c9353180f93bd33405cb7  data/services/sp4-governed/014e18da66e1e98c9376228695493828/qualification-authority.json",
+    "980cbf471c88d07dec668d26809a17dc3602cc94469c5a29fe11e1064c5e1c92  data/services/sp4-governed/014e18da66e1e98c9376228695493828/qualification-exit.json",
+    "01f003761feb484169dbca16fafda4eb656094d2c4590c44ff4243ae6a291eb7  data/services/sp4-governed/014e18da66e1e98c9376228695493828/qualification-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/qualification.stderr",
+    "34f93c9715ecbaedcc599a5dc973100fef6ab325406b50ccb1611c06d767d17e  data/services/sp4-governed/014e18da66e1e98c9376228695493828/qualification.stdout",
+    "b0557ec4d1295efe9e53c6d06b7da6d52ec991fe271eab7204b431328e6ff65b  data/services/sp4-governed/014e18da66e1e98c9376228695493828/record-launch-exit.json",
+    "cc37d3dd960051fba9363051488f26f1e504782cea6cc343cc91f4ba2fdc18f2  data/services/sp4-governed/014e18da66e1e98c9376228695493828/record-launch-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/record-launch.stderr",
+    "438f0815a06492d3b9916c5c2660c0493d04ac04b549b5f001b1b10bf26f3f6e  data/services/sp4-governed/014e18da66e1e98c9376228695493828/record-launch.stdout",
+    "4681a6673a03697f8e5beb19b0fdec5dd18f6918956a173fea4c962174afa1a3  data/services/sp4-governed/014e18da66e1e98c9376228695493828/retire-exit.json",
+    "3ec55235f55aeef34dad43ed32f0e2861fc71d5b8682c7f1af957640969d65e8  data/services/sp4-governed/014e18da66e1e98c9376228695493828/retire-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/retire.stderr",
+    "82222d2177690e8647509c46e274a03f0a2171b69126ce9d21a434973816a327  data/services/sp4-governed/014e18da66e1e98c9376228695493828/retire.stdout",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/014e18da66e1e98c9376228695493828/start-process.stderr",
+    "563be92ea133fe8c5b7c99e8be475565eb524eb190a481e8094f8c01bd69c287  data/services/sp4-governed/014e18da66e1e98c9376228695493828/start-process.stdout",
+    "38ce9682542f3465e676879a89b71bc5551fb7b59cd9d14e48828c23522cbd5f  data/services/sp4-governed/014e18da66e1e98c9376228695493828/verification.json",
+    "dc3c5e81b7e065d8340831a919ab0a1c75e3e61bb01f58a371a7bce8f9b91373  docs/engineering/change-briefs/server-pt-sp4-acceptance.md",
+    "119273e7cf59ee5f7cb02c62aca51710e697da9235a1a953f2fe15f4c3d4888e  lead/affected.txt",
+    "78c75bd4d98ce12bfc985013328d689ea302047b3baffe9f619a7932c0bc2b3b  lead/awake.py",
+    "1a48699d6d0b42a747958ca402245e8efe9a93b80be14ae1c903966da1b5d576  lead/claude-review.md",
+    "9d3fbc4b935e237e9756b5ebf5d02bf77fad21a9e4eac05c9be45eeab4f1f638  lead/e1/live.log",
+    "c6978f738f26a5047ea56e1f9658ce1ac7a46624d574934cd381426609fee7d5  lead/e1/preflight.log",
+    "9b17213bee4985a71ce11e2de5f3a5472615f16fe093018a5911722c69c22dae  lead/final-gate.log",
+    "c2f83eb6c8e161ed2b5e0e1535ac2037d661370905886c021cb5b18013e90b40  lead/final-linux.log",
+    "c14bd18fa32f4628c14acd5e357072b0c13041e20fa9aa72187da6ffd13a5683  lead/final-windows.log",
+    "f2d4428e25a0d7857cb850b8e3c50d4cade2bec85e913af4804613b99f94b0b8  lead/run_live.py",
+    "ee1cf3e57c2b82a3c6249485c8b0b3d00d6b360f43c9bd619e0c9ff2458ed2c2  lead/seal.py",
+    "4578aee19d7657845e61690a7131d1a8bebd481785e34b4bd80eacfa841586b4  lead/verification.json",
+    "694307a0950fabd672b57d7caaace7d91d7f74bc91e3a304b29bbcfe0320191a  lead/verification.py"
+  ],
+  "outcome": "completed",
+  "product_run_id": "2026-12-25T19-18-46Z-2ca74472",
+  "restoration": [
+    {
+      "backend_managed_device_count": 1,
+      "devices": [
+        {
+          "backend_managed": true,
+          "model": "Power Distribution Device",
+          "name": "Power Distribution Device0",
+          "ports": []
+        }
+      ],
+      "link_count": 0,
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true,
+      "semantic_device_count": 0
+    },
+    {
+      "backend_managed_device_count": 1,
+      "devices": [
+        {
+          "backend_managed": true,
+          "model": "Power Distribution Device",
+          "name": "Power Distribution Device0",
+          "ports": []
+        }
+      ],
+      "link_count": 0,
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true,
+      "semantic_device_count": 0
+    }
+  ],
+  "restoration_proven": true,
+  "run_id": "2026-12-25T19-18-34Z-d63e0714",
+  "source": {
+    "branch": "feature/server-pt-sp4-https-dns",
+    "clean": true,
+    "executed_sha": "a3e65140d769088911d509a7808249f8748f772d",
+    "executed_tree": "6722aaa0b1b160c181a58b60aff17236519c6efb",
+    "expected_head": "a3e65140d769088911d509a7808249f8748f772d",
+    "upstream": "cisco/feature/server-pt-sp4-https-dns",
+    "upstream_head": "a3e65140d769088911d509a7808249f8748f772d"
+  },
+  "stage": "SP4-E1",
+  "transport": {
+    "channel": "file",
+    "fixed_at": "2026-12-25T19:18:34.636446Z",
+    "liveness": "heartbeat_fresh"
+  }
+}

@@ -227,7 +227,7 @@ DNS lookup before the name fetch. These checks were measured on the file
 transport. Other selected channels are refused before configuration or
 service changes, without switching channels.
 
-[SP-4 acceptance](engineering/change-briefs/server-pt-sp4-cp-scale.md)
+[SP-4 verification](engineering/change-briefs/server-pt-sp4-verification.md)
 observed the client mode, listener state, server-specific fresh marker and
 temporary client release. HTTP and HTTPS on one Server-PT share a page.
 Conflicting content is refused before writes. A timeout alone cannot show a
