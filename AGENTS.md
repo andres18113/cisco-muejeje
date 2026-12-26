@@ -79,8 +79,9 @@ the engineering standard applies them.
 4. **LIVE comes last.** It starts after the review, on the path that users run, and on
    a computer that does nothing else. State the expected duration before it and the
    minutes by phase after it.
-5. **Stop at the second FAIL.** Report the cause and the options to the user before
-   any other correction, review or LIVE run.
+5. **Report failures and continue within scope.** Explain the cause when known,
+   correct the defect and rerun the affected checks. Report unresolved blockers
+   and options. Keep the review, evidence and LIVE authorization requirements.
 
 ## Repository and layers
 
