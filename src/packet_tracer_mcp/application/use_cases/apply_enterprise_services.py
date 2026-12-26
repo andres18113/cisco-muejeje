@@ -1893,6 +1893,16 @@ def apply_enterprise_services(
             ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
             str(exc),
         )
+    # A matching manifest and observation cannot authorize a different A5
+    # binding. Legacy fingerprints can omit the channel. They grant nothing
+    # here and still pass through the operation-specific checks below.
+    observed_channel = environment_fingerprint.bridge_transport
+    if observed_channel and observed_channel != transport_selection.channel:
+        return refuse(
+            "A8",
+            ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
+            "The fixed transport differs from the observed deployment channel.",
+        )
     run.read("A8", "environment_fingerprint", environment_fingerprint.semantic_hash)
 
     # -- A9: eligibility, per operation, on its own target ----------------
