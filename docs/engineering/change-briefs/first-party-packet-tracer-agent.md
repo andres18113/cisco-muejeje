@@ -150,22 +150,22 @@ effects independently.
 
 ## Tasks
 
-Each row describes an independently testable increment. Every commit is pending.
+Each row describes an independently testable increment. Commit IDs below cover offline implementations. Native gates remain separate.
 T0 can ship separately. New-agent work starts at T1. T4 is the first useful
 read-only delivery. T5 is the first guarded mutation. Legacy removal waits for T9.
 
 | ID | Depends on | Scope | Specs | Commit |
 | --- | --- | --- | --- | --- |
-| T0 | Existing paths | Correct late classification and classic deployment replay in separate commits | R4, R5 | Pending |
-| T1 | None | Build inputs, provenance and isolated harness | R1 | Pending |
-| T2 | T1 | Prove module feasibility | R1, R2 | Pending |
-| T3 | T2 | Implement admission and recovery | R2–R5, R10 | Pending |
-| T4 | T3 | Deliver the topology query and status | R2, R4–R6, R9 | Pending |
-| T5 | T4 | Create and read back a single device | R2–R6 | Pending |
-| T6 | T5 | Migrate topology, endpoints, IOS and non-secret services | R4, R5, R7 | Pending |
-| T7 | T4, before mail cutover | Preserve mail and qualify an independent replacement | R7, R8 | Pending |
-| T8 | T6, T7 for full coverage | Measure performance and rehearse recovery | R7, R9, R10 | Pending |
-| T9 | T0–T8 | Qualify a clean installation and retire obsolete paths | R1, R7, R8, R10 | Pending |
+| T0 | Existing paths | Correct late classification and classic deployment replay in separate commits | R4, R5 | b5a4714, 0f0f17d |
+| T1 | None | Build inputs, provenance and isolated harness | R1 | 1fdc11d |
+| T2 | T1 | Prove module feasibility | R1, R2 | 1fdc11d (native pending) |
+| T3 | T2 | Implement admission and recovery | R2–R5, R10 | 1fdc11d, 742b58a |
+| T4 | T3 | Deliver the topology query and status | R2, R4–R6, R9 | 742b58a |
+| T5 | T4 | Create and read back a single device | R2–R6 | 742b58a (native pending) |
+| T6 | T5 | Migrate topology, endpoints, IOS and non-secret services | R4, R5, R7 | 742b58a (partial) |
+| T7 | T4, before mail cutover | Preserve mail and qualify an independent replacement | R7, R8 | 742b58a (preservation only) |
+| T8 | T6, T7 for full coverage | Measure performance and rehearse recovery | R7, R9, R10 | 42b7432 (offline) |
+| T9 | T0–T8 | Qualify a clean installation and retire obsolete paths | R1, R7, R8, R10 | 1fdc11d (source kit) |
 
 For each code task, write the named tests first. Run
 `.venv/bin/python -m pytest -q tests/test_agent_<area>.py` with the actual
@@ -175,37 +175,37 @@ record the commit in the ledger. Keep native checks separate from pytest.
 
 ### T0. Contain current defects independently
 
-- [ ] In `tests/test_file_bridge_lifecycle.py`, replace the assumption that disappearance proves execution. Reproduce purge with no reply and preserve the real late-reply control. Update `FileBridge._cancel` in `infrastructure/execution/file_bridge.py` to return `IN_FLIGHT_UNKNOWN` on disappearance without evidence. Run all `tests/test_file_bridge*.py`.
-- [ ] In `tests/test_live_reconcile.py`, exercise the registered classic tool with a recording transport. Make a missing device, an uncertain link and an observation timeout each produce zero repeated commands, including IOS. Replace name-based resend in `pt_live_deploy` with bounded readback and explicit unresolved results. Preserve the Enterprise v2 route. Run that file and `tests/test_e95_link_transport_layout.py`.
-- [ ] Record that the legacy module can still repeat a request after failed deletion. Python containment cannot close TD-TRANSPORT-001 alone.
+- [x] In `tests/test_file_bridge_lifecycle.py`, replace the assumption that disappearance proves execution. Reproduce purge with no reply and preserve the real late-reply control. Update `FileBridge._cancel` in `infrastructure/execution/file_bridge.py` to return `IN_FLIGHT_UNKNOWN` on disappearance without evidence. Run all `tests/test_file_bridge*.py`.
+- [x] In `tests/test_live_reconcile.py`, exercise the registered classic tool with a recording transport. Make a missing device, an uncertain link and an observation timeout each produce zero repeated commands, including IOS. Replace name-based resend in `pt_live_deploy` with bounded readback and explicit unresolved results. Preserve the Enterprise v2 route. Run that file and `tests/test_e95_link_transport_layout.py`.
+- [x] Record that the legacy module can still repeat a request after failed deletion. Python containment cannot close TD-TRANSPORT-001 alone.
 
 ### T1. Build the smallest independent module
 
-- [ ] In `tests/test_agent_build.py`, assert that two builds from the same clean sources produce identical ordered input hashes. Fail on missing files, implicit globals, undeclared assets or upstream binaries. Inspect the import set and runtime dependencies, allowing historical references in documentation.
-- [ ] Write original `EXTENSION/agent/main.js` with startup, shutdown, identity and one read-only observation. Build the import list with `scripts/build_agent.py`. Record source origin, privileges, script IDs and manual export steps in `EXTENSION/agent/README.md`. Audit existing attribution separately before reusing anything.
-- [ ] Run the actual source under `tests/agent_engine.js` with fake Cisco objects, an isolated filesystem and no legacy globals. Assert startup and shutdown twice leave one timer while active and zero after cleanup.
+- [x] In `tests/test_agent_build.py`, assert that two builds from the same clean sources produce identical ordered input hashes. Fail on missing files, implicit globals, undeclared assets or upstream binaries. Inspect the import set and runtime dependencies, allowing historical references in documentation.
+- [x] Write original `EXTENSION/agent/main.js` with startup, shutdown, identity and one read-only observation. Build the import list with `scripts/build_agent.py`. Record source origin, privileges, script IDs and manual export steps in `EXTENSION/agent/README.md`. Audit existing attribution separately before reusing anything.
+- [x] Run the actual source under `tests/agent_engine.js` with fake Cisco objects, an isolated filesystem and no legacy globals. Assert startup and shutdown twice leave one timer while active and zero after cleanup.
 
 ### T2. Test the assumptions most likely to invalidate the design
 
-- [ ] Check signatures against Cisco's installed reference. Record edition mismatches. In `tests/test_agent_identity.py`, inject wrong build, missing capabilities, two live sessions and a prior-session response. Each must prevent mutation.
+- [x] Check signatures against Cisco's installed reference. Record edition mismatches. In `tests/test_agent_identity.py`, inject wrong build, missing capabilities, two live sessions and a prior-session response. Each must prevent mutation.
 - [ ] After separate authorization, build manually in a clean Windows profile. Verify startup, one inventory read, file visibility between processes, script readback by ID, privileges and timer behavior with the webview closed. Record every observation against the exact artifact hash.
 - [ ] Compare the loaded source with the manifest. If readback is unavailable, document the weaker build evidence and keep mutations disabled until an alternative is accepted. If file visibility fails, stop the mailbox design. A slow timer calls for measurement and tuning.
 
 ### T3. Implement and test the protocol
 
 - [ ] In `tests/test_agent_protocol.py`, generate ordering, cleanup, replay, partial writes, restart and concurrent-controller faults from the review table. Count actual calls independently in the stub. Prove the legacy failed-delete case and a deliberately disabled sequence guard both violate the rule.
-- [ ] Implement the session, protocol and mailbox boundaries above. Define `RequestKey` as session, sequence and operation ID. Bind the complete original request to its receipt. Retain admitted IDs until session close. Cap a session at a proposed 10,000 admissions and refuse additional work until the session is closed and settled. Persist the last unresolved operation before dispatch. Implement `settle` without any publishing path for a new command.
+- [x] Implement the session, protocol and mailbox boundaries above. Define `RequestKey` as session, sequence and operation ID. Bind the complete original request to its receipt. Retain admitted IDs until session close. Cap a session at a proposed 10,000 admissions and refuse additional work until the session is closed and settled. Persist the last unresolved operation before dispatch. Implement `settle` without any publishing path for a new command.
 - [ ] In `tests/test_agent_windows.py`, exercise two real Windows processes with held handles, delayed reads, interrupted publication and failed cleanup. Require zero duplicate starts and zero false non-execution claims across deterministic cases and 100,000 seeded model sequences. Keep minimal failing traces. A skipped Windows test remains pending.
 
 ### T4. Deliver observation through the public tool
 
-- [ ] In `tests/test_agent_query.py`, call `pt_query_topology` through the registered adapter. Compare empty, populated, Unicode, quoted-name and closed-window fixtures with the accepted public output. Refuse unknown build, stale session and oversized response.
-- [ ] Implement `topology.observe` and expose agent status through the existing diagnostic surface. Report build, session, pending ID, typed cause and next safe action without payloads. Select the agent explicitly. Never switch to legacy on failure.
+- [x] In `tests/test_agent_query.py`, call `pt_query_topology` through the registered adapter. Compare empty, populated, Unicode, quoted-name and closed-window fixtures with the accepted public output. Refuse unknown build, stale session and oversized response.
+- [x] Implement `topology.observe` and expose agent status through the existing diagnostic surface. Report build, session, pending ID, typed cause and next safe action without payloads. Select the agent explicitly. Never switch to legacy on failure.
 - [ ] Qualify the same MCP query on the target host under separate authorization. Require an exact inventory match and zero changes. This delivery can remain installed for read-only use while later work proceeds.
 
 ### T5. Prove one bounded mutation
 
-- [ ] In `tests/test_agent_device.py`, test `device.create` for a duplicate name, wrong model, changed arguments after arming, expired approval, unknown receipt and restart. Expect zero effects on refusal and exactly one native creation for the accepted fixture.
+- [x] In `tests/test_agent_device.py`, test `device.create` for a duplicate name, wrong model, changed arguments after arming, expired approval, unknown receipt and restart. Expect zero effects on refusal and exactly one native creation for the accepted fixture.
 - [ ] Implement the one-use confirmation and native handler. Use the existing deployment use case and a single-device plan. Verify the device by a separate `topology.observe` call. Preserve partial or conflicting evidence.
 - [ ] With explicit authorization covering creation and cleanup, create one disposable device in an empty lab. Remove only the confirmed owned device and compare final inventory. Stop on ambiguity and preserve evidence for operator-directed recovery.
 
@@ -218,8 +218,8 @@ record the commit in the ledger. Keep native checks separate from pytest.
 
 ### T7. Keep mail working during migration
 
-- [ ] Pin the current HTTP-only behavior in `tests/test_service_mail_integration.py`, `tests/test_sp3_fixed_transport.py` and `tests/test_sp3a_public.py`. Preserve [S2-09](server-pt-services.md) and the [single-operator host](server-pt-sp3b6c.md). A file-only mail attempt must stop before any effect.
-- [ ] Keep existing mail on its explicitly selected legacy deployment during development. The independent prototype reports mail unavailable. Do not require V5 for building or testing the agent.
+- [x] Pin the current HTTP-only behavior in `tests/test_service_mail_integration.py`, `tests/test_sp3_fixed_transport.py` and `tests/test_sp3a_public.py`. Preserve [S2-09](server-pt-services.md) and the [single-operator host](server-pt-sp3b6c.md). A file-only mail attempt must stop before any effect.
+- [x] Keep existing mail on its explicitly selected legacy deployment during development. The independent prototype reports mail unavailable. Do not require V5 for building or testing the agent.
 - [ ] First evaluate a first-party authenticated HTTP adapter for typed mail operations under the existing contract. Preserve authorization, secret resolution before mutation, execution claims and evidence. If a split transport is necessary, obtain a separate contract decision before changing channel rules.
 - [ ] In `tests/test_agent_mail.py`, verify expired authorization, closed window, lost replies, duplicate effects and canary secrets across logs, files and receipts. Require the normal public mail path to qualify independently of V5 before retiring the old route.
 
@@ -233,7 +233,7 @@ record the commit in the ledger. Keep native checks separate from pytest.
 
 - [ ] In `tests/test_agent_independence.py`, run a clean checkout with no legacy module, ignored reference files or cached state. Require install, startup, query, qualified mutations, diagnostics, upgrade and uninstall using declared inputs alone.
 - [ ] Retire legacy components only after every caller has migrated or has an approved retirement. Update `README.md`, `NOTICE.md`, `EXTENSION/README.md`, installation, LIVE setup and TD-TRANSPORT-001. Keep historical evidence unchanged.
-- [ ] Publish a local build sheet, compatibility matrix and rollback runbook. Keep public distribution out of scope pending a separate decision on Cisco terms and provenance.
+- [x] Publish a local build sheet, compatibility matrix and rollback runbook. Keep public distribution out of scope pending a separate decision on Cisco terms and provenance.
 
 ### Verification and stop rules
 
@@ -265,6 +265,52 @@ observations, cleanup and minutes per phase. For T2 budget 5 minutes for
 preflight, 10 for authoring, 10 for observation, 10 for idle measurement and
 5 for cleanup. Re-estimate after T1. T2 excludes topology changes.
 
+### Migration inventory
+
+Target source baseline `1750683`. Production paths below are relative to
+`src/packet_tracer_mcp/`. The registry names describe implemented JavaScript
+primitives. A primitive alone establishes neither Python integration nor
+native qualification.
+
+#### Route selection
+
+At composition, select exactly one backend for the run. Route typed input at
+the call sites below before producing JavaScript. If the agent lacks the
+requested operation or its authorization, refuse before any native change.
+Never parse a generated script into a typed request, silently replay it, or
+switch to another transport after an ambiguous result. Preserve the original
+readback and authority checks. Complete a row only after recording the paired
+positive and negative outcomes on the exact approved target.
+
+| Order | Caller and legacy dependency | Agent implementation and remaining decision | Acceptance fixture |
+| --- | --- | --- | --- |
+| 1 | `adapters/mcp/tool_registry.py` functions `pt_query_topology`, `pt_export_topology`, `pt_diff`, `pt_health_check` | Use `topology.observe` for the public query. Preserve formatted port strings. Before full export add typed interface, link state, cable and wireless evidence. Check empty, quoted, Unicode and closed-window snapshots. | `tests/agent_operations.js`, `tests/test_full_build.py` |
+| 2 | Same registry, `pt_add_device` and `pt_add_link`, legacy `addDevice` and `addLink` | Map validated catalog entries into `device.create` and `link.create`. Require exact model, type, endpoint names, ports, local approval and fresh readback. Timeout and occupied-port cases must not repeat. | `tests/test_e95_link_transport_layout.py`, `tests/test_live_reconcile.py` |
+| 3 | `pt_live_deploy` classic path, `infrastructure/generator/ptbuilder_generator.py` and `infrastructure/execution/packet_tracer_physical_runtime.py` methods `ensure_device`, `ensure_link`, `remove_device` | Split plan execution into single guarded requests with correlated evidence. Preflight every needed capability before the first request. Preserve Enterprise v2 manifest identity, existing-object ownership checks, PoE and exact link convergence. Generic device removal remains unavailable. | `tests/test_e95_packet_tracer_physical_runtime.py`, `tests/test_e95_deployment_manifest_store.py` |
+| 4 | `pt_add_module`, `pt_install_modules_batch`, `ensure_module`, `factory_module_runtime.py` and `factory_module_preparation.py`, legacy `allModuleTypes` | Introduce `module.observe` and `module.install` only for empty root slots. Bind power-cycle permission explicitly. Reobserve model, slot and active ports. Nested slots, laptop card replacement and batch authority require separate contracts. | `tests/test_factory_module_occupancy_authority.py`, `tests/test_e95_module_readback.py` |
+| 5 | `infrastructure/execution/configuration_runtime.py` endpoint methods and `enterprise_configuration_runtime.py` | Use `endpoint.static` or `endpoint.dhcp` on the exact port. Keep address and DHCP observers independent. Require typed observation of gateway, DNS, lease and protocol state before claiming existing acceptance. IPv6 is pending. | `tests/test_endpoint_address_observer.py`, `tests/test_endpoint_dhcp_mode_observer.py` |
+| 6 | `ios_terminal.py`, `command_dispatch.py`, `shared/ios_config.py` and `enterprise_configuration_runtime.py` | `ios.query` accepts only three registered IDs. `ios.hostname` uses a typed setter. Preserve existing parser, completion and verification rules. Qualify IPC output freshness and pagination separately. No generic CLI input, automatic privilege escalation or broad configuration equivalence. | `tests/test_ios_terminal.py`, `tests/test_mutation_transport_ambiguity.py` |
+| 7 | `application/use_cases/apply_acl.py`, `apply_nat.py`, related `pt_apply_*` tools and `enterprise_security_runtime.py` | Preserve authorization and domain compilers. Add explicit primitives per supported action, starting with a single non-secret configuration and exact state observer. Reject unrecognized actions before generating payloads. | `tests/test_acl.py`, `tests/test_enterprise_security_runtime.py` |
+| 8 | `enterprise_service_runtime.py`, `service_qualification_probes.py`, `application/server_service_qualification/ledgered_transport.py` | Port non-secret services by family. Keep lease attribution, server identity, evidence provenance and transport pins. No mail scripts, credentials, references or user data in agent files. Keep S2-09 and SP3 HTTP unchanged until separately approved. | `tests/test_native_dhcp_product_node_flow.py`, `tests/test_sp3_fixed_transport.py` |
+| 9 | `enterprise_voice_runtime.py`, `poe_delivery_runtime.py`, `poe3b_session.py`, `simulation_trace_runtime.py` and `typed_ping.py` | Define independent bounded observers before effectful calls. Preserve hardware authorization, call evidence, traffic limits, mode restoration and cleanup. Unsupported operations must refuse, including phone controls and simulator stepping. | `tests/test_e95_voice_call_operation.py`, `tests/test_poe3b_live_session_safety.py` |
+| 10 | `pt_send_raw`, `pt_deploy`, `pt_generate_script`, project I/O, UI edits and screenshots | Never forward raw input to this agent. Audit public consumers before retirement. Clipboard output needs self-contained one-line source. File and UI operations require explicit scope and independent verification. | `tests/test_full_build.py`, `tests/test_module_boundaries.py` |
+
+#### Repeat the inventory before retirement
+
+Use the source checkout to refresh literal occurrences. Trace each match to
+its entry point, including dynamically generated operation names. A textual
+scan alone cannot prove independence.
+
+```bash
+git grep -nE 'lwAdd(Device|Link)|addModule\(|allModuleTypes|swapLaptopToWireless|configure(PcIp|IosDevice)' -- src tools scripts
+git grep -nE 'reportResult\(|window\.webview|__mcpE6Claims|send_and_wait\(|\.enterCommand\(' -- src tools scripts
+```
+
+Keep targeted fixtures for every admitted workflow. On an agent-selected
+run, use recording fakes on legacy send functions and fail if any are called.
+Retain the old deployment separately until the required parity decisions and
+new release checks are complete.
+
 ## Log
 
 - **2026-12-26** — The operator requested an implementation plan for a first-party
@@ -275,6 +321,24 @@ preflight, 10 for authoring, 10 for observation, 10 for idle measurement and
   unchanged mail rules. These are proposed decisions. Earlier abstract results
   do not cover cleanup, repeated publication or multi-effect handlers.
 - **Evidence boundary** — The preceding review reproduced duplicate evaluation
-  and misleading late classification offline. The first-party module has not
-  been built, tested, independently reviewed or qualified in Packet Tracer.
-  All implementation commits and LIVE checks remain pending.
+  and misleading late classification offline. Offline builds, fault campaigns and adapter tests now exercise the real source. Native checks remain pending.
+- **Team delivery** — The coordinator owned T0, T1 integration and T4. Native
+  contributors owned T2 lifecycle, both T3 protocol boundaries, T5 device
+  verification, T6 native operations and typed MCP integration, T7 containment,
+  T8 fault schedules and T9 packaging. The independent API check used Opus 5.6
+  High. The bounded review used Opus 5.6 Xhigh.
+- **Scope** — The operator authorized isolated export and empty inventory
+  observation in the current Windows session, including removal of the
+  temporary module. Leave existing processes and workspaces untouched. No T5
+  device mutation, permission change, distribution or mail contract change.
+- **T0** — Reproduced repeat dispatch on absent, timed-out or uncertain
+  observations and false late classification on purge. The focused run
+  passed 68 tests with one Windows-only case pending. Old modules can still
+  evaluate the same file twice on failed deletion.
+- **T1–T9** — The standalone stdio server targets the new module explicitly.
+  Its assembled script and simulated IPC passed a cross-process MCP query.
+  The 100,000 seeded schedules covered cleanup, retained input, expiration,
+  operator refusal, lost reply and restart. They observed 66,841 permitted
+  creations and no extra or missing effects. These are synthetic results.
+  The module is a candidate for native qualification. No switch of the
+  production server or removal of existing mail behavior is included.
