@@ -1,7 +1,7 @@
 // One foreground View menu on an owned, credential-free document. Never invoke a child.
 public sealed class MenuFacts {
     public string Stage = "identity", Initial = "unknown";
-    public bool Attempted, Expanded, Restored;
+    public bool Attempted, Expanded, Restored, Idle, Foreground;
     public int Items, HelpMatches, Labels, Invokable, Shortcuts, Matches;
 }
 
@@ -9,8 +9,24 @@ public static class ViewMenu {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 
-    internal static bool MayFocus(long initial, long main, long log) {
-        return main > 0 && log > 0 && main != log && (initial == log || initial == main);
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size, Tick; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+
+    internal static bool Quiet(uint tick, uint now) {
+        uint elapsed = unchecked(now - tick);
+        return tick != 0 && elapsed >= 60000 && elapsed < 86400000;
+    }
+
+    static uint InputTick() {
+        var info = new LastInput { Size = (uint)Marshal.SizeOf(typeof(LastInput)) };
+        return GetLastInputInfo(ref info) && Quiet(info.Tick, unchecked((uint)Environment.TickCount))
+            ? info.Tick : 0;
+    }
+
+    public static bool IdleSession() { return InputTick() != 0; }
+
+    internal static bool Stable(long initial, long current, uint first, uint latest) {
+        return initial != 0 && initial == current && first != 0 && first == latest;
     }
 
     static void Require(bool ok) {
@@ -20,7 +36,7 @@ public static class ViewMenu {
     // A thrown Expand may have opened the menu. Never repeat either effect.
     internal static void Measure(MenuFacts f, Action expand, Func<bool> expanded,
                                  Action scan, Action collapse, Func<bool> collapsed,
-                                 Func<bool> original) {
+                                 Func<bool> original, Action beginCleanup) {
         f.Stage = "expand";
         f.Attempted = true;
         try {
@@ -31,6 +47,7 @@ public static class ViewMenu {
             scan();
             f.Stage = "observed";
         } finally {
+            beginCleanup();
             if (expanded()) collapse();
             if (collapsed() && original()) {
                 Thread.Sleep(150);
@@ -111,17 +128,22 @@ public static class ViewMenu {
             long initial = GetForegroundWindow().ToInt64();
             f.Initial = initial == document ? "document" : initial == log ? "log" : "other";
             f.Stage = "focus";
-            Require(MayFocus(initial,document,log));
-            if (initial == log) {
-                Require(original() && GetForegroundWindow().ToInt64() == log);
+            uint input = InputTick();
+            f.Idle = input != 0;
+            Thread.Sleep(300);
+            Require(original() && Stable(initial,GetForegroundWindow().ToInt64(),input,InputTick()));
+            if (initial != document) {
                 SetForegroundWindow(main);
                 Thread.Sleep(200);
             }
+            bool restoring = false;
             Action guard = delegate {
-                Require(clock.ElapsedMilliseconds < 10000 && OwnedView.SameProcess(main,pid)
+                Require(clock.ElapsedMilliseconds < (restoring ? 10000 : 7500)
+                    && (restoring || InputTick() == input) && OwnedView.SameProcess(main,pid)
                     && OwnedView.SameProcess(new IntPtr(log),pid) && GetForegroundWindow() == main);
             };
             guard();
+            f.Foreground = true;
             f.Stage = "bar";
             var root = AutomationElement.FromHandle(main);
             Require(main.ToInt32().Equals(Read(root,AutomationElement.NativeWindowHandleProperty,guard)));
@@ -153,7 +175,8 @@ public static class ViewMenu {
                     Require(state() == ExpandCollapseState.Expanded);
                 },
                 delegate { guard(); pattern.Collapse(); Thread.Sleep(200); },
-                () => state() == ExpandCollapseState.Collapsed, original);
+                () => state() == ExpandCollapseState.Collapsed, original,
+                delegate { restoring = true; });
             if (f.Stage == "observed" && f.Restored) {
                 f.HelpMatches=rows.HelpMatches; f.Items=rows.Actions; f.Labels=rows.Labels; f.Invokable=rows.Invokable;
                 f.Shortcuts=rows.Shortcuts; f.Matches=rows.Matches;

@@ -58,6 +58,16 @@ credentials, listener, Java session, public capability change or fetch.
    failed expansion and failed restoration. All other ownership, time,
    observation and retirement bounds remain in force.
 
+7. For SP3-DISCOVERY-08 the autonomous agent may request foreground
+   once for the validated lab document when the interactive Windows
+   session has been idle for at least 60 seconds. Require a successful
+   session-local input reading before launch, a stable nonzero foreground
+   and unchanged input tick around the request. Reject null, future,
+   changed and stale samples. Abort exploration on input, preserve the
+   guarded collapse and require observed focus. No attempt to override
+   Windows focus restrictions. No information about other applications,
+   input contents or input times is recorded. The rest of spec 6 holds.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -65,6 +75,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T3 (1–4) record exact scope and assess the next discriminating step.
 - T4 (1–5) test the installed action labels and measure unattended exposure.
 - T5 (6) measure the exact submenu and restoration with no user input.
+- T6 (7) test inactivity bounds and request only the owned foreground.
 
 ## Log
 
@@ -263,3 +274,24 @@ checks only the menu bar and its View submenu. It never treats the
 earlier excluded node as safe. The independent window set, fixed
 process and authenticated context still guard the operation. Only
 the named expansion and its compensation are in scope.
+
+### Initial focus
+
+[Discovery 07](../../reference/server-pt/evidence/sp3c/discovery-07.json)
+at `f3434d3059bf7c9eb3c8a3483e01ca571b350c8c` was INCONCLUSIVE.
+The foreground matched neither original handle. No expansion was
+attempted. The helper exited, the two empty Realtime checks matched
+and retirement and lock release were VERIFIED. Launch, setup, observation,
+cleanup and retirement took 0.25, 0.20, 0.09, 0.15 and 0.65 minutes,
+respectively. Total time was 1.35 minutes. Both systems passed 78
+affected and 94 probe tests. Claude reviewed the source before launch.
+The additional check of a normal helper response with unconfirmed
+restoration kept the lab on hold in the simulation.
+
+Continue from this commit on the same branch under the unattended
+requirement. Windows reports the last input for the calling session
+through [GetLastInputInfo](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo).
+The tick can regress. Restrict elapsed time to under 24 hours and
+require equality between samples. This is a limited inactivity check.
+Windows can deny [SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
+Only an observed owned foreground licenses the menu operation.

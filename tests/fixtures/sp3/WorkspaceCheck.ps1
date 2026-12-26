@@ -79,14 +79,21 @@ public static class MetadataCheck {
                     delegate { if (fault == "read") throw new Exception(); },
                     delegate { ++closes; if (fault == "close") throw new Exception(); open = false; },
                     delegate { return !open && fault != "lost"; },
-                    delegate { ++checks; return fault != "after" || checks == 1; });
+                    delegate { ++checks; return fault != "after" || checks == 1; }, delegate {});
             } catch (Exception) {}
             Need(expansions == 1 && closes == 1);
             Need(m.Restored == (fault == "none" || fault == "read" || fault == "expand"));
             Need((m.Stage == "observed" && m.Restored) == (fault == "none"));
         }
-        Need(!ViewMenu.MayFocus(30,10,20) && !ViewMenu.MayFocus(0,10,20) &&
-            ViewMenu.MayFocus(20,10,20) && ViewMenu.MayFocus(10,10,20));
+        Need(!ViewMenu.Quiet(0,60000) && !ViewMenu.Quiet(1,60000));
+        Need(ViewMenu.Quiet(1,60001) && ViewMenu.Quiet(1,86400000));
+        Need(!ViewMenu.Quiet(1,86400001) && !ViewMenu.Quiet(70000,65000));
+        Need(ViewMenu.Quiet(UInt32.MaxValue - 30000,30000));
+        foreach(long initial in new long[]{0,10,20,30})
+            foreach(long current in new long[]{0,10,20,30})
+                foreach(uint tick in new uint[]{0,1,2})
+                    Need(ViewMenu.Stable(initial,current,1,tick) ==
+                        (initial != 0 && initial == current && tick == 1));
         f.Nodes = 192;
         try { Node(f,5,false,ControlType.MenuItem,true,null,null,true,true); }
         catch (InvalidOperationException ex) { Need(ex.Message=="limit"); return; }

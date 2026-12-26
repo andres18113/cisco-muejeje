@@ -123,6 +123,8 @@ def decode_menu(raw: bytes) -> dict:
     if len(raw) > 1024:
         raise ValueError("size")
     f = json.loads(raw, object_pairs_hook=_unique)
+    if type(f) is dict and ("Idle" in f or "Foreground" in f):
+        flags.update({"Idle", "Foreground"})
     if (
         type(f) is not dict
         or set(f) != flags | counts | {"Initial", "Stage"}
@@ -141,7 +143,14 @@ def decode_menu(raw: bytes) -> dict:
         valid = False
     if not (
         valid
-        and (not f["Attempted"] or f["Initial"] in ("log", "document"))
+        and (not f.get("Foreground") or f.get("Idle"))
+        and (
+            not f["Attempted"]
+            or (
+                f["Initial"] != "unknown"
+                and f.get("Foreground", f["Initial"] in ("log", "document"))
+            )
+        )
         and (f["Stage"] == "observed" or not any(f[k] for k in counts))
         and f["Invokable"] <= f["Labels"]
         and max(f["Labels"], f["Shortcuts"], f["HelpMatches"])

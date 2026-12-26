@@ -227,3 +227,31 @@ def test_expansion_and_compensation_are_independent():
         ):
             with pytest.raises(ValueError):
                 workspace.decode_menu(json.dumps(facts | fault).encode())
+
+
+def test_only_observed_automatic_foreground_can_follow_an_idle_request():
+    """Non-null foreground alone cannot establish a bound active menu."""
+    sample = dict(
+        Stage="observed",
+        Initial="other",
+        Attempted=True,
+        Expanded=True,
+        Restored=True,
+        Items=3,
+        HelpMatches=0,
+        Labels=1,
+        Invokable=1,
+        Shortcuts=1,
+        Matches=1,
+        Idle=True,
+        Foreground=True,
+    )
+    assert workspace.decode_menu(json.dumps(sample).encode())["Status"] == "VERIFIED"
+    for change in (
+        {"Initial": "unknown"},
+        {"Idle": False},
+        {"Foreground": False},
+        {"Idle": 1},
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode_menu(json.dumps(sample | change).encode())
