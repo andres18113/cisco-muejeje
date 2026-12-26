@@ -289,7 +289,7 @@ def test_one_autonomous_workspace_list_and_verified_close():
             Second=int(pair),
             Private=0,
         )
-        if not bound or (not closed and restored):
+        if not bound:
             with pytest.raises(ValueError):
                 workspace.decode_list(json.dumps(raw).encode())
             continue
@@ -371,8 +371,9 @@ def test_four_buttons_before_interruption_preserve_the_cause_without_binding(sta
         ListStage=stage,
         ReleaseStage="not_bound",
     )
-    for count in range(5):
-        result = workspace.decode_list(json.dumps(raw | dict(Counts=count)).encode())
+    for count, restored in product(range(5), (False, True)):
+        sample = raw | dict(Counts=count, Menu=menu | dict(Restored=restored))
+        result = workspace.decode_list(json.dumps(sample).encode())
         assert result["ListStage"] == stage and result["Counts"] == count
         assert result["Status"] == "INCONCLUSIVE"
         assert not any(result[k] for k in ("Bound", "Closed", "Restored"))
@@ -380,9 +381,47 @@ def test_four_buttons_before_interruption_preserve_the_cause_without_binding(sta
         dict(Closed=True),
         dict(Counts=5),
         dict(ReleaseStage="closed"),
-        dict(Menu=menu | dict(Restored=True)),
         dict(Grids=1),
         dict(ListStage="root"),
     ):
         with pytest.raises(ValueError):
             workspace.decode_list(json.dumps(raw | fault).encode())
+
+
+@pytest.mark.parametrize("bound", [False, True])
+def test_restored_menu_cannot_clear_a_missing_list_confirmation(bound):
+    """A missing third window and a late close keep their distinct reasons."""
+    menu = dict(
+        Stage="scan" if not bound else "observed",
+        Initial="log",
+        Idle=True,
+        Foreground=True,
+        Attempted=True,
+        Expanded=True,
+        Restored=True,
+        Items=int(bound),
+        HelpMatches=0,
+        Labels=int(bound),
+        Invokable=int(bound),
+        Shortcuts=0,
+        Matches=int(bound),
+    )
+    raw = dict(
+        Menu=menu,
+        Requested=True,
+        Bound=bound,
+        Closed=False,
+        Counts=4 if bound else 0,
+        ListStage="observed" if bound else "window_count",
+        ReleaseStage="confirmation" if bound else "not_bound",
+        Grids=int(bound),
+        Tables=int(bound),
+        First=int(bound),
+        Second=int(bound),
+        Private=0,
+    )
+    result = workspace.decode_list(json.dumps(raw).encode())
+    assert result["ListStage"] == raw["ListStage"]
+    assert result["ReleaseStage"] == raw["ReleaseStage"]
+    assert result["Menu"]["Restored"] and not result["Restored"]
+    assert result["Status"] == "INCONCLUSIVE"

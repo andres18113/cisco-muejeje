@@ -220,10 +220,10 @@ def decode_list(raw: bytes) -> dict:
         )
         and f["Tables"] <= f["Grids"]
         and f["First"] + f["Second"] <= 2 * f["Tables"]
-        and (not f["Requested"] or not menu["Restored"] or f["Closed"])
         and (menu["Status"] != "VERIFIED" or f["Requested"])
     ):
         raise ValueError("list sequence")
+    # The menu can collapse while the requested window is still unaccounted for.
     restored = menu["Restored"] and (not f["Requested"] or f["Closed"])
     pair = (
         menu["Status"] == "VERIFIED"

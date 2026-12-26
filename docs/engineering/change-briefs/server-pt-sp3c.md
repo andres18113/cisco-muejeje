@@ -381,3 +381,9 @@ the rejection. Traversal must finish to bind a window. A count of
 four on an unfinished walk retains the failure stage and grants no
 closure, cleanup or positive observation. The Windows simulation
 also checks that no subsequent action runs in these cases.
+
+At `6b9636b` the review identified a second way to lose a refusal.
+Menu collapse can be observed while a requested list remains unaccounted
+for. Seven regression cases failed on that revision. The reader now
+retains both observations independently and keeps the lab on hold until
+the requested list is confirmed closed. The effect code is unchanged.
