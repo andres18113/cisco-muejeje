@@ -144,6 +144,9 @@ class AuthorizedMail:
                 grant,
                 authenticated_owner=lambda: grant.owner if resolve() == grant else None,
                 current_setup=lambda: self._setup(grant),
+                allow_replay=lambda: (
+                    self._grant(deployment, operation, lookup=True) == grant
+                ),
                 perform=lambda guard: self._perform(grant, guard),
             )
             if request is None:

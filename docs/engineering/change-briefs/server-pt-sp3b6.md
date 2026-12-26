@@ -34,9 +34,9 @@ No new identity provider, mailbox fetch, retry or relaxation of SP-3A.
 
 ## Tasks
 
-- T1 (1–3, 6) investigate identity, authorize and recover exact grants.
-- T2 (4–7) guard the ledger and isolate correlated commands.
-- T3 (1–8) integrate offline, review, qualify each public entry separately.
+- T1 (1–3, 6) investigate identity, authorize and recover exact grants, 2af9316 and the host follow-up.
+- T2 (4–7) guard the ledger and isolate correlated commands, 2af9316.
+- T3 (1–8) integrate offline and review, 2af9316 and the host follow-up. Public qualification remains BLOCKED.
 
 ## Log
 
@@ -67,9 +67,12 @@ identity. Older SDKs without the required fields remain outside this path.
 No new password database, issuer or global authentication change is needed.
 
 The SDK can discard unexpected arguments and echo malformed inputs in a
-validation error. A future host must call `decode_mail_call` on raw arguments
-before FastMCP coercion and return a fixed refusal for invalid input.
-The decoder is preparatory code. No new tool is registered.
+validation error. The opt-in `MailHost` checks raw arguments with `decode_mail_call`
+before FastMCP coercion. It returns a fixed refusal for invalid input
+and exceptions. Supply canonical HTTPS issuer and resource URLs and an
+existing SDK verifier. This host starts no listener on construction, carries
+no default credentials and registers no public tools. Its in-memory tests
+replace only external dependencies. The original MCP server stays unchanged.
 
 ### Offline checks
 
@@ -124,3 +127,29 @@ through unresolved handoff. Then qualify each proposed public mode with
 the default catalog, including loss, restart and cleanup. The
 [proposed contract](../../architecture/sp3b4-service-contract.md) remains
 unchanged. The private SP-3B.5 run cannot qualify the new public path.
+
+### Review and recovery
+
+Claude Opus 5.6 via Muejeje reviewed the B6A implementation at `2af9316`
+statically, job `d4d203be-1a7b-4b91-a1dc-f12d2c40a053`. It ran no tests.
+We reproduced a stored result disclosure through a repeated authorized
+submission after status permission was removed. The follow-up requires
+both current submission and status rights for replay, including a caller
+that loses a reservation race. An initial submission may still return its
+own outcome. The explicit host, replay correction and clock fixture change
+postdate that review.
+
+Access BLOCKED says nothing about a prior send. On a lost reply, missing
+witness, pin mismatch or changed volume identity, keep the operation and
+session quarantined. Preserve all files and the authoritative head. Check
+the original storage mount and policy and reconcile against the independent
+history before any further use. Never restore the witness from local state,
+clear the pending row or resend to discover the outcome.
+
+An affected Linux run exposed a pre-existing SP-4 clock-sensitive test.
+The original launch hash still matched. Later writes were timestamped
+0.99 seconds before the simulated process birth. Moving the verifier clock
+back one second reproduced the refusal on the second claim. Anchor the
+fixture birth two seconds after its synthetic opening, one second after
+the reservation. The same injected clock shift then reached the expected
+exclusive-creation refusal. Production chronology checks are unchanged.

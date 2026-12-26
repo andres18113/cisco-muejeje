@@ -10,12 +10,11 @@ import pytest
 from test_sp3b5_authority import setup_record as setup_record
 from test_sp3b5_queue import _request
 from test_sp3b5_queue import channel as channel
-from test_sp3b6_identity import CANARY, ISSUER, RESOURCE, _access, _host, _query
+from test_sp3b6_identity import CANARY, _access, _host, _query
 from test_sp3b6_store import _new, _open
 from test_sp3b6_store import roots as roots
 
 from packet_tracer_mcp.adapters.cli.mail_setup_authority import verify_mail_grant
-from packet_tracer_mcp.adapters.mcp.mail_identity import current_mail_identity
 from packet_tracer_mcp.application.use_cases.authorized_mail import (
     AuthorizedMail,
     MailPolicy,
@@ -148,7 +147,7 @@ def test_grant_survives_new_mcp_host_and_handoff_loss(
         )
 
         def identify():
-            return current_mail_identity(server, issuer=ISSUER, resource=RESOURCE)
+            return server.identify()
 
         def setup(g):
             calls.append("setup")

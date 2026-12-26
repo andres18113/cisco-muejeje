@@ -246,3 +246,32 @@ def test_lost_authority_after_reservation_does_not_return_stale_results(tmp_path
     assert ledger.row[1:] == ("UNKNOWN",) * 3
     assert CANARY not in str(asdict(result))
     assert h.open(ledger).status(*h.keys) == BLOCKED
+
+
+@pytest.mark.parametrize("removed", ["scope", "host", "both"])
+def test_repeating_dispatch_cannot_bypass_status_revocation(tmp_path, removed):
+    """Submission permissions cannot disclose a stored outcome after revocation."""
+    h = _Harness(tmp_path)
+    ledger = _Ledger()
+    if removed in ("scope", "both"):
+        h.identity = MailIdentity(OWNER, SCOPES - {"mail:status"})
+    if removed in ("host", "both"):
+        h.policy = replace(h.policy, status=False)
+    assert h.open(ledger).execute(h.request) == VERIFIED
+    assert h.open(ledger).status(*h.keys) == BLOCKED
+    assert h.open(ledger).execute(h.request) == BLOCKED
+    assert h.steps.count("submit") == 1
+
+
+def test_race_loser_cannot_recover_result_without_status_right(tmp_path):
+    """A reservation lost to another process follows the same replay rule."""
+    h = _Harness(tmp_path)
+    h.policy = replace(h.policy, status=False)
+
+    class LostRace(_Ledger):
+        def reserve(self, owner, operation, binding, sender, message):
+            self.row = (binding, "VERIFIED", "VERIFIED", "VERIFIED")
+            return False
+
+    assert h.open(LostRace()).execute(h.request) == BLOCKED
+    assert "submit" not in h.steps

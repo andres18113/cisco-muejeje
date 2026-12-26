@@ -11,10 +11,10 @@ import pytest
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
-from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.stdio import stdio_server
 
+from packet_tracer_mcp.adapters.mcp.mail_host import MailHost
 from packet_tracer_mcp.adapters.mcp.mail_identity import current_mail_identity
 
 ISSUER = "https://issuer.test/"
@@ -46,17 +46,7 @@ class _Verifier:
 
 
 def _host(table):
-    return FastMCP(
-        "mail-identity-test",
-        stateless_http=True,
-        json_response=True,
-        auth=AuthSettings(
-            issuer_url=ISSUER,
-            resource_server_url=RESOURCE,
-            validate_token_resource=True,
-        ),
-        token_verifier=_Verifier(table),
-    )
+    return MailHost(issuer=ISSUER, resource=RESOURCE, verifier=_Verifier(table))
 
 
 def _inspect(server, **pins):
@@ -90,7 +80,7 @@ def _message():
     }
 
 
-async def _query(server, keys):
+async def _query(server, keys, message=None):
     app = server.streamable_http_app()
     async with (
         app.router.lifespan_context(app),
@@ -103,7 +93,9 @@ async def _query(server, keys):
             headers = {"Accept": "application/json, text/event-stream"}
             if key:
                 headers["Authorization"] = "Bearer " + key
-            response = await client.post("/mcp", json=_message(), headers=headers)
+            response = await client.post(
+                "/mcp", json=message or _message(), headers=headers
+            )
             assert CANARY not in response.text
             if response.status_code == 401:
                 return "401"
@@ -215,3 +207,50 @@ def test_unverified_http_and_stdio_refuse_identity():
         return json.loads(output[0])["result"]["content"][0]["text"]
 
     assert asyncio.run(asyncio.wait_for(read_stdio(), timeout=3)) == "BLOCKED"
+
+
+def test_private_host_refuses_coercion_before_fastmcp(caplog):
+    """The unregistered mail routes never reflect unexpected input."""
+    server = MailHost(issuer=ISSUER, resource=RESOURCE, verifier=_Verifier({}))
+    assert asyncio.run(server.list_tools()) == []
+    for name in ("pt_request_mail", "pt_mail_status"):
+        for bad in [{"token": CANARY}, {"operation_id": {"secret": CANARY}}, {}]:
+            answer = asyncio.run(server.call_tool(name, bad))
+            assert len(answer) == 1 and answer[0].text == "BLOCKED"
+    assert CANARY not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "issuer,resource",
+    [
+        ("http://issuer.test/", RESOURCE),
+        (ISSUER, "https://host.test/mcp?token=synthetic"),
+        (ISSUER, "https://user@host.test/mcp"),
+    ],
+)
+def test_host_rejects_untrusted_pins(issuer, resource):
+    """Refuse insecure or credential-bearing settings before any request."""
+    with pytest.raises(ValueError):
+        MailHost(issuer=issuer, resource=resource, verifier=_Verifier({}))
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_authenticated_host_checks_raw_inputs_before_sdk(monkeypatch, invalid):
+    """Use a stub SDK dispatcher to detect unintended coercion or error disclosure."""
+    seen = []
+
+    async def dispatcher(self, name, arguments):
+        seen.append(name)
+        raise ValueError(CANARY)
+
+    monkeypatch.setattr(FastMCP, "call_tool", dispatcher)
+    server = _host({"active": _access()})
+    message = _message()
+    args = dict(
+        deployment_id="fixture", operation_id="33333333-3333-4333-8333-333333333333"
+    )
+    if invalid:
+        args["principal"] = CANARY
+    message["params"].update(name="pt_mail_status", arguments=args)
+    assert asyncio.run(_query(server, ["active"], message)) == ["BLOCKED"]
+    assert seen == ([] if invalid else ["pt_mail_status"])

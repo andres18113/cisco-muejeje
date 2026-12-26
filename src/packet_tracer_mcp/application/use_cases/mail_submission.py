@@ -73,6 +73,7 @@ class MailSubmission:
         authenticated_owner: Callable[[], str | None],
         current_setup: Callable[[], bool],
         perform: Callable[[Callable[[], bool]], tuple[str, str]],
+        allow_replay: Callable[[], bool] | None = None,
     ) -> None:
         """Bind the host authentication, verified setup and private execution ports."""
         self._ledger = ledger
@@ -80,6 +81,7 @@ class MailSubmission:
         self._owner = authenticated_owner
         self._setup = current_setup
         self._perform = perform
+        self._allow_replay = allow_replay
         self._operation = _hash(grant.request.operation_id)
         self._binding = _hash(asdict(grant))
 
@@ -122,6 +124,13 @@ class MailSubmission:
         except Exception:
             return _DENIED
 
+    def _replay(self, result: MailResult) -> MailResult:
+        # Private B5 grants use one right. A public host must separately
+        # authorize reading a previously recorded result, including race losers.
+        if self._allow_replay is not None and self._allow_replay() is not True:
+            return _DENIED
+        return result
+
     def execute(self, request: MailRequest) -> MailResult:
         """Admit a single submission. A lost response never enables another."""
         grant = self._grant
@@ -134,7 +143,7 @@ class MailSubmission:
         try:
             known = self._read()
             if known is not None:
-                return known
+                return self._replay(known)
             if not self._current():
                 return _DENIED
             won = self._ledger.reserve(
@@ -145,7 +154,9 @@ class MailSubmission:
                 _hash(grant.message_ref),
             )
             if won is not True:
-                return self.status(request.deployment_id, request.operation_id)
+                return self._replay(
+                    self.status(request.deployment_id, request.operation_id)
+                )
         except Exception:
             return _DENIED
         if not self._current():
