@@ -558,6 +558,7 @@ def test_the_shared_page_is_written_once_through_the_owning_process(
     """F8: the owning service names the process; the page is written once."""
     _needs_node()
     stub = _StubPacketTracer()
+    stub.state["process"].update(enabled=True, https=True)
     action = SetHttpContent(
         id="shared-content",
         phase=ServicePhase.CONTENT,
@@ -581,6 +582,7 @@ def test_a_page_the_engine_did_not_store_is_never_reported_as_written():
     """The no-marker negative: the read-back is the oracle, not the setter."""
     _needs_node()
     stub = _StubPacketTracer(stores_instead="SOMETHING_ELSE")
+    stub.state["process"]["https"] = True
     action = SetHttpContent(
         id="shared-content",
         phase=ServicePhase.CONTENT,

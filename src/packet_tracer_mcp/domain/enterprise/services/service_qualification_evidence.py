@@ -517,14 +517,15 @@ def _page_assessment(
     )
 
 
-def _write_blocked(step: str, cells) -> list[str]:
+def _write_blocked(step: str, cells, write: ProbeReading) -> list[str]:
     """Name every reading that proves the probe stopped before its setter.
 
     `write_index_marker` calls `setPageContents` only when both handles read
-    the page completely, non-empty and untruncated in that same evaluation.
-    So an empty list here means the setter was reached, whatever the reported
-    `written` flag says afterwards.
+    the page completely and both listeners remain enabled. The final flag
+    check is separate from any exception raised by the setter itself.
     """
+    if write.payload.get("listener_blocked") is True:
+        return [f"{step}_listener_unavailable"]
     return _unreadable(step, cells) + [
         f"{step}_page_empty:{name}"
         for name, cell in zip(("http", "https"), cells, strict=True)
@@ -598,7 +599,12 @@ def page_read_admits_second_write(read: ProbeReading | None, http_marker: str) -
 
 def page_write_established(write: ProbeReading | None) -> bool:
     """Whether one page write was observed to complete in its evaluation."""
-    return bool(write is not None and write.observed and write.payload["written"])
+    return bool(
+        write is not None
+        and write.observed
+        and write.payload["written"]
+        and write.payload.get("listener_blocked", False) is False
+    )
 
 
 def assess_page_tables(
@@ -652,7 +658,7 @@ def assess_page_tables(
             INCONCLUSIVE, facts, ["process_absent"], limitations, _EFFECT_NOT_ATTEMPTED
         )
     baseline = _page_cells(write_http, "before")
-    causes = _write_blocked("baseline", baseline)
+    causes = _write_blocked("baseline", baseline, write_http)
     if causes:
         # The guard stopped before the setter, so nothing was attributed to a
         # write here -- unless the payload contradicts itself by reporting one.
@@ -721,7 +727,7 @@ def assess_page_tables(
             _EFFECT_UNRESOLVED,
         )
     bracket = _page_cells(write_https, "before")
-    causes = _write_blocked("bracket", bracket)
+    causes = _write_blocked("bracket", bracket, write_https)
     if causes:
         return _page_assessment(
             INCONCLUSIVE,
