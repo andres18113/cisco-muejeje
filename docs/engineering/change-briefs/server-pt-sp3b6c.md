@@ -114,3 +114,26 @@ Do not clear pending operations or replace the ledger to recover.
   owned native deployment was identified. Default dispatch, observation,
   stored status and LIVE qualification remain BLOCKED. Existing setup
   support remains unchanged.
+
+### Review and queued authorization
+
+Claude Opus 5.6 via Muejeje read the candidate at `78ed241`, job
+`33cec72f-c194-4cc8-8f34-e6e9069f11b5`. It ran no tests. We reproduced
+a simulated SMTP invocation at the credential expiry instant, and a real
+loopback bridge released queued bytes after the approval was withdrawn.
+The correction postdates the review.
+
+Each owned mail command now carries a local admission check in its
+bridge slot. Immediately before collection, recheck the writer reservation
+and original approval on the local filesystem. A refusal or exception
+discards the command and the check. A positive check is still subject to
+the queue deadline. The PT-side SMTP execution window also ends by the
+credential expiry instant. Exercise these rules in
+`tests/test_sp3b6c_operator.py`. Existing callers without the optional
+check retain their original behavior.
+
+Keep the approval stable through an operation. Even a change of scope
+order or extension of expiry can prevent settlement and require operator
+reconciliation. Renew between operations. The bridge cannot recall
+collected bytes, revoke a native operation in progress or establish the
+native clock from a local test. Preserve the hold on uncertain outcomes.

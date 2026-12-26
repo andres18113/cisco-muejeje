@@ -28,7 +28,10 @@ from packet_tracer_mcp.application.use_cases.authorized_mail import MailPolicy
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
 )
-from packet_tracer_mcp.domain.enterprise.models.mail_authorization import is_digest
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
+    AccountGrant,
+    is_digest,
+)
 from packet_tracer_mcp.infrastructure.persistence.campaign_coordination import (
     CampaignClaim,
     FileCampaignCoordinator,
@@ -119,6 +122,7 @@ class OperatorMail:
                 return session.observe_session()
 
             bound = replace(session, observe_session=observe)
+            execution = replace(execution, handoff=self._handoff)
         else:
             bound = None
         self.host = MailHost(issuer=issuer, resource=resource, verifier=self)
@@ -140,16 +144,22 @@ class OperatorMail:
 
     def _access(self, token: str) -> _Access | None:
         """Read current policy on every authorization, including inside a call."""
+        if (
+            type(token) is not str
+            or not 32 <= len(token) <= 2048
+            or not token.isascii()
+            or not token.isprintable()
+            or " " in token
+        ):
+            return None
+        return self._record(hashlib.sha256(token.encode()).hexdigest())
+
+    def _record(self, digest: str) -> _Access | None:
         try:
             root = self._authority
             path = root / "mail-access.json"
             if (
                 self._stopped.is_set()
-                or type(token) is not str
-                or not 32 <= len(token) <= 2048
-                or not token.isascii()
-                or not token.isprintable()
-                or " " in token
                 or root.resolve(strict=True) != root
                 or resolve_within(root, path.name) != path
             ):
@@ -178,9 +188,7 @@ class OperatorMail:
                 and access.expires_at > time.time()
                 and is_digest(access.grant)
                 and is_digest(access.token_sha256)
-                and hmac.compare_digest(
-                    access.token_sha256, hashlib.sha256(token.encode()).hexdigest()
-                )
+                and hmac.compare_digest(access.token_sha256, digest)
                 and _subset(access.scopes, MAIL_SCOPES)
                 and _subset(access.permissions, frozenset({"request", "status"}))
             ):
@@ -236,6 +244,27 @@ class OperatorMail:
             accounts if grant.request.mode == "dispatch_and_observe" else frozenset(),
             "status" in access.permissions,
         )
+
+    def _handoff(self, grant: AccountGrant) -> tuple[int, Callable[[], bool]]:
+        """Bind the queue to the same approval without retaining a bearer in the slot."""
+        token = get_access_token()
+        access = self._access(token.token) if token is not None else None
+        claim = self._claim
+        if (
+            claim is None
+            or access is None
+            or "request" not in access.permissions
+            or token is None
+            or access.expires_at != token.expires_at
+            or access.scopes != token.scopes
+            or self._grants.load(access.grant) != grant
+        ):
+            raise ValueError(_ERROR)
+
+        def allowed() -> bool:
+            return self._held(claim) and self._record(access.token_sha256) == access
+
+        return access.expires_at, allowed
 
     def release_after_shutdown(self, confirm_cleanup: Callable[[], bool]) -> str:
         """After draining the host, retain the original lock unless cleanup is confirmed."""

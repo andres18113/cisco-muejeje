@@ -36,11 +36,15 @@ class _Transport(PacketTracerHttpTransport):
     def is_connected(self):
         return True
 
-    def send_and_wait(self, script, timeout):
+    def send_and_wait(self, script, timeout, *, before_handoff=None):
+        if before_handoff is not None and not before_handoff():
+            return None
         self.events.append("profile" if "getSmtpClient" in script else "server")
         return self.engine.evaluate(script)
 
-    def dispatch_and_wait(self, script, timeout):
+    def dispatch_and_wait(self, script, timeout, *, before_handoff=None):
+        if before_handoff is not None and not before_handoff():
+            raise TimeoutError
         self.events.append("send")
         return self.engine.dispatch_and_wait(script, timeout)
 

@@ -107,6 +107,9 @@ class MailExecution:
     secret_resolver: SecretResolver
     reservations: Path
     cutoff: float = field(kw_only=True)
+    handoff: Callable[[AccountGrant], tuple[int, Callable[[], bool]]] | None = field(
+        default=None, kw_only=True
+    )
     clock: Callable[[], float] = time.monotonic
     wait: Callable[[float], None] = time.sleep
 
@@ -129,17 +132,24 @@ class MailExecution:
         action, scope = _plan(self.fixture, grant)
         wire = self.transport
         deadline = self.cutoff
+        expiry = None
+        queue = {}
+        if self.handoff is not None:
+            expiry, check = self.handoff(grant)
+            queue["before_handoff"] = check
 
         def budget(limit: float) -> float:
             if current() is not True or self.transport_name != "http":
                 raise RuntimeError(_REFUSAL)
             remaining = deadline - self.clock()
+            if expiry is not None:
+                remaining = min(remaining, expiry - time.time())
             if not math.isfinite(remaining) or remaining <= 0:
                 raise RuntimeError(_REFUSAL)
             return min(remaining, limit)
 
         def read(js, timeout):
-            return wire.send_and_wait(js, budget(timeout))
+            return wire.send_and_wait(js, budget(timeout), **queue)
 
         pc = read_mail_census(
             read, action, scope.server_name, scope.accounts, sequence=0
@@ -184,13 +194,17 @@ class MailExecution:
                 raise RuntimeError(_REFUSAL)
             issued = True
             allowance = budget(min(10, timeout))
+            issued_ms = time.time_ns() // 1_000_000
+            lifetime_ms = int(allowance * 1000)
+            if expiry is not None:
+                lifetime_ms = min(lifetime_ms, expiry * 1000 - issued_ms)
             script = guard_mail_command(
                 js,
                 action,
-                issued_ms=time.time_ns() // 1_000_000,
-                lifetime_ms=int(allowance * 1000),
+                issued_ms=issued_ms,
+                lifetime_ms=lifetime_ms,
             )
-            outcome = wire.dispatch_and_wait(script, allowance)
+            outcome = wire.dispatch_and_wait(script, allowance, **queue)
             if self.clock() >= deadline:
                 raise RuntimeError(_REFUSAL)
             return outcome

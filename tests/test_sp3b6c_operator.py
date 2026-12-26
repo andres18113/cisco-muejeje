@@ -246,9 +246,9 @@ async def test_operation_guard_and_lease(operator, monkeypatch, fault):
         wire = lab.lab.wire
         dispatch = wire.dispatch_and_wait
 
-        def lose(script, timeout):
-            answer = dispatch(script, timeout)
-            wire.send_and_wait = lambda *_: None
+        def lose(script, timeout, **kwargs):
+            answer = dispatch(script, timeout, **kwargs)
+            wire.send_and_wait = lambda *_, **kw: None
             return answer
 
         wire.dispatch_and_wait = lose
@@ -348,3 +348,79 @@ async def test_parallel_requests_through_authenticated_bridge(
     assert json.loads(stored)["delivery"]["status"] == "VERIFIED"
     assert len(engine.state["sends"]) == len(op.lab.lab.resolved) == 1
     assert _request(channel, "/next") == (200, "")
+
+
+@pytest.mark.anyio
+async def test_expiry_bounds_send(operator, monkeypatch):
+    """Simulate collection inside ten seconds but at the credential's exact expiry."""
+    op = operator
+    _qualify(monkeypatch, 0, 1, 2)
+    end = int(time.time()) + 6
+    op.write(expires_at=end)
+    wire = op.lab.lab.wire
+    send = wire.dispatch_and_wait
+
+    def slow(script, timeout, **kwargs):
+        return send(
+            "Date.now=()=>" + json.dumps(end * 1000) + ";" + script, timeout, **kwargs
+        )
+
+    wire.dispatch_and_wait = slow
+    client = await op.client(op.open())
+    result = await _call(client, REQUEST, op.lab.args, op.token)
+    assert "send" in wire.events
+    assert not op.lab.lab.engine.state["sends"]
+    assert json.loads(result)["dispatch"]["status"] == "UNKNOWN"
+
+
+@pytest.mark.anyio
+async def test_revocation_before_collect(operator, monkeypatch, channel):
+    """Withdraw access after staging the send but before the webview collects it."""
+    op = operator
+    _qualify(monkeypatch, 0, 1, 2)
+    assert _request(channel, "/next") == (200, "")
+    # Use the same synthetic PC and server reads, but the real SMTP queue.
+    channel.send_and_wait = op.lab.lab.wire.send_and_wait
+    transferred = []
+
+    def withdraw(url, timeout):
+        op.file.unlink()
+        code, command = _request(channel, "/next")
+        transferred.append((code, bool(command)))
+        return 204, ""
+
+    channel._http_get = withdraw
+    service = op.open(execution=replace(op.lab.lab.execute, transport=channel))
+    client = await op.client(service)
+    await _call(client, REQUEST, op.lab.args, op.token)
+    assert transferred == [(200, False)]
+    assert service.release_after_shutdown(lambda: True) == "BLOCKED"
+
+
+@pytest.mark.parametrize("decision", [False, None, 1, "throw"])
+def test_denied_handoff_discards_payload_and_guard(channel, monkeypatch, decision):
+    """Only literal approval may release bytes. Clear guarded slots on all denials."""
+    from packet_tracer_mcp.domain.enterprise.models.execution import ResultFact
+
+    calls = []
+
+    def check():
+        calls.append("check")
+        if decision == "throw":
+            raise ValueError("sensitive")
+        return decision
+
+    observed = []
+
+    def collect(url, timeout):
+        observed.append(_request(channel, "/next"))
+        return 204, ""
+
+    monkeypatch.setattr(channel, "_http_get", collect)
+    outcome = channel.dispatch_and_wait("one()", 3, before_handoff=check)
+    assert outcome.result is not ResultFact.CORRELATED
+    assert calls == ["check"] and observed == [(200, "")]
+    assert all(
+        s.before_handoff is None and s.command is None
+        for s in channel._bridge._results.values()
+    )

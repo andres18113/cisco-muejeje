@@ -99,9 +99,21 @@ class _ResultSlot:
     ticket: _Ticket | None = None
     permit: str = field(default="", repr=False)
     deadline: float = math.inf
+    before_handoff: Callable[[], bool] | None = field(default=None, repr=False)
+
+    def discard_command(self) -> None:
+        self.command = None
+        self.before_handoff = None
+
+    def authorized(self) -> bool:
+        try:
+            return self.before_handoff is None or self.before_handoff() is True
+        except Exception:
+            return False
 
     def expire(self) -> None:
-        self.command = self.body = None
+        self.discard_command()
+        self.body = None
         self.state = "timed_out"
         self.updated_at = time.monotonic()
 
@@ -171,6 +183,7 @@ def correlated_http_dispatch(
     http_connect_post: Callable[[str, str, float], HttpPostOutcome],
     http_get: Callable[[str, float], tuple[int | None, str | None]],
     owner: PTCommandBridge | None = None,
+    before_handoff: Callable[[], bool] | None = None,
 ) -> BridgeDispatchOutcome:
     """Queue one operation and report the two facts its channel established.
 
@@ -190,6 +203,8 @@ def correlated_http_dispatch(
     REJECTED, because REJECTED is a positive claim that the command was not
     queued and an unknown code does not support it.
     """
+    if before_handoff is not None and owner is None:
+        raise ValueError("Handoff validation requires an owned bridge")
     rid = next_rid()
     wait = bounded_result_wait(timeout)
     # The webview evaluates a /next batch as one program. Top-level
@@ -217,7 +232,7 @@ def correlated_http_dispatch(
                 result=ResultFact.NOT_APPLICABLE,
                 detail="rejected:401",
             )
-        code, permit = owner._stage(rid, wrapped, wait)
+        code, permit = owner._stage(rid, wrapped, wait, before_handoff)
         if code != 200:
             return BridgeDispatchOutcome(
                 dispatch=DispatchFact.REJECTED,
@@ -337,6 +352,7 @@ def correlated_http_send_and_wait(
     http_post: Callable[[str, str, float], tuple[int | None, str | None]],
     http_get: Callable[[str, float], tuple[int | None, str | None]],
     owner: PTCommandBridge | None = None,
+    before_handoff: Callable[[], bool] | None = None,
 ) -> str | None:
     """Queue one HTTP operation and consume only its correlated result.
 
@@ -355,6 +371,7 @@ def correlated_http_send_and_wait(
         http_connect_post=_undecidable_post_phase(http_post),
         http_get=http_get,
         owner=owner,
+        before_handoff=before_handoff,
     )
     return outcome.body if outcome.result is ResultFact.CORRELATED else None
 
@@ -415,7 +432,13 @@ class PacketTracerHttpTransport:
         status, _ = self._http_post(self.base_url + "/queue", guarded, 3.0)
         return status == 200
 
-    def send_and_wait(self, js_code: str, timeout: float = 12.0) -> str | None:
+    def send_and_wait(
+        self,
+        js_code: str,
+        timeout: float = 12.0,
+        *,
+        before_handoff: Callable[[], bool] | None = None,
+    ) -> str | None:
         """Queue one command and return only its correlated result body."""
         guarded = (
             "try{" + js_code + "}catch(__pterr){reportResult('PT_ERROR: '+__pterr);}"
@@ -429,6 +452,7 @@ class PacketTracerHttpTransport:
             http_post=self._http_post,
             http_get=self._http_get,
             owner=self._owner,
+            before_handoff=before_handoff,
         )
 
     def _http_connect_post(
@@ -502,6 +526,8 @@ class PacketTracerHttpTransport:
         self,
         js_code: str,
         timeout: float = 12.0,
+        *,
+        before_handoff: Callable[[], bool] | None = None,
     ) -> BridgeDispatchOutcome:
         """Queue one guarded command and report its typed dispatch outcome."""
         guarded = (
@@ -516,6 +542,7 @@ class PacketTracerHttpTransport:
             http_connect_post=self._http_connect_post,
             http_get=self._http_get,
             owner=self._owner,
+            before_handoff=before_handoff,
         )
 
     def _signed_url(self, url: str) -> str:
@@ -609,7 +636,8 @@ class PTCommandBridge:
             if now - slot.updated_at >= self._result_ttl:
                 # An idle sweep frees payloads. Keep metadata until the next
                 # request, preserving registration even with a zero TTL.
-                slot.command = slot.body = None
+                slot.discard_command()
+                slot.body = None
                 slot.state = "timed_out"
                 if not sweep:
                     del self._results[rid]
@@ -617,7 +645,7 @@ class PTCommandBridge:
             elif now >= slot.deadline:
                 # Keep the queue acknowledgement and timeout semantics even
                 # for wait=0, without allowing an expired command to run.
-                slot.command = None
+                slot.discard_command()
 
     def _make_result_capacity_locked(self) -> bool:
         """Evict only terminal tombstones when admitting a new operation."""
@@ -657,7 +685,13 @@ class PTCommandBridge:
                 del self._results[rid]
                 self._results_cv.notify_all()
 
-    def _stage(self, rid: str, command: str, wait: float) -> tuple[int, str]:
+    def _stage(
+        self,
+        rid: str,
+        command: str,
+        wait: float,
+        before_handoff: Callable[[], bool] | None = None,
+    ) -> tuple[int, str]:
         """Reserve a local payload. Only its authenticated POST can queue it."""
         if len(command.encode("utf-8")) > MAX_BODY_BYTES:
             return 413, ""
@@ -670,6 +704,7 @@ class PTCommandBridge:
             slot = self._results[rid]
             slot.state = "reserved"
             slot.command = command
+            slot.before_handoff = before_handoff
             slot.permit = secrets.token_hex(16)
             slot.deadline = slot.updated_at + wait
             return 200, slot.permit
@@ -739,7 +774,7 @@ class PTCommandBridge:
                 return "late"
             if slot.state != "pending":
                 return "duplicate"
-            slot.command = None
+            slot.discard_command()
             slot.state = "ready"
             slot.body = body
             slot.updated_at = time.monotonic()
@@ -800,9 +835,14 @@ class PTCommandBridge:
                         and slot.state == "pending"
                         and slot.command is not None
                     ):
-                        if time.monotonic() < slot.deadline:
+                        # Only a short, local check may run under this lock.
+                        # Recheck time after it, before releasing executable bytes.
+                        if slot.authorized() and time.monotonic() < slot.deadline:
                             commands.append(slot.command)
-                        slot.command = None
+                            slot.discard_command()
+                        else:
+                            slot.expire()
+                            self._results_cv.notify_all()
                 if len(commands) >= MAX_BATCH_COMMANDS:
                     return commands
                 try:
