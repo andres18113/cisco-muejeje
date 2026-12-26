@@ -222,7 +222,7 @@ const clientProcess = (dev, name, receiver) => {
         if (S.send_throws_after_effect) {
           throw new Error('stub failure after send: ' + String(password));
         }
-        return true;
+        return Object.prototype.hasOwnProperty.call(S, 'smtp_return') ? S.smtp_return : true;
       },
       cancelSend: () => forbid('cancelSend'),
     }),

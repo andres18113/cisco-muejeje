@@ -1394,6 +1394,12 @@ class PacketTracerEnterpriseServiceRuntime:
             if isinstance(row, dict) and "id" in row and str(row["id"]) in wanted
         }
         note = f" Foreign row ids ignored: {', '.join(foreign)}." if foreign else ""
+        if any(isinstance(item, SendMailMessage) for item in actions) and (
+            payload.keys() != {"results"}
+            or len(rows) != len(actions)
+            or set(identifiers) != wanted
+        ):
+            note = " Ambiguous send response."
         return [
             self._row_mutation(
                 item,
@@ -1469,6 +1475,22 @@ class PacketTracerEnterpriseServiceRuntime:
     ) -> RuntimeActionMutation:
         """Keep correlated startup getter data apart from classifier facts."""
         mutation = self._row_mutation_facts(action, row, batch_id, note)
+        # Preserve only an unambiguous native return. This does not settle
+        # the sticky operation or establish a protocol result.
+        if (
+            isinstance(action, SendMailMessage)
+            and row is not None
+            and row.keys() == set(_ROW_KEYS)
+            and row["id"] == action.id
+            and mutation.attempted is True
+            and mutation.cause == "no_qualified_observation"
+            and not row["call_error"]
+            and type(row["call_result"]) is bool
+            and row["pre_read"] is row["post_read"] is False
+            and row["pre"] is row["post"] is None
+            and not note
+        ):
+            mutation.observation_details = {"smtp_request_return": row["call_result"]}
         if (
             isinstance(action, EnableServerDhcp)
             and action.native_policy is not None
@@ -2135,8 +2157,9 @@ class PacketTracerEnterpriseServiceRuntime:
             f'__c[{key}]={{state:"in_progress",op_id:{operation},'
             f"message_ref:{reference},nonce:{nonce},seq:this.__mcpE6Seq}};",
             "try{r.attempted=true;"
-            f"r.call_result=!!__s.sendMail({sender},{recipient},{text},{text},"
+            f"var __sent=__s.sendMail({sender},{recipient},{text},{text},"
             f"{password},{server});"
+            "r.call_result=typeof __sent==='boolean'?__sent:null;"
             f'__c[{key}].state="completed";}}catch(e){{__c[{key}].state="unknown";'
             f"r.call_error={reader}(e);}}",
             "}}",
