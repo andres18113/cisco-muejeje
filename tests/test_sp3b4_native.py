@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -31,13 +32,20 @@ TREE = "682e157fc52ddd228c2e25639b98a0bb21799db9"
 KIT = "36db747a13c60427a4b30b858b9fe122ab9c2f4f887b8cf30338963a88be0d63"
 
 
+B5_ARCHIVE = ARCHIVE.parents[1] / "sp3b5" / "sp3b5-a1-01.json"
+B5_SEAL = "b35ed03f81687bdfbd7b40d4327d6d73e813787e49e295fb199a5d7ab01ea453"
+B5_SOURCE = "050f6498b82219d173213ad2e0f6fb5e41ce6024"
+B5_TREE = "5e713c45caf9a438c8175efba5f3da86726143a1"
+B5_KIT = "0d620d770a628572dde497426c2ff8a193f8f6e3b4062d48d1a1a4b795321a48"
+
+
 def _digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _read():
-    data = ARCHIVE.read_bytes()
-    assert _digest(data) == SEAL
+def _read(archive=ARCHIVE, seal=SEAL, source=SOURCE, tree=TREE, kit=KIT):
+    data = archive.read_bytes()
+    assert _digest(data) == seal
     bundle = json.loads(data)
     rows = bundle["native"]
     files = {
@@ -47,17 +55,23 @@ def _read():
     for key, value in rows.items():
         raw = json.dumps(value, sort_keys=True, indent=2).replace("\n", "\r\n")
         assert _digest(raw.encode()) == files[key + ".json"], key
-    proof = rows["verification"]
+    if archive == B5_ARCHIVE:
+        assert "verification.json" in files and "verification" not in rows
+        proof = bundle["verification_projection"]
+        assert "principal" not in proof
+        assert rows["opening"]["review_sha256"] == proof["review_sha256"]
+    else:
+        proof = rows["verification"]
     assert (
         _digest(
             json.dumps(proof["files"], sort_keys=True, separators=(",", ":")).encode()
         )
-        == KIT
+        == kit
     )
-    assert proof["scope"] == ARCHIVE.stem.upper()
+    assert proof["scope"] == archive.stem.upper()
     for stage in ("opening", "closing"):
-        assert rows[stage]["source_sha"] == proof["sha"] == SOURCE
-        assert rows[stage]["source_tree"] == proof["tree"] == TREE
+        assert rows[stage]["source_sha"] == proof["sha"] == source
+        assert rows[stage]["source_tree"] == proof["tree"] == tree
         assert rows[stage]["attempt_id"] == _digest(proof["scope"].encode())[:32]
     return rows, files, bundle["product_projection"]
 
@@ -107,14 +121,24 @@ def _sample(cls, row):
     )
 
 
-def test_exact_copy_after_paired_setup_with_pop3_disabled():
+@pytest.mark.parametrize(
+    ("archive", "seal", "source", "tree", "kit"),
+    [
+        (ARCHIVE, SEAL, SOURCE, TREE, KIT),
+        (B5_ARCHIVE, B5_SEAL, B5_SOURCE, B5_TREE, B5_KIT),
+    ],
+    ids=["sp3b4", "sp3b5"],
+)
+def test_exact_copy_after_paired_setup_with_pop3_disabled(
+    archive, seal, source, tree, kit
+):
     """Verify setup, one reserved request, independent copy, flags and closure."""
-    rows, files, public = _read()
+    rows, files, public = _read(archive, seal, source, tree, kit)
     _qualified(rows)
     order = rows["order"]
-    f = sp3a_fixture(1, "9.0.1.0858", ARCHIVE.stem)
-    assert order["scope"] == ARCHIVE.stem.upper()
-    assert order["source"] == SOURCE and order["tree"] == TREE
+    f = sp3a_fixture(1, "9.0.1.0858", archive.stem)
+    assert order["scope"] == archive.stem.upper()
+    assert order["source"] == source and order["tree"] == tree
     assert order["configuration_run_id"] == public["run_id"]
     assert order["deployment_id"] == public["deployment_id"] == f.manifest.deployment_id
     assert order["channel"] == public["transport"] == "http"
@@ -220,3 +244,55 @@ def test_exact_copy_after_paired_setup_with_pop3_disabled():
         delivery["authentication"] == "UNKNOWN"
         and delivery["client_receipt"] == "UNOBSERVABLE"
     )
+
+
+def _authorization(rows):
+    auth, order = rows["authorization"], rows["order"]
+    operation = order["operation_id"]
+    assert str(UUID(operation, version=4)) == operation == auth["operation_id"]
+    assert (
+        auth["record_sha256"]
+        == order["record_sha256"]
+        == rows["durable"]["record_sha256"]
+    )
+    assert (
+        auth["session_digest"]
+        == order["session_digest"]
+        == rows["started"]["session_digest"]
+    )
+    assert auth["foreign"] == auth["hidden"] == auth["changed"] == "BLOCKED"
+    assert auth["additional_calls"] == 0
+    assert (
+        auth["settled"]
+        == auth["replay"]
+        == auth["status"]
+        == {
+            "dispatch": "VERIFIED",
+            "copy": "VERIFIED",
+            "delivery": "VERIFIED",
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "operation_id",
+        "record_sha256",
+        "session_digest",
+        "foreign",
+        "hidden",
+        "changed",
+        "additional_calls",
+        "settled",
+        "replay",
+        "status",
+    ],
+)
+def test_sp3b5_durable_replay_requires_original_grant_and_no_bridge_use(field):
+    """Reject any drift in scope, refusal, settled results or bridge count."""
+    rows, _, _ = _read(B5_ARCHIVE, B5_SEAL, B5_SOURCE, B5_TREE, B5_KIT)
+    _authorization(rows)
+    rows["authorization"][field] = 1
+    with pytest.raises(AssertionError):
+        _authorization(rows)

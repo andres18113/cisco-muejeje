@@ -75,8 +75,8 @@ bridge commands, raw errors or unrelated mailbox data.
 | Authentication and client receipt | UNKNOWN and UNOBSERVABLE respectively. Neither contributes a positive result. |
 | Cleanup | Report reader termination, retained sender reservation and unresolved transport work separately. |
 
-No background polling remains after the call. A timed-out bridge waiter
-can leave a command queued for later execution. Keep the sender quarantined
+No background polling remains after the call. SP-3B.4 showed that a timed-out
+waiter could leave a command queued for later execution. Keep the sender quarantined
 and its engine claim occupied even after observing a copy. Never clear a
 claim, retry a send or close a user session to recover. Public release
 requires measured operation-specific grants, authenticated ownership,
@@ -102,3 +102,35 @@ dequeue separately from loss after execution. If transport work cannot
 be accounted for, keep dispatch UNKNOWN and further use BLOCKED.
 Read access to an authorized stored result can be designed independently.
 It never grants permission to probe an arbitrary mailbox.
+
+## SP-3B.5 private implementation
+
+[One Windows trial](../reference/server-pt/evidence/sp3b5/README.md)
+verified the combined operation and durable replay after paired setup.
+Keep public execution BLOCKED. The following decisions apply to the
+initial private implementation.
+
+1. Use only the authenticated HTTP bridge owned by this process. Stage
+   a payload against one result slot. Post an empty body and a single-use
+   permit. Under the same lock, either hand off the script once or invalidate
+   it. Timeout, revocation and shutdown prevent subsequent collection.
+   A different bridge cannot supply that guarantee after a lost POST.
+   Leave fire-and-forget and the file transport outside this contract.
+2. Accept a trusted host grant independently of the request. Reconstruct
+   the paired fixture, check the original public record and bind the
+   operator and exact session. Repeat the checks before effects and reads.
+   Reserve operation, sender and message atomically before entering the
+   private handler, even before baseline reads. This deliberately consumes
+   the grant if a later precondition fails. Keep the original sender and
+   message claims at submission as well. Never retry or release on loss.
+3. Authorize stored results with the same owner and exact grant binding.
+   Reconstruct that grant from protected host records. Reopening the ledger
+   alone confers no right to read it. Store only digests and closed outcomes.
+   Independent status access never invokes a bridge or resolves a password.
+
+A public adapter still needs a trusted MCP caller identity, explicit
+operation and account permissions, durable grant recovery across host
+restarts and ownership of the session through any unresolved handoff.
+The private operator's POP3 switch is a lab control. Public requests must
+leave listeners untouched. Qualify each public mode and its cleanup
+separately before adding any catalog entry.
