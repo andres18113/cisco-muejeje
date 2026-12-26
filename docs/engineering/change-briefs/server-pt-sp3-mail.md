@@ -75,7 +75,7 @@ promotion of unqualified mail capabilities.
   15-minute file-only blank lab with the same topology, fresh content,
   both switch readbacks, bounded disabled requests between positives and
   owned retirement. No credentials or mail operation in the web lab.
-- The [WEB-05 incident](server-pt-sp4-https-dns.md#web-05-incident-and-containment)
+- The [WEB-05 incident](server-pt-web-05.md)
   stopped both supplemental WEB attempts. Keep their records separate from
   the mail probe. Neither session reached the HTTP-off client check.
 
