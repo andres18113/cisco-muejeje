@@ -355,3 +355,8 @@ new release checks are complete.
   runs on each revision passed. Delaying the simulated responder reproduced
   this outcome on the base and feature revisions. The original cause is
   unconfirmed. The repeat suite uses fewer workers and the same deadlines.
+- **Legacy test simulator** — The concurrent suite observed an empty reply.
+  Holding the simulated writer open before its first byte reproduced the
+  failure on Linux. The simulator now publishes closed replies atomically.
+  The Windows sharing assumption stays under separate held-handle tests.
+  No production bridge change for this finding.

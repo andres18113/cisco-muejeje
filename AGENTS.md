@@ -70,9 +70,9 @@ the engineering standard applies them.
    as executable rules, with generated faults. A finding becomes a rule or a generated
    fault, shown to fail on the version that had it. Input that the old code read
    correctly must still be read, and unknown wording is not damage.
-2. **Remove before adding.** After a second finding in one component, stop correcting
-   it. Simplify it, or propose to withdraw the feature. Compare the measured gain of an
-   optimization with the states that it adds.
+2. **Reassess recurring findings.** Simplify the design where useful and
+   continue testing. Compare the measured gain of an optimization with the
+   states that it adds.
 3. **Make every stop explain itself.** Keep the whole reading behind a refusal, without
    secrets. Never fix from an unrecorded answer, and never claim that a search was
    complete without naming what it covered.

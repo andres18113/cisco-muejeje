@@ -135,8 +135,8 @@ for both the chosen device and its manual removal.
    Never repeat a mutation on another transport.
 4. Remove only the confirmed owned device within the authorized cleanup scope.
    Read the inventory again and require the original empty workspace. Record
-   observed timing, cleanup and any outstanding requests. Stop at the second
-   failed attempt and report the cause and options before further work.
+   observed timing, cleanup and any outstanding requests. Report failures
+   and continue authorized diagnosis without replaying an uncertain mutation.
 
 ## Native references and limits
 

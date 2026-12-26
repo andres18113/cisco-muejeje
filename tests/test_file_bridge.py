@@ -48,7 +48,13 @@ class FakeScriptEngine:
                     except OSError:
                         continue
                     result = self.handler(js)
-                    (self.dir / f"res_{name}.txt").write_text(result, encoding="utf-8")
+                    # POSIX permits renaming an open file. Emulate the Windows
+                    # close boundary here. Held handles and partial writes are
+                    # exercised separately in test_file_bridge_unfinished_reply.
+                    reply = self.dir / f"res_{name}.txt"
+                    staging = reply.with_suffix(".writing")
+                    staging.write_text(result, encoding="utf-8")
+                    staging.replace(reply)
                     req.unlink(missing_ok=True)
                 time.sleep(0.05)
 
@@ -169,3 +175,36 @@ def test_no_partial_reads_under_concurrency(bridge_dir):
             assert r == str(len(payload)), "lectura parcial detectada"
     finally:
         se.stop()
+
+
+def test_simulator_does_not_expose_an_unfinished_reply(bridge_dir, monkeypatch):
+    """Pause after open, before write, when POSIX permits a reader to rename."""
+    opened, resume = threading.Event(), threading.Event()
+    path_type = type(bridge_dir)
+    original = path_type.open
+
+    def open_file(path, mode="r", *args, **kwargs):
+        stream = original(path, mode, *args, **kwargs)
+        if path.parent == bridge_dir and "w" in mode and path.name != "alive.txt":
+            opened.set()
+            resume.wait(5)
+        return stream
+
+    bridge = FileBridge(bridge_dir)
+    bridge_dir.mkdir(exist_ok=True)
+    (bridge_dir / "req_case.js").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(path_type, "open", open_file)
+    engine = FakeScriptEngine(bridge_dir)
+    engine.start(heartbeat=False)
+    response = bridge_dir / "res_case.txt"
+    try:
+        assert opened.wait(5)
+        try:
+            body = bridge._take_finished_reply(response)
+        except PermissionError:
+            body = None
+        assert body is None
+    finally:
+        resume.set()
+        engine.stop()
+    assert bridge._take_finished_reply(response) == "OK"
