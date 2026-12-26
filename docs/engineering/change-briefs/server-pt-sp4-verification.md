@@ -6,6 +6,10 @@ a reproducible account of WEB-01 through WEB-07. Keep the original work
 orders, seals, reservations, feature scope and transport restrictions.
 Exclude new activation, mail, certificate checks and TLS properties.
 
+The independent handoff at `dafa3f6` covers the existing work orders
+and the separate CP-SCALE qualification. Keep the frozen task table
+intact. Record the final evidence and the incomplete retirement separately.
+
 ## Specs
 
 1. Bind both registered executions to their original source, build, file
@@ -26,12 +30,16 @@ Exclude new activation, mail, certificate checks and TLS properties.
    deterministic tie-break. Generate case variants, duplicates and
    permutations. Reproduce the original device catalog digests separately
    from the deterministic current snapshot. Do not change digest validation.
+6. Rehash the five final archives, check the link from the later process
+   observations to the original launcher record, and trace tasks 2b–8.
+   Never infer a new execution, a clean launcher exit or a hosted result.
 
 ## Tasks
 
 1. Specs 1–3. Check archive digests, add portable replay and inject faults.
 2. Specs 3–4. Run regression and delivery checks, document scope and limits.
 3. Spec 5. Correct the unstable resolution found during replay.
+4. Spec 6. Account for the prior attempts and close the independent report.
 
 ## Log
 
@@ -123,3 +131,64 @@ These checks cover the current code offline. The sealed executions predate
 the transport guard, page access guards and alias correction. They cannot
 establish a new LIVE result for a later commit. The [CP-SCALE regression](server-pt-sp4-cp-scale.md)
 is a separate campaign. Hosted verification remains UNKNOWN.
+
+### Independent SP-4 handoff
+
+The [original task table](server-pt-sp4-https-dns.md#tasks) records the
+plan at authorization. The following results supersede its pending entries
+without changing the source of any authorization.
+
+| Task | Evidence and limits |
+| --- | --- |
+| 2b | Probe 04 at `e33724b` recorded the DNS controls and HTTPS by address after three earlier stops. |
+| 3–5 | `50d44a3` implemented the opt-in readers, shared binding and pre-effect checks. `a3e6514` handled the native retry observed in campaign 05. The later file-only guard starts at `f86f8d3`. |
+| 6 | Offline compatibility, generated faults and local and routed cohorts of 2, 20 and 200 PCs. The sealed record replay and alias-order correction are at `fd6e48a` and `dafa3f6`. |
+| 7 | Campaign 06 at `a3e65140d769088911d509a7808249f8748f772d` VERIFIED 59 service checks and recorded six separate controls. See the scenario limits above. |
+| 8 | The independent [CP-SCALE regression](server-pt-sp4-cp-scale.md) and its cleanup were VERIFIED. Launcher retirement within the guard FAILED. Hosted test results remain UNKNOWN. |
+
+**Recorded durations in minutes.** The file-channel probe used 0.36 for
+setup, 2.05 for qualification and restoration, and 0.83 for retirement.
+E1 used 0.41, 2.54 and 0.87. E2 used 0.47, 3.85 and 0.91 respectively.
+
+CP01, CP02 and CP03 stopped. CP01 required a separate guarded recovery.
+CP04 used authenticated HTTP in a separate disposable lab at
+`07135c832224e24d20fb9b1382705497d52a3261`, tree
+`d4a7f6716b310e7f24d9245c48b3665b39bb68ba`. Its eight stages covered
+279 endpoints, 314 devices and 219 links. All 69 phones registered.
+The CLI exited zero. Two workspace checks confirmed restoration and
+Realtime was restored. Configuration evidence remained incomplete.
+Calls and wireless association remain UNKNOWN. This regression cannot
+qualify the SP-4 web or DNS checks on HTTP.
+
+The launcher sent one close request and answered one owned save prompt.
+Its grace window expired. The original record remains unchanged. The
+processes were last seen at 21:17:22 UTC on 25 December 2026. Later
+observations confirmed absence at 21:18:38 and 21:18:43 UTC without
+intervention. Exit time and the reason for the delay remain UNKNOWN.
+Setup used 0.30 minutes, qualification 63.72, cleanup 0.65, result writing
+and CLI exit 0.06, retirement through the guard 1.23 and follow-up 1.35.
+The independently rounded total was 67.30 minutes.
+
+**Archive verification.** All 273 listed local files matched their
+digests and the member sets were exact. The supplement binds the CP04
+manifest and original closing record by digest. These local manifests
+under `data/services/sp4-evidence-archive/` preserve machine-specific
+material outside the published tree.
+
+| Archive directory | Members | SHA-256 of MANIFEST.sha256 |
+| --- | ---: | --- |
+| Probe `253662c54e795a33517ccf0995f82e5b` | 65 | `98779633a490a651708acc819f9be0d500a0b9cf5bff8b232a49e8d74e7d3965` |
+| E1 `014e18da66e1e98c9376228695493828` | 68 | `d0f81c4fb07186f871e049b5a22dadf1cac5aa7c00678c02990f14e3eb506279` |
+| E2 `8be0be2533b28f2a63a71f5756e21617` | 89 | `3ab45243546a778a6cb433d2cdc4f54899690ecf0838509f839380b01dbcae55` |
+| CP04 `5dc4c82558e69f16d25314a38cf19297` | 45 | `c2c8328c7671186610e08133bbcbc43c5bc8a10b25fc9c5477ba0245600660e8` |
+| Late exit `5dc4c82558e69f16d25314a38cf19297-late-exit` | 6 | `34f2ec274e30827b2968e06e2b49a1b73da219d9fd30673638cb322d0144e06b` |
+
+Claude's pre-run CP04 review covered the files, tests and controls
+statically. It did not verify the exact Git diff from `560196a`.
+The lead checked the Windows
+shards and idle preflight separately. Windows required a short extended
+temporary path for nine modules. One symlink case ran only on Linux.
+[Hosted run 51849613583](https://github.com/andres18113/cisco-muejeje/actions/runs/51849613583)
+on `07135c8` was blocked by billing before tests started. No new launch
+or hosted run was allocated for this report. The measured scope stands
+independently of SP-3. Merge is a separate decision.
