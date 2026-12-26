@@ -62,7 +62,11 @@ class CapabilityResolver:
         return DeviceCapabilities(
             model=facts.model,
             category=facts.category,
-            aliases=sorted(set(facts.aliases), key=str.casefold),
+            # Keep distinct spellings without letting set iteration break ties
+            # in the device catalog fingerprint.
+            aliases=sorted(
+                set(facts.aliases), key=lambda name: (name.casefold(), name)
+            ),
             port_count=len(speeds),
             ethernet_ports=speeds.count("ethernet"),
             fastethernet_ports=speeds.count("fastethernet"),

@@ -107,6 +107,13 @@ class LedgeredTransport:
         )
         return raw
 
+    def guarded_dispatch(
+        self, purpose: str, js_code: str, timeout: float
+    ) -> DispatchOutcome:
+        """Check the authority on this transport's ledger for one dispatch."""
+        with self._ledger.effect_of(purpose):
+            return self.dispatch_and_wait(js_code, timeout)
+
     def dispatch_and_wait(self, js_code: str, timeout: float) -> DispatchOutcome:
         """Dispatch one counted command and keep its typed facts."""
         index, capped = self._ledger.admit("dispatch_and_wait", timeout)

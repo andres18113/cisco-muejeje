@@ -3533,6 +3533,12 @@ class ControlledIosExecutor:
                     name,
                     window=window.output,
                     transcript=output,
+                    serial_prompt=(
+                        expected_prompt
+                        if query_id is OperationalQueryId.SHOW_CONTROLLERS_SERIAL
+                        and window.query_echo_found
+                        else None
+                    ),
                 )
             else:
                 capture = _PagerCapture.not_qualified(window.output, output)
@@ -3698,6 +3704,7 @@ class ControlledIosExecutor:
         *,
         window: str,
         transcript: str,
+        serial_prompt: str | None = None,
     ) -> _PagerCapture:
         """Recorre el pager hasta cerrar UNA lectura logica, o falla cerrado.
 
@@ -3717,6 +3724,11 @@ class ControlledIosExecutor:
         # venir vacío mientras el pager está activo, y vacío NO es evidencia de
         # nada: sólo se rechaza cuando ambos prompts existen y difieren.
         session_prompt = str(self._terminal_state(name).get("prompt") or "").strip()
+        if serial_prompt is not None:
+            if serial_prompt and session_prompt and serial_prompt != session_prompt:
+                serial_prompt = ""
+            else:
+                serial_prompt = serial_prompt or session_prompt
         assembled = _page_text(window)
         current = transcript
         previous_page = ""
@@ -3759,6 +3771,11 @@ class ControlledIosExecutor:
                         f"of {_PAGER_CAPTURE_DEADLINE_SECONDS:.0f}s."
                     ),
                 )
+            # CP03: all six controllers paged immediately after their final
+            # counter. One space erased the marker and returned two prompts.
+            footer = serial_prompt is not None and current.endswith(
+                "\n0 aborted short frames\n --More-- "
+            )
             state = None
             for attempt in range(self._READ_ONLY_DISPATCH_ATTEMPTS):
                 # A repeated key is delivered only if the console still shows
@@ -3773,6 +3790,7 @@ class ControlledIosExecutor:
                 state = self._await_pager_progress(
                     name,
                     current,
+                    footer_prompt=serial_prompt if footer else None,
                     timeout_seconds=self._bounded_wait(
                         min(_PAGER_PAGE_TIMEOUT_SECONDS, remaining)
                     ),
@@ -3781,7 +3799,7 @@ class ControlledIosExecutor:
                     self._clock() - started
                 )
                 remaining = self._bounded_wait(own_remaining)
-                if state is not None or remaining <= 0:
+                if footer or state is not None or remaining <= 0:
                     break
             if state is not None and own_remaining <= 0:
                 # A page that arrived after the deadline is not evidence.
@@ -3901,6 +3919,7 @@ class ControlledIosExecutor:
         previous: str,
         *,
         timeout_seconds: float,
+        footer_prompt: str | None = None,
     ) -> dict | None:
         """Espera observable a la página siguiente; nunca un sleep a ciegas."""
         last: dict = {}
@@ -3911,6 +3930,22 @@ class ControlledIosExecutor:
             after = str(state.get("output") or "")
             state["pager_progress_observed"] = after != previous
             page = fresh_command_window(previous, after)
+            if footer_prompt is not None:
+                # This is a close, never a license to advance a held pager.
+                # Compare the whole raw transcript before any rendering.
+                state["configuration_channel"] = bool(
+                    page.fresh
+                    and re.fullmatch(r"[^\s>#]+#", footer_prompt)
+                    and state.get("prompt") == footer_prompt
+                    and after
+                    == previous.removesuffix(" --More-- ")
+                    + "\n"
+                    + footer_prompt
+                    + "\n"
+                    + footer_prompt
+                )
+                last = state
+                return state
             captured = drop_pager_prompt(page.output) if page.fresh else ""
             state["configuration_channel"] = bool(
                 not _adds_only_logs_and_prompts(captured)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from enum import Enum, IntEnum, StrEnum
@@ -83,11 +84,13 @@ class ServiceVerificationKind(StrEnum):
     __str__ = Enum.__str__
 
     DIRECT_SERVICE_STATE = "direct_service_state"
+    NSLOOKUP = "nslookup"
     DNS_RESOLUTION = "dns_resolution"
     DNS_NEGATIVE_CONTROL = "dns_negative_control"
     HTTP_FETCH = "http_fetch"
     HTTPS_FETCH = "https_fetch"
     HTTP_BY_HOSTNAME = "http_by_hostname"
+    HTTPS_BY_HOSTNAME = "https_by_hostname"
     CLIENT_DNS_SERVER = "client_dns_server"
     #: SP-1: the client's configured default gateway, read back fresh. A routed
     #: request depends on it; a same-segment request does not.
@@ -689,11 +692,20 @@ class ServicePlan(BaseModel):
             if isinstance(item, SendMailMessage)
         ]
 
+    def named_web_hosts(self) -> set[str]:
+        """Identify the shared page stores that require a per-run marker."""
+        return {
+            row.host_device_id
+            for row in self.verification_expectations
+            if row.expected.get("verify_by_name") is True
+        }
+
     def operation_nonce_refs(self) -> list[str]:
         """Return every execute-once reference that needs a per-run nonce."""
         return sorted(
             {
                 *self.message_refs(),
+                *(f"web:{host}" for host in self.named_web_hosts()),
                 *(
                     item.claim_ref
                     for item in self.actions
@@ -719,11 +731,25 @@ class ServicePlan(BaseModel):
         return bound
 
     def with_operation_nonces(self, nonces: Mapping[str, str]) -> ServicePlan:
-        """Bind mail and DHCP claim nonces without changing plan identity."""
+        """Bind mail, DHCP and shared web nonces without changing plan identity."""
         bound = self.with_message_nonces(nonces)
+        hosts = self.named_web_hosts()
+        pages = {}
         for action in bound.actions:
+            if isinstance(action, SetHttpContent) and action.host_device_id in hosts:
+                nonce = nonces[f"web:{action.host_device_id}"]
+                if not nonce:
+                    raise ValueError("A named web page needs a fresh marker.")
+                action.content += f" MCP4-{nonce}"
+                action.content_sha256 = hashlib.sha256(
+                    action.content.encode()
+                ).hexdigest()
+                pages[action.host_device_id] = action.content
             if isinstance(action, AcquireDhcpLease):
                 action.nonce = nonces.get(action.claim_ref, "")
+        for row in bound.verification_expectations:
+            if "marker" in row.expected and row.host_device_id in pages:
+                row.expected["marker"] = pages[row.host_device_id]
         return bound
 
 

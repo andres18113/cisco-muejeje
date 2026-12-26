@@ -133,6 +133,7 @@ from ...domain.enterprise.services.service_access_readiness import (
     trunk_link_ends,
 )
 from ...domain.enterprise.services.service_capability_resolution import (
+    SP4_MEASURED_CHANNEL,
     provenance_by_key,
     resolve_action_capability,
     resolve_verification_capability,
@@ -558,6 +559,7 @@ def _refused(
         persisted_stage=run.persisted_stage,
         record_path=run.record_path,
         persist_error=run.persist_error,
+        capability_snapshot=run.record.capability_snapshot,
         clients=run.record.clients,
         limitations=list(run.limitations),
         duration_ms=int((monotonic() - run.started) * 1000),
@@ -1483,9 +1485,7 @@ def apply_enterprise_services(
     transport_selection: TransportSelection | None = None,
     endpoint_observer: EndpointDriftObserver | None = None,
     session_factory: Callable[[], ServiceInvocationBinding] | None = None,
-    capability_catalog: Callable[[str], ServiceCapabilityRecords] = (
-        packet_tracer_service_capabilities
-    ),
+    capability_catalog: Callable[[str], ServiceCapabilityRecords] | None = None,
     run_label: str = "",
     run_id: str = "",
     source_tree: SourceTreeIdentity | None = None,
@@ -1756,14 +1756,27 @@ def apply_enterprise_services(
         )
 
     # -- A7: compose, deriving policy once canonical identities exist ------
-    capabilities = capability_catalog(manifest.backend_version)
-    # Recorded Server-PT DHCP bindings are exact-build evidence. A supplied
+    capabilities = (
+        packet_tracer_service_capabilities(
+            manifest.backend_version,
+            named_services=any(
+                service.nslookup or service.verify_by_name
+                for site in intent.sites
+                for service in site.services
+            ),
+        )
+        if capability_catalog is None
+        else capability_catalog(manifest.backend_version)
+    )
+    # Recorded Server-PT operation bindings are exact-build evidence. A supplied
     # catalog, including an injected one, cannot carry them across builds.
     foreign_bindings = sorted(
         key
         for key in (
             "Server-PT:dhcp_native_default_binding",
             "Server-PT:dhcp_relay_named_pool_binding",
+            "PC-PT:nslookup",
+            "PC-PT:sp4_https_client",
         )
         if getattr(capabilities.get(key), "support", None) is CapabilityStatus.SUPPORTED
         and {
@@ -1776,7 +1789,7 @@ def apply_enterprise_services(
         return refuse(
             "A7",
             ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-            "Recorded DHCP bindings do not match the deployed build: "
+            "Recorded operation bindings do not match the deployed build: "
             + ", ".join(foreign_bindings),
         )
 
@@ -1880,6 +1893,16 @@ def apply_enterprise_services(
             ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
             str(exc),
         )
+    # A matching manifest and observation cannot authorize a different A5
+    # binding. Legacy fingerprints can omit the channel. They grant nothing
+    # here and still pass through the operation-specific checks below.
+    observed_channel = environment_fingerprint.bridge_transport
+    if observed_channel and observed_channel != transport_selection.channel:
+        return refuse(
+            "A8",
+            ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
+            "The fixed transport differs from the observed deployment channel.",
+        )
     run.read("A8", "environment_fingerprint", environment_fingerprint.semantic_hash)
 
     # -- A9: eligibility, per operation, on its own target ----------------
@@ -1930,6 +1953,19 @@ def apply_enterprise_services(
     run.record.selected_service_ids = [item.id for item in selected_plan.services]
     run.record.selected_action_ids = [item.id for item in selected_plan.actions]
     run.record.shared_content_bindings = shared_content_bindings
+
+    # A catalog describes the measurement. A5 fixed this invocation's channel.
+    if transport_selection.channel != SP4_MEASURED_CHANNEL and any(
+        item.kind is ServiceVerificationKind.NSLOOKUP
+        or item.expected.get("verify_by_name") is True
+        for item in selected_plan.verification_expectations
+    ):
+        return refuse(
+            "A9",
+            ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
+            "Native nslookup and named web verification require the measured "
+            "file channel. No transport fallback is permitted.",
+        )
 
     # Native and relayed named-pool bindings are both recorded on the file
     # channel; either one selected keeps the run on that channel.

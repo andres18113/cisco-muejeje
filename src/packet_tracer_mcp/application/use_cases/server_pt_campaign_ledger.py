@@ -33,6 +33,8 @@ from datetime import datetime
 
 from . import sp2_capacity_successor as capacity_successor
 from . import sp2_registered_acceptance as registered
+from . import sp4_acceptance as live
+from . import sp4_measurement as sp4
 
 _SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 _RECORD_NAME = re.compile(
@@ -112,6 +114,17 @@ SP2_CAPACITY_SUCCESSOR_ALLOWANCE = CampaignAllowance(
 )
 SP2_REGISTERED_ALLOWANCE = CampaignAllowance(10_200, 17_400, 1_000, 600)
 _ALLOWANCES = {
+    live.ID: CampaignAllowance(
+        total_operations=sum(
+            p.operations + p.reserve_operations for p in live.EPISODES.values()
+        ),
+        total_seconds=sum(
+            p.allocated_seconds + p.reserve_seconds for p in live.EPISODES.values()
+        ),
+        protected_operations=sum(p.reserve_operations for p in live.EPISODES.values()),
+        protected_seconds=sum(p.reserve_seconds for p in live.EPISODES.values()),
+    ),
+    sp4.ID: CampaignAllowance(600, 1800, 60, 300),
     **dict.fromkeys(registered.CAMPAIGN_IDS, SP2_REGISTERED_ALLOWANCE),
     capacity_successor.SUCCESSOR_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
     capacity_successor.RECOVERY_CAMPAIGN_ID: SP2_CAPACITY_SUCCESSOR_ALLOWANCE,
@@ -296,7 +309,7 @@ def ledger_totals(
                 0.0, (_time(closing.get("closed_at_utc")) - opened).total_seconds()
             )
             if (
-                opening.get("campaign_id") in registered.CAMPAIGN_IDS
+                opening.get("campaign_id") in {*registered.CAMPAIGN_IDS, live.ID}
                 and closing.get("outcome") != "completed"
             ):
                 charge = max(charge, _count(opening.get("allocated_operations")))

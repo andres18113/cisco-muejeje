@@ -29,6 +29,8 @@ LATER_TRAFFIC_PHASE = 1
 #: Kinds that put client traffic on the network other than HTTP by address.
 LATER_TRAFFIC_KINDS = frozenset(
     {
+        ServiceVerificationKind.NSLOOKUP,
+        ServiceVerificationKind.HTTPS_BY_HOSTNAME,
         ServiceVerificationKind.DNS_RESOLUTION,
         ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
         ServiceVerificationKind.HTTP_BY_HOSTNAME,

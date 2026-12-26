@@ -107,6 +107,13 @@ def register_service_tools(
         cohorts of 11 and 54 clients with two relayed named pools. Any other
         DHCP policy and mail remain UNKNOWN.
 
+        These opt-in checks require file transport on build 9.0.1.0858.
+        For fixed PCs, set nslookup=true on DNS to require an exact terminal
+        answer without a ping fallback. Set verify_by_name=true on web services
+        for a fresh page by IP and then by name. The same client must have a
+        matching DNS record, resolver and verified path. HTTPS checks report
+        client mode and page identity only. They do not validate certificates.
+
         Parameters:
         - intent_json: EnterpriseIntent JSON with the requested services; DNS
           requires an explicit address and DHCP requires canonical identities.

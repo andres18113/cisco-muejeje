@@ -1,0 +1,646 @@
+{
+  "attempt_id": "8be0be2533b28f2a63a71f5756e21617",
+  "coordination_residue": [],
+  "dirty_state": "clean",
+  "engine_residue": [],
+  "facts": {
+    "controls": [
+      {
+        "case": "HTTPS-06",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_0e04a3e3baf6_https MCP4-4da76564b0b5bb05",
+        "pc": "BR1-DEFAULT-PC-01",
+        "positive_id": "svc/verify-https-name/8c007ee2eedc7a67",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "composed_behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-06-svc/verify-https-name/8c007ee2eedc7a67",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "BR1-DEFAULT-PC-01",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://missing-c6cb5cd4.example.local/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.348,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.582,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.863,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "missing-c6cb5cd4.example.local"
+      },
+      {
+        "case": "HTTPS-06",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_0e04a3e3baf6_https MCP4-4da76564b0b5bb05",
+        "pc": "BR2-DEFAULT-PC-01",
+        "positive_id": "svc/verify-https-name/8d914e75db2e4e41",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "composed_behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-06-svc/verify-https-name/8d914e75db2e4e41",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "BR2-DEFAULT-PC-01",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://missing-c6cb5cd4.example.local/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.233,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.46,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.763,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "missing-c6cb5cd4.example.local"
+      },
+      {
+        "case": "HTTPS-06",
+        "conclusion": "marker_not_observed_in_window",
+        "marker": "SP4_0e04a3e3baf6_https MCP4-4da76564b0b5bb05",
+        "pc": "HQ-DEFAULT-PC-01",
+        "positive_id": "svc/verify-https-name/f5b99023c8c85550",
+        "result": {
+          "cause": "no_response_within_deadline",
+          "claim_level": "independent_client_observation",
+          "evidence_kind": "composed_behavioral",
+          "evidence_method": "https_client_fresh_content",
+          "expectation_id": "HTTPS-06-svc/verify-https-name/f5b99023c8c85550",
+          "fresh_evidence": false,
+          "limitations": [],
+          "message": "No content change was observed before the deadline.",
+          "observation": "inconclusive",
+          "observed": {
+            "client_mode": "https",
+            "client_mode_type": "boolean",
+            "go_result": true,
+            "go_result_type": "boolean",
+            "owner_device": "HQ-DEFAULT-PC-01",
+            "owner_read": true,
+            "released": "released",
+            "request_started": true,
+            "scheme": "https",
+            "selected_path": "/",
+            "selected_url": "https://missing-c6cb5cd4.example.local/",
+            "selected_url_is_input": true
+          },
+          "status": "unknown",
+          "trace": [
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 0,
+              "label": "start",
+              "marker_present": false,
+              "offset_seconds": 0.255,
+              "outcome": "request_started",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 1,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 0.507,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            },
+            {
+              "budget_observed": false,
+              "content_changed": false,
+              "content_length": 0,
+              "detail": "",
+              "dispatch": "accepted",
+              "index": 2,
+              "label": "inspect",
+              "marker_present": false,
+              "offset_seconds": 9.843,
+              "outcome": "content_read",
+              "performed": true,
+              "remaining_operations": 0,
+              "remaining_seconds": 0.0,
+              "result": "correlated"
+            }
+          ]
+        },
+        "target": "missing-c6cb5cd4.example.local"
+      }
+    ],
+    "deployment": {
+      "backend": "packet_tracer",
+      "backend_version": "9.0.1.0858",
+      "bindings": [
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR1-DEFAULT-PC-01",
+          "identity_method": "composite_fingerprint",
+          "model": "PC-PT",
+          "ports": [
+            "Bluetooth",
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "7794a669c9a3104816fe94268cb777ae3535e803cc2a2307954642956e92fe3a",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/br1/default/user_pc/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR2-DEFAULT-PC-01",
+          "identity_method": "composite_fingerprint",
+          "model": "PC-PT",
+          "ports": [
+            "Bluetooth",
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "0446ffed8d5f2d6fb2c892de25448708b4de16d775fc9445025660c08d2ae42d",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/br2/default/user_pc/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-DEFAULT-DNS-01",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "a9d99882962cf025bda060c672d62d1bf52b7f703986fb6fe3e8f18138c1bf92",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/default/dns_server/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-DEFAULT-PC-01",
+          "identity_method": "composite_fingerprint",
+          "model": "PC-PT",
+          "ports": [
+            "Bluetooth",
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "315f2deafc3f4601536b4005ece73bd3e6655a9d8639b9d3d2a3301ab44a7c54",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/default/user_pc/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-DEFAULT-WEB-01",
+          "identity_method": "composite_fingerprint",
+          "model": "Server-PT",
+          "ports": [
+            "FastEthernet0"
+          ],
+          "runtime_fingerprint": "c0426a362d2defddf2c447f3cd535f3ab73ed5b260728ce1fd2b9805e8f9fb41",
+          "runtime_identifier": "",
+          "semantic_device_id": "endpoint/hq/default/web_server/001"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR1-EDGE-RTR-01",
+          "identity_method": "composite_fingerprint",
+          "model": "2911",
+          "ports": [
+            "GigabitEthernet0/0",
+            "GigabitEthernet0/1",
+            "GigabitEthernet0/2",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "16c189ba73466c6608b1502b04eb5815abab0953ee808de07505a1c94b1dda4f",
+          "runtime_identifier": "",
+          "semantic_device_id": "r-edge-br1-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR2-EDGE-RTR-01",
+          "identity_method": "composite_fingerprint",
+          "model": "1941",
+          "ports": [
+            "GigabitEthernet0/0",
+            "GigabitEthernet0/1",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "4cf6ee7cd9158bd2061d2278f2f758bfcd89006bf7d490a921b548df2c5e9dfc",
+          "runtime_identifier": "",
+          "semantic_device_id": "r-edge-br2-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-EDGE-RTR-01",
+          "identity_method": "composite_fingerprint",
+          "model": "1941",
+          "ports": [
+            "GigabitEthernet0/0",
+            "GigabitEthernet0/1",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "2039dc38d832d46a4b3a0a59af8532de05547e6e0efdd90e6044f1042dfdecf2",
+          "runtime_identifier": "",
+          "semantic_device_id": "r-edge-hq-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR1-DEFAULT-ACCESS-SW-01",
+          "identity_method": "composite_fingerprint",
+          "model": "IE-2000",
+          "ports": [
+            "FastEthernet1/1",
+            "FastEthernet1/2",
+            "FastEthernet1/3",
+            "FastEthernet1/4",
+            "FastEthernet1/5",
+            "FastEthernet1/6",
+            "FastEthernet1/7",
+            "FastEthernet1/8",
+            "GigabitEthernet1/1",
+            "GigabitEthernet1/2",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "d34e6eabc7a69c97da042a5ff4615ce3b1c74169fc99df2a542a65ebbc534742",
+          "runtime_identifier": "",
+          "semantic_device_id": "sw-acc-br1-default-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "BR2-DEFAULT-ACCESS-SW-01",
+          "identity_method": "composite_fingerprint",
+          "model": "IE-2000",
+          "ports": [
+            "FastEthernet1/1",
+            "FastEthernet1/2",
+            "FastEthernet1/3",
+            "FastEthernet1/4",
+            "FastEthernet1/5",
+            "FastEthernet1/6",
+            "FastEthernet1/7",
+            "FastEthernet1/8",
+            "GigabitEthernet1/1",
+            "GigabitEthernet1/2",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "4071b790fdcd38beca03c0eb99b813de5f4ac26546e99dd6c53ca7b26bc02228",
+          "runtime_identifier": "",
+          "semantic_device_id": "sw-acc-br2-default-01"
+        },
+        {
+          "creation_evidence": "inventory_readback",
+          "deployed_name": "HQ-DEFAULT-ACCESS-SW-01",
+          "identity_method": "composite_fingerprint",
+          "model": "2960-24TT",
+          "ports": [
+            "FastEthernet0/1",
+            "FastEthernet0/10",
+            "FastEthernet0/11",
+            "FastEthernet0/12",
+            "FastEthernet0/13",
+            "FastEthernet0/14",
+            "FastEthernet0/15",
+            "FastEthernet0/16",
+            "FastEthernet0/17",
+            "FastEthernet0/18",
+            "FastEthernet0/19",
+            "FastEthernet0/2",
+            "FastEthernet0/20",
+            "FastEthernet0/21",
+            "FastEthernet0/22",
+            "FastEthernet0/23",
+            "FastEthernet0/24",
+            "FastEthernet0/3",
+            "FastEthernet0/4",
+            "FastEthernet0/5",
+            "FastEthernet0/6",
+            "FastEthernet0/7",
+            "FastEthernet0/8",
+            "FastEthernet0/9",
+            "GigabitEthernet0/1",
+            "GigabitEthernet0/2",
+            "Vlan1"
+          ],
+          "runtime_fingerprint": "c074c0e8e868b60e884e7d06f301e13a579c2d4875daea765be5d0fa7e78f617",
+          "runtime_identifier": "",
+          "semantic_device_id": "sw-acc-hq-default-01"
+        }
+      ],
+      "created_at": "2026-12-25T19:23:24.894136Z",
+      "deployment_id": "qualification/2026-12-25T19-23-10Z-bf5ecf56",
+      "environment_fingerprint": {
+        "backend": "packet_tracer",
+        "backend_version": "9.0.1.0858",
+        "bridge_transport": "file",
+        "capability_snapshot_version": "",
+        "extension_version": "",
+        "platform": "",
+        "runtime_mode": "logical-workspace"
+      },
+      "link_bindings": [],
+      "physical_topology_hash": "840af84389c4c5abe43722a725d88b76b0751fbfc578f3fddf3bd322557ae1b7",
+      "semantic_hash": "0f47246ccae683728a719b9ecc74acd03630e604ab087370e58cc17ad3ea8774"
+    },
+    "device_catalog_sha256": "361300bd19ba46320df25130e6877f655144c995579559264d1ae8baa3135f9c",
+    "entry_surface": "registered_mcp_product",
+    "handler": "pt_apply_enterprise_services",
+    "inputs": {
+      "deployment_id": "qualification/2026-12-25T19-23-10Z-bf5ecf56",
+      "intent_json": "{\"address_space\": \"10.78.0.0/16\", \"internet_required\": true, \"name\": \"SP4-E2\", \"routing_preference\": \"static\", \"sites\": [{\"endpoints\": [{\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"user_pc\"}, {\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"dns_server\", \"segment_role\": \"servers\"}, {\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"web_server\", \"segment_role\": \"servers\"}], \"name\": \"HQ\", \"services\": [{\"address\": \"10.78.0.10\", \"client_device_ids\": [\"endpoint/br1/default/user_pc/001\", \"endpoint/br2/default/user_pc/001\", \"endpoint/hq/default/user_pc/001\"], \"dns_records\": [{\"address\": \"10.78.0.11\", \"hostname\": \"https.sp4-0e04a3e3baf6.lab.example\"}], \"host_device_id\": \"endpoint/hq/default/dns_server/001\", \"name\": \"sp4-dns\", \"nslookup\": true, \"service_type\": \"dns\"}, {\"address\": \"10.78.0.11\", \"client_device_ids\": [\"endpoint/br1/default/user_pc/001\", \"endpoint/br2/default/user_pc/001\", \"endpoint/hq/default/user_pc/001\"], \"host_device_id\": \"endpoint/hq/default/web_server/001\", \"hostname\": \"https.sp4-0e04a3e3baf6.lab.example\", \"http_content\": \"SP4_0e04a3e3baf6_https\", \"name\": \"sp4-https-https\", \"service_type\": \"https\", \"verify_by_name\": true}], \"type\": \"hq\", \"uplinks\": [{\"media\": \"ethernet\", \"target_site_id\": \"br1\"}]}, {\"endpoints\": [{\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"user_pc\"}], \"name\": \"BR1\", \"type\": \"branch\", \"uplinks\": [{\"media\": \"ethernet\", \"target_site_id\": \"br2\"}]}, {\"endpoints\": [{\"addressing_preference\": \"static\", \"count\": 1, \"role\": \"user_pc\"}], \"name\": \"BR2\", \"type\": \"branch\"}]}",
+      "packet_tracer_version": "9.0.1.0858",
+      "run_label": "SP-4 qualification/2026-12-25T19-23-10Z-bf5ecf56"
+    },
+    "listeners": {
+      "HQ-DEFAULT-WEB-01": {
+        "cause": "",
+        "dispatch": "accepted",
+        "observed": true,
+        "payload": {
+          "listeners": {
+            "http_enabled": false,
+            "http_port_number": 80,
+            "http_port_number_type": "number",
+            "https_enabled": true,
+            "https_port_number": 80,
+            "https_port_number_type": "number",
+            "https_process_enabled": true
+          },
+          "ports": {}
+        },
+        "result": "correlated",
+        "step": "readiness"
+      }
+    },
+    "record_matches": true,
+    "service_catalog_sha256": "e33c09ed844efc4766e7525e790920d556efded90e5e453e05d0fc09bafcb99c"
+  },
+  "manifest": [
+    "c015e23078e38c70f33c897e24a1f72d5a507e7f733f3307f70ce788e14b93a4  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-exit.json",
+    "eafad7f4e9c8a909893d0220d786006f4c154ce3ae28d670f41dee01a14bcf78  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-exit.sha256",
+    "ca5944cc9d5da0dbef7322349b565ebf8d7aec4dca59c0ea4da4474a004c780a  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-launch.json",
+    "52f2a858643f3540f762b52d1c140752fbd300d865f29e6b4c53605cc5de4f7b  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/process-launch.sha256",
+    "50deed08fe8188326cacbadd6010f3ccec076a3e7230e4398558268dfbe76381  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-archive-admission.json",
+    "810ca0dbe4e4442639a44ee04ba176e0fe96f8e0f555e175ca80c1cc03c14265  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-archive-admission.sha256",
+    "c9a7dfca9ded22e9e1747fc3c8559fde68afc92fd2892347bb66859acf5af3f7  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-status.json",
+    "c11de588af51a47c93ae31fe0ec84c7d8cc5d74d522b835b6a6845cf19b090c2  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/qualification-status.sha256",
+    "fc939ff9d3f55c1af429cbf2b6127e108426775fd62fdd3297a0447780a78727  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/retirement-claim-release-a483d83855494945b76be2737604a603.json",
+    "b72300408874108b0de88d314e241d4edcfa8c416308caef7a6165943a413b7c  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/retirement-claim-release-a483d83855494945b76be2737604a603.sha256",
+    "625768449d500e9ccfd217f0d28a82d50de2685a4d34a8b86e9f9bb35e3b71a0  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-product-record.json",
+    "27f953aac946770d169695acd28305f4db8860cf81b50ddd4ab0c233f95aaed5  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-product-record.sha256",
+    "de879800f56867654302135ea381d9bacac260e83a73eb4a8e12567fb228ea5b  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-qualification-record.json",
+    "c68c139c0d6fb4fcea9cdd8798292303232140be9e9af0f60a9b77beb236fb83  data/commissioning/SERVER-PT-SP4-06/014e18da66e1e98c9376228695493828/source-ref-qualification-record.sha256",
+    "2d624d8b59f0ceabf23fd3ce9824ae240a4f2c9b0ae64cbe9b322572a83edaa5  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/process-exit.json",
+    "53ed1a912b6144b9fecfb5b1d9928d5cae56812945a5db71ff1702a56d493114  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/process-exit.sha256",
+    "57639a8c73de9637a8d3ccf9ce69450b9c58ab3d8d212cadf094de973530bc40  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/process-launch.json",
+    "27620ae82c0a33d1da7805f2aef93c8ab46795615ed4ac44505685daaace4618  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/process-launch.sha256",
+    "c58f98efe72792449826f40754641c5d0a08883ad71cf748d598978656cad925  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/qualification-archive-admission.json",
+    "6618a52281ec51d2fa728d5a1614be293acd44bca2b61e930c93b7600856923d  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/qualification-archive-admission.sha256",
+    "21619fae95909b69d4334b24ec10a68539d60fee014d2543bae8f4213319f501  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/qualification-status.json",
+    "9c14558b8695a08f22921dcc827e6f13deb7bc73b1d80c72e12f2a9463c25c0d  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/qualification-status.sha256",
+    "85d67fb54ec5e14a5fc5a8c17a62155e93cd4f6c3fd0e9a34077b9d0b47b26b9  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/retirement-claim-release-116cd650b1484278bec26f9dca1efa9b.json",
+    "3084111a96253e6dfded8a297b1865598f2b7a8ac9bacb914f4652004262e68f  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/retirement-claim-release-116cd650b1484278bec26f9dca1efa9b.sha256",
+    "c05fd52f4ce768e7cb1e43d422d3c735b20b47f3007ac5dcb15d2a4927de08e2  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/source-ref-product-record.json",
+    "66d8120467b72de1e3aa43ecaab2bfd24b5e80b8b57750cc6d21fe464886ee7d  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/source-ref-product-record.sha256",
+    "543ec37678565db61a1626b9f5b4143e3419919ad661f41f20572b4e9100e8d0  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/source-ref-qualification-record.json",
+    "1ed56a3a7419c6660f9b844e8b6a219371a5e95d881d3acc2b9116d390c9d6bb  data/commissioning/SERVER-PT-SP4-06/8be0be2533b28f2a63a71f5756e21617/source-ref-qualification-record.sha256",
+    "78989f5c1649eb270d0d2563c5baabbf943f34eabe5eef4b217485b0d8c53a6c  data/commissioning/SERVER-PT-SP4-06/current-status.json",
+    "efbcb20af51a9b5b2932a04e4eab26a93f4d24fed243da64a43eb1070ea8588a  data/commissioning/SERVER-PT-SP4-06/index.json",
+    "023196d6981c5c693370777b8389aa19b72e08e76c77acd0ab2678a367e69c3a  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-014e18da66e1e98c9376228695493828-qualification-admission.json",
+    "30ea19640a65b7a6ce17124523bb2c899240f9796d841dba296e995c96f47525  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-014e18da66e1e98c9376228695493828-qualification-result.json",
+    "dae56e6fc070ab4178e3ec19e30b08ebc1a0bca1b02216d773dbc47b5be647bb  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-closing.json",
+    "c2e411a65294fe9ec23813f7ff3ac0c9f8a04b13f0c33ae638e0e54b8dd62ef8  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0001-opening.json",
+    "48c0daa6378e36d81ea9b9ca9793f1423cda1a28534e9e6a37d332114776801f  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0002-8be0be2533b28f2a63a71f5756e21617-qualification-admission.json",
+    "448e32bd3fd96d1f204afe7f950d8838a5d9386179240f9911fd2381c8c3541f  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0002-8be0be2533b28f2a63a71f5756e21617-qualification-result.json",
+    "e0fb2abe5ecab9f510e5e087feacd054a9542c48a2dedede1ba45690d999bca0  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0002-closing.json",
+    "18a02793d25a87804191bac4c70ade26d5613e5e5bf5e7153985ee0a94a48eb4  data/commissioning/SERVER-PT-SP4-06/ledger/episode-0002-opening.json",
+    "6c0478e4134afe742d655285f5b83dcb0c30cf98e336fea52627f3e164ebcf67  data/services/product-qualification/qualification_2026-12-25T19-18-34Z-d63e0714/2026-12-25T19-18-46Z-2ca74472.json",
+    "5cafc88c494798bde7a346c4080215ab2048794dbe1de4f7704f6f1cc7395b40  data/services/product-qualification/qualification_2026-12-25T19-23-10Z-bf5ecf56/2026-12-25T19-23-24Z-567d6a41.json",
+    "c21a275c8c5e1ef7bc81baa5be14eea71de023ff0ba8215b3ccbe5debdc56db1  data/services/qualification/sp4-e1/sp4-e1-2026-12-25T19-18-34Z-d63e0714.json",
+    "37b97bde8e0d7859c7eca96b935bc6cba4ff3ecde8dd0e0b5344b8f587ac73fd  data/services/qualification/sp4-e2/sp4-e2-2026-12-25T19-23-10Z-bf5ecf56.json",
+    "32d84da331af4d5759d13171ced752d6ecdadf3749636edf1c68e7be4c238dc3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/close-episode-exit.json",
+    "9ef8ece595674818bbd8b729b557abc186d86b113513d6b4f1d189e142e10e80  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/close-episode-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/close-episode.stderr",
+    "ac9aeea622f94ffd120e82b2db174bf37d8180c268313195caa3ceac5345ebf9  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/close-episode.stdout",
+    "dc610217c6181a0277f8bc4fa7fbf5ecc53eb828efa167d65971757baf2fcec2  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/created-process.json",
+    "a11727e1ac76876fbd4ade177721cb375eddea51665383586bb82c081214b7f4  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/e1-seal.json",
+    "c4a72d61baa626f17e8617e0a9dd7d69c593577695b6a7e1b412a030548ad7d1  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/episode-close.json",
+    "79abe7f49379aad159ab339245330fc12be8c2cd7af3c2ca599920bba148d022  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/episode-plan.json",
+    "10d13c4c082921e0961ba87fc1886abd5bb36ccb727700c6fa49d373d8156576  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/exit-census.json",
+    "1f1e134ad3a9e26d4840906f0b79ea41a9e16d0f03f01d58327f01cec470ba4d  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/indexed-opening.json",
+    "ca9e0d5a2dc438f4268d47474b8e557cb07194d6e2eb67efb4abb392fab32ef3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/launch-capture.json",
+    "c8fbc26f56dd06f22a398f7888aed59d2a2591e75b440a1794fbe986187a2d44  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/launch-claim-release.json",
+    "1bf9e772b6837ac30a5595c2cd9d8065d3de2afbc20191738603bbc2e171e1f3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/native-start-process.json",
+    "71e6c1542c9ec13efa3965694c754a3bf375a3c90cde18aa731f06f464b89671  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/open-episode-exit.json",
+    "d1b12f98db7b9807ac4ebde7e4f691f6c76306c6ec77523da226752949aca073  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/open-episode-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/open-episode.stderr",
+    "9eb4ebb82ac5383a5c1b877969b57087e30244691498894226143a30cb29037d  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/open-episode.stdout",
+    "e20057028bf07c96f7d29cc82d82a35ebac0a6da168b414c13463985be5a36e3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/pre-open-census.json",
+    "2e3f013638c4aefe41476e82f6f9dbef5755c800ec5408478bc3c4fcddb4df7d  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/qualification-authority.json",
+    "bc2bd51f4d23aba329ea2c0da45348076d6b495072f07469e7977cf5d8366ef8  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/qualification-exit.json",
+    "9f628e3141c409f8e565a18f2139e30edd85cf1da57fbafd63b2df6d4f3a9c40  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/qualification-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/qualification.stderr",
+    "78c7dd4710c9491515a10a8a78a3a78a539a51ce4dfe76a5526b55c03d0bb951  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/qualification.stdout",
+    "68e7d9868f8577112922b6f207df5431d59ff907312ee067b1d910ae504ba0e3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/record-launch-exit.json",
+    "59f07fecf484b9e60d464a8b213ba6c243270a39698e54ccc162395e16c57800  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/record-launch-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/record-launch.stderr",
+    "9748093a4dd544340c7961d9625957d3cf19a27de0a7d15af861b3120b55a7fd  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/record-launch.stdout",
+    "14e98591ed92e6cb5415dd9196cd254057a8e7d555f44ec6140d9bad0ff604d3  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/retire-exit.json",
+    "3373d1d5ef936ded73b9bb660cba118f596781d7f32ee9db8e427be64c332fb6  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/retire-start.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/retire.stderr",
+    "4262a35b51756ac9bb1515c2c320260959d747e2903c1c899f16b389fdaedf4c  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/retire.stdout",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/start-process.stderr",
+    "ad5cc91f5e54ef8aceac23ab46ddeac1fe586a2bb455bdb4ec723facea6acc7c  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/start-process.stdout",
+    "38ce9682542f3465e676879a89b71bc5551fb7b59cd9d14e48828c23522cbd5f  data/services/sp4-governed/8be0be2533b28f2a63a71f5756e21617/verification.json",
+    "dc3c5e81b7e065d8340831a919ab0a1c75e3e61bb01f58a371a7bce8f9b91373  docs/engineering/change-briefs/server-pt-sp4-acceptance.md",
+    "119273e7cf59ee5f7cb02c62aca51710e697da9235a1a953f2fe15f4c3d4888e  lead/affected.txt",
+    "78c75bd4d98ce12bfc985013328d689ea302047b3baffe9f619a7932c0bc2b3b  lead/awake.py",
+    "1a48699d6d0b42a747958ca402245e8efe9a93b80be14ae1c903966da1b5d576  lead/claude-review.md",
+    "f53fd2b4ea8899727878789074995d142d4197544bcec4728357d0313ee5abef  lead/e2/live.log",
+    "66d3dc8c433e94aca1cd3cb8fc6872bced6539ba9e89a841f70ce3c3320871f0  lead/e2/preflight.log",
+    "9b17213bee4985a71ce11e2de5f3a5472615f16fe093018a5911722c69c22dae  lead/final-gate.log",
+    "c2f83eb6c8e161ed2b5e0e1535ac2037d661370905886c021cb5b18013e90b40  lead/final-linux.log",
+    "c14bd18fa32f4628c14acd5e357072b0c13041e20fa9aa72187da6ffd13a5683  lead/final-windows.log",
+    "f2d4428e25a0d7857cb850b8e3c50d4cade2bec85e913af4804613b99f94b0b8  lead/run_live.py",
+    "ee1cf3e57c2b82a3c6249485c8b0b3d00d6b360f43c9bd619e0c9ff2458ed2c2  lead/seal.py",
+    "4578aee19d7657845e61690a7131d1a8bebd481785e34b4bd80eacfa841586b4  lead/verification.json",
+    "694307a0950fabd672b57d7caaace7d91d7f74bc91e3a304b29bbcfe0320191a  lead/verification.py"
+  ],
+  "outcome": "completed",
+  "product_run_id": "2026-12-25T19-23-24Z-567d6a41",
+  "restoration": [
+    {
+      "backend_managed_device_count": 1,
+      "devices": [
+        {
+          "backend_managed": true,
+          "model": "Power Distribution Device",
+          "name": "Power Distribution Device0",
+          "ports": []
+        }
+      ],
+      "link_count": 0,
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true,
+      "semantic_device_count": 0
+    },
+    {
+      "backend_managed_device_count": 1,
+      "devices": [
+        {
+          "backend_managed": true,
+          "model": "Power Distribution Device",
+          "name": "Power Distribution Device0",
+          "ports": []
+        }
+      ],
+      "link_count": 0,
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true,
+      "semantic_device_count": 0
+    }
+  ],
+  "restoration_proven": true,
+  "run_id": "2026-12-25T19-23-10Z-bf5ecf56",
+  "source": {
+    "branch": "feature/server-pt-sp4-https-dns",
+    "clean": true,
+    "executed_sha": "a3e65140d769088911d509a7808249f8748f772d",
+    "executed_tree": "6722aaa0b1b160c181a58b60aff17236519c6efb",
+    "expected_head": "a3e65140d769088911d509a7808249f8748f772d",
+    "upstream": "cisco/feature/server-pt-sp4-https-dns",
+    "upstream_head": "a3e65140d769088911d509a7808249f8748f772d"
+  },
+  "stage": "SP4-E2",
+  "transport": {
+    "channel": "file",
+    "fixed_at": "2026-12-25T19:23:10.499268Z",
+    "liveness": "heartbeat_fresh"
+  }
+}

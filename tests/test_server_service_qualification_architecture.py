@@ -223,6 +223,9 @@ STARTING_HANDLERS = {
 #: rather than a silent widening of it: SP-2's acquisition discriminator
 #: (2026-10-02) is the mixed workflow's second driver.
 SUCCESSOR_HANDLERS = {
+    QualificationStage.SP4_E1: ("workflows.sp4_product", "run_sp4_product"),
+    QualificationStage.SP4_E2: ("workflows.sp4_product", "run_sp4_product"),
+    QualificationStage.SP4_PROBE: ("workflows.sp4_probe", "run_sp4_probe"),
     QualificationStage.SP2_MIXED_ACQUISITION: (
         "workflows.sp2_mixed_product",
         "run_sp2_mixed_acquisition",

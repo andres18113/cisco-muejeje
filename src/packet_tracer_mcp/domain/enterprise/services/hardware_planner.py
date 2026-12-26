@@ -987,7 +987,18 @@ class HardwarePlanner:
             return []
         selector = DeviceSelector()
         requirement = DeviceRequirement(
-            role=role, min_uplinks=1, requires_layer3=role is not DeviceRole.EDGE_ROUTER
+            role=role,
+            min_uplinks=1,
+            requires_layer3=(
+                role is not DeviceRole.EDGE_ROUTER
+                or (
+                    len(site.segments) > 1
+                    and any(
+                        service.nslookup or service.verify_by_name
+                        for service in site.services
+                    )
+                )
+            ),
         )
         selection = selector.select(
             requirement, [candidate.capabilities for candidate in candidates]

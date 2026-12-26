@@ -39,6 +39,7 @@ class CloseQualification:
     operations: int
     seconds: int
     before_limit_seconds: int
+    census_root: PurePosixPath = _CENSUS_ROOT
 
 
 def capacity_close_evidence(
@@ -127,6 +128,7 @@ def qualification_close_evidence(
             opening["source_sha"],
             exit_at,
             check_started_at,
+            scope.census_root,
         )
     except (OSError, ValueError, KeyError, TypeError):
         findings.append("exit_census_unverified")
@@ -311,9 +313,10 @@ def _exit_census(
     source_sha: str,
     exit_at: datetime,
     check_started_at: datetime,
+    census_root: PurePosixPath = _CENSUS_ROOT,
 ) -> str:
     relative = closing["exit_census_path"]
-    expected = _CENSUS_ROOT / attempt / "exit-census.json"
+    expected = census_root / attempt / "exit-census.json"
     if relative != expected.as_posix():
         raise ValueError(
             "The exit census path does not belong to the admitted attempt."

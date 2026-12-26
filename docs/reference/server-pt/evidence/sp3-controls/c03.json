@@ -1,0 +1,535 @@
+{
+  "manifest": [
+    "58bc968cdcfd849151dd8efa47eec07a2e566bc2e1a00b7b65ebe59840701d0f  docs/engineering/change-briefs/server-pt-sp3-mail.md",
+    "732e5f956f1cc8ec2710839f44fae776a04bce6a8361d83e4b2ef13bf6793f06  lead/ORDER.md",
+    "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe  lead/awake.py",
+    "1b6a13e13e60f50d73d03b8854021cef0b5e30cc7d034ce41eb4e8dc39f394f6  lead/gate.log",
+    "83ed10d6999a4eaae11446b28b606ddfd6ffd401e98d51e267f228def8362dc1  lead/lab.py",
+    "ddbd2a7aa31661d00dc4e74482d5e336a15abe1b70de63e33a3e821829f5d04a  lead/linux.log",
+    "b1bb45d3617e5b3bdb8bc4d00ebe505012b85d740dbcf0214f4d7ac018a8df59  lead/mail_probe.py",
+    "d6fd82430b00ef93f5c76a7c547eef74d5f85e6da8875a896f55324fb03aed02  lead/native-brief.md",
+    "770d154604a9ab6b1004ab70f2f6171a763a08561fd603f796e801daf520dd70  lead/probes.log",
+    "2706fd91d2c8fd21a17df125623bb7aa6999cd3b317dfd915c2e267445bd9c0f  lead/review.md",
+    "2499dc135c18803caf80b1465d2ef2de7b1e44612d72300d68dc3afcc9195849  lead/run.py",
+    "4e626be2e42823221be8219d840ca6c9d5bcd52ed5c011fb608b847218ddd4ef  lead/test_lab.py",
+    "5be3983f0b060b94ed2680980bc5b1ba543c21effc44e97239f2a88aa0ac4144  lead/test_mail_probe.py",
+    "e7a0d49f631a9972d2623903d411ddfbfa171de7168e63b92477e8d4414377c3  lead/test_web_control.py",
+    "c4b49a9a381d042139725878ad08f71d01a26075f6f1e76ca134f76b27f8a8c8  lead/web-live.log",
+    "626c269572ed75b57a2ad804c4477c8525b87e714201fabb22fc00bf2e59be05  lead/web-pre.log",
+    "6067bf27ce6f1e1d79b196eb1f8665e8f17809b94f0305941f1a480a3798d0df  lead/web.json",
+    "14fec5179682bd6b90c2effbde8e0b8a183b0a7289e284d3c165a03a37c5110e  lead/web_control.py",
+    "6da6678783a6df14b3bd1a7fe1f8bd2326a45773bf2ac382108b1fee2f220bc2  lead/windows.log",
+    "77bfcb396329b4ea620923f23a5de5ddbe3f4a01c4af1a05512e32e51e531cf8  native/addresses.json",
+    "52ef93619bcdca7d0bbdbac56d35e1e74f6fd7a715b5bc5156c9cf527efeef3e  native/baseline.json",
+    "373ad334e7425787e7347f247c4702a8b6d7404010ca7cef8a5249f8ad34aab2  native/charge.json",
+    "108018ed76684ee3365352d9d684e0ac108898f89de94e5e324e75b9d05dd7b5  native/close.json",
+    "6b50896fc258d68bb4b5e01981410a238d0434a3bfee675f6a16d4d476f6063c  native/closing.json",
+    "c957b16c08d6a37eb5342efcc14c1f11c906c416746562456d92b3b3734b14bf  native/created-process.json",
+    "381dba72890b67a9ef0871c03a7961850c08ba0b29ec07a71d00445b5fbf5d11  native/device-0.json",
+    "c33b4a64d92c4ea10b4460eed934c07f9a8645d832ce2013cbed069a252f8c9f  native/device-1.json",
+    "c27442ec8f6271066b02111049ae662c4352a1234e612b2a84996acf3be068ea  native/device-2.json",
+    "1fb2fda61bf1b2649bab951c6eb26f495f9f3e6dba89f8319fcf0400853aa911  native/device-3.json",
+    "dcbe4aab095975fa3edb7ae4c0d8cd6ea7a148f319a21ae5ab43abc3e59d5bd5  native/environment.json",
+    "0fa4b72c6f557b753c4286e90ebfb880b55613ef1590584ec6b521cab18e24a0  native/finished.json",
+    "4759bce4bd915caf698497392741cee7c1566f937717b9e3fc4fd5f34b23fee6  native/forwarding.json",
+    "5dac664e85fbebe1c15792c7f39a89a8df1f00929209f67c0119bafe1cd106ff  native/lab-result.json",
+    "c574ed4014557b562236b4096a364b7aa30194b015521e000c67d8000616a590  native/launch-census.json",
+    "dc42e8ef45328de83750e96f34489772a317450faf784cf57b5b773b0a93d6ab  native/launch.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-0.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-1.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-2.json",
+    "ed6e95d87b32674f16876e7256d4f1674b6aa087a2b6b4355f9b623a80de92f3  native/native-start-process.json",
+    "3fe1dbc427aca36b133426c4554b5a93b4b5617786433c69aabd8fa8b2e06727  native/opening.json",
+    "b4c0b43fbd82ffdb1548f7452836f43167497132a5b6f099926d9ecac9c027ca  native/owned-save-prompt.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  native/pre-open-census.json",
+    "c7a931d3e212f943d0a344e66e19921d2ce6911f703b78fcfc522646e18a2a02  native/ready.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3A.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3B.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SV.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SW.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-1.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-2.json",
+    "58470c038aea326ff899612f797ce85c6bd1fa074a8b7698e0a7540ec2db9a48  native/retirement-census.json",
+    "b371b30040f5a782e756373f29d8cba8f69be40f7ec40f59e4a36588dc9b8cac  native/retirement.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  native/start-process.stderr",
+    "7ed5cc04d9f05a3e48de40a5319ac63005a2dc15492946d27348d4fda0845d45  native/start-process.stdout",
+    "4d748baa98ea27066002f79b62265eebf3b807a56941a13545f37513d1460700  native/started.json",
+    "637c0d9d7187759427b53a28080cf4df4f66243e98a2fb63f7c0b812ca43405f  native/topology.json",
+    "9330caae11380439159311711738cb0dfcddcace28b6e17dd809877ec3503bad  native/verification.json",
+    "fcd5184a4fcfe3710af4b10b33bc1e52958a9057c50de21bf8e8cf635e4432b1  native/web-http-before-check.json",
+    "e0f52e6e13a845ee97bcf5949198ae5cbffbfe344bdc4fa3901ec336a5d3a952  native/web-http-before-io1-set-intent.json",
+    "5f25b67c215d1e67f94620dc33582706fe24a019b4f17ec4ecaead03912b4091  native/web-http-before-io1-set.json",
+    "cb136cdd3879f83b022b993bb7c895aa051470a122972c655eae50fcbfa5bd35  native/web-http-before-io2.json",
+    "7019ea76d551b5477f831a3ee939ef8ae2bd18b32edd13e44a60eb8707002c03  native/web-http-before-io3-set-intent.json",
+    "12fc11976fb52652d23c746dc79cb9472d8f04aa39eb69e49cad1460467b0416  native/web-http-before-io3-set.json",
+    "77cb0ebeaefe9d5c9897d1c595dea2ca28916bee15657d9091f1ed0cda10c734  native/web-http-before-result.json",
+    "f6634a8cd3db98c996f611016396ccc982bee0619ebcf78f5df589fb856ac2ee  native/web-http-off-check.json",
+    "10d3747bf5273925c13172d1ab19e324aed31b7dc2c5c3fae3ac72c105eab73b  native/web-http-off-io1-set-intent.json",
+    "5f25b67c215d1e67f94620dc33582706fe24a019b4f17ec4ecaead03912b4091  native/web-http-off-io1-set.json",
+    "7cd99e05924c6d266b6e09c1f4a17ae9812d7664b2e152591a275332651d1b79  native/web-http-off-io2.json",
+    "7cd99e05924c6d266b6e09c1f4a17ae9812d7664b2e152591a275332651d1b79  native/web-http-off-io3.json",
+    "ce3cf4ef2570e2aef94bb02fa5a01fc4639da20fccf7f1a6d24bfb35357583ba  native/web-http-off-io4-set-intent.json",
+    "12fc11976fb52652d23c746dc79cb9472d8f04aa39eb69e49cad1460467b0416  native/web-http-off-io4-set.json",
+    "95c5a37e83add7d898b8de1563972da3613abb6a21534ee16301504d000b7939  native/web-http-off-result.json",
+    "62bc7e5919e87f557b61d186c1d6ef8c15d8bbc9a16ce6bb15acf60bd5de81a7  native/web-http-off-set-intent.json",
+    "7c2b85932f15010c0cf6eb5fc80e29850d45a2b94de99dd0276611aab4b4eb3d  native/web-http-off-set.json",
+    "e4a64935fc776064f72afeeeb8ecbaf2e50921f0200b68ba6ffa14e547c9148d  native/web-http-off-state.json",
+    "c8111a08c28cc08e248e08ea55de55aa8a93974fcd64da4182829d8175b39347  native/web-https-after-check.json",
+    "7589eeadfa25ba00197aa84647a9a67b9e0a408bc879039ca4599d4ea05d0587  native/web-https-after-io1-set-intent.json",
+    "9da4e75b749e12967f1c4baa1d9da368c7f0f90e741d730065adb9cc7ee9a106  native/web-https-after-io1-set.json",
+    "cb136cdd3879f83b022b993bb7c895aa051470a122972c655eae50fcbfa5bd35  native/web-https-after-io2.json",
+    "74a60d0a6f2bbb393a67ea615891e4ea5a8cda7451b69d7c5896e46562cd7fdc  native/web-https-after-io3-set-intent.json",
+    "12fc11976fb52652d23c746dc79cb9472d8f04aa39eb69e49cad1460467b0416  native/web-https-after-io3-set.json",
+    "9f9d2204e3fc0021a5aeaa6767a5315c861b751063002eeeee774cb67859ea1b  native/web-https-after-result.json",
+    "1a256a41e66e5509a6bf39f4a96a8e16028ce4e9df8e63408cf498f6ee50574f  native/web-https-before-check.json",
+    "ea24c471b0ead5c31841b8490a7386628cd74c1d3055c7c03d37aaaa1fe38fc7  native/web-https-before-io1-set-intent.json",
+    "9da4e75b749e12967f1c4baa1d9da368c7f0f90e741d730065adb9cc7ee9a106  native/web-https-before-io1-set.json",
+    "cb136cdd3879f83b022b993bb7c895aa051470a122972c655eae50fcbfa5bd35  native/web-https-before-io2.json",
+    "127a310b9b714864dfa940204a66930ba9960ac5531e57fcf794928a24e222ff  native/web-https-before-io3-set-intent.json",
+    "12fc11976fb52652d23c746dc79cb9472d8f04aa39eb69e49cad1460467b0416  native/web-https-before-io3-set.json",
+    "1c4606a143ad08d780f803b011eb1aba026268e1096390c81f5b411c92300c58  native/web-https-before-result.json",
+    "8b5b6391b34b3ba3e9534165083f0b973b7adcbf2c79c266ce0755180c87a885  native/web-index-check.json",
+    "3db77a7ea7ab1c7dc446f58a63aa18df48b58b015b25919b16f1b8e75f4a63e7  native/web-index-set-intent.json",
+    "147144c1ca8009e896d8c3573ee0bd1782422990055a74f5b09869c9d83cc8b8  native/web-index-set.json",
+    "4b750e40555e6ae642e76dc815c8fd6a180b48be38fd2893beeabdedeb579202  native/web-initial.json",
+    "79a16eb555013ddd493f7df09f5c17a97613f527bc7bd9850f920a482dbea764  native/web-summary.json"
+  ],
+  "native": {
+    "baseline": {
+      "devices": [],
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true
+    },
+    "closing": {
+      "attempt_id": "26ebd62fbe4a8867151763a5ba448e4a",
+      "closed_at_utc": "2026-12-26T00:36:37.896726+00:00",
+      "elapsed_seconds": 143.897733,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "completed",
+      "release_findings": [],
+      "source_sha": "ec53fc15506d7313658d79ec61ba261e5c93e068",
+      "source_tree": "c598f88355f6cfcce993fff64db51a166f1094d0"
+    },
+    "environment": {
+      "authenticated_poll": false,
+      "build": "9.0.1.0858",
+      "channel": "file"
+    },
+    "finished": {
+      "at": "2026-12-26T00:36:07.395226+00:00",
+      "observed": true,
+      "restored": true
+    },
+    "lab-result": {
+      "before_cleanup_seconds": 90.40701059997082,
+      "calls": 113,
+      "cleanup": true,
+      "cleanup_seconds": 4.7727182999951765,
+      "measurement": true,
+      "phase": "web"
+    },
+    "opening": {
+      "attempt_id": "26ebd62fbe4a8867151763a5ba448e4a",
+      "authorization": "SP4-WEB-C03/web/ec53fc15506d7313658d79ec61ba261e5c93e068",
+      "charter_sha256": "d6fd82430b00ef93f5c76a7c547eef74d5f85e6da8875a896f55324fb03aed02",
+      "launch_reservation_sha256": "6e3609b0c2ec2fc617c5dda1926dcd5a42647afcca2866c1949629cd27313a6a",
+      "launcher_sha256": "2499dc135c18803caf80b1465d2ef2de7b1e44612d72300d68dc3afcc9195849",
+      "max_seconds": 900,
+      "opened_at_utc": "2026-12-26T00:34:13.605722+00:00",
+      "reserve_seconds": 240,
+      "review_sha256": "2706fd91d2c8fd21a17df125623bb7aa6999cd3b317dfd915c2e267445bd9c0f",
+      "source_sha": "ec53fc15506d7313658d79ec61ba261e5c93e068",
+      "source_tree": "c598f88355f6cfcce993fff64db51a166f1094d0",
+      "target": "web"
+    },
+    "restored-1": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "restored-2": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "web-http-off-check": {
+      "addresses": {
+        "SP3A": "192.0.2.11",
+        "SP3B": "192.0.2.12",
+        "SP3SV": "192.0.2.10"
+      },
+      "http": false,
+      "https": true,
+      "ok": true,
+      "proof": "bb81dc56983b92ff5547f730/web-http-off-check"
+    },
+    "web-http-off-state": {
+      "addresses": {
+        "SP3A": "192.0.2.11",
+        "SP3B": "192.0.2.12",
+        "SP3SV": "192.0.2.10"
+      },
+      "http": false,
+      "https": true,
+      "ok": true,
+      "proof": "bb81dc56983b92ff5547f730/web-http-off-state"
+    },
+    "web-https-after-check": {
+      "addresses": {
+        "SP3A": "192.0.2.11",
+        "SP3B": "192.0.2.12",
+        "SP3SV": "192.0.2.10"
+      },
+      "http": false,
+      "https": true,
+      "ok": true,
+      "proof": "bb81dc56983b92ff5547f730/web-https-after-check"
+    },
+    "web-initial": {
+      "addresses": {
+        "SP3A": "192.0.2.11",
+        "SP3B": "192.0.2.12",
+        "SP3SV": "192.0.2.10"
+      },
+      "http": true,
+      "https": true,
+      "ok": true,
+      "proof": "bb81dc56983b92ff5547f730/web-initial"
+    },
+    "web-summary": {
+      "address": "192.0.2.10",
+      "cases": [
+        {
+          "client": "SP3A",
+          "conclusion": "verified_marker",
+          "enabled": true,
+          "label": "web-http-before",
+          "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+          "protocol": "http",
+          "result": {
+            "cause": "",
+            "claim_level": "independent_client_observation",
+            "evidence_kind": "behavioral",
+            "evidence_method": "http_client_fresh_content",
+            "expectation_id": "web-http-before-bb81dc56983b92ff5547f730",
+            "fresh_evidence": true,
+            "limitations": [],
+            "message": "Fresh HTTP content matched the expectation.",
+            "observation": "observed",
+            "observed": {
+              "client_mode": "http",
+              "client_mode_type": "boolean",
+              "go_result": true,
+              "go_result_type": "boolean",
+              "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+              "owner_device": "SP3A",
+              "owner_read": true,
+              "released": "released",
+              "request_started": true,
+              "scheme": "http",
+              "selected_path": "/",
+              "selected_url": "http://192.0.2.10/",
+              "selected_url_is_input": true,
+              "target": "192.0.2.10"
+            },
+            "status": "verified",
+            "trace": [
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 0,
+                "label": "start",
+                "marker_present": false,
+                "offset_seconds": 3.327,
+                "outcome": "request_started",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              },
+              {
+                "budget_observed": false,
+                "content_changed": true,
+                "content_length": 58,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 1,
+                "label": "inspect",
+                "marker_present": true,
+                "offset_seconds": 3.542,
+                "outcome": "content_read",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              }
+            ]
+          }
+        },
+        {
+          "client": "SP3B",
+          "conclusion": "verified_marker",
+          "enabled": true,
+          "label": "web-https-before",
+          "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+          "protocol": "https",
+          "result": {
+            "cause": "",
+            "claim_level": "independent_client_observation",
+            "evidence_kind": "behavioral",
+            "evidence_method": "https_client_fresh_content",
+            "expectation_id": "web-https-before-bb81dc56983b92ff5547f730",
+            "fresh_evidence": true,
+            "limitations": [],
+            "message": "Fresh HTTPS content matched the expectation.",
+            "observation": "observed",
+            "observed": {
+              "client_mode": "https",
+              "client_mode_type": "boolean",
+              "go_result": true,
+              "go_result_type": "boolean",
+              "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+              "owner_device": "SP3B",
+              "owner_read": true,
+              "released": "released",
+              "request_started": true,
+              "scheme": "https",
+              "selected_path": "/",
+              "selected_url": "https://192.0.2.10/",
+              "selected_url_is_input": true,
+              "target": "192.0.2.10"
+            },
+            "status": "verified",
+            "trace": [
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 0,
+                "label": "start",
+                "marker_present": false,
+                "offset_seconds": 1.766,
+                "outcome": "request_started",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              },
+              {
+                "budget_observed": false,
+                "content_changed": true,
+                "content_length": 58,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 1,
+                "label": "inspect",
+                "marker_present": true,
+                "offset_seconds": 2.074,
+                "outcome": "content_read",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              }
+            ]
+          }
+        },
+        {
+          "client": "SP3B",
+          "conclusion": "verified_marker",
+          "enabled": true,
+          "label": "web-https-after",
+          "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+          "protocol": "https",
+          "result": {
+            "cause": "",
+            "claim_level": "independent_client_observation",
+            "evidence_kind": "behavioral",
+            "evidence_method": "https_client_fresh_content",
+            "expectation_id": "web-https-after-bb81dc56983b92ff5547f730",
+            "fresh_evidence": true,
+            "limitations": [],
+            "message": "Fresh HTTPS content matched the expectation.",
+            "observation": "observed",
+            "observed": {
+              "client_mode": "https",
+              "client_mode_type": "boolean",
+              "go_result": true,
+              "go_result_type": "boolean",
+              "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+              "owner_device": "SP3B",
+              "owner_read": true,
+              "released": "released",
+              "request_started": true,
+              "scheme": "https",
+              "selected_path": "/",
+              "selected_url": "https://192.0.2.10/",
+              "selected_url_is_input": true,
+              "target": "192.0.2.10"
+            },
+            "status": "verified",
+            "trace": [
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 0,
+                "label": "start",
+                "marker_present": false,
+                "offset_seconds": 1.713,
+                "outcome": "request_started",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              },
+              {
+                "budget_observed": false,
+                "content_changed": true,
+                "content_length": 58,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 1,
+                "label": "inspect",
+                "marker_present": true,
+                "offset_seconds": 2.029,
+                "outcome": "content_read",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              }
+            ]
+          }
+        },
+        {
+          "client": "SP3A",
+          "conclusion": "inconclusive_no_marker_within_deadline",
+          "enabled": false,
+          "label": "web-http-off",
+          "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+          "protocol": "http",
+          "result": {
+            "cause": "no_response_within_deadline",
+            "claim_level": "independent_client_observation",
+            "evidence_kind": "behavioral",
+            "evidence_method": "http_client_fresh_content",
+            "expectation_id": "web-http-off-bb81dc56983b92ff5547f730",
+            "fresh_evidence": false,
+            "limitations": [],
+            "message": "No content change was observed before the deadline.",
+            "observation": "inconclusive",
+            "observed": {
+              "client_mode": "http",
+              "client_mode_type": "boolean",
+              "go_result": true,
+              "go_result_type": "boolean",
+              "owner_device": "SP3A",
+              "owner_read": true,
+              "released": "released",
+              "request_started": true,
+              "scheme": "http",
+              "selected_path": "/",
+              "selected_url": "http://192.0.2.10/",
+              "selected_url_is_input": true
+            },
+            "status": "unknown",
+            "trace": [
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 0,
+                "label": "start",
+                "marker_present": false,
+                "offset_seconds": 1.916,
+                "outcome": "request_started",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              },
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 1,
+                "label": "inspect",
+                "marker_present": false,
+                "offset_seconds": 2.13,
+                "outcome": "content_read",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              },
+              {
+                "budget_observed": false,
+                "content_changed": false,
+                "content_length": 0,
+                "detail": "",
+                "dispatch": "accepted",
+                "index": 2,
+                "label": "inspect",
+                "marker_present": false,
+                "offset_seconds": 11.557,
+                "outcome": "content_read",
+                "performed": true,
+                "remaining_operations": 0,
+                "remaining_seconds": 0.0,
+                "result": "correlated"
+              }
+            ]
+          }
+        }
+      ],
+      "completed": true,
+      "conclusion": "inconclusive_no_marker_within_deadline",
+      "control": "WEB-05",
+      "last": "web-http-off-check",
+      "limitation": "A missing marker in a bounded window cannot distinguish delay from refusal.",
+      "marker": "SP3-WEB-bb81dc56983b92ff5547f730",
+      "server": "SP3SV",
+      "verified": false
+    }
+  }
+}

@@ -217,15 +217,21 @@ an interrupted record tells you which stage was last written — it is never pro
 that the work inside that stage did not execute, and it is never resumed
 automatically.
 
-**Capability provenance.** Every DNS and HTTP capability this tool uses is
-`documentary_baseline`: read from Cisco's reference and from controlled process
-probes, not from a recorded run of this code against Packet Tracer. Every
-response carries `provenance:documentary_baseline` in `limitations`. The tool is
-offline verified; it has no LIVE acceptance record yet, and a capability is
-promoted only by a committed record naming the build, the executed tree SHA, the
-transport, the target model and the run id. `CLIENT_DNS_SERVER` is compiled as
-an advisory per-client reader, always optional and always `unknown`: it gates
-nothing and is never inferred from another getter.
+**DNS and web verification.** Legacy DNS uses ping and a negative
+control. For fixed PC-PT clients on build `9.0.1.0858`, set `nslookup: true`
+on DNS to require an exact answer from the configured resolver. This
+optional reader distinguishes the answer from a resolver address or an
+earlier command. It never falls back to ping. Set `verify_by_name: true`
+on HTTP or HTTPS to require a fresh IP fetch and the same client's exact
+DNS lookup before the name fetch. These checks were measured on the file
+transport. Other selected channels are refused before configuration or
+service changes, without switching channels.
+
+[SP-4 verification](engineering/change-briefs/server-pt-sp4-verification.md)
+observed the client mode, listener state, server-specific fresh marker and
+temporary client release. HTTP and HTTPS on one Server-PT share a page.
+Conflicting content is refused before writes. A timeout alone cannot show a
+listener rejected the connection. No certificate or encryption claim follows.
 
 **Mail (SMTP/POP3) is accepted in the intent and never executed on this
 build.** An `smtp` service carries `domain_name`, `email_accounts` (a

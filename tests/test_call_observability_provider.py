@@ -1,8 +1,11 @@
+"""Verify CP-SCALE phone control selection against admitted capabilities."""
+
 from __future__ import annotations
 
+import ast
 import hashlib
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -13,9 +16,6 @@ from packet_tracer_mcp.application.cp_scale_live import (
     CPScaleQualificationStatus,
 )
 from packet_tracer_mcp.application.cp_scale_live.errors import CanonicalLiveFailure
-from packet_tracer_mcp.infrastructure.catalog.cp_scale_qualification_policy import (
-    packet_tracer_cp_scale_qualification_policy,
-)
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,
     DeviceCapabilities,
@@ -41,6 +41,9 @@ from packet_tracer_mcp.domain.enterprise.models.voice_plan import (
 from packet_tracer_mcp.domain.enterprise.models.voice_runtime import (
     PhoneExecutionMethod,
 )
+from packet_tracer_mcp.infrastructure.catalog.cp_scale_qualification_policy import (
+    packet_tracer_cp_scale_qualification_policy,
+)
 from packet_tracer_mcp.infrastructure.catalog.voice_capabilities import (
     voice_capability_profile,
 )
@@ -55,7 +58,6 @@ from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store impo
     CapabilitySnapshotStore,
 )
 from tests.test_cp_scale_live_local_preflight import _inspect, _request, _service
-
 
 BUILD = "9.0.1.0858"
 EXECUTED_SHA = "a" * 40
@@ -179,7 +181,7 @@ def _snapshot(
         session=ProbeSessionResult(
             session=ProbeSession(
                 session_id=RUN_ID,
-                started_at=datetime(2026, 9, 15, tzinfo=timezone.utc),
+                started_at=datetime(2026, 9, 15, tzinfo=UTC),
                 packet_tracer_version=packet_tracer_version,
                 created_devices=["call-r", "call-sw", "call-p1", "call-p2"],
                 mutations=["2811", "3560-24PS", "7960", "7960"],
@@ -221,6 +223,7 @@ def _provider(tmp_path, *, snapshot_changes=None, ready=True):
 
 
 def test_verified_capability_selects_the_concrete_native_ui_provider(tmp_path):
+    """Select native UI only with a verified, available driver."""
     provider, snapshot = _provider(tmp_path)
 
     evidence = provider.read(BUILD)
@@ -251,6 +254,7 @@ def test_stale_foreign_or_incoherent_capability_never_selects_provider(
     tmp_path,
     snapshot_changes,
 ):
+    """Reject evidence outside the approved source and safety scope."""
     provider, _snapshot_value = _provider(
         tmp_path,
         snapshot_changes=snapshot_changes,
@@ -264,6 +268,7 @@ def test_stale_foreign_or_incoherent_capability_never_selects_provider(
 
 
 def test_qualified_evidence_without_a_live_driver_is_unavailable_not_success(tmp_path):
+    """Keep missing driver availability distinct from a successful observation."""
     provider, _snapshot_value = _provider(tmp_path, ready=False)
 
     evidence = provider.read(BUILD)
@@ -274,6 +279,7 @@ def test_qualified_evidence_without_a_live_driver_is_unavailable_not_success(tmp
 
 
 def test_voice_capability_consumes_the_same_validated_evidence():
+    """Require the same capability evidence for voice and the provider."""
     snapshot = _snapshot(
         artifact_path="docs/reference/cp-scale/call.json",
         artifact_sha256="e" * 64,
@@ -281,34 +287,45 @@ def test_voice_capability_consumes_the_same_validated_evidence():
     )
     evidence = snapshot.session.results[0].evidence()
     assert evidence is not None
-    unreviewed = voice_capability_profile(DeviceCapabilities(
-        model="2811",
-        category="router",
-        supports_cme=CapabilityStatus.SUPPORTED,
-        supports_dhcp_server=CapabilityStatus.SUPPORTED,
-        evidence=[evidence],
-    ), packet_tracer_version=BUILD)
+    unreviewed = voice_capability_profile(
+        DeviceCapabilities(
+            model="2811",
+            category="router",
+            supports_cme=CapabilityStatus.SUPPORTED,
+            supports_dhcp_server=CapabilityStatus.SUPPORTED,
+            evidence=[evidence],
+        ),
+        packet_tracer_version=BUILD,
+    )
 
-    assert unreviewed.status(
-        VoiceCapabilityDimension.CALL_INITIATION
-    ) is VoiceCapabilityStatus.UNOBSERVABLE
-    reviewed = evidence.model_copy(update={
-        "source_detail": "verified-store:" + evidence.source_detail,
-    })
-    profile = voice_capability_profile(DeviceCapabilities(
-        model="2811",
-        category="router",
-        supports_cme=CapabilityStatus.SUPPORTED,
-        supports_dhcp_server=CapabilityStatus.SUPPORTED,
-        evidence=[reviewed],
-    ), packet_tracer_version=BUILD)
+    assert (
+        unreviewed.status(VoiceCapabilityDimension.CALL_INITIATION)
+        is VoiceCapabilityStatus.UNOBSERVABLE
+    )
+    reviewed = evidence.model_copy(
+        update={
+            "source_detail": "verified-store:" + evidence.source_detail,
+        }
+    )
+    profile = voice_capability_profile(
+        DeviceCapabilities(
+            model="2811",
+            category="router",
+            supports_cme=CapabilityStatus.SUPPORTED,
+            supports_dhcp_server=CapabilityStatus.SUPPORTED,
+            evidence=[reviewed],
+        ),
+        packet_tracer_version=BUILD,
+    )
 
-    assert profile.status(
-        VoiceCapabilityDimension.CALL_INITIATION
-    ) is VoiceCapabilityStatus.SUPPORTED
-    assert profile.status(
-        VoiceCapabilityDimension.CALL_STATE_READBACK
-    ) is VoiceCapabilityStatus.SUPPORTED
+    assert (
+        profile.status(VoiceCapabilityDimension.CALL_INITIATION)
+        is VoiceCapabilityStatus.SUPPORTED
+    )
+    assert (
+        profile.status(VoiceCapabilityDimension.CALL_STATE_READBACK)
+        is VoiceCapabilityStatus.SUPPORTED
+    )
     assert profile.call_observability_phone_models == ["7960"]
 
 
@@ -322,6 +339,7 @@ def _admitted(target="full-qualification", policy_resolver=None):
 
 
 def test_strict_call_gate_binds_only_the_adapter_its_readiness_qualified(tmp_path):
+    """Use the adapter whose readiness the strict gate checked."""
     provider, _snapshot_value = _provider(tmp_path)
     assert provider.read(BUILD).state is CPScaleCheckState.PASSED
 
@@ -337,6 +355,7 @@ def test_strict_call_gate_never_falls_back_to_unavailable_phone_control(
     tmp_path,
     state,
 ):
+    """Prevent silent fallback after strict admission."""
     provider, _snapshot_value = _provider(
         tmp_path,
         snapshot_changes=(
@@ -353,9 +372,11 @@ def test_strict_call_gate_never_falls_back_to_unavailable_phone_control(
 
 
 @pytest.mark.parametrize(
-    "target", ("full-qualification", "router0-branch", "router3-branch"),
+    "target",
+    ("full-qualification", "router0-branch", "router3-branch"),
 )
 def test_packet_tracer_policy_binds_the_explicit_unobservable_control(tmp_path, target):
+    """Keep each Packet Tracer target's explicit observation policy."""
     provider, _snapshot_value = _provider(tmp_path)
     assert provider.read(BUILD).state is CPScaleCheckState.PASSED
 
@@ -368,25 +389,34 @@ def test_packet_tracer_policy_binds_the_explicit_unobservable_control(tmp_path, 
 
 
 def test_phone_control_reads_only_the_admitted_preflight_policy(tmp_path):
+    """Read the policy resolved at admission exactly once."""
     provider, _snapshot_value = _provider(tmp_path)
     admitted = _admitted(policy_resolver=packet_tracer_cp_scale_qualification_policy)
     assert isinstance(provider.phone_control_for(admitted), UnavailablePhoneControl)
 
     # The same build's catalog still says UNQUALIFIED, but the binding never
     # consults it: a policy that is not the admitted one binds nothing.
-    rebound = replace(admitted, qualification_policy=replace(
-        admitted.qualification_policy,
-        call_behavior=CPScaleQualificationStatus.QUALIFIED,
-    ))
+    rebound = replace(
+        admitted,
+        qualification_policy=replace(
+            admitted.qualification_policy,
+            call_behavior=CPScaleQualificationStatus.QUALIFIED,
+        ),
+    )
     for candidate in (rebound, replace(admitted, issues=("late issue",)), None):
         with pytest.raises(CanonicalLiveFailure, match="admitted CP-SCALE preflight"):
             provider.phone_control_for(candidate)
 
 
 def test_cp_scale_live_binds_phone_control_to_the_admitted_preflight():
+    """Bind runtime construction to the admitted policy regardless of formatting."""
     source = (
         Path(__file__).resolve().parents[1]
-        / "src" / "packet_tracer_mcp" / "adapters" / "cli" / "cp_scale_live.py"
+        / "src"
+        / "packet_tracer_mcp"
+        / "adapters"
+        / "cli"
+        / "cp_scale_live.py"
     ).read_text(encoding="utf-8")
 
     # Preflight is the policy's only resolution; runtimes bind what it admitted.
@@ -396,9 +426,13 @@ def test_cp_scale_live_binds_phone_control_to_the_admitted_preflight():
     )
     assert "packet_tracer_cp_scale_qualification_policy(" not in source
     assert "backend=CapabilityBackend.PACKET_TRACER.value" in source
-    assert (
-        "runtime_factory=lambda transport, physical: "
-        "runtimes(transport, physical, admitted)"
-    ) in source
+    factories = [
+        ast.unparse(node.value)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.keyword) and node.arg == "runtime_factory"
+    ]
+    assert factories == [
+        "lambda transport, physical: runtimes(transport, physical, admitted)"
+    ]
     assert "phone_control=phone_control_provider.phone_control_for(admitted)" in source
     assert "phone_control=phone_control_provider.phone_control)" not in source

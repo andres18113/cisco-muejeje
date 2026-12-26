@@ -9,21 +9,110 @@ import cycle.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 
 from ...application.use_cases import sp2_capacity_successor as capacity_successor
 from ...application.use_cases import sp2_registered_acceptance as registered
+from ...application.use_cases import sp4_acceptance as live
+from ...application.use_cases import sp4_measurement as probe
 from ...application.use_cases.server_pt_campaign import ServerPtCampaign
 from ...application.use_cases.server_pt_campaign_ledger import (
     allowance_for,
     phase_admission_findings,
     phase_record_name,
 )
+from ...application.use_cases.server_pt_process_evidence import empty_retirement_mailbox
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
 from ...infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
+from .sp2_capacity_close import CloseQualification, qualification_close_evidence
+
+
+def sp4_close_evidence(store, records, closing, episode, now, *, historical=False):
+    """Verify the indexed qualification, product record, owned exit and census."""
+    profile = live.episode_for(episode)
+    opening = live.bound_opening(
+        records, episode, live.attempt_id_for(episode), historical=historical
+    )
+    if not opening or not profile:
+        return {}, ["sp4_opening_unverified"]
+    scope = CloseQualification(
+        episode,
+        profile.stage.value,
+        profile.operations,
+        profile.seconds,
+        live.LIFECYCLE_SECONDS_PER_SIDE,
+        PurePosixPath("data/services/sp4-governed"),
+    )
+    return qualification_close_evidence(
+        store, records, closing, opening, scope, now, historical=historical
+    )
+
+
+def sp4_live_predecessor_verified(
+    root: Path, episode: int, sha: str, tree: str
+) -> bool:
+    """Rehash the sealed successful probe, plus the same-source passing E1 for E2."""
+    try:
+        stopped = ServerPtCommissioningStore(root, live.STOPPED_ID)
+        if (
+            not stopped.index_exists()
+            or hashlib.sha256(stopped.index_bytes()).hexdigest() != live.STOPPED_INDEX
+            or stopped.verify_index()
+        ):
+            return False
+        prior = ServerPtCommissioningStore(root, probe.ID)
+        if (
+            not prior.index_exists()
+            or hashlib.sha256(prior.index_bytes()).hexdigest() != live.PRIOR_INDEX
+            or prior.verify_index()
+        ):
+            return False
+        records = prior.ledger_records()
+        closing = records["episode-0001-closing"]
+        if (
+            closing.get("attempt_id") != probe.ATTEMPT
+            or closing.get("stage") != "SP4-P"
+            or closing.get("cleanup_state") != "verified_clean"
+            or closing.get("exit_disposition") != "exited"
+            or closing.get("qualification_exit") != 0
+            or closing.get("retirement_exit") != 0
+            or closing.get("unsettled_phases") != []
+            or records[phase_record_name(1, probe.ATTEMPT, "qualification", "result")][
+                "outcome"
+            ]
+            != "completed"
+        ):
+            return False
+        if type(episode) is not int or episode not in (1, 2):
+            return False
+        if episode == 1:
+            return True
+        store = ServerPtCommissioningStore(root, live.ID)
+        if store.verify_index():
+            return False
+        records = store.ledger_records()
+        if not live.first_completed(records, sha, tree):
+            return False
+        closing = records["episode-0001-closing"]
+        closed = datetime.fromisoformat(closing["closed_at_utc"])
+        lifecycle = live.lifecycle_report(records, 1, closed)
+        proof, findings = sp4_close_evidence(
+            store, records, closing, 1, closed, historical=True
+        )
+        return (
+            not findings
+            and not lifecycle["findings"]
+            and lifecycle == closing.get("lifecycle")
+            and empty_retirement_mailbox(closing["mailbox_at_close"])
+            and all(closing.get(k) == v for k, v in proof.items())
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def refresh_archive(
@@ -88,8 +177,13 @@ def ledger_admit(
         now = datetime.now(UTC)
         records = store.ledger_records()
         lifecycle = {}
-        if campaign.campaign_id == registered.CAMPAIGN_ID:
-            reason, before = registered.grant_observation(
+        if campaign.campaign_id in {registered.CAMPAIGN_ID, live.ID}:
+            policy = live if campaign.campaign_id == live.ID else registered
+            if policy is live and not sp4_live_predecessor_verified(
+                store.root, episode, source.head, source.tree
+            ):
+                return ("sp4_predecessor_unverified",)
+            reason, before = policy.grant_observation(
                 records,
                 episode=episode,
                 attempt_id=attempt_id,
@@ -102,7 +196,7 @@ def ledger_admit(
                 return (reason,)
             lifecycle = {
                 "before_qualification_seconds": before,
-                "before_limit_seconds": registered.LIFECYCLE_SECONDS_PER_SIDE,
+                "before_limit_seconds": policy.LIFECYCLE_SECONDS_PER_SIDE,
             }
         elif campaign.campaign_id in capacity_successor.CAPACITY_CAMPAIGN_IDS:
             reason, before = capacity_successor.grant_observation(

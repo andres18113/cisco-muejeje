@@ -977,3 +977,59 @@ def test_native_policy_setters_refuse_enabled_or_missing_pool_in_the_same_eval(
         SERVER, "FastEthernet0", "192.0.2.1", "192.0.2.1"
     )
     assert missing.snapshot()["dhcp_setter_calls"]["addExcludedAddress"] == 0
+
+
+@pytest.mark.parametrize("disabled", ["http", "https"])
+def test_page_probes_skip_a_disabled_handle_and_refuse_writes(engine_factory, disabled):
+    """A two-handle experiment requires both listeners before any write."""
+    engine = engine_factory()
+    engine.seed_device(SERVER, "Server-PT")
+    probes, _transport = _probes(engine)
+    if disabled == "http":
+        probes.disable_http(SERVER)
+    else:
+        probes.disable_https(SERVER)
+    cells = probes.read_index_cells(SERVER).payload["cells"]
+    assert cells[disabled]["read"] is False
+    assert cells[disabled]["error"] == "listener_not_enabled"
+    assert probes.write_index_marker(SERVER, "http").payload["written"] is False
+    marker = probes.prepare_marker_page(SERVER, "UNSAFE").payload
+    assert marker["index_written"] == {"http": False, "https": False}
+    assert marker["readback"][disabled]["read"] is False
+
+
+@pytest.mark.parametrize("secure", [False, True])
+@pytest.mark.parametrize("fail_on", [1, 2])
+@pytest.mark.parametrize("fault", ["return 1;", "throw new Error('unsupported');"])
+def test_listener_faults_refuse_before_the_probe_setter(
+    engine_factory, secure, fail_on, fault
+):
+    """A lost flag after a valid page read is still a pre-write refusal."""
+    engine = engine_factory()
+    engine.seed_device(SERVER, "Server-PT")
+    probes, _transport = _probes(engine)
+    handle = "HttpsServer" if secure else "HttpServer"
+    getter = "isHttpsEnabled" if secure else "isEnabled"
+    engine.evaluate(
+        "var p=ipc.network().getDevice("
+        + json.dumps(SERVER)
+        + ").getProcess("
+        + json.dumps(handle)
+        + ");var n=0;p."
+        + getter
+        + "=function(){"
+        + "if(++n>="
+        + json.dumps(fail_on)
+        + "){"
+        + fault
+        + "}return true;};"
+        + "reportResult('ready');"
+    )
+    result, (write, *rest) = _page_procedure(probes)
+    assert not write.payload["written"]
+    assert result.facts["page_effect"] == "not_attempted"
+    assert not result.outcome_unknown
+    assert rest == [None, None, None]
+    marker = probes.prepare_marker_page(SERVER, "UNSAFE").payload
+    assert not any(marker["index_written"].values())
+    assert not marker["readback"]["https" if secure else "http"]["read"]

@@ -80,6 +80,9 @@ class QualificationStage(StrEnum):
     #: framework: they pass the same request rule, the same repository and
     #: process gates, the same fixed transport, the same ledger and the same
     #: write-ahead record as Q0/Q1/Q3, plus the step binding below.
+    SP4_PROBE = "SP4-P"
+    SP4_E1 = "SP4-E1"
+    SP4_E2 = "SP4-E2"
     D_WEB = "D-WEB"
     D_DHCP = "D-DHCP"
     #: The versioned experimental Q3 profile of campaign
@@ -453,6 +456,9 @@ STAGE_CEILINGS: dict[QualificationStage, tuple[int, int]] = {
     QualificationStage.Q3: (60, 1200),
     QualificationStage.D_DHCP: (50, 1500),
     QualificationStage.D_WEB: (80, 1800),
+    QualificationStage.SP4_PROBE: (540, 1200),
+    QualificationStage.SP4_E1: (3000, 2400),
+    QualificationStage.SP4_E2: (4500, 3900),
     # The versioned Q3-FL profiles: their composed worst case is 439, and
     # 362 of it is the two capped forwarding episodes. See `_q3_fastloop`.
     QualificationStage.Q3_FL_C1: (440, 1500),
@@ -1092,6 +1098,91 @@ def _d_dhcp() -> StageDefinition:
             ),
             DiagnosticStageStep("D4-final", "M-DDHCP-4", "observe", ("D0-baseline",)),
         ),
+    )
+
+
+SP4_STAGES = (QualificationStage.SP4_E1, QualificationStage.SP4_E2)
+
+
+def _sp4_episode(
+    stage: QualificationStage,
+    fixtures: tuple[FixtureDevice, ...],
+    links: tuple[FixtureLink, ...],
+    clients: tuple[str, ...],
+) -> StageDefinition:
+    """Freeze the authorized E4 inventory independently of runtime composition."""
+    ops, seconds = STAGE_CEILINGS[stage]
+    return StageDefinition(
+        stage=stage,
+        executable=True,
+        purpose="Verify registered DNS and HTTPS by name on the exact static fixture.",
+        fixtures=fixtures,
+        links=links,
+        selected_clients=clients,
+        setup=(
+            PlannedStep("read:executable_build", 1),
+            PlannedStep("read:workspace_baseline", 1),
+            *(PlannedStep(f"create:{item.name}", 2) for item in fixtures),
+            *(PlannedStep(f"create:link:{i}", 2) for i in range(1, len(links) + 1)),
+            PlannedStep("read:fixture_identity", 1),
+        ),
+        experiments=(
+            ExperimentSpec(
+                id="M-SP4-PUBLIC",
+                hypothesis="Every selected PC receives the correct fresh page by IP and name and both negative controls hold.",
+                required=True,
+                procedure="SP4_PUBLIC",
+                planned_operations=ops - 300,
+                capabilities=("sp4.registered_dns_web",),
+            ),
+        ),
+        reserve=(
+            *(PlannedStep(f"remove:{item.name}", 2) for item in fixtures),
+            PlannedStep("read:restoration:1", 1),
+            PlannedStep("read:restoration:2", 1),
+            PlannedStep("release:run_bag", 1),
+        ),
+        budget=StageBudget(ops, seconds, reserve_seconds=300),
+        allowed_channels=("file",),
+        profile_id=stage.value,
+        profile_version="1",
+        steps=(DiagnosticStageStep("SP4-product", "M-SP4-PUBLIC", "request"),),
+    )
+
+
+def _sp4_probe() -> StageDefinition:
+    """Bind one disposable, single-VLAN measurement to its exact scope."""
+    web = _d_web()
+    return StageDefinition(
+        stage=QualificationStage.SP4_PROBE,
+        executable=True,
+        purpose="Capture native nslookup windows and HTTPS listener behavior.",
+        fixtures=tuple(
+            replace(item, dns_server=Q1_SERVER_IPV4) if item.name == Q1_PC2 else item
+            for item in web.fixtures
+        ),
+        links=web.links,
+        setup=web.setup,
+        experiments=(
+            ExperimentSpec(
+                id="M-SP4-P",
+                hypothesis="Can both PC terminals and the HTTPS client be observed?",
+                required=True,
+                procedure="SP4_PROBE",
+                # STP, two normal lookups, the longer DNS-off observation,
+                # then link readiness, DNS, page and client lifecycles.
+                planned_operations=181 + 2 * 13 + 49 + 48,
+                capabilities=("dns.nslookup_capture", "https.listener_port_reader"),
+            ),
+        ),
+        reserve=(*web.reserve, PlannedStep("reserve:release", 50)),
+        budget=StageBudget(
+            *STAGE_CEILINGS[QualificationStage.SP4_PROBE], reserve_seconds=300
+        ),
+        allowed_channels=("file",),
+        profile_id="SP4-P",
+        profile_version="1",
+        steps=(DiagnosticStageStep("P-lookup-and-https", "M-SP4-P", "request"),),
     )
 
 
@@ -3684,6 +3775,161 @@ STAGE_DEFINITIONS: dict[QualificationStage, StageDefinition] = {
     QualificationStage.Q3: _q3(),
     QualificationStage.D_DHCP: _d_dhcp(),
     QualificationStage.D_WEB: _d_web(),
+    QualificationStage.SP4_PROBE: _sp4_probe(),
+    QualificationStage.SP4_E1: _sp4_episode(
+        QualificationStage.SP4_E1,
+        (
+            FixtureDevice("HQ-HQ-A-LAB-DNS-01", "Server-PT"),
+            FixtureDevice("HQ-HQ-A-LAB-PC-01", "PC-PT"),
+            FixtureDevice("HQ-HQ-A-LAB-PC-02", "PC-PT"),
+            FixtureDevice("HQ-HQ-A-LAB-WEB-01", "Server-PT"),
+            FixtureDevice("HQ-HQ-A-LAB-WEB-02", "Server-PT"),
+            FixtureDevice("HQ-HQ-A-LAB-WEB-03", "Server-PT"),
+            FixtureDevice("HQ-EDGE-RTR-01", "1941"),
+            FixtureDevice("HQ-LAB-ACCESS-SW-01", "2960-24TT"),
+        ),
+        (
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "GigabitEthernet0/1",
+                "HQ-EDGE-RTR-01",
+                "GigabitEthernet0/0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/1",
+                "HQ-HQ-A-LAB-PC-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/14",
+                "HQ-HQ-A-LAB-PC-02",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/10",
+                "HQ-HQ-A-LAB-DNS-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/11",
+                "HQ-HQ-A-LAB-WEB-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/12",
+                "HQ-HQ-A-LAB-WEB-02",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-LAB-ACCESS-SW-01",
+                "FastEthernet0/13",
+                "HQ-HQ-A-LAB-WEB-03",
+                "FastEthernet0",
+                "straight",
+            ),
+        ),
+        ("HQ-HQ-A-LAB-PC-01", "HQ-HQ-A-LAB-PC-02"),
+    ),
+    QualificationStage.SP4_E2: _sp4_episode(
+        QualificationStage.SP4_E2,
+        (
+            FixtureDevice("BR1-DEFAULT-PC-01", "PC-PT"),
+            FixtureDevice("BR2-DEFAULT-PC-01", "PC-PT"),
+            FixtureDevice("HQ-DEFAULT-DNS-01", "Server-PT"),
+            FixtureDevice("HQ-DEFAULT-PC-01", "PC-PT"),
+            FixtureDevice("HQ-DEFAULT-WEB-01", "Server-PT"),
+            FixtureDevice("BR1-EDGE-RTR-01", "2911"),
+            FixtureDevice("BR2-EDGE-RTR-01", "1941"),
+            FixtureDevice("HQ-EDGE-RTR-01", "1941"),
+            FixtureDevice("BR1-DEFAULT-ACCESS-SW-01", "IE-2000"),
+            FixtureDevice("BR2-DEFAULT-ACCESS-SW-01", "IE-2000"),
+            FixtureDevice("HQ-DEFAULT-ACCESS-SW-01", "2960-24TT"),
+        ),
+        (
+            FixtureLink(
+                "BR1-DEFAULT-ACCESS-SW-01",
+                "GigabitEthernet1/1",
+                "BR1-EDGE-RTR-01",
+                "GigabitEthernet0/2",
+                "straight",
+            ),
+            FixtureLink(
+                "BR2-DEFAULT-ACCESS-SW-01",
+                "GigabitEthernet1/1",
+                "BR2-EDGE-RTR-01",
+                "GigabitEthernet0/1",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-DEFAULT-ACCESS-SW-01",
+                "GigabitEthernet0/1",
+                "HQ-EDGE-RTR-01",
+                "GigabitEthernet0/1",
+                "straight",
+            ),
+            FixtureLink(
+                "BR1-DEFAULT-ACCESS-SW-01",
+                "FastEthernet1/1",
+                "BR1-DEFAULT-PC-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "BR2-DEFAULT-ACCESS-SW-01",
+                "FastEthernet1/1",
+                "BR2-DEFAULT-PC-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-DEFAULT-ACCESS-SW-01",
+                "FastEthernet0/1",
+                "HQ-DEFAULT-PC-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-DEFAULT-ACCESS-SW-01",
+                "FastEthernet0/10",
+                "HQ-DEFAULT-DNS-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "HQ-DEFAULT-ACCESS-SW-01",
+                "FastEthernet0/11",
+                "HQ-DEFAULT-WEB-01",
+                "FastEthernet0",
+                "straight",
+            ),
+            FixtureLink(
+                "BR1-EDGE-RTR-01",
+                "GigabitEthernet0/0",
+                "BR2-EDGE-RTR-01",
+                "GigabitEthernet0/0",
+                "cross",
+            ),
+            FixtureLink(
+                "BR1-EDGE-RTR-01",
+                "GigabitEthernet0/1",
+                "HQ-EDGE-RTR-01",
+                "GigabitEthernet0/0",
+                "cross",
+            ),
+        ),
+        ("BR1-DEFAULT-PC-01", "BR2-DEFAULT-PC-01", "HQ-DEFAULT-PC-01"),
+    ),
     QualificationStage.Q3_FL_C1: _q3_fastloop(QualificationStage.Q3_FL_C1, 1),
     QualificationStage.Q3_FL_C2: _q3_fastloop(QualificationStage.Q3_FL_C2, 2),
     QualificationStage.Q3_NATIVE_PROBE: _q3_native_probe(),
@@ -4768,6 +5014,8 @@ def promotion_evidence_refusal(
         return "The record's observed build differs from the required build."
     if record.transport.channel != channel:
         return "The record's channel differs; no channel authorizes another."
+    if stage is QualificationStage.SP4_PROBE:
+        return "SP-4 probe captures are not product acceptance."
     if stage in (QualificationStage.D_DHCP, QualificationStage.D_WEB):
         lifecycle = record.diagnostic_lifecycle
         if not lifecycle or lifecycle.get("error"):

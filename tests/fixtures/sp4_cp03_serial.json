@@ -1,0 +1,114 @@
+{
+  "archive": "canonical-cp-scale-voice-20261225T200139568106Z-560196a721cc-failure-precleanup.json",
+  "sha256": "bf1977c590c92a9c6f639e9bd0d40ef1f530a073582f72d8c4d841ec00bef8be",
+  "endpoints": [
+    {
+      "device_name": "Router4",
+      "interface": "Serial1/1",
+      "header": "show controllers Serial1/1\nInterface Serial1/1\nHardware is PowerQUICC MPC860\nDCE V.35, clock rate 2000000\n"
+    },
+    {
+      "device_name": "Router3",
+      "interface": "Serial1/1",
+      "header": "show controllers Serial1/1\nInterface Serial1/1\nHardware is PowerQUICC MPC860\nDTE V.35 TX and RX clocks detected\n"
+    },
+    {
+      "device_name": "Router3",
+      "interface": "Serial1/0",
+      "header": "show controllers Serial1/0\nInterface Serial1/0\nHardware is PowerQUICC MPC860\nDCE V.35, clock rate 2000000\n"
+    },
+    {
+      "device_name": "Router0",
+      "interface": "Serial1/1",
+      "header": "show controllers Serial1/1\nInterface Serial1/1\nHardware is PowerQUICC MPC860\nDTE V.35 TX and RX clocks detected\n"
+    },
+    {
+      "device_name": "Router4",
+      "interface": "Serial1/0",
+      "header": "show controllers Serial1/0\nInterface Serial1/0\nHardware is PowerQUICC MPC860\nDCE V.35, clock rate 2000000\n"
+    },
+    {
+      "device_name": "Router0",
+      "interface": "Serial1/0",
+      "header": "show controllers Serial1/0\nInterface Serial1/0\nHardware is PowerQUICC MPC860\nDTE V.35 TX and RX clocks detected\n"
+    }
+  ],
+  "pager": " --More-- ",
+  "pages": [
+    [
+      "idb at 0x81081AC4, driver data structure at 0x81084AC0\n",
+      "SCC Registers:\n",
+      "General [GSMR]=0x2:0x00000000, Protocol-specific [PSMR]=0x8\n",
+      "Events [SCCE]=0x0000, Mask [SCCM]=0x0000, Status [SCCS]=0x00\n",
+      "Transmit on Demand [TODR]=0x0, Data Sync [DSR]=0x7E7E\n",
+      "Interrupt Registers:\n",
+      "Config [CICR]=0x00367F80, Pending [CIPR]=0x0000C000\n",
+      "Mask   [CIMR]=0x00200000, In-srv  [CISR]=0x00000000\n",
+      "Command register [CR]=0x580\n",
+      "Port A [PADIR]=0x1030, [PAPAR]=0xFFFF\n",
+      "       [PAODR]=0x0010, [PADAT]=0xCBFF\n",
+      "Port B [PBDIR]=0x09C0F, [PBPAR]=0x0800E\n",
+      "       [PBODR]=0x00000, [PBDAT]=0x3FFFD\n",
+      "Port C [PCDIR]=0x00C, [PCPAR]=0x200\n",
+      "       [PCSO]=0xC20,  [PCDAT]=0xDF2, [PCINT]=0x00F\n",
+      "Receive Ring\n",
+      "        rmd(68012830): status 9000 length 60C address 3B6DAC4\n",
+      "        rmd(68012838): status B000 length 60C address 3B6D444\n",
+      "Transmit Ring\n"
+    ],
+    [
+      "        tmd(680128B0): status 0 length 0 address 0\n",
+      "        tmd(680128B8): status 0 length 0 address 0\n",
+      "        tmd(680128C0): status 0 length 0 address 0\n",
+      "        tmd(680128C8): status 0 length 0 address 0\n",
+      "        tmd(680128D0): status 0 length 0 address 0\n",
+      "        tmd(680128D8): status 0 length 0 address 0\n",
+      "        tmd(680128E0): status 0 length 0 address 0\n",
+      "        tmd(680128E8): status 0 length 0 address 0\n",
+      "        tmd(680128F0): status 0 length 0 address 0\n",
+      "        tmd(680128F8): status 0 length 0 address 0\n",
+      "        tmd(68012900): status 0 length 0 address 0\n",
+      "        tmd(68012908): status 0 length 0 address 0\n",
+      "        tmd(68012910): status 0 length 0 address 0\n",
+      "        tmd(68012918): status 0 length 0 address 0\n",
+      "        tmd(68012920): status 0 length 0 address 0\n",
+      "        tmd(68012928): status 2000 length 0 address 0\n",
+      "\n",
+      "tx_limited=1(2)\n",
+      " \n",
+      "SCC GENERAL PARAMETER RAM (at 0x68013C00)\n",
+      "Rx BD Base [RBASE]=0x2830, Fn Code [RFCR]=0x18\n",
+      "Tx BD Base [TBASE]=0x28B0, Fn Code [TFCR]=0x18\n",
+      "Max Rx Buff Len [MRBLR]=1548\n"
+    ],
+    [
+      "Rx State [RSTATE]=0x0, BD Ptr [RBPTR]=0x2830\n",
+      "Tx State [TSTATE]=0x4000, BD Ptr [TBPTR]=0x28B0\n",
+      " \n",
+      "SCC HDLC PARAMETER RAM (at 0x68013C38)\n",
+      "CRC Preset [C_PRES]=0xFFFF, Mask [C_MASK]=0xF0B8\n",
+      "Errors: CRC [CRCEC]=0, Aborts [ABTSC]=0, Discards [DISFC]=0\n",
+      "Nonmatch Addr Cntr [NMARC]=0\n",
+      "Retry Count [RETRC]=0\n",
+      "Max Frame Length [MFLR]=1608\n",
+      "Rx Int Threshold [RFTHR]=0, Frame Cnt [RFCNT]=0\n",
+      "User-defined Address 0000/0000/0000/0000\n",
+      "User-defined Address Mask 0x0000\n",
+      "\n",
+      "\n",
+      "buffer size 1524\n",
+      "\n",
+      "PowerQUICC SCC specific errors:\n",
+      "0 input aborts on receiving flag sequence\n",
+      "0 throttles, 0 enables\n",
+      "0 overruns\n",
+      "0 transmitter underruns\n",
+      "0 transmitter CTS losts\n",
+      "0 aborted short frames\n"
+    ]
+  ],
+  "prompt_windows": [
+    "\nRouter#\nRouter#",
+    "\nRouter#\nRouter#"
+  ]
+}

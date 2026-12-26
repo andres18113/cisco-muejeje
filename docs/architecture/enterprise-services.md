@@ -154,6 +154,65 @@ not the caller — decides whether a repeat is admissible:
 | user-state, execute-once | `sendMail`, `dhcpRelease`/`dhcpRun` | never after ambiguity; one claim per subject per session | none |
 | disposable qualification fixture | device creation and removal in a Q stage | none | owned devices removed, then two fresh restoration observations |
 
+## One deployment and fixed transports
+
+Each invocation of `pt_apply_enterprise_services` binds one transport before
+effect admission. The bridge channel and a simulated PC's HTTP/HTTPS request
+mode are independent.
+
+| Selected operation | Required channel |
+| --- | --- |
+| Native `nslookup` and the SP-4 named web checks, including their IP controls | `file` |
+| Qualified native DHCP pools, including relay | `file` |
+| Account creation, mail client setup and sending with credentials | Authenticated loopback `http` |
+
+Channel eligibility is necessary but cannot grant unsupported capabilities.
+Use server IPs for the mail lab. The mail compiler supplies those IPs to
+SMTP and POP3, so this case needs no native name lookup. Legacy DNS and
+HTTP retain their existing rules.
+
+### When a workload also requires native DNS
+
+Today a mixed required plan cannot be admitted. Even two ordinary executions
+on the same deployment ID cannot switch bridges. The deployment manifest
+binds its environment to the original transport. The environment hash covers
+the transport, and the configuration and service stages both enforce that
+identity. Removing DNS from a later intent can also remove E5 resolver
+assignments. Never edit a stored manifest, ignore an environment field,
+force a catalog grant, or retry with a different bridge to get around this.
+
+A future coordinator would need all of the following before such a workflow
+can be qualified.
+
+1. At deployment, attest two immutable session bindings to the same owned
+   process instance and workspace. Bind the deployment ID, physical hash,
+   model, device and port identities, link inventory, backend build,
+   extension, runtime mode and exact source. Include both independent channel
+   fingerprints and a common configuration plan hash. Reject existing
+   single-channel deployments for a two-channel campaign.
+2. Compile the complete addressing, gateways, DNS and DHCP policy once.
+   Keep a single exclusive lease. Preflight both bindings before mutations.
+   The file invocation owns the network preparation and native checks. Its
+   input projection must exclude mail effects and credentials. Retain the
+   observed DNS answer, resolver, client identity and address with the
+   original record ID and immutable provenance.
+3. Close that invocation. Re-observe the same deployment and authenticated
+   HTTP binding independently, and check freshness, drift, forwarding and
+   resolved target address. Require the exact admitted E5 result and a
+   verified handoff. No E5 recomputation from a reduced intent, no E6 result
+   reuse and no carryover of a file-channel capability to HTTP. If the
+   identity, any required observation or exclusive ownership is missing,
+   stop before resolving secrets or issuing mail.
+4. In the HTTP invocation resolve only opaque secret references. Reserve
+   each pair durably before sending, require exact fresh delivery before
+   retrieval and bind both outcomes to the same fresh message. No automatic
+   resend or repeated retrieval after ambiguity, including after a restart.
+   Report each stage independently. A file-side DNS result cannot prove
+   that the simulated mail client performed a lookup.
+5. Require separate acceptance evidence for this coordinator and its
+   retention policy. The current four-input tool has no dual-binding
+   manifest, cross-channel handoff or replay authorization.
+
 ## Mail under the event fallback
 
 Mail is compiled from one SMTP requirement that owns its accounts, its email
@@ -345,7 +404,7 @@ conservative baseline for `Server-PT`:
 | --- | --- | --- | --- |
 | DNS A record | supported | supported | supported by fresh PC ping plus negative control |
 | HTTP content | supported | supported | supported by a fresh background HTTP client |
-| HTTPS enable | supported | supported | unknown |
+| HTTPS enable | supported | supported | [Opt-in client mode and fresh page](../engineering/change-briefs/server-pt-sp4-cp-scale.md) on 9.0.1.0858 over file only |
 | NTP enable | supported | supported | synchronization unobservable |
 | TFTP enable | supported | supported | transfer unobservable |
 | TFTP file publication | unknown | unknown | unobservable |

@@ -787,7 +787,7 @@ const terminalCommands = [];
 
 const stpBlock = () => {
   const vlan = Number(config.stp_vlan || 1);
-  const rows = Object.assign({}, config.stp_rows || {});
+  const rows = (config.stp_sequence || []).shift() || config.stp_rows || {};
   const extra = (config.stp_extra_rows || []);
   const lines = [
     'VLAN' + String(vlan).padStart(4, '0'),
@@ -833,6 +833,9 @@ const terminalRespond = (dev, command) => {
   const text = String(command).trim();
   terminalCommands.push({device: dev.name, command: text});
   if (text === '') { return ''; }
+  if (text.startsWith('nslookup ') && typeof config.lookup_body === 'string') {
+    return config.lookup_body + '\n';
+  }
   if (/^ping\s+\S+$/.test(text)) {
     if (config.ping_unsupported) { return '% Invalid input detected.\n'; }
     const target = text.split(/\s+/)[1];

@@ -78,6 +78,7 @@ from .native_dhcp_policy import (
     native_policy_network,
     native_policy_within_scope,
 )
+from .server_name_binding import server_name_issues
 from .service_capability_resolution import resolve_action_capability
 
 _HOSTNAME_RE = re.compile(
@@ -359,6 +360,9 @@ class ServiceCompiler:
         source_requirements: dict[str, ServiceRequirement] = {}
         action_ids_by_service: dict[str, list[str]] = {}
 
+        lookup_requested = any(
+            req.nslookup or req.verify_by_name for _, req in requirements
+        )
         for site_id, requirement in requirements:
             service_type = self._service_type(requirement)
             service_id = f"service/{site_id or 'global'}/{_token(requirement.name)}"
@@ -367,6 +371,38 @@ class ServiceCompiler:
                     _error(
                         ConfigurationIssueCode.SERVICE_TYPE_INVALID,
                         f"{requirement.name!r} does not identify a supported E6 service type.",
+                        service_id,
+                    )
+                )
+                continue
+            if lookup_requested and service_id in source_requirements:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.DNS_AUTHORITY_CONFLICT,
+                        "Name verification requires unambiguous service identities.",
+                        service_id,
+                    )
+                )
+                continue
+            if (requirement.nslookup and service_type is not ServiceType.DNS) or (
+                requirement.verify_by_name
+                and service_type not in {ServiceType.HTTP, ServiceType.HTTPS}
+            ):
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.SERVICE_TYPE_INVALID,
+                        "nslookup requires DNS and verify_by_name requires HTTP or HTTPS.",
+                        service_id,
+                    )
+                )
+                continue
+            if requirement.verify_by_name and not _HOSTNAME_RE.fullmatch(
+                requirement.hostname
+            ):
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.DNS_HOSTNAME_INVALID,
+                        "Name verification requires a valid hostname.",
                         service_id,
                     )
                 )
@@ -630,6 +666,10 @@ class ServiceCompiler:
                 )
             )
 
+        if lookup_requested:
+            issues.extend(
+                server_name_issues(services, source_requirements, foundations)
+            )
         actions = self._bind_shared_web_content(
             services, actions, source_requirements, action_ids_by_service, issues
         )
@@ -2086,6 +2126,7 @@ class ServiceCompiler:
             by_service[action.service_id].append(action)
         expectations: list[ServiceVerificationExpectation] = []
         dns_resolutions: dict[tuple[str, str], str] = {}
+        lookups: dict[tuple[str, str], str] = {}
         http_fetches: dict[tuple[str, str], str] = {}
         for service in sorted(services, key=lambda item: item.id):
             service_actions = by_service[service.id]
@@ -2354,6 +2395,7 @@ class ServiceCompiler:
                     foundations.get(client_id),
                     host_foundation,
                     terminal,
+                    nslookup=requirements[service.id].nslookup,
                 )
                 if gateway_row is not None:
                     expectations.append(gateway_row)
@@ -2382,15 +2424,25 @@ class ServiceCompiler:
                         for item in service_actions
                         if isinstance(item, AddDnsRecord)
                     ]
+                    lookup = requirements[service.id].nslookup
+                    query_dependencies = [resolver.id]
+                    if gateway_row is not None:
+                        query_dependencies.append(gateway_row.id)
+                    positives: list[str] = []
                     for record in records:
                         item = ServiceVerificationExpectation(
                             id=_stable_id(
-                                "verify-dns", service.id, client_id, record.hostname
+                                "verify-nslookup" if lookup else "verify-dns",
+                                service.id,
+                                client_id,
+                                record.hostname,
                             ),
-                            depends_on=[resolver.id],
+                            depends_on=sorted(query_dependencies),
                             service_id=service.id,
                             action_id=record.id,
-                            kind=ServiceVerificationKind.DNS_RESOLUTION,
+                            kind=ServiceVerificationKind.NSLOOKUP
+                            if lookup
+                            else ServiceVerificationKind.DNS_RESOLUTION,
                             evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
                             host_device_id=service.host_device_id,
                             host_device_name=service.host_device_name,
@@ -2401,32 +2453,45 @@ class ServiceCompiler:
                                 "address": record.address,
                             },
                         )
-                        dns_resolutions[(client_id, record.hostname)] = item.id
+                        if lookup:
+                            item.expected["server_address"] = service.address
+                            lookups[(client_id, record.hostname)] = item.id
+                        else:
+                            dns_resolutions[(client_id, record.hostname)] = item.id
+                        positives.append(item.id)
                         expectations.append(item)
                     negative_name = f"missing-{hashlib.sha256(service.id.encode()).hexdigest()[:8]}.example.local"
                     # SP-1: "could not find host" is also what an unreachable
                     # resolver prints, so a negative is qualified only after
                     # this client's own positive answer from the same service.
-                    positives = sorted(
-                        item.id
-                        for item in expectations
-                        if item.kind is ServiceVerificationKind.DNS_RESOLUTION
-                        and item.service_id == service.id
-                        and item.client_device_id == client_id
-                    )
+                    negative: dict[str, str | int | bool] = {
+                        "hostname": negative_name,
+                        "must_resolve": False,
+                    }
+                    if lookup:
+                        negative.update(address="", server_address=service.address)
+                        positives.extend(query_dependencies)
                     expectations.append(
                         ServiceVerificationExpectation(
-                            id=_stable_id("verify-dns-negative", service.id, client_id),
-                            depends_on=positives,
+                            id=_stable_id(
+                                "verify-nslookup-negative"
+                                if lookup
+                                else "verify-dns-negative",
+                                service.id,
+                                client_id,
+                            ),
+                            depends_on=sorted(positives),
                             service_id=service.id,
                             action_id=terminal.id,
-                            kind=ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
+                            kind=ServiceVerificationKind.NSLOOKUP
+                            if lookup
+                            else ServiceVerificationKind.DNS_NEGATIVE_CONTROL,
                             evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
                             host_device_id=service.host_device_id,
                             host_device_name=service.host_device_name,
                             client_device_id=client_id,
                             client_device_name=client.name,
-                            expected={"hostname": negative_name, "must_resolve": False},
+                            expected=negative,
                         )
                     )
                     expectations.append(resolver)
@@ -2454,6 +2519,8 @@ class ServiceCompiler:
                             "scheme": service.service_type.value,
                         },
                     )
+                    if requirements[service.id].verify_by_name:
+                        fetch.expected["verify_by_name"] = True
                     http_fetches[(service.id, client_id)] = fetch.id
                     expectations.append(fetch)
                 elif service.service_type is ServiceType.NTP:
@@ -2502,13 +2569,18 @@ class ServiceCompiler:
                         )
         for service in sorted(services, key=lambda item: item.id):
             requirement = requirements[service.id]
-            if service.service_type is not ServiceType.HTTP or not requirement.hostname:
+            named = requirement.verify_by_name
+            if not named and (
+                service.service_type is not ServiceType.HTTP or not requirement.hostname
+            ):
                 continue
             hostname = requirement.hostname.casefold()
             if not _HOSTNAME_RE.fullmatch(hostname):
                 continue
             for client_id in service.client_device_ids:
-                dns_id = dns_resolutions.get((client_id, hostname))
+                dns_id = lookups.get((client_id, hostname))
+                if not named and not dns_id:
+                    dns_id = dns_resolutions.get((client_id, hostname))
                 fetch_id = http_fetches.get((service.id, client_id))
                 if not dns_id or not fetch_id:
                     continue
@@ -2516,11 +2588,16 @@ class ServiceCompiler:
                 expectations.append(
                     ServiceVerificationExpectation(
                         id=_stable_id(
-                            "verify-http-name", service.id, client_id, hostname
+                            f"verify-{service.service_type.value}-name",
+                            service.id,
+                            client_id,
+                            hostname,
                         ),
                         service_id=service.id,
                         action_id=by_service[service.id][-1].id,
-                        kind=ServiceVerificationKind.HTTP_BY_HOSTNAME,
+                        kind=ServiceVerificationKind.HTTPS_BY_HOSTNAME
+                        if service.service_type is ServiceType.HTTPS
+                        else ServiceVerificationKind.HTTP_BY_HOSTNAME,
                         evidence_kind=ServiceEvidenceKind.COMPOSED_BEHAVIORAL,
                         host_device_id=service.host_device_id,
                         host_device_name=service.host_device_name,
@@ -2529,6 +2606,14 @@ class ServiceCompiler:
                         depends_on=sorted([dns_id, fetch_id]),
                         expected={
                             "hostname": hostname,
+                            **(
+                                {
+                                    "verify_by_name": True,
+                                    "scheme": service.service_type.value,
+                                }
+                                if named
+                                else {}
+                            ),
                             "marker": (
                                 shared.content
                                 if (shared := self._shared_content(service.id, actions))
@@ -2559,6 +2644,8 @@ class ServiceCompiler:
         client_foundation: object,
         host_foundation: object,
         terminal: ServiceAction,
+        *,
+        nslookup: bool = False,
     ) -> ServiceVerificationExpectation | None:
         """Compile the client's gateway read-back for a routed static client.
 
@@ -2567,9 +2654,12 @@ class ServiceCompiler:
         first request (SP1-02a); the reader was measured by SP-1 episode 2. A
         same-segment or DHCP client compiles none.
         """
-        if service.service_type not in {ServiceType.HTTP, ServiceType.HTTPS}:
-            # One read per client is enough; the HTTP-by-IP request is the
-            # one that needs the gateway first.
+        # A lookup can run without a web service, so its routed path needs
+        # an independent prerequisite. Legacy ping keeps its existing plan.
+        if (
+            service.service_type not in {ServiceType.HTTP, ServiceType.HTTPS}
+            and not nslookup
+        ):
             return None
         if not isinstance(client_foundation, SetEndpointStaticAddress):
             return None

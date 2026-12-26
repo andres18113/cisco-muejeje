@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from time import monotonic, sleep
 
+from ...domain.enterprise.services.nslookup import HOSTNAME
 from ...domain.models.typed_ping import TypedPingResult
 from .command_dispatch import (
     IDLE_GUARD_JS,
@@ -78,6 +79,52 @@ def inspection_schedule(timeout_seconds: float, inspections: int) -> tuple[float
     # `min` absorbs the float accumulation of the last slot so the schedule
     # never advertises a read after the deadline it is meant to land on.
     return tuple(min(window, step * index) for index in range(inspections))
+
+
+def diagnostic_start_js(source_device: str, command: str) -> str:
+    """Build the guarded start shared by IP ping and native DNS queries.
+
+    Only ping can use an IOS terminal. A lookup also needs the enumeration
+    snapshot before typing because it has no second dispatch.
+    """
+    lookup = command.startswith("nslookup ") and bool(HOSTNAME.fullmatch(command[9:]))
+    if not lookup and (
+        not command.startswith("ping ")
+        or str(ipaddress.ip_address(command[5:])) != command[5:]
+    ):
+        raise ValueError("Unexpected diagnostic command")
+    source = json.dumps(source_device)
+    return "".join(
+        (
+            "try{var d=ipc.network().getDevice(",
+            source,
+            ");",
+            "var t=null;var kind='';",
+            "if(d&&typeof d.getCommandPrompt==='function'){",
+            "t=d.getCommandPrompt();if(t){kind='command_prompt';}}",
+            ""
+            if lookup
+            else (
+                "if(!t&&d&&typeof d.getCommandLine==='function'){"
+                "t=d.getCommandLine();if(t){kind='ios_command_line';}}"
+            ),
+            "var before=t&&typeof t.getOutput==='function'?String(t.getOutput()):'';",
+            PAGER_GUARD_JS,
+            IDLE_GUARD_JS,
+            "var started=false;var blocked='';",
+            "if(__pager){blocked='pager_active';}",
+            "else if(!__idle){blocked='command_in_flight';}",
+            "else if(t&&typeof t.enterCommand==='function'){",
+            dispatch_snapshot_js(command, prefer_command_prompt=True),
+            "if(__snap&&__snap.device_count>0){" if lookup else "",
+            "t.enterCommand(",
+            json.dumps(command),
+            ");started=true;}}" if lookup else ");started=true;}",
+            "reportResult(JSON.stringify({started:started,blocked:blocked,before:before,",
+            "snapshot:__snap,terminal_kind:kind}));}",
+            "catch(e){reportResult('ERROR:'+e);}",
+        )
+    )
 
 
 class TypedPingExecutor:
@@ -204,35 +251,7 @@ class TypedPingExecutor:
         # tope es el del despacho IOS: si vence con el script todavia corriendo,
         # el ping queda despachado sin que Python lo sepa.
         started = self._json_result(
-            "".join(
-                (
-                    "try{var d=ipc.network().getDevice(",
-                    source,
-                    ");",
-                    "var t=null;var kind='';",
-                    "if(d&&typeof d.getCommandPrompt==='function'){",
-                    "t=d.getCommandPrompt();if(t){kind='command_prompt';}}",
-                    "if(!t&&d&&typeof d.getCommandLine==='function'){",
-                    "t=d.getCommandLine();if(t){kind='ios_command_line';}}",
-                    "var before=t&&typeof t.getOutput==='function'?String(t.getOutput()):'';",
-                    PAGER_GUARD_JS,
-                    IDLE_GUARD_JS,
-                    # Mismo script que el despacho: si el pager sigue activo, el `p` de
-                    # `ping` se gasta en avanzar la pagina y el CLI recibe `ing`. Y si
-                    # el terminal todavia imprime, la ventana seria del comando previo.
-                    "var started=false;var blocked='';",
-                    "if(__pager){blocked='pager_active';}",
-                    "else if(!__idle){blocked='command_in_flight';}",
-                    "else if(t&&typeof t.enterCommand==='function'){",
-                    dispatch_snapshot_js(command, prefer_command_prompt=True),
-                    "t.enterCommand(",
-                    json.dumps(command),
-                    ");started=true;}",
-                    "reportResult(JSON.stringify({started:started,blocked:blocked,before:before,",
-                    "snapshot:__snap,terminal_kind:kind}));}",
-                    "catch(e){reportResult('ERROR:'+e);}",
-                )
-            ),
+            diagnostic_start_js(source_device, command),
             10.0,
         )
         if started.get("blocked"):

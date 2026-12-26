@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,37 @@ def test_a_resealed_contradiction_refuses(tmp_path, name, change):
     )
 
 
+def _check_redirect(tmp_path, status, original, pin):
+    """Keep identical bytes behind a real filesystem redirect."""
+    copy = tmp_path / "copy.json"
+    copy.write_bytes(original)
+    try:
+        status.symlink_to(copy)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        # Windows may deny file symlinks to a non-elevated process. Redirect
+        # the member's directory instead, preserving every sealed member.
+        import _winapi
+
+        status.write_bytes(original)
+        moved = tmp_path / "redirected"
+        status.parent.rename(moved)
+        _winapi.CreateJunction(str(moved), str(status.parent))
+        try:
+            assert status.resolve(strict=True) == moved / status.name
+            assert status.read_bytes() == original
+            assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED
+        finally:
+            status.parent.rmdir()
+            moved.rename(status.parent)
+    else:
+        assert status.read_bytes() == original
+        assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED
+        status.unlink()
+        status.write_bytes(original)
+
+
 def test_changed_missing_added_and_redirected_files_refuse(tmp_path):
     """The archive is exactly the sealed set of regular files."""
     pin = _seal(tmp_path, _records())
@@ -144,12 +176,7 @@ def test_changed_missing_added_and_redirected_files_refuse(tmp_path):
     assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED
     status.unlink()
     assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED
-    copy = tmp_path / "copy.json"
-    copy.write_bytes(original)
-    status.symlink_to(copy)
-    assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED
-    status.unlink()
-    status.write_bytes(original)
+    _check_redirect(tmp_path, status, original, pin)
     assert restored_stopped_parent_refusal(tmp_path, pin) == ""
     (archive / "extra.json").write_bytes(b"{}")
     assert restored_stopped_parent_refusal(tmp_path, pin) == UNVERIFIED

@@ -376,6 +376,7 @@ def test_a_setter_that_stored_the_wrong_value_leaves_an_observed_residue():
     _needs_node()
     wanted = "MCP_E6_EXPECTED"
     stub = _StubPacketTracer(stores_instead="MCP_E6_SOMETHING_ELSE")
+    stub.state["process"]["enabled"] = True
 
     mutation = _run(stub, [_set_content(wanted)])[0]
     decision, journal = _decided(mutation)
@@ -403,6 +404,7 @@ def test_a_digest_collision_does_not_hide_a_real_transition():
     original = "yI76Uj5ZfPNL"
     collides = "qx51K0WT5Lj1"
     stub = _StubPacketTracer(stores_instead=collides)
+    stub.state["process"]["enabled"] = True
     stub.state["process"]["pages"]["index.html"] = original
 
     mutation = _run(stub, [_set_content(original)])[0]
@@ -435,6 +437,7 @@ def test_the_reported_digests_of_the_collision_pair_are_actually_equal():
             return reported
 
     stub = _Recording(stores_instead=collides)
+    stub.state["process"]["enabled"] = True
     stub.state["process"]["pages"]["index.html"] = original
     _run(stub, [_set_content(original)])
 
@@ -777,7 +780,9 @@ def test_the_applied_flag_alone_never_decides_anything_downstream():
     """
     _needs_node()
     good = _StubPacketTracer()
+    good.state["process"]["enabled"] = True
     bad = _StubPacketTracer(stores_instead="WRONG")
+    bad.state["process"]["enabled"] = True
 
     good_row = _run(good, [_set_content("WANTED")])[0]
     bad_row = _run(bad, [_set_content("WANTED")])[0]
@@ -801,6 +806,7 @@ def test_the_harness_rows_reach_a_verdict_through_the_real_applicator():
     from test_service_application_uncertainty import _apply
 
     stub = _StubPacketTracer(stores_instead="WRONG")
+    stub.state["process"]["enabled"] = True
     harvested = _run(stub, [_set_content("WANTED")])[0]
 
     class _ReplayRuntime(FakeServiceRuntime):

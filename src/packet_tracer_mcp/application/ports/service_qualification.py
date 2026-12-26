@@ -30,6 +30,26 @@ class DispatchOutcome(Protocol):
     detail: str
 
 
+class ProbeRefusal(RuntimeError):
+    """A local admission decision stopped the command before dispatch."""
+
+    reason: str
+
+
+class ProbeChannel(Protocol):
+    """Only the guarded, deadline-aware operations a capture needs."""
+
+    def guarded_dispatch(
+        self, purpose: str, js_code: str, timeout: float
+    ) -> DispatchOutcome:
+        """Check the grant and budget or raise ProbeRefusal."""
+        ...
+
+    def capped_sleep(self, seconds: float) -> None:
+        """Wait within the remaining allowance."""
+        ...
+
+
 class QualificationTransport(Protocol):
     """One fixed command channel: the only way the runner reaches the engine."""
 

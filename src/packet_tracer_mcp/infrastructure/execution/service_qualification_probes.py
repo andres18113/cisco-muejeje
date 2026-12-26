@@ -174,6 +174,7 @@ _SPECS: dict[str, dict[str, tuple[type, ...]]] = {
         "before": _DICT,
         "written": _BOOL,
         "write_error": _STR,
+        "listener_blocked": _BOOL,
     },
     "page_read": {"cells": _DICT},
     "readiness": {"listeners": _DICT, "ports": _DICT},
@@ -186,6 +187,7 @@ _SPECS: dict[str, dict[str, tuple[type, ...]]] = {
         "https_enabled": _OPTIONAL_BOOL,
         "https_process_enabled": _OPTIONAL_BOOL,
     },
+    "dns_disable": {"before": _OPTIONAL_BOOL, "after": _OPTIONAL_BOOL},
     "http_disable": {
         "error": _STR,
         "http_enabled": _OPTIONAL_BOOL,
@@ -1035,16 +1037,18 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
 
     @staticmethod
     def _cell() -> str:
-        """Define `__cell(p)`: one bounded, typed read of the index page.
+        """Define `__cell(p, secure)`: one bounded, typed read of the index page.
 
         A throwing getter, an absent process or a null page is `read:false`
         with its cause -- unobserved, never an empty page.
         """
         page = json.dumps(INDEX_PAGE)
         return (
-            "var __cell=function(p){var c={read:false,error:'',length:0,"
+            "var __cell=function(p,secure){var c={read:false,error:'',length:0,"
             "content:'',truncated:false};if(!p){c.error='process_absent';return c;}"
-            f"try{{var v=p.getPage({page});if(v===null||v===undefined){{"
+            "try{if((secure?p.isHttpsEnabled():p.isEnabled())!==true){"
+            "c.error='listener_not_enabled';return c;}"
+            f"var v=p.getPage({page});if(v===null||v===undefined){{"
             "c.error='null_page';return c;}var t=String(v);c.read=true;"
             f"c.length=t.length;c.truncated=t.length>{PAGE_CONTENT_LIMIT};"
             f"c.content=t.substring(0,{PAGE_CONTENT_LIMIT});}}"
@@ -1072,15 +1076,19 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
             "page_write",
             self._server(server)
             + self._cell()
-            + "var __b={http:__cell(__h),https:__cell(__s)};var __w=false,__we='';"
+            + "var __b={http:__cell(__h,false),https:__cell(__s,true)};var __w=false,__we='';"
             "var __ok=__b.http.read&&__b.https.read&&__b.http.length>0&&"
             "__b.https.length>0&&!__b.http.truncated&&!__b.https.truncated;"
-            f"if(__h&&__s&&__ok){{try{{{target}.setPageContents("
+            "var __blocked=false;if(__h&&__s&&__ok){"
+            "try{__blocked=__h.isEnabled()!==true||__s.isHttpsEnabled()!==true;}"
+            "catch(__x){__blocked=true;}if(!__blocked){try{"
+            + target
+            + ".setPageContents("
             f"{json.dumps(INDEX_PAGE)},{json.dumps(page)});__w=true;}}"
-            "catch(__x){__we=__er(__x);}}"
+            "catch(__x){__we=__er(__x);}}}"
             "reportResult(JSON.stringify({http_found:!!__h,https_found:!!__s,"
             "reference_equal:(!!__h&&__h===__s),before:__b,written:__w,"
-            "write_error:__we}));",
+            "listener_blocked:__blocked,write_error:__we}));",
         )
 
     def read_index_cells(self, server: str) -> ProbeReading:
@@ -1089,8 +1097,8 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
             "page_read",
             self._server(server)
             + self._cell()
-            + "reportResult(JSON.stringify({cells:{http:__cell(__h),"
-            "https:__cell(__s)}}));",
+            + "reportResult(JSON.stringify({cells:{http:__cell(__h,false),"
+            "https:__cell(__s,true)}}));",
         )
 
     @staticmethod
@@ -1106,9 +1114,9 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
         return (
             "var __he=null,__se=null,__sp=null,__hp=null,__hpt='absent',"
             "__spn=null,__spt='absent';"
-            "try{__he=__h?!!__h.isEnabled():null;}catch(__x){}"
-            "try{__se=__s?!!__s.isHttpsEnabled():null;}catch(__x){}"
-            "try{__sp=__s?!!__s.isEnabled():null;}catch(__x){}"
+            "try{var value=__h?__h.isEnabled():null;__he=typeof value==='boolean'?value:null;}catch(__x){}"
+            "try{var value=__s?__s.isHttpsEnabled():null;__se=typeof value==='boolean'?value:null;}catch(__x){}"
+            "try{var value=__s?__s.isEnabled():null;__sp=typeof value==='boolean'?value:null;}catch(__x){}"
             "try{if(__h&&typeof __h.getPortNumber==='function'){"
             "var __hv=__h.getPortNumber();__hpt=typeof __hv;"
             "if(__hpt==='number'){__hp=__hv;}}}catch(__x){__hpt='threw';}"
@@ -1218,20 +1226,38 @@ class PacketTracerQualificationProbes(PacketTracerDhcpCensusProbes):
         return self._read(
             "marker_page",
             self._server(server) + "var __err='',__iw={http:false,https:false};"
-            "if(!__h||!__s){__err='process_absent';}else{"
-            f"try{{__h.setPageContents({index},{page});__iw.http=true;}}"
+            "if(!__h||!__s){__err='process_absent';}"
+            "else{try{if(__h.isEnabled()!==true||__s.isHttpsEnabled()!==true){"
+            "__err='listener_not_enabled';}}catch(__x){__err=__er(__x);}}"
+            "if(!__err){"
+            "try{if(__h.isEnabled()!==true){__err='listener_not_enabled';}else{"
+            f"__h.setPageContents({index},{page});__iw.http=true;}}}}"
             "catch(__x){__err='index_http:'+__er(__x);}"
-            f"try{{__s.setPageContents({index},{page});__iw.https=true;}}"
+            "try{if(__s.isHttpsEnabled()!==true){__err='listener_not_enabled';}else{"
+            f"__s.setPageContents({index},{page});__iw.https=true;}}}}"
             "catch(__x){__err=__err||('index_https:'+__er(__x));}}"
-            "var __mk=function(p){var c={read:false,contains_marker:false,length:0,"
+            "var __mk=function(p,secure){var c={read:false,contains_marker:false,length:0,"
             "error:''};if(!p){c.error='process_absent';return c;}"
-            f"try{{var t=String(p.getPage({index}));c.read=true;c.length=t.length;"
+            "try{if((secure?p.isHttpsEnabled():p.isEnabled())!==true){"
+            "c.error='listener_not_enabled';return c;}"
+            f"var t=String(p.getPage({index}));c.read=true;c.length=t.length;"
             f"c.contains_marker=t.indexOf({mark})>=0;}}catch(__x){{c.error=__er(__x);}}"
-            "return c;};var __rb={http:__mk(__h),https:__mk(__s)};"
+            "return c;};"
             + self._listener_states()
+            + "var __rb={http:__mk(__h,false),https:__mk(__s,true)};"
             + "reportResult(JSON.stringify({error:__err,index_written:__iw,"
             "readback:__rb,http_enabled:__he,https_enabled:__se,"
             "https_process_enabled:__sp}));",
+        )
+
+    def disable_dns(self, server: str) -> ProbeReading:
+        """Stop an enabled DnsServerProcess and observe both native booleans."""
+        return self._read(
+            "dns_disable",
+            "var d=ipc.network().getDevice(" + json.dumps(server) + ");"
+            "var p=d?d.getProcess('DnsServer'):null;"
+            "var b=p?p.isEnabled():null;if(b===true){p.setEnable(false);}"
+            "reportResult(JSON.stringify({before:b,after:p?p.isEnabled():null}));",
         )
 
     def disable_http(self, server: str) -> ProbeReading:

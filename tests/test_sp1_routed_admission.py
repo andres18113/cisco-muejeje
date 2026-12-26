@@ -54,7 +54,14 @@ STATIC_ROUTE_CANDIDATES = {
 }
 
 
-def _run(tmp_path: Path, payload: dict, *, candidate: bool = False, catalog=None):
+def _run(
+    tmp_path: Path,
+    payload: dict,
+    *,
+    candidate: bool = False,
+    catalog=None,
+    channel="http",
+):
     plans = compose(payload)
     configuration = RecordingConfigurationRuntime(targets=plans.inventory)
     services = RecordingServiceRuntime(targets=plans.inventory)
@@ -67,7 +74,7 @@ def _run(tmp_path: Path, payload: dict, *, candidate: bool = False, catalog=None
         record_store=ServiceRunRecordStore(tmp_path),
         import_preflight=IsolationPreflight(),
         environment_fingerprint=FINGERPRINT,
-        transport_selection=TransportSelection(channel="http"),
+        transport_selection=TransportSelection(channel=channel),
         endpoint_observer=EndpointObserver(address=""),
         source_tree=SourceTreeIdentity(sha="test-source", dirty=True),
         device_capability_catalog=(

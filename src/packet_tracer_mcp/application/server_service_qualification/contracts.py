@@ -50,6 +50,8 @@ from ..ports.service_qualification import (
 )
 from ..use_cases import sp2_capacity_successor as capacity_successor
 from ..use_cases import sp2_registered_acceptance as registered
+from ..use_cases import sp4_acceptance as live
+from ..use_cases import sp4_measurement as sp4
 from ..use_cases.apply_configuration import ConfigurationRuntime
 from ..use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -113,6 +115,20 @@ class Q3ProductContract:
     #: capability, status, source and label), recorded by the stage so an
     #: injected override is reviewable; empty with the default catalog.
     device_capability_evidence: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sp4Fixture(Q3ProductContract):
+    """Expected product plans and deployed names for the separate listener controls."""
+
+    clients: tuple[str, ...]
+    dns_host: str
+    web_hosts: dict[str, str]
+
+    @property
+    def contract(self) -> Q3ProductContract:
+        """Expose the public product contract independently of control targets."""
+        return self
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -253,10 +269,28 @@ class QualificationBoundaries:
     #: Set only by a validated experimental campaign composition. See
     #: `CampaignQualificationAuthority`.
     campaign_source_authority: CampaignQualificationAuthority | None = None
+    sp4_contract: Callable[[int, str, str], Sp4Fixture] | None = None
+    sp4_product_entry: (
+        Callable[
+            [LedgeredTransport, Q3ProductContract, dict[str, Any]], ServiceStageResult
+        ]
+        | None
+    ) = None
+    sp4_lookup: Callable[[str, LedgeredTransport], dict[str, Any]] | None = None
 
 
 def campaign_admits_stage(campaign_id: str, definition: StageDefinition) -> bool:
     """Assign maintained qualification stages to exactly their campaign."""
+    if campaign_id == live.ID:
+        return any(
+            definition == stage_definition(profile.stage.value)
+            for profile in live.EPISODES.values()
+        )
+    if campaign_id == sp4.ID:
+        return (
+            definition.stage is QualificationStage.SP4_PROBE
+            and definition == stage_definition("SP4-P")
+        )
     if campaign_id == registered.CAMPAIGN_ID:
         return any(
             profile.matches(definition)
@@ -308,6 +342,8 @@ class CampaignQualificationAuthority:
     def waives_publication(self) -> bool:
         """Apply the registered charter's published-source requirement."""
         return self.campaign_id not in {
+            sp4.ID,
+            live.ID,
             *registered.CAMPAIGN_IDS,
             capacity_successor.ENTRY_CAMPAIGN_ID,
         }
@@ -322,6 +358,28 @@ class CampaignQualificationAuthority:
             authorization is not None
             and definition is not None
             and campaign_admits_stage(self.campaign_id, definition)
+            and (
+                self.campaign_id != live.ID
+                or (
+                    (profile := live.episode_for(self.episode)) is not None
+                    and profile.stage is definition.stage
+                    and self.attempt_id == live.attempt_id_for(self.episode)
+                    and self.authorization_id == f"{live.ID}-{self.attempt_id}"
+                    and repository.branch == live.BRANCH
+                    and (request.packet_tracer_build, request.channel)
+                    == (live.BUILD, live.CHANNEL)
+                )
+            )
+            and (
+                self.campaign_id != sp4.ID
+                or (
+                    self.episode == 1
+                    and self.attempt_id == sp4.ATTEMPT
+                    and self.authorization_id == f"{sp4.ID}-{sp4.ATTEMPT}"
+                    and repository.branch == sp4.BRANCH
+                    and request.packet_tracer_build == "9.0.1.0858"
+                )
+            )
             and (
                 self.campaign_id not in capacity_successor.CAPACITY_CAMPAIGN_IDS
                 or self._matches_capacity_work_order(request, definition, authorization)
