@@ -1,0 +1,129 @@
+"""Exact menu metadata, origin and privacy rules for a private empty PT lab."""
+
+import json
+from itertools import product
+
+import pytest
+
+from scripts.sp3 import workspace
+
+
+def reading(**changes):
+    """Simulate a single visible and invokable label."""
+    return json.dumps(
+        dict(
+            Status="VERIFIED",
+            Reason="candidate",
+            Foreground="document",
+            Nodes=6,
+            Actions=2,
+            Matches=1,
+            Labels=1,
+            Shortcuts=1,
+            Invokable=1,
+            Excluded=1,
+            Private=0,
+        )
+        | changes
+    ).encode()
+
+
+def test_only_a_foreground_invokable_label_can_be_a_candidate():
+    """Generate every combination including a shortcut with no label."""
+    for focus, label, shortcut, invoke, private in product(
+        ("document", "log", "other"), (0, 1), (0, 1), (0, 1), (0, 1)
+    ):
+        wire = reading(
+            Foreground=focus,
+            Labels=label,
+            Shortcuts=shortcut,
+            Matches=max(label, shortcut),
+            Invokable=invoke,
+            Private=private,
+        )
+        if focus == "document" and invoke and label and not private:
+            assert workspace.decode(wire)["Status"] == "VERIFIED"
+        else:
+            with pytest.raises(ValueError):
+                workspace.decode(wire)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        dict(Nodes=True),
+        dict(Notes="private"),
+        dict(Private=2),
+        dict(Excluded=5),
+        dict(Matches=2),
+        dict(Foreground=""),
+        dict(Nodes=193),
+        dict(Actions=0),
+        dict(Reason="focus", Status="INCONCLUSIVE"),
+    ],
+)
+def test_malformed_or_partial_metadata(patch):
+    """Discard malformed counts and incomplete responses."""
+    with pytest.raises(ValueError):
+        workspace.decode(reading(**patch))
+
+
+def test_stable_background_is_separate_from_selector_or_receipt():
+    """Keep passive metadata separate from foreground evidence."""
+    background = reading(Status="INCONCLUSIVE", Reason="background", Foreground="other")
+    assert workspace.decode(background)["Reason"] == "background"
+    no_entry = reading(
+        Status="UNOBSERVABLE",
+        Reason="no_selector",
+        Labels=0,
+        Matches=0,
+        Invokable=0,
+        Shortcuts=0,
+    )
+    assert workspace.decode(no_entry)["Status"] == "UNOBSERVABLE"
+
+
+def test_process_and_logical_mode_required_before_observation():
+    """Never turn untyped, foreign or stale observations into a valid context."""
+    expected = {"pid": 41, "logical": True, "accessible": False}
+    assert workspace.context(expected, 41) == {
+        "status": "VERIFIED",
+        "accessible": False,
+    }
+    for change in (
+        {"pid": 42},
+        {"pid": 41.0},
+        {"logical": 1},
+        {"logical": False},
+        {"accessible": None},
+        {"accessible": "false"},
+        {"extra": "secret"},
+    ):
+        assert workspace.context(expected | change, 41) == {"status": "UNKNOWN"}
+
+
+def test_installed_context_script_returns_only_the_three_reviewed_facts():
+    """Run the exact IPC expression against a simulated host with a missing setting."""
+    import subprocess
+
+    harness = """
+    const read = new Function("ipc", "reportResult", JSON.parse(require('fs').readFileSync(0, 'utf8')));
+    for (let flag of [true,false,null]) {
+        const ipc = {
+            appWindow: () => ({getProcessId:()=>41,isLogicalMode:()=>true}),
+            options: () => flag === null ? {} : {isAccessible:()=>flag}
+        };
+        read(ipc, x=>console.log(x));
+    }
+    """
+    result = subprocess.run(
+        ["node", "-e", harness],
+        check=True,
+        capture_output=True,
+        input=json.dumps(workspace.CONTEXT),
+        text=True,
+        timeout=10,
+    )
+    assert [json.loads(row) for row in result.stdout.splitlines()] == [
+        dict(pid=41, logical=True, accessible=value) for value in (True, False, None)
+    ]

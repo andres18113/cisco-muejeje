@@ -1,0 +1,104 @@
+"""One read-only pass on an independently owned credential-free PT document."""
+
+import json
+
+CONTEXT = (
+    "var a=ipc.appWindow(),flag=null;"
+    "try{flag=ipc.options().isAccessible();}catch(err){}"
+    "reportResult(JSON.stringify({pid:a.getProcessId(),logical:a.isLogicalMode(),accessible:flag}));"
+)
+
+
+def context(result: object, pid: int) -> dict:
+    """Check the IPC identity and return only an observed accessibility setting."""
+    if (
+        type(result) is dict
+        and set(result) == {"pid", "accessible", "logical"}
+        and type(pid) is int
+        and pid > 0
+        and type(result["pid"]) is int
+        and result["pid"] == pid
+        and result["logical"] is True
+        and type(result["accessible"]) is bool
+    ):
+        return dict(status="VERIFIED", accessible=result["accessible"])
+    return dict(status="UNKNOWN")
+
+
+_FIELDS = {
+    "Nodes",
+    "Private",
+    "Excluded",
+    "Actions",
+    "Shortcuts",
+    "Labels",
+    "Invokable",
+    "Matches",
+}
+_STOPS = {
+    "focus",
+    "no_focus",
+    "thread",
+    "limit",
+    "identity",
+    "provider_owner",
+    "deadline",
+    "provider_error",
+}
+
+
+def _unique(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate")
+    return record
+
+
+def decode(raw: bytes) -> dict:
+    """Refuse unknown fields, combinations, partial scans or provider text."""
+    """Validate the closed helper response, including incomplete observations."""
+    if len(raw) > 1024:
+        raise ValueError("size")
+    f = json.loads(raw, object_pairs_hook=_unique)
+    if (
+        type(f) is not dict
+        or set(f) != _FIELDS | {"Status", "Reason", "Foreground"}
+        or type(f["Reason"]) is not str
+        or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in _FIELDS)
+    ):
+        raise ValueError("schema")
+    if f["Reason"] in _STOPS:
+        if (
+            f["Status"] != "INCONCLUSIVE"
+            or f["Foreground"] != ""
+            or any(f[k] for k in _FIELDS)
+        ):
+            raise ValueError("partial")
+        return f
+    union = f["Matches"]
+    if not (
+        f["Nodes"] > 0
+        and f["Foreground"] in ("document", "other", "log")
+        and f["Private"] <= f["Excluded"]
+        and f["Actions"] + f["Excluded"] <= f["Nodes"]
+        and max(f["Labels"], f["Shortcuts"])
+        <= union
+        <= min(f["Actions"], f["Labels"] + f["Shortcuts"])
+        and f["Invokable"] <= f["Labels"]
+    ):
+        raise ValueError("counts")
+    if union > 1:
+        expected = ("INCONCLUSIVE", "ambiguous")
+    elif f["Private"]:
+        expected = ("INCONCLUSIVE", "private")
+    elif union and f["Foreground"] != "document":
+        expected = ("INCONCLUSIVE", "background")
+    elif f["Invokable"]:
+        expected = ("VERIFIED", "candidate")
+    elif union:
+        expected = ("INCONCLUSIVE", "metadata_only")
+    else:
+        expected = ("UNOBSERVABLE", "no_selector")
+    if (f["Status"], f["Reason"]) != expected:
+        raise ValueError("verdict")
+    return f
