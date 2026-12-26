@@ -49,6 +49,12 @@ service checks include 22 fresh web fetches, 14 DNS lookups and 23 other
 checks. These counts exclude the six separate negative controls and do
 not describe every configuration operation.
 
+Both product records keep the state of residual changes UNKNOWN because
+the entire DNS A-record table was not observed. The enclosing qualification
+separately VERIFIED restoration of the disposable workspace. E1 operations
+256–261 record HTTPS disablement, listener readback and then the negative
+request window in that order.
+
 | Case | Observation | Execution result |
 | --- | --- | --- |
 | WEB-01 | Both E1 PCs read the HTTP-only server by IP and name in HTTP mode. | VERIFIED |

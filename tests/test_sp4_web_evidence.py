@@ -18,7 +18,7 @@ BUILD = "9.0.1.0858"
 PINS = {
     1: (
         "d0f81c4fb07186f871e049b5a22dadf1cac5aa7c00678c02990f14e3eb506279",
-        "c4e7054fa09e2abe331b3d38f2d873c2eda2083ec2f281514d38591c452a589b",
+        "2509c4b9518e7a2a6f5e75db2febc3e9bae654701f10b3f4841ac718cb642509",
     ),
     2: (
         "3ab45243546a778a6cb433d2cdc4f54899690ecf0838509f839380b01dbcae55",
@@ -164,6 +164,15 @@ def test_registered_web_records(index, total, requests):
     assert p["operational_readiness"] and all(
         r["status"] == "admitted" for r in p["operational_readiness"]
     )
+    routes = {
+        (r["client_segment_id"], r["host_segment_id"])
+        for r in p["operational_readiness"]
+        if r.get("kind") == "routed_forwarding"
+    }
+    sites = ("hq",) if index == 1 else ("hq", "br1", "br2")
+    assert routes == {(site + "-data", "hq-servers") for site in sites}
+    assert p["dirty_state"] == "unknown"
+    assert any("footprint_partial:dns_a_record_table" in r for r in p["limitations"])
     assert p["foundational_statuses"] and set(p["foundational_statuses"].values()) == {
         "verified"
     }
@@ -231,6 +240,19 @@ def test_registered_web_records(index, total, requests):
     assert {r["resource"] for r in p["releases"] if r["outcome"] == "released"} == web
     assert set(missing) == set(fixture.clients)
     assert len(f["controls"]) == 3
+    if index == 1:
+        assert f["controls"][-1]["case"] == "HTTPS-07"
+        sequence = q["control_order"]
+        assert [item["seq"] for item in sequence] == list(range(256, 262))
+        assert [item["purpose"] for item in sequence] == [
+            "sp4:disable_https",
+            "sp4:read_listeners",
+            *(["sp4:HTTPS-07"] * 4),
+        ]
+        assert all(
+            item["dispatch"] == "accepted" and item["result"] == "correlated"
+            for item in sequence
+        )
     for c in f["controls"]:
         positive = verified[c["positive_id"]]
         assert (

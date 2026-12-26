@@ -1,5 +1,43 @@
 {
   "attempt_id": "014e18da66e1e98c9376228695493828",
+  "control_order": [
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:disable_https",
+      "result": "correlated",
+      "seq": 256
+    },
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:read_listeners",
+      "result": "correlated",
+      "seq": 257
+    },
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:HTTPS-07",
+      "result": "correlated",
+      "seq": 258
+    },
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:HTTPS-07",
+      "result": "correlated",
+      "seq": 259
+    },
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:HTTPS-07",
+      "result": "correlated",
+      "seq": 260
+    },
+    {
+      "dispatch": "accepted",
+      "purpose": "sp4:HTTPS-07",
+      "result": "correlated",
+      "seq": 261
+    }
+  ],
   "coordination_residue": [],
   "dirty_state": "clean",
   "engine_residue": [],
