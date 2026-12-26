@@ -1,7 +1,7 @@
 # SP-3 · SMTP and POP3
 
 Starting point `07135c832224e24d20fb9b1382705497d52a3261` on
-`feature/server-pt-sp3-mail` in `/home/andres18123/cisco-mcp/cisco-muejeje`.
+`feature/server-pt-sp3-mail` in the `cisco-muejeje` checkout.
 The SP-4 branch is still separate from main. This change covers fixed PC-PT
 clients, a dedicated Server-PT and the four-input registered
 `pt_apply_enterprise_services` tool. Keep existing services, the default
@@ -61,3 +61,6 @@ scope. Exclude internet mail, external accounts and claims about encryption.
   15-minute file-only blank lab with the same topology, fresh content,
   both switch readbacks, bounded disabled requests between positives and
   owned retirement. No credentials or mail operation in the web lab.
+- The [WEB-05 incident](server-pt-sp4-https-dns.md#web-05-incident-and-containment)
+  stopped both supplemental WEB attempts. Keep their records separate from
+  the mail probe. Neither session reached the HTTP-off client check.
