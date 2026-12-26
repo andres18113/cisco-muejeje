@@ -89,6 +89,7 @@ nav:
       - SP-2 Reviews Post-Mortem: engineering/postmortems/sp2-reviews-2026-12-24.md
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
       - Module Dependency Review: engineering/change-briefs/module-dependency-boundaries.md
+      - First-party Packet Tracer Agent Plan: engineering/change-briefs/first-party-packet-tracer-agent.md
       - Namespace Migration Brief: engineering/change-briefs/namespace-migration.md
       - Mechanical Migration Boundary Brief: engineering/change-briefs/mechanical-migration-quality-boundary.md
       - Server-PT Services Brief: engineering/change-briefs/server-pt-services.md
