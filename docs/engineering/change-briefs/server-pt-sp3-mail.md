@@ -19,6 +19,11 @@ checkout. Evidence and resource lifetime are high risk. Investigate offline
 before any integration. Exclude new grants, speculative IPC calls, credential
 readback, changes to seals and private process exit as product cleanup.
 
+The parallel architectural investigation starts from clean `e54e466` on
+the SP-3 branch. Treat the evidence and proposed process boundaries as high
+risk. Limit the work to research, a compile-only SDK fixture and offline
+plan enumeration. Exclude new connections, product changes and LIVE work.
+
 ## Specs
 
 | Case | Evidence required |
@@ -40,6 +45,7 @@ readback, changes to seals and private process exit as product cleanup.
 | P0-A | Replay P01, P04, P05, P06 and C03 unchanged. Trace PC-side reads in the installed IPC reference and runtime. Require target PC and account, exact sender, recipient, subject, body and run identifier, post-action freshness, clean baseline and multiplicity. |
 | P0-B | If the reader is insufficient, separate listener registration, activity, deactivation, removal request, release proof, late events and retained state. Exercise duplicates, delays, foreign, stale and cross-run events, lost replies, partial registration, exceptions, unknown release, cancellation and deadline. |
 | P0-C | Require documented implementable observation and safe in-session cleanup together before P1. Keep public mail blocked if either is unknown. Preserve positive private observations without converting them to production evidence. |
+| P0-D | Compare the native mail browser and Java extension SDK against the existing contract. Verify the documented signatures offline, enumerate directed workloads on three PCs and identify a discriminating test for each remaining gap. Keep both P0 and P1 BLOCKED without new evidence. |
 
 ## Tasks
 
@@ -55,6 +61,8 @@ readback, changes to seals and private process exit as product cleanup.
 
 9. P0-A at `e2c9ca9`. Replay the sealed controls and inventory the independent reader.
 10. P0-B and P0-C at `e2c9ca9`. Test the fallback against failure sequences, document the decision and verify existing public refusals.
+
+11. P0-D. Investigate the stock application, alternative event ownership, transport constraints and per-recipient scheduling in parallel with SP-4 verification.
 
 ## Log
 
@@ -269,3 +277,18 @@ delayed control event on a surviving session and verify no retained state.
 A permanent broker would change ownership and isolation and cannot bypass
 these requirements. Any viable strategy still needs fresh Q2 evidence at
 its own source and a registered-path run before a product claim.
+
+### P0-D parallel investigation
+
+The [architecture investigation](../../architecture/sp3-observability.md)
+compares the built-in mail browser and Java extension SDK. The type check
+and a 511-plan compiler inventory were VERIFIED offline. Complete client
+receipt and safe native release remain UNKNOWN. No runtime support or
+transport change follows. P0 and P1 remain BLOCKED.
+
+Claude Opus 5.6 reviewed the draft through Muejeje. The review was static.
+It identified a stronger scheduling constraint, confirmed against the
+runtime and mail harness. A completed claim also refuses a subsequent
+send on the same PC. After review the report added this limit and the
+reproducible SDK inventory. The fixture now checks `dateTime` too. The
+local compiler checked the revised fixture without opening a connection.

@@ -101,6 +101,7 @@ nav:
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
       - Enterprise Planning: architecture/enterprise-planning.md
       - Enterprise Hardware Planner: architecture/enterprise-hardware.md
+      - SP-3 Receipt and Listener Investigation: architecture/sp3-observability.md
       - Packet Tracer Capability Discovery: architecture/packet-tracer-capability-discovery.md
       - Capability Probes QA: qa/capability-probes.md
       - Server-PT Qualification QA: qa/server-services-qualification.md
