@@ -1,0 +1,279 @@
+{
+  "manifest": [
+    "503326b1cb09991ddcfefa538b704e2987291b2cd0a86c6e207ecdbf8e3a8600  baseline.json",
+    "c64609f18390fa7e7a96b47a60ef27ec86336fa6c87d80e0c3f43b0e44659e76  charge.json",
+    "5f0d226529563c32a3e15cf9d374b8117eca6f1a1f454958096a54662d4a8320  close.json",
+    "03f2ed089181d655c5871b31b5bb32e5b7b3e3cc9e5ca8f5d43f489038d98c72  closing.json",
+    "16c5609f5f68a196825b852aeb47fd8f3d321065601a4a4d8511d9a1043a6e44  created-process.json",
+    "32c2cb42146644c7a42bdcd13a3d1d31bec79008aa6140b1707cb5dbab202c23  device-0.json",
+    "bf24ed4c83fd087ce8ee552e1eb037012a3b90e7e09bd4e63df7e98fbc3cc565  device-1.json",
+    "e58c8521b5b264ca2915cc48a70f0dd58b952c0dc81a1c6a9a1a68cad1527244  device-2.json",
+    "785289e453c1de10b52169e78f54494ee642ddae3b7904b21c3ad78c8ba3ae2a  device-3.json",
+    "e6ed286a4134ba4388b627a310a20fee9193eb654c1679af7b5cc46b27492004  finished.json",
+    "bd44e1f6e65e254fa33dca0da1b70fb4f2726d4fd40d097faf6e84fdbd02adf5  invoke.json",
+    "374275d9f0dd3506cc3463e724cf030cfe97ed4e20f1323f4b7f39321b717e13  lab-error.json",
+    "7b2015a2126c4e47e4b59e7670fbe57466f60a5da3be221244e970c8b3a2ff12  lab-result.json",
+    "08d5294eae3219572a72415a5f43b38d53b1384efb89430515099096d147bb76  launch-census.json",
+    "96a5cf1c9b6c862c0eec4dc1d1e021282ad3bc3e83162809b3a94b22379311ac  launch.json",
+    "2e21f1396ec6b9824e6b293ac278462817cf6aa5b20daf8b587b88ab5ca5e24f  link-0.json",
+    "cb8a7e71560254ede9c64e8b46a522d5897d49f91f65c78049c8a7237762258e  link-1.json",
+    "7b6fda2ce9cc3f62c93476f586b3e0f80361c53d2bcdd4990dd98d4d0c605567  link-2.json",
+    "98767a8cf4b6fb81a8a57b4f1dfb58c75fef4b5ca84bafaa313cfbad40cb0283  native-start-process.json",
+    "0bd3be2759e460095b754a01462feb7778ccf66db8f08ece181cb2189140483e  opening.json",
+    "938814172d9ee69cc60b686fa527c80950d85e4e209c0171c6ce7fba8b511ca0  owned-save-prompt.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  pre-open-census.json",
+    "cdbbae5b32ae755082666189ccdbbbaafcbd6bea18ed3585ed5ab59d0a5b5d72  product.json",
+    "d2c0e8dcf68803e939320b0b0017d2496bb2d632bdb2e1792f3e979a4b935b06  removed-0.json",
+    "f63a882a0e8dbd45800a64781d48bc3307f515231d986bd817b55b906a3bc68c  removed-1.json",
+    "2dae8f19f46b36907db603ff85641fd1bb7e4bbe74df4c154bb45d15da086ab4  removed-2.json",
+    "386350f793194946e430bb52445799d2603009a0c7d8b8b5efe62620a8cae4c9  removed-3.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-1.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-2.json",
+    "ea5966635ca6133c1644323e66cda7d955929199e2e905f1000bcce3a4fdc3d7  retirement-census.json",
+    "d1ea6616d5fcd8e9506a7cec2f37d268352aeaf6e5fd49d573bf085ed329a4ab  retirement.json",
+    "2de0bcc5115e8fc9899f7714f5bb14b066b4fb87bf5bfccea89d4b4919a1175f  routes.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  start-process.stderr",
+    "501f5915b15fbb38a79adea18ca10bda4385b247291dafce83e8498e01d1f8c1  start-process.stdout",
+    "5c6da13ff51dc55b26c51047f45f48f19a6a5673119c98393c424d6b9fde82a9  started.json",
+    "2d30b849dbc9eadc0feeeb3924fbbc22bb0e339187107dbf2a3de189c161f66c  verification.json"
+  ],
+  "native": {
+    "baseline": {
+      "build": "9.0.1.0858",
+      "safe": true,
+      "transport": "http"
+    },
+    "closing": {
+      "attempt_id": "5c03c5019389211db6a162512c406c50",
+      "closed_at_utc": "2026-12-26T06:00:29.944576+00:00",
+      "elapsed_seconds": 114.379539,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "observed": false,
+      "outcome": "INCONCLUSIVE",
+      "release_findings": [],
+      "retired": true,
+      "source_sha": "eb41d580ea56b60ecde2e0345751eab2baf0f3ea",
+      "source_tree": "53d402d59b6b8d280f45e458eb71cdbe33c10bad"
+    },
+    "device-0": {
+      "changed": true,
+      "model": "Server-PT",
+      "name": "HQ-DEFAULT-SERVER-01"
+    },
+    "device-1": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-DEFAULT-PC-01"
+    },
+    "device-2": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-DEFAULT-PC-02"
+    },
+    "device-3": {
+      "changed": true,
+      "model": "IE-2000",
+      "name": "HQ-DEFAULT-ACCESS-SW-01"
+    },
+    "finished": {
+      "at": "2026-12-26T05:59:45.965260+00:00",
+      "observed": false,
+      "restored": true
+    },
+    "lab-error": {
+      "error": "Stop",
+      "phase": "public",
+      "reason": "uncertain E6 action"
+    },
+    "lab-result": {
+      "account_scripts": 2,
+      "calls": 58,
+      "forbidden_denied": 0,
+      "observed": false,
+      "password_scripts": 2,
+      "restored": true,
+      "seconds_by_phase": {
+        "baseline": 2.229,
+        "cleanup": 10.693,
+        "deploy": 13.783,
+        "fixture": 0.454,
+        "poll": 3.193,
+        "public": 18.28
+      },
+      "untouched": false
+    },
+    "link-0": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-PC-01",
+      "changed": true,
+      "port_a": "FastEthernet1/1",
+      "port_b": "FastEthernet0"
+    },
+    "link-1": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-PC-02",
+      "changed": true,
+      "port_a": "FastEthernet1/2",
+      "port_b": "FastEthernet0"
+    },
+    "link-2": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-SERVER-01",
+      "changed": true,
+      "port_a": "FastEthernet1/3",
+      "port_b": "FastEthernet0"
+    },
+    "opening": {
+      "attempt_id": "5c03c5019389211db6a162512c406c50",
+      "authorization": "SP3A-A1-01/sp3a1/eb41d580ea56b60ecde2e0345751eab2baf0f3ea",
+      "charter_sha256": "092987cd081fd53397863b321d48268e9f7bf50061ad0746456b27609eba50da",
+      "launch_reservation_sha256": "45da19b51464b38c0c0cb3de8dcd705b61260027473bbfaa7f1bf25909adf0c7",
+      "launcher_sha256": "7c27a908bcd76bfc136b76e434bb86d38aa6547a184e2ae6538b554bb7474e43",
+      "max_seconds": 1800,
+      "opened_at_utc": "2026-12-26T05:58:35.063219+00:00",
+      "reserve_seconds": 300,
+      "review_sha256": "6fcae80ef830462da18aff5ec484e509300cc42161ce746476d55a1660e14c89",
+      "source_sha": "eb41d580ea56b60ecde2e0345751eab2baf0f3ea",
+      "source_tree": "53d402d59b6b8d280f45e458eb71cdbe33c10bad",
+      "target": "sp3a1"
+    },
+    "removed-0": {
+      "name": "HQ-DEFAULT-ACCESS-SW-01",
+      "removed": true
+    },
+    "removed-1": {
+      "name": "HQ-DEFAULT-PC-02",
+      "removed": true
+    },
+    "removed-2": {
+      "name": "HQ-DEFAULT-PC-01",
+      "removed": true
+    },
+    "removed-3": {
+      "name": "HQ-DEFAULT-SERVER-01",
+      "removed": true
+    },
+    "restored-1": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "restored-2": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "routes": {
+      "excluded": [
+        "cfg/hostname/2d6e648a55005ba7"
+      ],
+      "required": [],
+      "verified": []
+    }
+  },
+  "product_projection": {
+    "actions": [
+      {
+        "action_id": "svc/enable-pop3/69c2f1ab1f1c2454",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "reasserted",
+        "transition": "unchanged"
+      },
+      {
+        "action_id": "svc/enable-smtp/d07113133a3604be",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/65f79ebbfd9707c9",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/6e40e6b95d8dea2a",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/0e4670c2f89fce81",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/08f81d8495969aa2",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      }
+    ],
+    "checks": [
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/28d4a970ae1e5ae5",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-pop3",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/e62744a0a96d09d7",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/17bbd0206a7d360b",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/c3ca5de033603d32",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      }
+    ],
+    "deployment_id": "qualification/sp3a-a1-01",
+    "e5_effect_uncertain": false,
+    "handler": "pt_apply_enterprise_services",
+    "packet_tracer_version": "9.0.1.0858",
+    "record_sha256": "c0eb659c8624168b10d8c1cf12e45342082c8cdfcf9e0a9024986905be917be5",
+    "refusal_code": "none",
+    "run_id": "2026-12-26T05-59-17Z-5d77dd87",
+    "service_semantic_hash": "4f6226b6388bab4054f5ecd4d00017d06b07d5c30b5a10160406884edf373fa0",
+    "template_sha256": "9d064720962f09e834e8c4327095a922092c310f2dc7c47281dc1eb45ce8494e",
+    "transport": "http"
+  }
+}

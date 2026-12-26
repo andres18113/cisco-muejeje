@@ -251,7 +251,7 @@ to the same key are refused. Never put passwords in the intent.
 Check each service's direct readback and each PC's client state. Existing
 accounts retain their credentials. Authentication stays UNKNOWN. Sending,
 server delivery and POP3 retrieval stay BLOCKED. See the
-[configuration checks](engineering/change-briefs/server-pt-sp3a.md) and
+[configuration evidence and reset procedure](reference/server-pt/evidence/sp3a/README.md) and
 [E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
 
 **Scoped native Server-PT DHCP.** A `dhcp` service names the canonical
