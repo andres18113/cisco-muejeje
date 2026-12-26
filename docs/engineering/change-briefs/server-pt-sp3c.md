@@ -77,3 +77,41 @@ saving handles or partial observations. No retries after a focus change.
 The invocation restriction covers discovery. Only the existing guarded
 discard of the owned disposable lab at retirement may answer its save
 prompt. Stop if this control cannot identify a safe entry.
+
+### Normal launch and assisted access
+
+[Discovery 03](../../reference/server-pt/evidence/sp3c/discovery-03.json)
+and [Discovery 04](../../reference/server-pt/evidence/sp3c/discovery-04.json)
+retain separate source identities, outcomes and original file digests.
+T2 at `0308ea0768826335a14cf398633dcc617683ebe0` was INCONCLUSIVE.
+The normal launch completed the scan in the background. The probe
+visited 55 nodes, excluded 17 including one with no confirmed non-password
+flag and found no exact label or accelerator among 28 actions. Screen
+reader support was off. This does not prove absence of an entry.
+The 1.89 minutes comprised 0.44 launch, 0.37 setup, 0.19 observation,
+0.26 cleanup and 0.63 retirement and coordination. Release, restoration
+and retirement were VERIFIED. Claude reviewed before launch. Linux
+passed 928 affected tests, Windows 927 and one skip, both 173 probe checks.
+
+The user chose to open Workspace List manually on the empty lab. This
+replaces automated menu discovery for SP3-DISCOVERY-05 only. Start from
+`0308ea0`. Keep specs 1–4 including the normal close. The user opens the
+list with Shift+W after the ready signal and closes only that list on
+the second signal. The helper sends no input. Allow up to 360 seconds for
+both human steps and one supervised read within the original total
+budget. No accessibility preference change or extra device interaction.
+
+5. Require the exact baseline pair, a single new enabled owned Workspace
+   List window, stable handle, PID and focus. Inspect only table structure
+   and compare the first two columns of an exact 2 by 5 device grid
+   against SP3A, SP3B and PC-PT. Use only non-password scoped cells,
+   store counts only and reject incomplete or duplicate matches.
+   The installed Cisco help `workspacelist.htm` and its
+   `images/wksplst1.jpg` show Name and Model in those columns. Never
+   interact with editable cells. Distinguish the device projection from
+   device activation or an inbox. Test cancellation, lost focus, wrong
+   ownership, changed windows and delayed closure. Require two original
+   window sets before cleanup, otherwise hold the lab.
+
+T4 (1–5) qualify only the assisted device projection. No production
+promotion, dialog activation or client fetch.
