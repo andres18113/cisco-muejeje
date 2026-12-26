@@ -18,7 +18,8 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
-def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Refuse ambiguous fields in a mail envelope or operator record."""
     result = dict(pairs)
     if len(result) != len(pairs):
         raise ValueError("Duplicate key")
@@ -33,7 +34,9 @@ def _validate(body: bytearray, listed: Callable[[str], bool]) -> None:
     # The transport reflects JSONRPCMessage errors and the session logs
     # ClientRequest / ClientNotification failures. Check both in private.
     raw = json.loads(
-        body.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_reject_constant
+        body.decode("utf-8"),
+        object_pairs_hook=unique_fields,
+        parse_constant=_reject_constant,
     )
     frame = JSONRPCMessage.model_validate(raw).root
     if isinstance(frame, JSONRPCRequest):

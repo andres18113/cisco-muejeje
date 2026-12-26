@@ -86,13 +86,16 @@ def monitor_server_mail(
     def stop(status: str, reason: str) -> MailboxObservation:
         return MailboxObservation(status, reason, tuple(samples))
 
-    def left() -> float:
+    def left(*, authorize: bool = True) -> float:
+        if authorize and cancelled() is not False:
+            return 0.0
         remaining = deadline - clock()
-        return remaining if math.isfinite(remaining) and cancelled() is False else 0.0
+        return remaining if math.isfinite(remaining) else 0.0
 
     for sequence in range(1, 17):
         try:
-            remaining = left()
+            # The last read already checked authority before this local pause.
+            remaining = left(authorize=sequence == 1)
             if remaining <= 0:
                 return stop("INCONCLUSIVE", "cancelled_or_expired")
             wait(min(0.75, remaining))

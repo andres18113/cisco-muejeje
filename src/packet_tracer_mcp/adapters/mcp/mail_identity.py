@@ -13,9 +13,21 @@ from mcp.server.fastmcp import FastMCP
 
 from packet_tracer_mcp.application.use_cases.authorized_mail import MailIdentity
 
-_MAIL_SCOPES = frozenset(
+MAIL_SCOPES = frozenset(
     {"mail:baseline", "mail:dispatch", "mail:observe", "mail:status"}
 )
+
+
+def mail_owner(issuer: str, resource: str, subject: str, client_id: str) -> str:
+    """Bind one trusted operator to the same four fields as the SDK principal."""
+    fields = [issuer, resource, subject, client_id]
+    if not all(
+        type(x) is str and x and x.strip() == x and x.isprintable() for x in fields
+    ):
+        raise ValueError("Invalid operator identity")
+    return hashlib.sha256(
+        json.dumps(fields, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def current_mail_identity(
@@ -58,16 +70,13 @@ def current_mail_identity(
             and token.expires_at > time.time()
         ):
             return None
-        fields = [issuer, resource, token.subject, token.client_id]
-        if not all(
-            type(x) is str and x and x.strip() == x and x.isprintable() for x in fields
-        ):
+        if token.subject is None:
             return None
-        scopes = _MAIL_SCOPES.intersection(token.scopes)
+        owner = mail_owner(issuer, resource, token.subject, token.client_id)
+        scopes = MAIL_SCOPES.intersection(token.scopes)
         if not scopes:
             return None
-        raw = json.dumps(fields, separators=(",", ":")).encode()
-        return MailIdentity(hashlib.sha256(raw).hexdigest(), scopes)
+        return MailIdentity(owner, scopes)
     except Exception:
         # SDK failures can carry sensitive request fields.
         return None

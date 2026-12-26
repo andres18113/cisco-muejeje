@@ -111,6 +111,7 @@ nav:
       - SP-3B.5 Mail Command Lifetime and Authorization: engineering/change-briefs/server-pt-sp3b5.md
       - SP-3B.6 Secure Public Integration: engineering/change-briefs/server-pt-sp3b6.md
       - SP-3B.6B Mail Tool Integration: engineering/change-briefs/server-pt-sp3b6b.md
+      - SP-3B.6C Single-Operator Mail Host: engineering/change-briefs/server-pt-sp3b6c.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
