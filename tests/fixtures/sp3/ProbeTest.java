@@ -11,12 +11,24 @@ public final class ProbeTest {
         return t.cast(Proxy.newProxyInstance(t.getClassLoader(),new Class<?>[] {t},handler));
     }
     public static void main(String[] args) throws Exception {
-        for(String mode : new String[] {"busy", "denied", "refused", "lost", "close", "abort", "stuck", "notReady"}) {
+        for(String mode : new String[] {"busy", "denied", "refused", "lost", "close", "abort", "stuck", "notReady", "attached", "unreadable"}) {
             var attempts=new AtomicInteger();
             var closes=new AtomicInteger();
             var open=new AtomicBoolean();
             var client=mock(PacketTracerSession.class,(o,m,a)->switch(m.getName()) {
-                case "isConnected" -> open.get();
+                case "isConnected" -> {
+                    require(closes.get() == 0);
+                    yield open.get();
+                }
+                case "connection" -> {
+                    require(closes.get() == 1);
+                    if (mode.equals("unreadable")) throw new IllegalStateException();
+                    if (mode.equals("attached"))
+                        yield mock(PacketTracerConnection.class, (conn,method,args2) -> {
+                            throw new AssertionError("must not query connection");
+                        });
+                    yield null;
+                }
                 case "isShutdown" -> !open.get();
                 case "isIpcReady" -> !mode.equals("notReady");
                 case "close" -> {
@@ -28,7 +40,7 @@ public final class ProbeTest {
                 default -> throw new AssertionError(m.getName());
             });
             var factory=mock(PacketTracerSessionFactory.class,(o,m,a)->switch(m.getName()){
-                case "openSessionCount" -> (mode.equals("busy") || open.get()) ? 1 : 0;
+                case "openSessionCount" -> (mode.equals("busy") || open.get() || closes.get() != 0) ? 1 : 0;
                 case "openSession" -> {
                     attempts.incrementAndGet();
                     require(a.length==2 && a[0].equals("127.0.0.1") && a[1].equals(39000));
@@ -47,11 +59,11 @@ public final class ProbeTest {
                 case "denied","busy" -> "NO_OPEN";
                 case "refused" -> "CONNECT_REFUSED";
                 case "lost" -> "OPEN_UNKNOWN";
-                case "notReady" -> "READY_CLOSED";
-                case "abort" -> "PEER_CLOSED";
+                case "notReady" -> "READY_LOCAL_DETACHED";
+                case "abort" -> "PEER_LOCAL_DETACHED";
                 default -> "PEER_UNKNOWN";
             }));
         }
-        System.out.println("8 synthetic SDK boundary checks");
+        System.out.println("10 synthetic SDK boundary checks");
     }
 }

@@ -233,11 +233,17 @@ temporary client release. HTTP and HTTPS on one Server-PT share a page.
 Conflicting content is refused before writes. A timeout alone cannot show a
 listener rejected the connection. No certificate or encryption claim follows.
 
-**Mail (SMTP/POP3) is accepted in the intent and never executed on this
-build.** An `smtp` service carries `domain_name`, `email_accounts` (a
+**Mail (SMTP/POP3) can be planned but remains BLOCKED for execution.**
+For configuration without sending, use `verification_mode: configure_only`
+on SMTP and omit message pairs. The SMTP default is `effectful`. Setting
+only POP3 to `configure_only` leaves the SMTP mode unchanged. The DHCP
+mode `state_only` is invalid for either mail service. It stops the whole
+plan at composition, even for an optional service.
+
+An `smtp` service carries `domain_name`, `email_accounts` (a
 `username` and an opaque `secret_ref` each), `email_clients`, optional
-`email_pairs` and `verification_mode`; a `pop3` service on the same host adds
-its enable and retrieval rows. Every mail operation is `unknown` in the
+`email_pairs` and `verification_mode`. A `pop3` service on the same host adds
+its enable and retrieval rows. Every mail operation is `UNKNOWN` in the
 capability catalog, so a required mail service is refused before the first
 effect (`service_ineligible`) and an optional one is excluded and reported per
 selected client. No argument or catalog override exists to change that. The

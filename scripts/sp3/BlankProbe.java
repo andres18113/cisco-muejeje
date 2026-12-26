@@ -37,7 +37,7 @@ public final class BlankProbe {
     static String observe(PacketTracerSessionFactory factory, PrintStream replies) {
         String phase = "BASELINE";
         PacketTracerSession owned = null;
-        boolean closed = false;
+        boolean detached = false;
         try {
             if (factory.openSessionCount() != 0 || !permit('O')) return "NO_OPEN";
             phase = "OPEN";
@@ -68,14 +68,16 @@ public final class BlankProbe {
             if (owned != null) {
                 try {
                     owned.close();
-                    closed = owned.isShutdown() && !owned.isConnected()
-                        && factory.openSessionCount() == 0;
+                    // 9.0.0.0 clears the connection before isConnected can
+                    // safely read it. The factory also retains the entry.
+                    // This observation says nothing about native release.
+                    detached = owned.isShutdown() && owned.connection() == null;
                 } catch (Exception | LinkageError failure) {
-                    closed = false;
+                    detached = false;
                 }
             }
         }
-        return phase + (closed ? "_CLOSED" : "_UNKNOWN");
+        return phase + (detached ? "_LOCAL_DETACHED" : "_UNKNOWN");
     }
 
     public static void main(String[] args) {

@@ -518,3 +518,16 @@ def test_shared_account_does_not_transfer_the_lease_dependency():
     [delivery] = [r for r in rows if r.kind == ServiceVerificationKind.SMTP_DELIVERED]
     assert leases[_pc(2)] in delivery.depends_on
     assert leases[_pc(3)] not in delivery.depends_on
+
+
+@pytest.mark.parametrize("protocol", ["smtp", "pop3"])
+@pytest.mark.parametrize("pairs", [None, [(1, 2)]])
+def test_state_only_cannot_authorize_mail(protocol, pairs):
+    """State-only DHCP semantics cannot authorize mail or imply a send."""
+    payload = _payload(2, pairs=pairs)
+    for service in payload["sites"][0]["services"]:
+        if service["service_type"] == protocol:
+            service["verification_mode"] = "state_only"
+    result = _compile(payload)
+    assert result.plan is None
+    assert ConfigurationIssueCode.EMAIL_MODE_INVALID in {i.code for i in result.issues}

@@ -376,6 +376,18 @@ class ServiceCompiler:
                     )
                 )
                 continue
+            if service_type in _MAIL_TYPES and requirement.verification_mode not in {
+                "configure_only",
+                "effectful",
+            }:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                        "Mail requires configure_only or effectful verification.",
+                        service_id,
+                    )
+                )
+                continue
             if lookup_requested and service_id in source_requirements:
                 issues.append(
                     _error(

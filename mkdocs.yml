@@ -99,6 +99,7 @@ nav:
       - SP-3 P0-A1 Empty Browser Work Order: engineering/change-briefs/server-pt-sp3-p0-a1.md
       - SP-3 Windows and Java Discovery: engineering/change-briefs/server-pt-sp3-discovery.md
       - SP-3 Native Entry and Java Endpoint: engineering/change-briefs/server-pt-sp3-entry.md
+      - SP-3 Partial Mail and SDK Evidence: engineering/change-briefs/server-pt-sp3-partial.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
