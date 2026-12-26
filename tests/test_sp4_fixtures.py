@@ -89,11 +89,13 @@ def test_unknown_episode_refused(episode):
 
 @pytest.mark.parametrize("episode", [1, 2])
 def test_fixture_public_admission(tmp_path, episode):
-    """Default catalogs must admit the deployment without any candidate grant."""
+    """Default catalogs admit both episodes on the measured file channel."""
     from test_sp1_routed_admission import _run
 
     fixture = sp4_fixture(episode, BUILD, "acceptance")
-    result, _, config, _ = _run(tmp_path, json.loads(fixture.contract.intent_json))
+    result, _, config, _ = _run(
+        tmp_path, json.loads(fixture.contract.intent_json), channel="file"
+    )
     assert not result.admission.refusals, result.admission.refusals
     assert config.applied
 

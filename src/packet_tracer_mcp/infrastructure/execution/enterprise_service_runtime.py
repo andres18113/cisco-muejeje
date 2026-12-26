@@ -161,6 +161,14 @@ _MAC_TEXT = re.compile(
 )
 
 
+def _web_listener_flag(service_type: ServiceType) -> str:
+    """Select the native listener matching the page handle."""
+    return {
+        ServiceType.HTTP: "p.isEnabled()",
+        ServiceType.HTTPS: "p.isHttpsEnabled()",
+    }[service_type]
+
+
 def _expected_host_pools(expected: dict[str, object]):
     """Return the planned physical pools of one process, or None if invalid.
 
@@ -508,6 +516,7 @@ MAILBOX_SCAN_LIMIT = 100
 #: account; an own claim key holding something that is not a readable claim is
 #: unknown ownership, not a free slot. Neither admits an effect.
 _SKIP_PRECONDITION_UNOBSERVED = "precondition_unobserved"
+_SKIP_PAGE_UNAVAILABLE = "page_listener_unavailable"
 _SKIP_SUBJECT_CLAIMED = "subject_claimed"
 _SKIP_OWN_CLAIM_REPLAYED = "own_claim_replayed"
 _SKIP_ACCOUNT_IDENTITY_MISMATCH = "account_identity_mismatch"
@@ -526,6 +535,7 @@ _SKIP_DHCP_ENABLE_GETTER_ERROR = "dhcp_enable_getter_error"
 _REFUSALS = frozenset(
     {
         _SKIP_PRECONDITION_UNOBSERVED,
+        _SKIP_PAGE_UNAVAILABLE,
         _SKIP_SUBJECT_CLAIMED,
         _SKIP_ACCOUNT_IDENTITY_MISMATCH,
         _SKIP_SUBJECT_CLAIM_UNREADABLE,
@@ -1594,7 +1604,12 @@ class PacketTracerEnterpriseServiceRuntime:
                 transition=TransitionFact.UNOBSERVED,
                 footprint=footprint,
                 attempted=attempted,
-                cause=call_error,
+                cause=(
+                    _SKIP_PAGE_UNAVAILABLE
+                    if isinstance(action, SetHttpContent)
+                    and row.get("page_unavailable") is True
+                    else call_error
+                ),
                 call_error=call_error,
                 message="The post-read did not complete." + note,
             )
@@ -1702,6 +1717,8 @@ class PacketTracerEnterpriseServiceRuntime:
                     _SKIP_ACCOUNT_IDENTITY_MISMATCH,
                 }
             )
+        if isinstance(action, SetHttpContent):
+            return frozenset({_SKIP_PAGE_UNAVAILABLE})
         if isinstance(action, ConfigureEmailClient):
             return frozenset({_SKIP_SUBJECT_CLAIMED})
         if isinstance(action, SendMailMessage):
@@ -1824,6 +1841,10 @@ class PacketTracerEnterpriseServiceRuntime:
             # having read anything has invented the contradiction.
             if not row["pre_read"]:
                 return "refusal_requires_pre_read"
+        elif row["skip_reason"] == _SKIP_PAGE_UNAVAILABLE:
+            # The listener may disappear between the pre-read and the write.
+            if row["post_read"]:
+                return "declined_requires_no_post_read"
         elif row["pre_read"] or row["post_read"]:
             return "declined_requires_no_reads"
         return ""
@@ -1882,11 +1903,27 @@ class PacketTracerEnterpriseServiceRuntime:
         read, setter, ok_expression = PacketTracerEnterpriseServiceRuntime._family(
             action
         )
-        lines = [
-            row,
-            f"var p=d.getProcess({process});var pv=null,qv=null;",
-            f"try{{pv={read};r.pre_read=true;r.pre=__dg(pv);}}catch(e){{}}",
-        ]
+        lines = [row, f"var p=d.getProcess({process});var pv=null,qv=null;"]
+        if isinstance(action, SetHttpContent):
+            # A native page fault cannot be caught by Script Engine try/catch.
+            flag = _web_listener_flag(action.service_type)
+            return [
+                *lines,
+                "var ready=function(){try{return "
+                + flag
+                + "===true;}catch(e){return false;}};",
+                'r.skip_reason="' + _SKIP_PAGE_UNAVAILABLE + '";if(ready()){',
+                "try{pv=" + read + ";r.pre_read=true;r.pre=__dg(pv);}catch(e){}",
+                'if(ready()){r.skip_reason="";r.attempted=true;try{'
+                + setter
+                + ";}catch(e){r.call_error="
+                + reader
+                + "(e);}",
+                "if(ready()){try{qv=" + read + ";r.post_read=true;r.post=__dg(qv);"
+                "r.ok=(" + ok_expression + ");if(r.pre_read){r.changed=(pv!==qv);}"
+                "}catch(e){}}else{r.page_unavailable=true;}}}results.push(r);",
+            ]
+        lines.append(f"try{{pv={read};r.pre_read=true;r.pre=__dg(pv);}}catch(e){{}}")
         if isinstance(action, AddDnsRecord):
             # Ensure-present: the pre-read already showing the wanted record is
             # what justifies not calling the add at all.
@@ -4774,8 +4811,13 @@ class PacketTracerEnterpriseServiceRuntime:
             f"var d=ipc.network().getDevice({host});var p=d&&d.getProcess({json.dumps(process)});",
             "var out={found:!!p,enabled:false};if(p){",
         ]
-        if service_type is ServiceType.HTTPS:
-            lines.append("out.enabled=!!p.isHttpsEnabled();")
+        if service_type in {ServiceType.HTTP, ServiceType.HTTPS}:
+            lines.append(
+                "out.enabled=null;try{out.enabled="
+                + _web_listener_flag(service_type)
+                + ";}catch(e){out.listener_error=true;}"
+                "if(out.enabled===true){out.content=String(p.getPage('index.html'));}"
+            )
         else:
             lines.append("out.enabled=!!p.isEnabled();")
         if service_type is ServiceType.DNS:
@@ -4785,8 +4827,6 @@ class PacketTracerEnterpriseServiceRuntime:
                 "for(var k in wanted){if(p.getARecordWithAddress(k,wanted[k])){"
                 "out.records[k]=wanted[k];}}"
             )
-        elif service_type in {ServiceType.HTTP, ServiceType.HTTPS}:
-            lines.append("out.content=String(p.getPage('index.html'));")
         elif service_type is ServiceType.SMTP:
             # Existence per planned account, each in its own try: a getter
             # that throws leaves that account unread (null), never absent.
@@ -4822,7 +4862,12 @@ class PacketTracerEnterpriseServiceRuntime:
                 observation=ObservationFact.MALFORMED,
                 method=method,
                 claim_level=claim,
-                cause="typed_shape_missing",
+                cause=(
+                    "listener_read_failed"
+                    if service_type in {ServiceType.HTTP, ServiceType.HTTPS}
+                    and payload.get("listener_error") is True
+                    else "typed_shape_missing"
+                ),
                 message="The direct read-back payload is not the typed shape.",
             )
         if not found:
@@ -4849,7 +4894,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 )
             wanted = json.loads(str(expectation.expected.get("records_json") or "{}"))
             matches = matches and records == wanted
-        elif service_type in {ServiceType.HTTP, ServiceType.HTTPS}:
+        elif enabled and service_type in {ServiceType.HTTP, ServiceType.HTTPS}:
             content = payload.get("content")
             if not isinstance(content, str):
                 return self._observed(
