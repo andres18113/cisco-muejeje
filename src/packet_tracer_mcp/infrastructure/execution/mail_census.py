@@ -6,6 +6,7 @@ import json
 import secrets
 from collections.abc import Callable
 from dataclasses import replace
+from typing import TypeVar
 
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     SendMailMessage,
@@ -15,18 +16,21 @@ from packet_tracer_mcp.domain.enterprise.services.mail_census import (
     MAX_ACCOUNTS,
     MAX_MESSAGES,
     MailCensus,
+    ServerMailCensus,
+    valid_server_mail_scope,
 )
 
 # A single evaluation avoids combining accounts observed by separate requests.
 # Only opaque challenge, fixed phase names and aggregate integers may escape.
-_SCAN = """
+_SERVER = """
 var out={binding:c.binding,reason:"server",counts:[],matches:[]};
 try{(function(){
 var net=ipc.network(),d=net.getDevice(c.server);
 if(!d||String(d.getName())!==c.server)return;
 var smtp=d.getProcess("SmtpServer"),es=d.getProcess("EmailServer");
 if(!es||!smtp||smtp.isEnabled()!==c.enabled||String(smtp.getServerDomainName())!==c.domain)return;
-out.reason="owner";
+"""
+_CLIENT = """out.reason="owner";
 var pc=net.getDevice(c.pc),p=pc.getProcess("EmailClient"),tx=p.getSmtpClient();
 if(String(tx.getOwnerDevice().getName())!==c.pc)return;
 out.reason="profile";
@@ -36,7 +40,8 @@ String(u.getMailId())!==c.user+"@"+c.domain||
 String(u.getSmtpServer())!==c.ip||String(u.getPop3Server())!==c.ip)return;
 out.reason="missing";
 if(c.missing&&es.getEmailUser(c.missing)!==null)return;
-for(var i=0;i<c.accounts.length;i++){
+"""
+_BOXES = """for(var i=0;i<c.accounts.length;i++){
  out.reason="account";
  var name=c.accounts[i],a=es.getEmailUser(name);
  if(!a||String(a.getUser())!==name)return;
@@ -59,7 +64,9 @@ for(var i=0;i<c.accounts.length;i++){
 out.reason="";
 })();}catch(ignored){}
 reportResult(JSON.stringify(out));
-""".replace("\n", " ")
+"""
+_SCAN = (_SERVER + _CLIENT + _BOXES).replace("\n", " ")
+_SERVER_SCAN = (_SERVER + _BOXES).replace("\n", " ")
 
 _REASONS = {
     "server",
@@ -80,7 +87,10 @@ def _distinct(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _parse(sample: MailCensus, raw: str | None) -> MailCensus:
+_Sample = TypeVar("_Sample", bound=MailCensus)
+
+
+def _parse(sample: _Sample, raw: str | None) -> _Sample:
     if not isinstance(raw, str) or not raw or len(raw) > 2048:
         return replace(sample, reason="no_reading")
     try:
@@ -194,8 +204,74 @@ def read_mail_census(
         text=mail_message_text(action.nonce),
         limit=MAX_MESSAGES,
     )
+    return _issue(send_and_wait, sample, config, _SCAN, timeout)
+
+
+def _issue(
+    send_and_wait: Callable[[str, float], str | None],
+    sample: _Sample,
+    config: dict[str, object],
+    script: str,
+    timeout: float,
+) -> _Sample:
     try:
-        raw = send_and_wait("var c=" + json.dumps(config) + ";" + _SCAN, timeout)
+        raw = send_and_wait("var c=" + json.dumps(config) + ";" + script, timeout)
     except Exception:
         return replace(sample, reason="transport")
     return _parse(sample, raw)
+
+
+def read_server_mail_census(
+    send_and_wait: Callable[[str, float], str | None],
+    action: SendMailMessage,
+    server_name: str,
+    accounts: tuple[str, ...],
+    *,
+    sequence: int,
+    scope_digest: str,
+    timeout: float = 5.0,
+) -> ServerMailCensus:
+    """Read one complete owned cohort over the caller's authenticated HTTP port.
+
+    The trusted caller binds the deployment, owner and message, and checks the
+    PC separately. No IPC user enumeration, password or client access occurs.
+    The documented getter returns the entire vector before the scan limit
+    can be checked. Oversize mailboxes therefore yield no evidence.
+    """
+    if not (
+        type(sequence) is int
+        and sequence >= 0
+        and type(timeout) in (int, float)
+        and 0 < timeout <= 5
+        and valid_server_mail_scope(action, server_name, accounts, scope_digest)
+    ):
+        return ServerMailCensus(
+            0, "", "", "", (), "", True, "", "", "", reason="invalid_scope"
+        )
+    sender, _, domain = action.sender_mail_id.partition("@")
+    sample = ServerMailCensus(
+        sequence,
+        secrets.token_hex(16),
+        "",
+        server_name,
+        accounts,
+        action.recipient_username,
+        True,
+        "",
+        sender,
+        action.smtp_server,
+        scope_digest=scope_digest,
+    )
+    sample = replace(sample, binding=sample.operation_binding(action))
+    config = dict(
+        binding=sample.binding,
+        server=server_name,
+        accounts=accounts,
+        domain=domain,
+        enabled=True,
+        sender=action.sender_mail_id,
+        recipient=action.recipient_mail_id,
+        text=mail_message_text(action.nonce),
+        limit=MAX_MESSAGES,
+    )
+    return _issue(send_and_wait, sample, config, _SERVER_SCAN, timeout)

@@ -105,6 +105,7 @@ nav:
       - SP-3 Partial Mail and SDK Evidence: engineering/change-briefs/server-pt-sp3-partial.md
       - SP-3A Public Mail Configuration: engineering/change-briefs/server-pt-sp3a.md
       - SP-3B SMTP Dispatch and Server Delivery: engineering/change-briefs/server-pt-sp3b.md
+      - SP-3B.4 Independent Server Mailbox Observation: engineering/change-briefs/server-pt-sp3b4.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
@@ -113,6 +114,7 @@ nav:
       - SP-3 Receipt and Listener Investigation: architecture/sp3-observability.md
       - SP-3 Multiple Messages and Windows Reader: architecture/sp3-batch-research.md
       - SP-3 Send Reservations and Java SDK: architecture/sp3-release-research.md
+      - SP-3B.4 Proposed Public Mail Contract: architecture/sp3b4-service-contract.md
       - Packet Tracer Capability Discovery: architecture/packet-tracer-capability-discovery.md
       - Capability Probes QA: qa/capability-probes.md
       - Server-PT Qualification QA: qa/server-services-qualification.md

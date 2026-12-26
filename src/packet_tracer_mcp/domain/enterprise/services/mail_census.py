@@ -7,8 +7,14 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from ipaddress import IPv4Address
 
-from packet_tracer_mcp.domain.enterprise.models.service_plan import SendMailMessage
+from packet_tracer_mcp.domain.enterprise.models.execution import OperationSemantics
+from packet_tracer_mcp.domain.enterprise.models.service_plan import (
+    SendMailMessage,
+    ServicePhase,
+    ServiceType,
+)
 
 MAX_ACCOUNTS = 9
 MAX_MESSAGES = 100
@@ -93,7 +99,11 @@ def assess_delivery(
     action: SendMailMessage, samples: Sequence[MailCensus], *, dispatch_verified: bool
 ) -> str:
     """Grade server delivery only, preserving every failed or ambiguous observation."""
-    if not samples or not samples[0].empty:
+    if (
+        not samples
+        or any(type(s) is not MailCensus for s in samples)
+        or not samples[0].empty
+    ):
         return "BLOCKED"
     if dispatch_verified is not True:
         return "UNKNOWN"
@@ -128,3 +138,81 @@ def assess_delivery(
     ):
         return "INCONCLUSIVE"
     return "VERIFIED" if exact >= 2 else "INCONCLUSIVE"
+
+
+@dataclass(frozen=True)
+class ServerMailCensus(MailCensus):
+    """Server-only observation bound to an independently authorized operation.
+
+    Sender and IP are planned identities. Client verification belongs to
+    configuration and dispatch. A server sample never substitutes for it.
+    """
+
+    scope_digest: str = ""
+
+    def operation_binding(self, action: SendMailMessage) -> str:
+        """Domain-separate these reads from the original PC and server census."""
+        fields = [
+            "server-mail-v1",
+            self.scope_digest,
+            super().operation_binding(action),
+        ]
+        return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def valid_server_mail_scope(
+    action: SendMailMessage,
+    server_name: str,
+    accounts: tuple[str, ...],
+    scope_digest: str,
+) -> bool:
+    """Allow only a bound, positive, one-pair operation over distinct lab accounts."""
+    if not (
+        isinstance(action, SendMailMessage)
+        and type(scope_digest) is str
+        and re.fullmatch("[0-9a-f]{64}", scope_digest)
+        and type(server_name) is str
+        and server_name.strip() == server_name
+        and server_name.isprintable()
+        and server_name
+        and type(accounts) is tuple
+        and 2 <= len(accounts) <= MAX_ACCOUNTS
+        and all(
+            type(a) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", a)
+            for a in accounts
+        )
+        and len(set(a.casefold() for a in accounts)) == len(accounts)
+        and action.host_model == "PC-PT"
+        and type(action.host_device_name) is str
+        and action.host_device_name.strip()
+        and action.host_device_name.strip() == action.host_device_name
+        and action.host_device_name.isprintable()
+        and action.operation is OperationSemantics.EXECUTE_ONCE
+        and action.host_device_name.casefold() != server_name.casefold()
+        and action.service_type is ServiceType.SMTP
+        and action.phase is ServicePhase.MESSAGE
+        and type(action.nonce) is str
+        and re.fullmatch("[0-9a-f]{32}", action.nonce)
+        and action.id == "sp3b-" + action.nonce
+        and action.message_ref == "msg/" + action.nonce
+        and type(action.sender_mail_id) is str
+        and type(action.smtp_server) is str
+    ):
+        return False
+    try:
+        IPv4Address(action.smtp_server)
+    except ValueError:
+        return False
+    sender, _, domain = action.sender_mail_id.partition("@")
+    target = action.recipient_username
+    return (
+        sender in accounts
+        and target in accounts
+        and sender != target
+        and 0 < len(domain) <= 253
+        and all(
+            re.fullmatch("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+            for label in domain.split(".")
+        )
+        and action.recipient_mail_id == target + "@" + domain
+    )

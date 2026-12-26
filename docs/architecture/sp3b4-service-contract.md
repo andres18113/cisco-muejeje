@@ -1,0 +1,84 @@
+# Proposed public contract for SMTP and server mailbox evidence
+
+**Public execution is BLOCKED.** The two operations below are proposals.
+SP-3A remains a silent, paired SMTP and POP3 `state_only` configuration.
+No public tool, behavior grant or change to service readiness follows
+from the experiment. SMTP dispatch and server observation can each
+be defined without a POP3 fetch or event listener. Independent provisioning
+and repeated sends from a PC remain outside this scope.
+
+## Request one message
+
+Proposed `pt_request_mail` accepts exactly these required fields.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `deployment_id` | string | Existing authorized deployment |
+| `configuration_run_id` | string | Completed paired setup on that deployment |
+| `operation_id` | UUID | Caller generates once before submission and retains for status |
+| `sender_device_id` | string | One configured PC |
+| `recipient_device_id` | string | A different configured PC |
+| `mode` | enum | `dispatch_only` or `dispatch_and_observe` |
+
+Both modes request one synthetic message. The service generates a fresh
+nonce and derives the subject and body with `mail_message_text`. No
+implicit pairs, caller text, addresses, passwords, secret references,
+paths, scripts or transport overrides are accepted.
+
+1. Authenticate the caller and authorize sending and baseline access to
+   all lab accounts. Observation also requires post-send read permission.
+   Resolve the trusted setup record and verify its digest and provenance.
+   Require a sealed mapping of PCs, accounts, domain, server, secret
+   references and service plan to that record. The current run record
+   alone lacks this mapping. Refuse missing or mismatched authority.
+2. Restrict the initial scope to one owned disposable two-PC lab on
+   build `9.0.1.0858`. Bind the same process, workspace, deployment,
+   manifest and authenticated HTTP session. Recheck the measured service
+   flags, identities, addressing and port forwarding before effects.
+   Require fresh direct setup evidence. Credential validation remains
+   UNKNOWN. The request never changes listener settings.
+3. Under exclusive ownership, record the owner, operation, request digest,
+   dependencies and fresh nonce durably. A repeated ID returns only its
+   stored result after authorization. Changed inputs or unreadable history
+   block execution. Take a fresh complete empty baseline of every owned
+   account before reserving the sender and message. Block reuse across
+   operation IDs, run labels and restarts. Resolve the sender credential
+   in memory only. Persist both reservations before the sole submission.
+4. `dispatch_only` ends after recording the request result.
+   `dispatch_and_observe` also samples server mailboxes synchronously.
+   Each read uses a new challenge bound to this operation and sequence.
+   Read all owned accounts together within fixed limits. Never access a
+   PC, fetch, register an observer, delete mail or read credentials during
+   sampling. Stop on cancellation, deadline, incomplete evidence or
+   contamination. Keep the cleanup allowance separate.
+
+## Read an existing result
+
+Proposed `pt_mail_status(deployment_id, operation_id)` takes a string and
+a UUID. Authorize the principal for the deployment and original operation
+on every lookup. Refuse foreign and absent IDs identically. Read only
+the protected durable record. No bridge, new sampling, secret resolution,
+send or retry is permitted. Interrupted operations retain uncertainty.
+
+Both operations return the authorized operation ID, deployment and setup
+run IDs, mode, message reference, endpoint IDs, evidence digest and
+independent results. Each result carries a status, fixed reason,
+dependencies and provenance. Report only sanitized counts, sample times
+and exact-match flags. Never persist credential values, message contents,
+bridge commands, raw errors or unrelated mailbox data.
+
+| Result | Interpretation |
+| --- | --- |
+| Dispatch | VERIFIED requires one correlated attempted call returning boolean true. A lost response is UNKNOWN. |
+| Server copy | VERIFIED requires two consecutive fresh exact matches of sender, recipient, subject and body, one recipient item and zero other items after the empty baseline. Limit uniqueness to observed samples. Omit this result in dispatch-only mode. |
+| Delivery | VERIFIED requires both verified dispatch and server copy. Never infer delivery from a return, SMTP code or silence. Omit in dispatch-only mode. |
+| Authentication and client receipt | UNKNOWN and UNOBSERVABLE respectively. Neither contributes a positive result. |
+| Cleanup | Report reader termination, retained sender reservation and unresolved transport work separately. |
+
+No background polling remains after the call. A timed-out bridge waiter
+can leave a command queued for later execution. Keep the sender quarantined
+and its engine claim occupied even after observing a copy. Never clear a
+claim, retry a send or close a user session to recover. Public release
+requires measured operation-specific grants, authenticated ownership,
+restart-safe reservations, bounded cleanup and evidence that delayed
+work cannot escape the authorized session.

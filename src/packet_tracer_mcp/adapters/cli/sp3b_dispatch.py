@@ -74,7 +74,7 @@ def dispatch_once(
         and re.fullmatch("[a-f0-9]{32}", action.nonce)
         and action.id == "sp3b-" + action.nonce
         and action.message_ref == "msg/" + action.nonce
-        and isinstance(baseline, MailCensus)
+        and type(baseline) is MailCensus
         and baseline.sequence == 0
         and baseline.empty
         and baseline.recipient_username == action.recipient_username
