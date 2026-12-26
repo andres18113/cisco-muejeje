@@ -52,21 +52,22 @@ is removed. The steps are:
 4. **Choose the smallest design.** Prefer the change that removes states. An
    optimization needs a measured gain that is worth what it adds.
 5. **Implement in small deliveries.** Compare changed behavior with the previous code.
-6. **Review once, before LIVE.** Only large work needs it. A finding blocks when a
-   reproduced input inside the fault model breaks a written rule. Anything else is
-   recorded and does not block. Whether a new kind of fault enters the model is a
-   decision of the user when it changes the scope.
-7. **Correct through the rules.** Each blocking finding extends the generator or the
-   rules, which must find it on the reviewed version. This replaces another review.
-   An answer that changes a requirement needs the same proof as one that changes code.
-   After a second FAIL, stop and report the options to the user.
-8. **LIVE last, then close.** Run it once for a delivery, with nothing else on the
-   computer. Report the outcome, every failed or pending check, and the next step.
+6. **Review before LIVE.** Review high-risk work before execution. Reuse the
+   review for unchanged behavior. A reproduced defect blocks the affected
+   action until corrected. Continue diagnosis, fixes and independent work.
+7. **Correct through the rules.** Reproduce each defect, extend the tests
+   and revalidate the fix. Reassess recurring failures and change the approach
+   when the evidence warrants it. Keep going regardless of the failure count.
+8. **Verify in Packet Tracer.** Authorization for the task covers the LIVE
+   runs, diagnostics and recovery needed to complete it, subject to the user's
+   limits. Choose the sequence and number of runs from the evidence. Do not
+   request permission for each scenario, correction or run. Check ownership,
+   isolate the lab and record each outcome and cleanup. A new run never
+   authorizes replay of a mutation with an unknown outcome.
 
-The work is done when the rules hold on generated input, no blocking finding is open,
-the local checks pass on the exact commit and the authorized LIVE run passed. It is not
-done because a reviewer found nothing, and it is not undone by an input outside the
-fault model.
+Close the work when the applicable rules hold, blocking findings are resolved,
+local checks pass on the exact commit and required LIVE outcomes have been
+observed. Report failed, pending and unobservable outcomes explicitly.
 
 Work is small when it is understood, its risk is contained, and it could be resumed
 from the request and the diff. Counts of files or tests never decide this. Small work
@@ -78,8 +79,8 @@ Run the affected checks when closing an increment and reserve the complete
 delivery gate, suite and exact-commit CI for the delivery candidate. Hosted CI is never a precondition for a LIVE attempt, whatever its
 state: the passing local checks named below authorize the source. Record the clean
 commit and tree, the passing affected checks and observations from the target
-host. LIVE authorization, identity, evidence, and cleanup controls apply to
-each native attempt as defined by its contract.
+host. Each native attempt needs its own identity, evidence and cleanup record.
+Per-attempt records and single-use reservations do not require a new user decision.
 
 Classify the change from its credible impact, never from diff size:
 
@@ -114,8 +115,8 @@ acceptance check for an outcome.
 
 After the implementation point, validate applicable levels from focused to
 broader scope, self-review the entire diff, complete acceptance traceability,
-and run CI on the exact delivery commit. Large work also needs the one bounded
-review of the method above. A
+and run CI on the exact delivery commit. Large work also needs the bounded
+review described above. A
 non-applicable level needs a reason. Tests and expected results derive from the
 requirements, not from incidental implementation behavior. Pure documentation
 changes do not need invented unit tests.

@@ -19,8 +19,9 @@ incorporated here by reference.
 
 Classify risk and record the change design before implementation. Risk may rise
 when new facts emerge; it may not be lowered to avoid a control. Stay within the
-approved contract and preserve unrelated or user-owned changes. Do not perform
-Packet Tracer LIVE work without explicit authorization for that exact scope.
+approved contract and preserve unrelated or user-owned changes. Carry the
+user's authorization through implementation, review, Packet Tracer LIVE
+testing, recovery and verification. Respect any limits the user sets.
 
 ## Repository authority and collaboration
 
@@ -70,17 +71,16 @@ the engineering standard applies them.
    as executable rules, with generated faults. A finding becomes a rule or a generated
    fault, shown to fail on the version that had it. Input that the old code read
    correctly must still be read, and unknown wording is not damage.
-2. **Remove before adding.** After a second finding in one component, stop correcting
-   it. Simplify it, or propose to withdraw the feature. Compare the measured gain of an
-   optimization with the states that it adds.
+2. **Correct the cause.** When findings recur, reassess the design, simplify it
+   where useful and continue testing. A count of failures or review findings
+   never requires a pause or renewed approval.
 3. **Make every stop explain itself.** Keep the whole reading behind a refusal, without
    secrets. Never fix from an unrecorded answer, and never claim that a search was
    complete without naming what it covered.
-4. **LIVE comes last.** It starts after the review, on the path that users run, and on
-   a computer that does nothing else. State the expected duration before it and the
-   minutes by phase after it.
-5. **Stop at the second FAIL.** Report the cause and the options to the user before
-   any other correction, review or LIVE run.
+4. **Work autonomously.** Run the checks and reviewed LIVE experiments needed
+   for the user's goal. Use the public path for product claims. Report material
+   findings as work proceeds. If an action is unsafe or its effect is unknown,
+   isolate that action, investigate and continue independent work.
 
 ## Repository and layers
 
@@ -200,8 +200,8 @@ a real `PTCommandBridge` on an ephemeral port, and set `PT_MCP_BRIDGE_TOKEN` so
 tests never read or replace the operator's token file.
 
 Offline CI cannot verify Packet Tracer, webview CORS, the `this-sm:` origin, or
-Script Engine API reachability. Report those results as unverified until a
-separately authorized and observed LIVE run exists. Historical evidence is
+Script Engine API reachability. Report those results as unverified until
+observed in a LIVE run. Historical evidence is
 immutable. Never infer support or successful execution from documentation,
 configuration, an offline test, or an earlier run.
 
