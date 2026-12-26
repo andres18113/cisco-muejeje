@@ -97,6 +97,7 @@ nav:
       - Server-PT SP-4 Results and CP-SCALE Regression: engineering/change-briefs/server-pt-sp4-cp-scale.md
       - Server-PT SP-3 SMTP and POP3: engineering/change-briefs/server-pt-sp3-mail.md
       - SP-3 P0-A1 Empty Browser Work Order: engineering/change-briefs/server-pt-sp3-p0-a1.md
+      - SP-3 Windows and Java Discovery: engineering/change-briefs/server-pt-sp3-discovery.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md

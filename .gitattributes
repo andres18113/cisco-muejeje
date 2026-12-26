@@ -34,3 +34,7 @@ docs/reference/final-muejeje/Final-Muejeje.md -text
 docs/engineering/change-briefs/server-pt-sp4-https-dns.md text eol=lf diff
 docs/engineering/change-briefs/server-pt-sp4-acceptance.md text eol=lf diff
 docs/engineering/change-briefs/server-pt-sp4-cp-scale.md text eol=lf diff
+
+# Both private discovery receipts bind the same charter and helper bytes.
+docs/engineering/change-briefs/server-pt-sp3-discovery.md text eol=lf diff
+scripts/sp3/* text eol=lf diff
