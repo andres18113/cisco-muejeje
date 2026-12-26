@@ -192,7 +192,17 @@ def correlated_http_dispatch(
     """
     rid = next_rid()
     wait = bounded_result_wait(timeout)
-    wrapped = report_result_js(port, token, rid) + ";" + js_code
+    # The webview evaluates a /next batch as one program. Top-level
+    # reportResult declarations would all bind to the last RID by hoisting.
+    # Give each command a lexical scope but keep the shared engine receiver
+    # for claims that must survive the call.
+    wrapped = (
+        ";(function(){"
+        + report_result_js(port, token, rid)
+        + ";"
+        + js_code
+        + "}).call(this);"
+    )
     query = {"rid": rid}
     if owner is not None:
         # An owner can revoke a lost or delayed POST synchronously. Its POST

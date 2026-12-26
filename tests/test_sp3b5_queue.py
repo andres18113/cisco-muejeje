@@ -1,6 +1,10 @@
 """Authentication, cancellation and contention on the real loopback HTTP queue."""
 
+import json
+import os
 import secrets
+import shutil
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -236,3 +240,103 @@ def test_lookup_after_response_loss_requires_no_bridge(
     restarted = _service(MailOperationStore(tmp_path, "a" * 64), grant, calls)
     assert restarted.execute(grant.request) == first
     assert calls == ["submit"]
+
+
+def _execute_batch(script):
+    """Run one whole /next response and capture the actual generated XHR calls."""
+    node = shutil.which("node")
+    if node is None:
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail("Node is required for HTTP callback tests in CI.")
+        pytest.skip("Node is unavailable")
+    harness = """
+    const batch = require("fs").readFileSync(0, "utf8");
+    const calls = [];
+    class XHR {
+        open(method, url) {
+            if (method !== 'POST') throw new Error();
+            this.rid = new URL(url).searchParams.get("rid");
+        }
+        setRequestHeader() {}
+        send(result) {calls.push([this.rid, result]);}
+    }
+    const window = {webview: {
+        evaluateJavaScriptAsync(source) {
+            new Function("XMLHttpRequest", source)(XHR);
+        }
+    }};
+    const scope = {};
+    new Function("window", batch).call(scope, window);
+    process.stdout.write(JSON.stringify(calls));
+    """
+    result = subprocess.run(
+        [node, "-e", harness],
+        input=script,
+        text=True,
+        capture_output=True,
+        timeout=6,
+    )
+    if result.returncode:
+        pytest.fail("The generated HTTP batch could not run")
+    return json.loads(result.stdout)
+
+
+def test_batched_callbacks_keep_distinct_rids_and_shared_receiver(channel, monkeypatch):
+    """Each waited call retains its own callback in a shared Script Engine batch."""
+    sent = threading.Event()
+    get = channel._http_get
+    ids = []
+
+    def track(url, timeout):
+        ids.append(parse_qs(urlparse(url).query)["rid"][0])
+        sent.set()
+        return get(url, timeout)
+
+    monkeypatch.setattr(channel, "_http_get", track)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            first = pool.submit(
+                channel.send_and_wait, "this.__mcpE6Claims={x:1};reportResult('A');", 12
+            )
+            assert sent.wait(4)
+            sent.clear()
+            assert channel.send("this.__mcpE6Claims.x++;")
+            second = pool.submit(
+                channel.dispatch_and_wait,
+                "var n=this.__mcpE6Claims.x;\nreportResult('B'+n);",
+                12,
+            )
+            assert sent.wait(4)
+            code, batch = _request(channel, "/next")
+            assert code == 200
+            calls = _execute_batch(batch)
+            assert len(set(ids)) == 2
+            assert calls == [[ids[0], "A"], [ids[1], "B2"]]
+            for rid, value in reversed(calls):
+                assert _request(channel, "/result?rid=" + rid, value)[0] == 200
+            assert first.result(timeout=5) == "A"
+            assert second.result(timeout=5).body == "B2"
+        finally:
+            channel.stop()
+
+
+def test_expired_handoff_refuses_late_correlated_callback(channel, monkeypatch):
+    """Once dequeued the script may still execute, but a late reply cannot settle it."""
+    transferred = []
+    get = channel._http_get
+
+    def timeout(url, seconds):
+        code, batch = _request(channel, "/next")
+        assert code == 200
+        transferred.append(batch)
+        return get(url.partition("&wait=")[0] + "&wait=0", seconds)
+
+    monkeypatch.setattr(channel, "_http_get", timeout)
+    receipt = channel.dispatch_and_wait("reportResult('delayed');", 12)
+    assert receipt.dispatch is DispatchFact.ACCEPTED
+    assert receipt.result is ResultFact.NOT_OBSERVED
+    assert receipt.body is None
+    ((rid, value),) = _execute_batch(transferred.pop())
+    assert value == "delayed"
+    assert _request(channel, "/result?rid=" + rid, value)[0] == 410
+    assert _request(channel, "/next") == (200, "")

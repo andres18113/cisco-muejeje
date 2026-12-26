@@ -2,11 +2,16 @@
 
 import hashlib
 import json
-import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Protocol
-from uuid import UUID
+
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
+    MailGrant as MailGrant,
+)
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
+    MailRequest as MailRequest,
+)
 
 
 class MailLedger(Protocol):
@@ -33,58 +38,6 @@ class MailLedger(Protocol):
     ) -> bool:
         """Record one terminal outcome for the matching reservation."""
         ...
-
-
-@dataclass(frozen=True)
-class MailRequest:
-    """Only the operation intent is caller data."""
-
-    deployment_id: str
-    configuration_run_id: str
-    operation_id: str
-    sender_device_id: str
-    recipient_device_id: str
-    mode: str
-
-
-@dataclass(frozen=True)
-class MailGrant:
-    """Trusted operator binding, kept outside the request and the bridge.
-
-    Pin the principal, owned session, setup record and manifest by digest.
-    sender_name is the physical PC name used for the retained engine claim.
-    """
-
-    request: MailRequest
-    owner: str
-    session: str
-    record: str
-    manifest: str
-    sender_name: str
-    message_ref: str
-
-    def valid(self) -> bool:
-        """Check the exact supported shape before any reservation or disclosure."""
-        r = self.request
-        return (
-            type(r) is MailRequest
-            and all(
-                type(x) is str
-                and x.isprintable()
-                and x.strip() == x
-                and 0 < len(x) <= 256
-                for x in (*asdict(r).values(), self.sender_name)
-            )
-            and r.sender_device_id.casefold() != r.recipient_device_id.casefold()
-            and r.mode in ("dispatch_only", "dispatch_and_observe")
-            and str(UUID(r.operation_id, version=4)) == r.operation_id
-            and all(
-                type(x) is str and re.fullmatch("[0-9a-f]{64}", x)
-                for x in (self.owner, self.session, self.record, self.manifest)
-            )
-            and type(self.message_ref) is str
-            and re.fullmatch("msg/[0-9a-f]{32}", self.message_ref) is not None
-        )
 
 
 @dataclass(frozen=True)

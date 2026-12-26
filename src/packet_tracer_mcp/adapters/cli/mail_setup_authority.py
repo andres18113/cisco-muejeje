@@ -4,6 +4,7 @@ The caller supplies the independently authorized source and receipt. A positive
 answer binds the setup only. It grants no permission to dispatch or read mail.
 """
 
+import hashlib
 import re
 from dataclasses import replace
 
@@ -15,6 +16,7 @@ from packet_tracer_mcp.domain.enterprise.models.deployment import (
     DeploymentManifest,
     deployment_manifest_semantic_hash,
 )
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import AccountGrant
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
     EnablePop3Service,
@@ -267,4 +269,56 @@ def verify_mail_setup(
         )
     except Exception:
         # Provider and validation diagnostics may contain sensitive material.
+        return False
+
+
+def verify_mail_grant(
+    grant: AccountGrant,
+    store: ServiceRunRecordStore,
+    fixture: Sp3aFixture,
+    manifest: DeploymentManifest,
+    *,
+    source_sha: str,
+    source_tree: str,
+    session_digest: str,
+) -> bool:
+    """Bind account permissions to the two exact clients on the owned session.
+
+    The host must independently observe the current session and source.
+    This checks the setup and membership only, never a mail password.
+    """
+    try:
+        if not (
+            type(grant) is AccountGrant
+            and grant.valid()
+            and grant.session == session_digest
+            and grant.manifest == manifest.semantic_hash
+            and grant.request.deployment_id == manifest.deployment_id
+            and verify_mail_setup(
+                store,
+                fixture,
+                manifest,
+                run_id=grant.request.configuration_run_id,
+                record_sha256=grant.record,
+                source_sha=source_sha,
+                source_tree=source_tree,
+            )
+        ):
+            return False
+        clients = {
+            item.host_device_id: item
+            for item in fixture.service_plan.actions
+            if isinstance(item, ConfigureEmailClient)
+        }
+        sender = clients[grant.request.sender_device_id]
+        recipient = clients[grant.request.recipient_device_id]
+        return (
+            len(clients) == 2
+            and sender.host_device_name == grant.sender_name
+            and hashlib.sha256(sender.mail_id.encode()).hexdigest()
+            == grant.sender_account
+            and hashlib.sha256(recipient.mail_id.encode()).hexdigest()
+            == grant.recipient_account
+        )
+    except Exception:
         return False
