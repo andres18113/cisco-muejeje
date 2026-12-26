@@ -10,7 +10,7 @@ device. Full replacement requires the workflow gates below.
 execution, authorization and evidence. This document authorizes no execution.
 The planning change is documentation only.
 
-**Baseline** — `/home/andres18123/cisco-mcp/cisco-muejeje-pts` on
+**Baseline** — `cisco-muejeje-pts` on
 `feature/first-party-pts`, clean at
 `1750683ca7965b79ae72515148ac6050819794da` before the plan.
 `cisco/main` and the merge base both resolved to
