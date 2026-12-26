@@ -351,26 +351,42 @@ async def test_parallel_requests_through_authenticated_bridge(
 
 
 @pytest.mark.anyio
-async def test_expiry_bounds_send(operator, monkeypatch):
-    """Simulate collection inside ten seconds but at the credential's exact expiry."""
+@pytest.mark.parametrize("offset", [-1, 0])
+async def test_expiry_bounds_send(operator, monkeypatch, offset):
+    """Compare the millisecond before expiry with the exclusive boundary."""
+    from types import SimpleNamespace
+
+    from packet_tracer_mcp.adapters.cli import mail_execution
+
     op = operator
     _qualify(monkeypatch, 0, 1, 2)
-    end = int(time.time()) + 6
-    op.write(expires_at=end)
+    # Advance the command clock to six seconds before the pinned expiry.
+    # The independent SDK clock remains valid while Node polls empty mailboxes.
+    end = op.record["expires_at"]
+    issued = end - 6
+    monkeypatch.setattr(
+        mail_execution,
+        "time",
+        SimpleNamespace(time=lambda: issued, time_ns=lambda: issued * 1_000_000_000),
+    )
     wire = op.lab.lab.wire
     send = wire.dispatch_and_wait
 
     def slow(script, timeout, **kwargs):
         return send(
-            "Date.now=()=>" + json.dumps(end * 1000) + ";" + script, timeout, **kwargs
+            "Date.now=()=>" + json.dumps(end * 1000 + offset) + ";" + script,
+            timeout,
+            **kwargs,
         )
 
     wire.dispatch_and_wait = slow
     client = await op.client(op.open())
     result = await _call(client, REQUEST, op.lab.args, op.token)
     assert "send" in wire.events
-    assert not op.lab.lab.engine.state["sends"]
-    assert json.loads(result)["dispatch"]["status"] == "UNKNOWN"
+    assert len(op.lab.lab.engine.state["sends"]) == int(offset < 0)
+    assert json.loads(result)["dispatch"]["status"] == (
+        "VERIFIED" if offset < 0 else "UNKNOWN"
+    )
 
 
 @pytest.mark.anyio
