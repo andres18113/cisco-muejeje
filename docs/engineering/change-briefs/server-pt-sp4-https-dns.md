@@ -251,3 +251,21 @@ handle. The earlier Q1 HTTP-off request timed out with no same-mode positive
 control. Record WEB-05 as inconclusive. Any future control must use flag
 readback, a positive control and an independent client observation. Do not
 reproduce the suspected unsafe getter to isolate the native fault.
+
+### Cross-branch transport and listener regression
+
+From SP-4 `7bc81bb` and SP-3 `ec53fc1`, the shared follow-up closes a
+second mismatch at the admission boundary. Both a file selection with
+HTTP provenance and an HTTP selection with file provenance were admitted
+when the injected runtime fingerprint matched the manifest. Require an
+asserted deployment channel to agree with the fixed selection before
+retaining E5, resolving credentials or applying any action. Keep the
+file-only SP-4 and DHCP rules and authenticated HTTP secret rules. No
+combined execution inherits a grant from the other channel.
+
+Twelve offline cases exercise independent HTTP and HTTPS listeners,
+distinct or shared service handles and page tables. Each case checks the
+actual handle and native operations, fresh address and name requests, and
+release. Swapping the two process mappings failed all twelve. The separate
+WEB-C03 control on the SP-3 candidate confirmed fresh HTTPS content while
+HTTP was disabled. The HTTP-off request timed out and remains inconclusive.
