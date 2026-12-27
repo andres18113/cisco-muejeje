@@ -9,8 +9,8 @@ contrato.
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IMMUTABLE_EVIDENCE = ROOT / "docs" / "reference" / "cp-scale"
@@ -39,19 +39,17 @@ SUPERSEDED_CLOSURE = "FULL_TARGET_VERIFIED"
 
 
 def maintained_docs() -> list[Path]:
+    """Find maintained pages outside the archived evidence."""
     candidates = [
         *ROOT.glob("*.md"),
         *ROOT.glob("docs/**/*.md"),
         *ROOT.glob("EXTENSION/**/*.md"),
     ]
-    return sorted(
-        path
-        for path in candidates
-        if IMMUTABLE_EVIDENCE not in path.parents
-    )
+    return sorted(path for path in candidates if IMMUTABLE_EVIDENCE not in path.parents)
 
 
 def test_maintained_docs_use_standard_markdown():
+    """Reject renderer-specific extensions in maintained pages."""
     offenders = []
     for path in maintained_docs():
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -84,6 +82,7 @@ def test_mkdocs_does_not_declare_material_only_syntax_support():
 
 
 def test_maintained_docs_do_not_name_the_superseded_cp_scale_closure():
+    """Keep the historical CP-SCALE decision out of current guidance."""
     offenders = [
         path.relative_to(ROOT).as_posix()
         for path in maintained_docs()
@@ -100,5 +99,5 @@ def test_the_docs_build_has_one_dependency_source():
 
     assert not (ROOT / "docs" / "requirements.txt").exists()
     assert "requirements.txt" not in workflow
-    assert '".[docs]"' in workflow
+    assert "uv sync --locked --python 3.12 --extra docs" in workflow
     assert "docs = [" in pyproject

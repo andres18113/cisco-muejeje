@@ -113,6 +113,22 @@ python -m venv .venv
 .venv/bin/python -m pip install -e ".[test]"           # Linux / macOS
 ```
 
+To reproduce the CI dependency set, install uv 0.13.15 and run the following
+from the repository root in a dedicated checkout. The sync manages its
+`.venv` and removes packages outside the selected extras.
+
+```bash
+uv sync --locked --all-extras
+uv run --no-sync python -m mypy
+uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_tracer_mcp --cov-branch
+uv build --wheel
+```
+
+The type check currently covers the ACL, interface tuning and server mailbox
+boundaries listed in `pyproject.toml`. Linux reports coverage without a
+minimum threshold. Main pushes run one Linux suite. Ready pull requests test
+Linux and Windows. The four-leg matrix remains available on demand.
+
 Run the test suite from the repository root with the checkout-local interpreter.
 [AGENTS.md](AGENTS.md) explains why the interpreter matters.
 
