@@ -57,6 +57,7 @@ def verify_mail_setup(
         env = manifest.environment_fingerprint
         if not (
             scope
+            and (not scope[1].startswith("sp3c-a1-") or fixture.private_a1 is True)
             and re.fullmatch("[0-9a-f]{64}", record_sha256)
             and all(
                 re.fullmatch("[0-9a-f]{40}", value)

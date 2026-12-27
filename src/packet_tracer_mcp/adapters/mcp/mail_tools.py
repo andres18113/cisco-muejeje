@@ -109,9 +109,14 @@ def _response(result: MailResult, build: str) -> str:
             ReceiptState.PENDING: "retrieval_unsettled",
             ReceiptState.EXACT: "exact_pc_mailbox",
             ReceiptState.INCONCLUSIVE: "receipt_not_confirmed",
-        }[result.receipt]
-        data["client_receipt"] = fact(result.receipt.value, reason, "delivery")
-        if result.receipt is ReceiptState.PENDING:
+        }[result.receipt.state]
+        client = fact(result.receipt.state.value, reason, "delivery")
+        if result.receipt.digest is not None:
+            client["provenance"] = dict(
+                origin, observation_sha256=result.receipt.digest
+            )
+        data["client_receipt"] = client
+        if result.receipt.state is not ReceiptState.EXACT:
             data["cleanup"].update(reader="UNKNOWN", transport_unresolved=True)
     data["evidence_sha256"] = hashlib.sha256(_encode(data).encode()).hexdigest()
     return _encode(data)

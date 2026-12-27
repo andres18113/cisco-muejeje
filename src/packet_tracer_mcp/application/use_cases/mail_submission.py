@@ -17,8 +17,8 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailRequest as MailRequest,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    ReceiptObservation,
     ReceiptRow,
-    ReceiptState,
     ReportRow,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
@@ -72,7 +72,7 @@ class MailReport(MailResult):
     reference: str
     setup_digest: str
     trace: MailTrace | None
-    receipt: ReceiptState | None = None
+    receipt: ReceiptObservation | None = None
 
 
 _DENIED = MailResult("BLOCKED", "UNKNOWN", "UNKNOWN")
@@ -157,11 +157,12 @@ class MailSubmission:
             return _DENIED
         if len(row) == 5 or len(row) == 6:
             trace = row[4]
-            receipt: ReceiptState | None = None
+            receipt: ReceiptObservation | None = None
             if len(row) == 6:
                 receipt = row[5]
                 if not (
-                    type(receipt) is ReceiptState
+                    type(receipt) is ReceiptObservation
+                    and receipt.valid()
                     and type(trace) is MailTrace
                     and self._grant.request.mode == "dispatch_and_observe"
                     and trace.dispatch

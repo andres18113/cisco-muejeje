@@ -23,6 +23,7 @@ from typing import Self
 
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
     A1ReceiptEvidence,
+    ReceiptObservation,
     ReceiptRow,
     ReceiptState,
     ReportRow,
@@ -212,10 +213,13 @@ class MailOperationStore:
         except (OSError, sqlite3.Error) as exc:
             raise OSError(_ERROR) from exc
 
+    def _pending(self, conn: sqlite3.Connection) -> bool:
+        return conn.execute(self._unresolved).fetchone() is not None
+
     def has_unresolved(self) -> bool:
         """Report whether any reservation may still reach Packet Tracer."""
         with self._transaction() as conn:
-            return conn.execute(self._unresolved).fetchone() is not None
+            return self._pending(conn)
 
     def reserve(
         self, owner: str, operation: str, binding: str, sender: str, message: str
@@ -224,7 +228,7 @@ class MailOperationStore:
         params = (owner, operation, binding, sender, message)
         _digests(*params)
         with self._transaction() as conn:
-            if self.guarded and conn.execute(self._unresolved).fetchone() is not None:
+            if self.guarded and self._pending(conn):
                 return False
             return (
                 conn.execute(
@@ -380,9 +384,18 @@ class MailReceiptStore(MailReportStore):
     _guarded_schema = MailReportStore._guarded_schema.replace(
         "trace TEXT,", "trace TEXT, retrieval TEXT UNIQUE, receipt TEXT,"
     )
-    _unresolved = MailReportStore._unresolved.replace(
-        " LIMIT 1", " OR (retrieval IS NOT NULL AND receipt IS NULL) LIMIT 1"
-    )
+
+    def _pending(self, conn: sqlite3.Connection) -> bool:
+        if super()._pending(conn):
+            return True
+        # Reuse the sealed evidence decision, including complete contradictions.
+        rows = conn.execute(
+            "SELECT retrieval,receipt FROM operations WHERE retrieval IS NOT NULL OR receipt IS NOT NULL"
+        )
+        return any(
+            self._observation(claim, raw).state is not ReceiptState.EXACT
+            for claim, raw in rows
+        )
 
     @property
     def identity(self) -> str:
@@ -399,7 +412,7 @@ class MailReceiptStore(MailReportStore):
         """Hold the campaign before UI entry, exactly once after verified delivery."""
         _digests(owner, operation, binding, claim)
         with self._transaction() as conn:
-            if conn.execute(self._unresolved).fetchone() is not None:
+            if self._pending(conn):
                 return False
             report = self._report(conn, owner, operation)
             if report is None or report[:4] != (
@@ -472,8 +485,11 @@ class MailReceiptStore(MailReportStore):
         binding, dispatch, copy, delivery, trace = report
         if trace is None or report[1:4] != ("VERIFIED",) * 3:
             raise OSError(_ERROR)
+        return binding, dispatch, copy, delivery, trace, self._observation(claim, raw)
+
+    def _observation(self, claim: str, raw: str | None) -> ReceiptObservation:
         _digests(claim)
-        result = ReceiptState.PENDING
+        result = ReceiptObservation(ReceiptState.PENDING)
         if raw is not None:
             try:
                 data = json.loads(raw)
@@ -484,7 +500,7 @@ class MailReceiptStore(MailReportStore):
                 )
                 if facts.binding != claim or self._receipt_text(facts) != raw:
                     raise OSError(_ERROR)
-                result = facts.assessment()
+                result = ReceiptObservation(facts.assessment(), facts.evidence_sha256)
             except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 raise OSError(_ERROR) from None
-        return binding, dispatch, copy, delivery, trace, result
+        return result

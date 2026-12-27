@@ -70,3 +70,23 @@ competing reservations, post-commit reply loss and the old response
 byte comparison. Ruff and targeted mypy passed. No real grant, native
 execution, new public capability or multi-user recovery follows from these
 checks. Existing global holds and per-sender exclusions remain in force.
+
+### Adversarial follow-up at 5a045c5
+
+Independent static review c231a8c7-a5de-4679-89f6-6c66d9bd75d0, Claude
+Opus 5.6 High, found two incorrect permissions. A contradictory completed
+reading must keep the hold just as a missing reading does. Re-evaluate the
+sealed observations inside every guarded transaction that can reserve a
+send or fetch. Keep exact evidence readable on restart, including a digest
+of the supervisor's observations on status, without any right to retry.
+Restrict SP-3C A1 authorization to the measured private profile even when
+a default fixture and its own default record agree. Keep historical
+composition available. Exercise each broken promise on the old code before
+the correction. The review also raised three classic tool cases handled by
+the architecture assignment, separately from SMTP.
+
+Eight regression cases failed at 5a045c5. The initial late-fetch test
+reused earlier challenge IDs. Repeating on the clean candidate with four
+distinct new challenges showed both the durable hold and public unresolved
+flag false. Both are now true. Linux passed 1,089 affected tests with two
+platform skips. The opaque observation pin is confined to the PC fact.

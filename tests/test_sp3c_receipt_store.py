@@ -330,6 +330,10 @@ def test_complete_negative_proof_cannot_claim_exact_receipt(lab, slot):
         confirmed=slot is not None,
     )
     assert lab.status()["client_receipt"]["status"] == "INCONCLUSIVE"
+    lab.store = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
+    assert lab.store.has_unresolved()
+    assert lab.status()["cleanup"]["transport_unresolved"] is True
+    assert not lab.store.reserve(*[c * 64 for c in "12345"])
     assert not lab.finish()
 
 
@@ -441,3 +445,27 @@ def test_missing_live_reservation_keeps_the_hold(lab, monkeypatch):
     monkeypatch.setattr(lab.store, "holds_receipt", lambda *_: False)
     assert not lab.recorder.allow_save(*SAMPLES[2:4])
     assert lab.store.has_unresolved()
+
+
+def test_late_fetch_remains_possible_after_a_negative_read(lab):
+    """The server still has the copy, so a later fetch may change both boxes."""
+    lab.receive()
+    assert lab.finish(
+        fetched=((SAMPLES[6][0], "exact"), (SAMPLES[7][0], "empty")),
+        closed=((SAMPLES[8][0], "exact"), (SAMPLES[9][0], "empty")),
+        confirmed=False,
+    )
+    assert lab.store.has_unresolved()
+    assert lab.status()["cleanup"]["reader"] == "UNKNOWN"
+    assert not lab.store.reserve(*[c * 64 for c in "12345"])
+    assert not lab.finish()
+
+
+def test_only_the_pc_fact_carries_the_private_observation_digest(lab):
+    """Bind status to the sealed observation without disclosing the private grant."""
+    lab.receive()
+    assert lab.finish()
+    response = lab.status()
+    assert response["client_receipt"]["provenance"]["observation_sha256"] == "d" * 64
+    assert "observation_sha256" not in response["dispatch"]["provenance"]
+    assert not lab.store.has_unresolved()

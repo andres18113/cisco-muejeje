@@ -317,3 +317,10 @@ def test_setup_matches_the_plan_and_the_journals(setup_record, monkeypatch, faul
     parsed = type(r).model_validate_json(r.model_dump_json())
     monkeypatch.setattr(store, "load_evidence", lambda *_: (parsed, path, digest))
     assert not verify_mail_setup(store, fixture, manifest, **pins)
+
+
+def test_no_legacy_profile_in_private_namespace(tmp_path_factory):
+    """A fully consistent old plan still cannot authorize this UI operation."""
+    old = sp3a_fixture(1, BUILD, SCOPE)
+    store, _, manifest, pins = write_setup(tmp_path_factory, old, SCOPE)
+    assert not verify_mail_setup(store, old, manifest, **pins)

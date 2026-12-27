@@ -15,9 +15,25 @@ class ReceiptState(StrEnum):
     EXACT = "VERIFIED"
 
 
+@dataclass(frozen=True, repr=False)
+class ReceiptObservation:
+    """Share the verdict and an opaque digest only after a complete reading."""
+
+    state: ReceiptState
+    digest: str | None = None
+
+    def valid(self) -> bool:
+        """Require a digest exactly when the supervisor returned a complete reading."""
+        return type(self.state) is ReceiptState and (
+            self.digest is None
+            if self.state is ReceiptState.PENDING
+            else is_digest(self.digest)
+        )
+
+
 BASELINES = ("empty", "empty", "exact", "empty", "exact", "empty")
 ReportRow = tuple[str, str, str, str, MailTrace | None]
-ReceiptRow = tuple[str, str, str, str, MailTrace, ReceiptState]
+ReceiptRow = tuple[str, str, str, str, MailTrace, ReceiptObservation]
 
 
 @dataclass(frozen=True, repr=False)
