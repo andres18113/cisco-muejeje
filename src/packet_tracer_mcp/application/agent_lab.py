@@ -74,6 +74,11 @@ class _Inventory:
         )
         _ensure(owned["state"] == ("OWNED" if owned["devices"] else "EMPTY"))
         live, observed = _inventory(topology)
+        live = {
+            k: row
+            for k, row in live.items()
+            if row["model"] != "Power Distribution Device" or row["ports"]
+        }
         devices = {}
         for spec in owned["devices"]:
             _ensure(_valid("lab.create", spec) and spec["name"] not in devices)
@@ -261,6 +266,19 @@ def _execute(agent: PacketTracerAgent, name: str | None, args: dict) -> dict:
             )
             report.update(dispatch="COMPLETED", outcome="COMPLETED")
             after = observe()
+            if name == "lab.create":
+                # Both independent reads already agree on the initial placement.
+                # Verify identity separately. Preserve the requested position.
+                added = after.devices.get(target["name"])
+                _ensure(added is not None, "INVENTORY_DRIFT")
+                requested = [target[k] for k in ("x", "y")]
+                observed = [added[k] for k in ("x", "y")]
+                report["position"] = dict(
+                    requested=requested, observed=observed, exact=requested == observed
+                )
+                before.devices[target["name"]] = dict(
+                    target, x=added["x"], y=added["y"]
+                )
             _ensure(before.matches(after), "INVENTORY_DRIFT")
         else:
             report.update(dispatch="READ_ONLY", outcome="COMPLETED")

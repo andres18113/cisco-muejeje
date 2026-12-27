@@ -2,6 +2,7 @@
 // Cisco removes by name and port only. Use an exclusive disposable file.
 function cmLab(ipc, api) {
     var owner = null;
+    var backend = [];
     var devices = [];
     var links = [];
     var blocked = false;
@@ -70,18 +71,31 @@ function cmLab(ipc, api) {
                 current.workspace !== owner.workspace || current.logical !== owner.logical ||
                 current.session !== owner.session) return false;
         var net = current.net;
-        if (net.getDeviceCount() !== devices.length || net.getLinkCount() !== links.length) return false;
+        var total = net.getDeviceCount();
+        if (!api.integer(0, 100000)(total) || net.getLinkCount() !== links.length) return false;
+        var power = [], ordinary = 0;
         var seen = {};
         var remaining = links.slice();
         var i;
-        for (i = 0; i < devices.length; i++) {
+        for (i = 0; i < total; i++) {
             var device = net.getDeviceAt(i);
             var name = device.getName();
-            var known = find(name);
-            if (!known || seen["#" + name] || net.getDevice(name) !== device ||
-                    !sameDevice(known, device)) return false;
+            if (!api.label(name) || seen["#" + name] || net.getDevice(name) !== device) return false;
             seen["#" + name] = true;
+            if (api.managed(device)) {
+                power.push({ref: device, name: name});
+                continue;
+            }
+            var known = find(name);
+            if (!known || !sameDevice(known, device)) return false;
+            ordinary++;
         }
+        if (ordinary !== devices.length || net.getDeviceCount() !== total) return false;
+        for (i = 0; i < backend.length; ++i) {
+            var old = backend[i];
+            if (net.getDevice(old.name) !== old.ref || !api.managed(old.ref)) return false;
+        }
+        backend = power;
         for (i = 0; i < links.length; i++) {
             var link = net.getLinkAt(i);
             var j = 0;
@@ -89,7 +103,7 @@ function cmLab(ipc, api) {
             if (j === remaining.length || !sameLink(remaining[j])) return false;
             remaining.splice(j, 1);
         }
-        return net.getDeviceCount() === devices.length && net.getLinkCount() === links.length;
+        return net.getDeviceCount() === total && net.getLinkCount() === links.length;
     }
 
     function status() {
@@ -98,7 +112,7 @@ function cmLab(ipc, api) {
             if (!owner) {
                 var c = context();
                 if (!c) return reason;
-                if (c.net.getDeviceCount() !== 0 || c.net.getLinkCount() !== 0) return "LAB_NOT_EMPTY";
+                if (api.ordinaryCount(c.net) !== 0 || c.net.getLinkCount() !== 0) return "LAB_NOT_EMPTY";
                 owner = c;
             }
             if (intact()) return "OK";
@@ -146,7 +160,11 @@ function cmLab(ipc, api) {
     function create(args, enter) {
         var result = api.createDevice(args, enter);
         var device = owner.net.getDevice(args.name);
-        devices.push({ref: device, spec: copy(args), serial: device.getSerialNumber()});
+        var spec = copy(args);
+        spec.x = device.getXCoordinate();
+        spec.y = device.getYCoordinate();
+        check(api.coordinate(spec.x) && api.coordinate(spec.y), "LAB_CHANGED");
+        devices.push({ref: device, spec: spec, serial: device.getSerialNumber()});
         return result;
     }
 
@@ -165,6 +183,7 @@ function cmLab(ipc, api) {
             check(port && port.getOwnerDevice() === device && port.getLink() === null, "LAB_ATTACHED");
         }
         check(device.getPortCount() === total, "LAB_ATTACHED");
+        check(typeof owner.logical.removeDevice === "function", "LAB_UNAVAILABLE");
         enter();
         check(owner.logical.removeDevice(args.name) === true &&
             !owner.net.getDevice(args.name), "LAB_CHANGED");
@@ -190,6 +209,7 @@ function cmLab(ipc, api) {
             var a = item.spec;
             if (a.device_a !== args.device_a || a.device_b !== args.device_b ||
                     a.port_a !== args.port_a || a.port_b !== args.port_b || a.cable !== args.cable) continue;
+            check(typeof owner.logical.deleteLink === "function", "LAB_UNAVAILABLE");
             enter();
             check(owner.logical.deleteLink(a.device_a, a.port_a) === true &&
                 item.first.getLink() === null && item.second.getLink() === null, "LAB_CHANGED");

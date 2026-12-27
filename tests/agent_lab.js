@@ -260,3 +260,30 @@ for (const [method, name, args] of [
     assert.deepEqual(f.trace, ["add", "rename"]);
 }
 console.log("Lab ownership, replacement, link integrity and partial effects passed");
+
+for (const timing of ["initial", "during", "after"]) {
+    const f = mock();
+    const managed = f.device("Power Distribution Device0", 0);
+    managed.getModel = () => "Power Distribution Device";
+    managed.ports = [];
+    if (timing === "initial") f.devices.push(managed);
+    const add = f.logical.addDevice;
+    f.logical.addDevice = (t, m, x) => {
+        if (timing === "during") f.devices.push(managed);
+        return add(t, m, x + 7);
+    };
+    f.run("create", a);
+    if (timing === "after") f.devices.push(managed);
+    assert.deepEqual(f.run("observe").devices, [{...a, x: 7}]);
+    f.refuse("delete", {name:managed.name}, "LAB_NOT_OWNED");
+    f.run("delete", remove);
+    assert.deepEqual(f.devices, [managed]);
+    f.devices.length = 0;
+    f.refuse("create", b, "LAB_CHANGED");
+}
+{
+    const f = mock();
+    f.run("create", a);
+    delete f.logical.removeDevice;
+    f.refuse("delete", remove, "LAB_UNAVAILABLE");
+}

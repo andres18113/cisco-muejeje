@@ -280,6 +280,13 @@ ios.hostname. None is qualified for production by these offline tests.
 - class_device.html documents getRootModule(), getDescriptor(), getPower(),
   setPower(bool), addModule(string,ModuleType,string) and type IDs through 19.
   class_device_descriptor.html documents isModuleTypeSupported(type).
+- class_device.html documents getSerialNumber() returning a string.
+  class_logical_workspace.html lists removeDevice(QString) and
+  deleteLink(QString, string) returning bool. class_link.html lists
+  getConnectionType() returning CONNECT_TYPES. Lab creation checks device
+  identity and compares two position observations. Inspect position.exact
+  separately for placement. Only zero-port Power Distribution Device rows
+  are excluded from the lab ledger. The full topology still reports them.
 - class_module.html documents getSlotPath(), getModuleCount(), getModuleAt(i),
   getModuleType(), getSlotCount(), getSlotTypeAt(slot) and getDescriptor().
   class_hardware_factory.html and class_module_factory.html provide modules()

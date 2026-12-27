@@ -162,7 +162,18 @@ function cmRegistry(ipc, primitivesOnly) {
         return snapshot;
     }
 
+    function managed(device) {
+        return device.getModel() === "Power Distribution Device" && device.getPortCount() === 0;
+    }
+
+    function ordinaryCount(net) {
+        var n = count(net.getDeviceCount()), result = 0;
+        for (var i = 0; i < n; i++) if (!managed(net.getDeviceAt(i))) result++;
+        return result;
+    }
+
     function createDevice(args, enter) {
+        requireFact(args.model !== "Power Distribution Device", "MODEL_UNAVAILABLE");
         var net = ipc.network();
         var descriptor = ipc.hardwareFactory().devices().getDescriptor(args.type, args.model);
         requireFact(descriptor && descriptor.getType() === args.type &&
@@ -170,6 +181,7 @@ function cmRegistry(ipc, primitivesOnly) {
 
         // Never rename a pre-existing object if an add returns a stale name.
         var total = count(net.getDeviceCount());
+        var before = ordinaryCount(net);
         var previous = {};
         for (var i = 0; i < total; ++i) {
             var current = net.getDeviceAt(i).getName();
@@ -180,7 +192,7 @@ function cmRegistry(ipc, primitivesOnly) {
         enter();
         var nativeName = workspace().addDevice(args.type, args.model, args.x, args.y);
         requireFact(label(nativeName) && !previous["#" + nativeName] &&
-            net.getDeviceCount() === total + 1, "UNCONFIRMED_ADD");
+            ordinaryCount(net) === before + 1, "UNCONFIRMED_ADD");
         var device = net.getDevice(nativeName);
         requireFact(device && device.getName() === nativeName && device.getType() === args.type &&
             device.getModel() === args.model, "UNEXPECTED_DEVICE");
@@ -376,7 +388,7 @@ function cmRegistry(ipc, primitivesOnly) {
     // Every packaged build supplies all four registries.
     if (primitivesOnly) return registry;
     var api = {operation: operation, label: label, coordinate: coordinate, integer: integer,
-        requireFact: requireFact, workspace: workspace, portAt: portAt, createDevice: createDevice,
+        requireFact: requireFact, workspace: workspace, portAt: portAt, createDevice: createDevice, managed: managed, ordinaryCount: ordinaryCount,
         createLink: createLink, observe: observe, exactDevice: exactDevice, idleRouter: idleRouter,
         ipv4: ipv4, mask: mask, configurePort: configurePort};
     function add(group) {

@@ -294,3 +294,13 @@ console.log("Agent lifecycle, admission, replay, expiry and failure tests passed
     assert.equal(f.send("device.create", {install:undefined}).code, "SOURCE_UNVERIFIED");
     assert.equal(f.effects, 0);
 }
+
+{
+    const f = fixture();
+    f.answer = 0x4000;
+    f.fail = "engine.json";
+    f.put("device.create");
+    f.step();
+    assert.equal(f.effects, 1);
+    assert.equal(JSON.parse(f.disk.get(f.out)).outcome, "COMPLETED");
+}

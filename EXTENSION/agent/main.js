@@ -99,7 +99,11 @@ function cmTick(agent) {
         if (!agent.pending) cmPoll(agent);
         if (agent !== cmAgent) return;
         if (agent.pending || agent.state !== "ready" || Date.now() - agent.heartbeat >= 1000) {
-            cmPublish(agent);
+            try { cmPublish(agent); }
+            catch (unpublished) {
+                if (!agent.pending) throw unpublished;
+                // A heartbeat failure must not discard the completed receipt.
+            }
         }
         if (agent.pending) {
             /* Retry only the retained bytes. Never re-enter the handler. */

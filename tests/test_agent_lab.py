@@ -294,3 +294,26 @@ def test_insufficient_sequence_space():
         agent.results[i - 9997] = replace(r, key=replace(r.key, seq=i))
     result = lab_change(agent, "lab.create", _A)
     assert len(agent.calls) == 2 and result["dispatch"] == "NOT_SUBMITTED"
+
+
+@pytest.mark.parametrize("ports", [[], ["Eth0"]])
+def test_host_separates_observed_position_and_only_excludes_zero_port_power(ports):
+    """Never adopt backend objects or ignore port-bearing lookalikes."""
+    after = _reads(dict(_A, x=15))
+    after[1]["devices"].append(
+        dict(
+            _A,
+            name="Power Distribution Device0",
+            model="Power Distribution Device",
+            ports=ports,
+        )
+    )
+    result = lab_change(_Agent([*_reads(), _CREATE, *after]), "lab.create", _A)
+    assert result["verified"] == (not ports)
+    if not ports:
+        assert result["position"] == {
+            "requested": [10, 20],
+            "observed": [15, 20],
+            "exact": False,
+        }
+        assert result["lab"]["devices"] == [dict(_A, x=15)]
