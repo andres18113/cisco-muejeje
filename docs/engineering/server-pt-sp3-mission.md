@@ -29,21 +29,30 @@ SMTP dispatch, server delivery, POP3 retrieval, client receipt, authentication
 and cleanup separate. Qualify the remaining SP-3C.2–C.5 and SP-3D cases in
 the handoff, including multi-user recovery, routed networks and scale.
 
+In parallel, implement the architecture and delivery work in
+docs/engineering/change-briefs/sp3-architecture.md. Split large modules by
+responsibility, remove outward dependencies, fail closed before effects and
+prove public compatibility. Verify locked builds, main-branch pytest, type
+checks, coverage and release readiness. Keep extension qualification separate.
+
 I authorize implementation, fixes, recovery, branch publication and as many
 reviewed, bounded LIVE experiments as needed in owned labs. Proceed without
 asking me to operate the desktop or approve each run. Preserve real grants,
 credential isolation and durable reservations. Never retry an uncertain send
 or retrieval. Never repeat an ambiguous Save or close.
 
-Use native Codex subagents for independent work, one writer per checkout and
-one LIVE supervisor. Delegate adversarial review to Claude Opus 5.6 High or
-Xhigh via Agents Muejeje before LIVE and on the corrected final candidate.
+Both forms of delegation are mandatory. Assign independent work to native
+Codex subagents. Use Claude Opus 5.6 High or Xhigh through Agents Muejeje
+for adversarial review before LIVE and on the corrected final candidate.
+Record assignments, findings and fixes. If either is unavailable, continue
+independent work and report the missing review. Keep one writer per checkout
+and one LIVE supervisor.
 
 Continue through verification and publication. At milestones record the SHA,
 evidence, unresolved effects and next action. If blocked, finish independent
 work and identify the exact missing dependency or decision. Report in Spanish
 with the PARTIAL diagnosis, supported tools, scenario results, reproducible
 steps, review and CI evidence, limitations and branch SHA. Use READY_FOR_REVIEW
-only when the handoff's delivery criteria hold. Leave acceptance, merge and
-SP-5 to me.
+only when the handoff's delivery criteria hold. Leave acceptance, tags, releases,
+merge and SP-5 to me.
 ```

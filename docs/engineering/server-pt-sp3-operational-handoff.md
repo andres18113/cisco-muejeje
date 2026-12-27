@@ -15,8 +15,8 @@ PR 2 at `3656667`. The user's earlier merge decision covered SP-4 only.
 
 | Boundary | Recorded identity |
 | --- | --- |
-| Last implementation published to `cisco` | `1e9def6ed6747cf434916343c04222fb9a9eabfa` |
-| Implementation tree | `ab95ba322c479f00b7d782478ae7b1b79888cffe` |
+| Mail discovery package published to `cisco` | `1e9def6ed6747cf434916343c04222fb9a9eabfa` |
+| Mail discovery package tree | `ab95ba322c479f00b7d782478ae7b1b79888cffe` |
 | Source used for LIVE 21–27 | `f61bab41573f65d6d35555ea9066d99220e2f773` |
 | LIVE source tree | `97da0575adf8e4ccce0d36115f0c111ef32a85e2` |
 | Run 27 Windows operator inventory, SHA-256 | `2acf0b765dfa52d529f402f10854051f28e09bc63d676700a38f2dd9abf3b89c` |
@@ -87,6 +87,22 @@ In `mail_setup_authority.py`, `_paired` requires **both** the stored run
 and service statuses to equal `partial`. Any reclassification must address
 that dependency in the same change. Test old and new records, refused
 substitutions and grant verification without weakening authorization.
+
+## Architecture and delivery in parallel
+
+Follow the [architecture brief](change-briefs/sp3-architecture.md). Delegate
+independent investigations to native Codex agents and request adversarial
+review through Agents Muejeje with Claude. Both are required. Record what
+each reviewed. Keep the classic and Enterprise routes separate and verify
+the MCP contract after each extraction. Track dependency locks, type scope,
+coverage, main push tests and release artifacts independently of LIVE mail.
+
+The first increment is in `cd8e1db` (ACL registration, classic validation and
+mailbox scan) and `3c4f03b` (locked CI). The run 27 evidence predates them.
+No native requalification is implied. Before the next experiment, match both
+checkouts to the reviewed candidate and use the lock instructions in README.
+Track the remaining application imports, validation paths and independent
+extension packaging in the architecture brief.
 
 ## Public integration prerequisites
 

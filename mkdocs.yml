@@ -115,6 +115,7 @@ nav:
       - SP-3B.6C Single-Operator Mail Host: engineering/change-briefs/server-pt-sp3b6c.md
       - SP-3C Recipient Browser Discovery: engineering/change-briefs/server-pt-sp3c.md
       - SP-3 Operational Handoff: engineering/server-pt-sp3-operational-handoff.md
+      - Architecture and Delivery alongside SP-3: engineering/change-briefs/sp3-architecture.md
       - SP-3 Continuation Prompt: engineering/server-pt-sp3-mission.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
