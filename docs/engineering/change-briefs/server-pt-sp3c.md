@@ -108,6 +108,28 @@ credentials, listener, Java session, public capability change or fetch.
     Preserve partial readings on failure. No mail or credentials in the
     empty device discovery run. No public capability change.
 
+12. From `7eb22d9`, test real POP3 receipt in a fresh configured A1
+    lab, with a dedicated reservation per attempt. Check both PCs,
+    account assignments and mailboxes, then one protected SMTP dispatch
+    with fresh identity and exact server copy. Use authenticated HTTP
+    throughout. Require an independently bound PC-02 dialog and Desktop
+    selection on the isolated Qt desktop. Compare the public button and
+    label within their verified parent. Invoke only that Email control.
+    Require an empty client baseline and one Receive action. Compare
+    sender, subject and independent body against the same message on
+    the client. Bind the recipient through the exact account on the
+    destination PC and its server entry. Require stable observations,
+    isolate the decoy and withhold verification on incomplete, stale or
+    duplicate evidence. No automatic retries of sends or retrievals.
+13. Compare only ephemeral synthetic data in memory. Retain fixed
+    results, counts and digests. Never collect passwords, raw window
+    trees, screenshots of the desktop or message text. A fallback may
+    use local OCR of the isolated public message region in memory.
+    Revalidate ownership and deadlines, release all windows and verify
+    restoration independently. Inject duplicate rows, changed identity,
+    truncated body, wrong user, cancellation and response loss. Retain
+    the distinction between an observed lab result and catalog support.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -120,6 +142,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T8 (9) observe list identity, PC rows and release without manual input.
 - T9 (10) measure the two negative cases and the exact target on Windows.
 - T10 (11) measure autonomous Qt activation on a disposable V5 lab.
+- T11 (12–13) correlate a fresh A1 message on its recipient PC and retire the lab.
 
 ## Log
 
