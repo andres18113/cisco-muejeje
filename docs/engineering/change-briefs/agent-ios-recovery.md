@@ -156,3 +156,131 @@ four-target page after the first 128 and detection of one wrong gateway
 on that last page. The unchanged empty network control failed all three
 cases. Also cover the observed split between console and no-history IPC
 lines on a renamed device. These are offline guards for specs 3 and 4.
+
+### Local qualification and hold
+
+The local package is Cisco-Muejeje-1.1.0-lab.zip, SHA-256
+aab95cd82a9e735e6cab3e3ac848da8f4c196d9448c326a3ff4b65bcddaecf4c.
+All 162 listed checksums matched on fresh extraction. A new editable
+installation started through stdio, listed 11 read-only and planning
+tools and successfully planned, validated, repaired and explained the
+four-device single-LAN case. References to evidence paths below are
+relative to this private package. No simulator binary is tracked by Git.
+
+
+**Disposition. Controlled laboratory candidate only. Do not replace the enterprise backend.**
+Windows Packet Tracer 9.0.1.0858, 27 December 2026. Local private evaluation.
+The WSL controller used the public FastMCP handlers and the Windows file
+mailbox. The lab required one matching Cisco prompt per write or IOS query.
+
+#### Reproduce the selection
+
+- Source and controller commit 365bba2a0b8d823f4487be5716354bd87905013f.
+  The 7d5d664 test follow-up leaves runtime files identical.
+- Build 6c5581fb10660d5afebd9cf507a72e4c0ba62bf481d9302ba799578bc782148b
+- Normalized main.js SHA-256 fe8a47bdd2d7c7162e31d702cc14a13d78022dc6b1089fcbb1e2a834862c6504
+- Cisco export SHA-256 01bf67659a14e735fc76baddc8c6a55ba53dd57504152473222db421570cd738
+
+Cisco's editor exported the single registered script. Its bytes matched the
+reviewed assembly after CRLF normalization, including after a fresh install
+of the saved artifact. The installer did not change permissions. V5 remained
+registered. It auto-started before being stopped in each disposable instance.
+The new agent operated with V5 stopped. This does not establish behavior on
+a profile where V5 was never installed. The isolated controller was installed
+without the legacy bridges or PTBuilder generator.
+
+A module can lie about its identity. There is no independent runtime attestation.
+The editor comparison checks stored code only. The exact external file pin,
+fresh session and per-operation confirmation require trusted local files,
+an operator-controlled editor and a protected installation. The project ADR
+explains the remaining trust assumptions. Do not use secrets here.
+
+#### Controlled native trial
+
+The new build produced 126 consecutive COMPLETED receipts with unique operation
+IDs, including handshake, observation, changes and cleanup. The controller
+ledger and per-operation observations are in evidence/ios2-results.json.
+The script returned to stopped with no outstanding request or marker.
+
+| Stage | Direct evidence | Boundary |
+| --- | --- | --- |
+| W1 | Created and removed a 2911, 2960-24TT, PC-PT and Server-PT | Cisco offset the reported positions. No exact layout claim. |
+| W2 | Connected and disconnected two links with endpoint readback | No server link or cross-site path tested. |
+| W3–W5 | Renamed a fresh router and an active switch, continued configuration, read both privileged prompts, verified 192.0.2.1/24 and up/up on GigabitEthernet0/0 | No arbitrary CLI, authentication or console takeover. |
+| W6 | VLAN 20 on Fa0/1, 802.1Q trunk on Gig0/1, VLANs 1 and 20 in the forwarding list, static route 198.51.100.0/24 via 192.0.2.2 | No routed packet delivery or dynamic protocol claim. |
+| W7 | PC and server addresses, masks, gateway and resolver matched repeated readback | Printer, phone, IoT and DHCP lease behavior remain unqualified on Windows. |
+| W8 | DNS transitioned from disabled to enabled. HTTP, HTTPS, SMTP and POP3 reported enabled. | No DNS transaction, web fetch, mail login or delivery. |
+| W9 | Verified reverse cleanup, final empty lab and no pending mutations | Native inventory retained only an internal portless Power Distribution Device. Shutdown stability remains open. |
+
+IOS command receipts record acceptance. Independent state reads establish
+port settings. Separate show-command observations establish the recorded CLI
+conditions. A show command's own verified flag remains false by design.
+No command was reissued to resolve uncertainty.
+
+#### Performance and integration
+
+Ten alternating Windows pairs compared individual FastMCP endpoint reads with
+a single typed page. Both targets matched for all 30 calls. Median elapsed
+time decreased from 875.65 to 544.075 ms, 37.9 percent, with ten wins.
+The production controller uses Python and the native module uses JavaScript.
+The improvement comes from fewer IPC round trips. Neither baseline uses V5.
+
+The separate offline benchmark simulated 113 endpoints over five paired
+sweeps at a 100 ms engine tick. Median time was 11380.96 ms separately
+and 97.63 ms in one page, with equal results. No native CP-SCALE timing or
+write-speed improvement follows from that experiment. The 100,000 seeded
+fault cases also ran in simulation. See evidence for raw aggregate measurements.
+
+The explicit Cisco-MCP agent route exposes eight shared planning functions.
+Synthetic CP-LIVE projections and CP-SCALE readback cover 314 devices, 219
+links, 132 endpoints split 128 + 4, 69 phones and eight printers. The
+gateway-drift control changed the last page and was detected. This is
+inventory comparison only. Full autonomous enterprise construction, enterprise
+DHCP and relay, Voice registration, printer behavior, IoT association,
+Server-PT traffic, mail credentials and complete tool equivalence remain open.
+Existing topology mutation and production cutover are outside this release.
+
+Linux verification included 11,721 passed, 42 skipped and 15 warnings.
+The documentation build succeeded with existing link warnings. Three parity
+tests passed again after stronger pre-publication assertions. The base was
+cisco/main 3656667. Clean delivery lint and formatting passed.
+
+#### Shutdown investigation
+
+These are separate new, empty, unsaved Windows processes. V5 automatically
+loaded before being stopped. Its registration stayed intact. Temporary
+Muejeje registrations were stopped and removed before exit. The controls
+changed no existing labs, privileges, registry or credentials.
+
+| Process | Activity | Shutdown evidence |
+| --- | --- | --- |
+| 20860 | Earlier build, four devices, verified cleanup | Event 3901 and local dump, 0xc0000374 at ntdll.dll+0x112f75 |
+| 36116 | This build, authoring and four devices, 126 receipts | Exit 0xc0000005, Cisco dump, execute outside listed module ranges |
+| 3204 | Blank control, no new module | Exit 0 |
+| 28072 | Installed this exact export, no editor, handshake and empty read | Exit 0 |
+| 11824 | Installed exact export, editor readback, one router, 24 receipts, empty lab | Exit 0xc0000374, event 3905 and local dump at ntdll.dll+0x112f75 |
+| 37748 | Installed exact export, editor readback, handshake and empty read | Exit 0 |
+
+The installation-only router test configured 192.0.2.1/24, changed the
+hostname, submitted another interface command and observed a ready privileged
+prompt with the new name. It then deleted the router and verified cleanup.
+The read-only controls each returned an empty topology. The difference between
+a normal controller exit and a failing Packet Tracer exit matters. A clean
+mailbox or lack of a visible crash dialog cannot prove clean simulator exit.
+
+The metadata distinguishes heap corruption from an execute access violation.
+The [Microsoft crash troubleshooting guide](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-application-service-crashing-behavior)
+explains why the module reporting corruption may be different from the code
+that caused it. No stack or application memory was inspected. Local dumps
+and Windows logs are excluded. No single operation or module is established
+as the cause. Windows denied access to the protected WER archive contents.
+The evidence comes from Application events, process status and dump metadata.
+
+Keep changes disabled outside the authorized lab. Before promotion, compare
+disposable native UI creation and deletion with typed W1-only creation and
+deletion under the same shutdown procedure. Separate device lifecycle from
+IOS and modified-document disposal, and run on a clean profile with no V5
+startup. Preserve crash records, require repeated clean process exits and
+rerun the end-to-end workload. A full production release additionally needs
+the missing W10 capabilities, reviewed permissions, distribution clearance
+and trusted release provenance.
