@@ -124,3 +124,14 @@ shutdown observed 0.0.0.0. No replay. Discarded the unsaved workspace after
 removing both test registrations. The process raised an exit crash again.
 The second local dump also shows an execute access violation outside listed
 modules. Test the matching port family and refuse mismatches.
+
+### W9 discarded laboratory disposition
+
+Extend spec 2 for a confirmed discarded disposable lab. Preserve every
+original file, retain UNKNOWN and forbid replay. Permit future work only
+with an explicit operator disposition bound to a stopped engine, exact
+terminal UNKNOWN receipt, known installation pin, and later successful
+ownership observation of the same CM-LAB target. Reject outstanding inputs,
+malformed evidence, substitutions, other labs and unconfirmed disposal.
+This assertion about disposal cannot prove an effect absent or repair a
+production topology. Test tampering and omissions before recording a decision.
