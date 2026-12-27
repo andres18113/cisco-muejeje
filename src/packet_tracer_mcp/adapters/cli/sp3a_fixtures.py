@@ -13,6 +13,7 @@ from packet_tracer_mcp.application.server_service_qualification.contracts import
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
 )
+from packet_tracer_mcp.application.use_cases.mail_setup import mail_setup_episode
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
 )
@@ -42,6 +43,7 @@ class Sp3aFixture(Q3ProductContract):
     domain: str
     secret_refs: tuple[str, ...]
     private_a1: bool = False
+    private_routed_pair: tuple[str, str] | None = None
 
 
 def _topology_intent(episode: int, run_id: str) -> dict[str, Any]:
@@ -83,7 +85,12 @@ def _topology_intent(episode: int, run_id: str) -> dict[str, Any]:
 
 
 def sp3a_fixture(
-    episode: int, build: str, run_id: str, *, private_a1: bool = False
+    episode: int,
+    build: str,
+    run_id: str,
+    *,
+    private_a1: bool = False,
+    private_routed_pair: tuple[str, str] | None = None,
 ) -> Sp3aFixture:
     """Bind each static PC to its own opaque credential and the server's E5 IP."""
     if type(episode) is not int or episode not in (1, 2, 3):
@@ -94,6 +101,10 @@ def sp3a_fixture(
         private_a1 and (episode != 1 or not re.fullmatch(r"sp3c-a1-[0-9]{2,6}", run_id))
     ):
         raise ValueError("Private mail setup requires a dedicated SP-3C A1 scope.")
+    if private_routed_pair is not None and (
+        private_a1 or mail_setup_episode(run_id, private_routed_pair) != episode
+    ):
+        raise ValueError("Private routed mail requires the matching A2 or A3 lab.")
     intent = _topology_intent(episode, run_id)
 
     def compose(**kwargs: Any):
@@ -132,9 +143,9 @@ def sp3a_fixture(
 
     suffix = sha256(run_id.encode()).hexdigest()[:12]
     domain = f"sp3a-a{episode}-{suffix}.lab.example"
-    if private_a1:
-        # Run 27 accepted this two-label spelling. Use only in isolated A1
-        # with direct private server addresses and no external DNS or route.
+    if private_a1 or private_routed_pair is not None:
+        # Run 27 accepted this spelling in A1. These isolated labs use a
+        # private IP directly. The address domain must never leave the lab.
         letters = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
         domain = "x" + suffix.translate(letters) + ".com"
     usernames = [f"user{i:02}" for i in range(1, len(clients) + 1)]
@@ -169,6 +180,7 @@ def sp3a_fixture(
         raise ValueError("SP-3A service composition changed or lost the deployment.")
     return Sp3aFixture(
         private_a1=private_a1,
+        private_routed_pair=private_routed_pair,
         clients=clients,
         mail_host=host,
         domain=domain,

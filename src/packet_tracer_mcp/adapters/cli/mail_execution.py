@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import secrets
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -18,6 +19,7 @@ from packet_tracer_mcp.application.ports.secret_resolver import (
     SecretResolver,
     SecretValue,
 )
+from packet_tracer_mcp.application.use_cases.mail_setup import RoutedMailReadback
 from packet_tracer_mcp.application.use_cases.mail_submission import reserved_mail_sender
 from packet_tracer_mcp.application.use_cases.monitor_server_mail import (
     MailboxScope,
@@ -30,6 +32,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ServicePhase,
     ServiceType,
 )
+from packet_tracer_mcp.domain.enterprise.services.mail_census import ServerMailCensus
 from packet_tracer_mcp.infrastructure.execution.enterprise_service_runtime import (
     PacketTracerEnterpriseServiceRuntime,
 )
@@ -100,6 +103,9 @@ class MailExecution:
     The host verifies live ownership, setup, addressing and forwarding in
     current() and retains exclusive ownership across unresolved transfers.
     The active monotonic cutoff excludes the host's cleanup allowance.
+    A routed host must also challenge the deployment against the grant pin
+    and a fresh nonce. Its bounded readback uses no mailbox or credential.
+    The continuous guard remains responsible for drift after that check.
     """
 
     fixture: Sp3aFixture
@@ -107,6 +113,9 @@ class MailExecution:
     secret_resolver: SecretResolver
     reservations: Path
     cutoff: float = field(kw_only=True)
+    routed_readback: Callable[[str, str], RoutedMailReadback] | None = field(
+        default=None, kw_only=True
+    )
     handoff: Callable[[AccountGrant], tuple[int, Callable[[], bool]]] | None = field(
         default=None, kw_only=True
     )
@@ -150,6 +159,20 @@ class MailExecution:
 
         def read(js, timeout):
             return wire.send_and_wait(js, budget(timeout), **queue)
+
+        if self.fixture.private_routed_pair is not None:
+            if self.routed_readback is None:
+                raise RuntimeError(_REFUSAL)
+            budget(1)
+            challenge = secrets.token_hex(16)
+            try:
+                network = self.routed_readback(scope.digest, challenge)
+            except Exception:
+                raise RuntimeError(_REFUSAL) from None
+            if type(network) is not RoutedMailReadback or not network.accepts(
+                scope.digest, challenge
+            ):
+                raise RuntimeError(_REFUSAL)
 
         pc = read_mail_census(
             read, action, scope.server_name, scope.accounts, sequence=0
@@ -226,7 +249,7 @@ class MailExecution:
         )
         if receipt.status == "BLOCKED":
             raise RuntimeError(_REFUSAL)
-        samples = (before,)
+        samples: tuple[ServerMailCensus, ...] = (before,)
         copy, reason = "UNKNOWN", "not_requested"
         if grant.request.mode == "dispatch_and_observe":
             result = monitor_server_mail(
@@ -241,13 +264,16 @@ class MailExecution:
             )
             samples = result.samples
             copy, reason = result.status, result.reason
-        return MailTrace(
-            receipt.status,
-            receipt.reason,
-            copy,
-            reason,
-            tuple(
-                MailSample(s.sequence, elapsed[s.sequence], s.counts, s.matches)
-                for s in samples
-            ),
-        )
+        accepted = []
+        for reading in samples:
+            if len(reading.counts) != 2 or len(reading.matches) != 2:
+                raise RuntimeError(_REFUSAL)
+            accepted.append(
+                MailSample(
+                    reading.sequence,
+                    elapsed[reading.sequence],
+                    reading.counts,
+                    reading.matches,
+                )
+            )
+        return MailTrace(receipt.status, receipt.reason, copy, reason, tuple(accepted))

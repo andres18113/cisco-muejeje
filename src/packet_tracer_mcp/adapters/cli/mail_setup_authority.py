@@ -1,4 +1,4 @@
-"""Read-only admission of one paired A1 public setup for private mail trials.
+"""Read-only admission of one paired public setup for private mail trials.
 
 The caller supplies the independently authorized source and receipt. A positive
 answer binds the setup only. It grants no permission to dispatch or read mail.
@@ -9,7 +9,10 @@ import re
 from dataclasses import replace
 
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import Sp3aFixture, sp3a_fixture
-from packet_tracer_mcp.application.use_cases.mail_setup import paired_mail_setup
+from packet_tracer_mcp.application.use_cases.mail_setup import (
+    mail_setup_episode,
+    paired_mail_setup,
+)
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
 )
@@ -49,7 +52,7 @@ def verify_mail_setup(
     source_sha: str,
     source_tree: str,
 ) -> bool:
-    """Reconstruct the two-PC contract and verify the pinned public receipt."""
+    """Reconstruct the exact selected contract and verify the pinned public receipt."""
     try:
         scope = re.fullmatch(
             r"qualification/([a-z0-9][a-z0-9-]{0,63})", manifest.deployment_id
@@ -70,8 +73,14 @@ def verify_mail_setup(
             and deployment_manifest_semantic_hash(manifest) == manifest.semantic_hash
         ):
             return False
+        pair = fixture.private_routed_pair
+        episode = mail_setup_episode(scope[1], pair)
         expected = sp3a_fixture(
-            1, SERVER_PT_BUILD, scope[1], private_a1=fixture.private_a1
+            episode,
+            SERVER_PT_BUILD,
+            scope[1],
+            private_a1=fixture.private_a1,
+            private_routed_pair=pair,
         )
         # Fixture timestamps vary per composition. The deployed manifest is
         # separately pinned by its own hash and the exact public receipt.
@@ -99,6 +108,7 @@ def verify_mail_setup(
                 expected,
                 manifest,
                 catalog_hash=capability_snapshot_hash(expected.service_capabilities),
+                private_routed_pair=pair,
             )
         )
     except Exception:
@@ -114,7 +124,11 @@ def mail_clients(
         a for a in fixture.service_plan.actions if isinstance(a, ConfigureEmailClient)
     ]
     by_id = {a.host_device_id: a for a in clients}
-    if type(request) is MailRequest and len(clients) == len(by_id) == 2:
+    pair = fixture.private_routed_pair
+    scope = fixture.manifest.deployment_id.removeprefix("qualification/")
+    episode = mail_setup_episode(scope, pair)
+    expected_count = (2, 6, 9)[episode - 1]
+    if type(request) is MailRequest and len(clients) == len(by_id) == expected_count:
         sender = by_id.get(request.sender_device_id)
         recipient = by_id.get(request.recipient_device_id)
         if (
@@ -122,6 +136,18 @@ def mail_clients(
             and recipient
             and sender != recipient
             and sender.smtp_server == recipient.smtp_server
+            and (
+                pair is None
+                or (
+                    not fixture.private_a1
+                    and request.deployment_id == fixture.manifest.deployment_id
+                    and request.mode == "dispatch_and_observe"
+                    and (sender.username, recipient.username) == pair
+                    and sender.smtp_server
+                    == sender.pop3_server
+                    == recipient.pop3_server
+                )
+            )
         ):
             return sender, recipient
     raise ValueError("Invalid mail pair")

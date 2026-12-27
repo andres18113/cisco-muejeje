@@ -1,10 +1,19 @@
 """Decide whether a paired state-only record can support a separate mail grant."""
 
+import re
+from dataclasses import dataclass
+
 from packet_tracer_mcp.application.server_service_qualification.contracts import (
     Q3ProductContract,
 )
+from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
+    _e5_closure,
+)
 from packet_tracer_mcp.application.use_cases.foundational_evidence import (
     derive_service_foundational_statuses,
+)
+from packet_tracer_mcp.application.use_cases.service_path_admission import (
+    path_admission,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigurationPlan,
@@ -33,6 +42,62 @@ from packet_tracer_mcp.domain.enterprise.services.qualification_product_evidence
 from packet_tracer_mcp.domain.enterprise.services.service_capability_resolution import (
     provenance_by_key,
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoutedMailReadback:
+    """Current host evidence for one grant, before either account is read.
+
+    The trusted observer retains the underlying facts and checks both PCs
+    against the same server. A reachable address and enabled listeners
+    establish no SMTP or POP3 transaction, authentication or receipt.
+    """
+
+    grant_digest: str
+    challenge: str
+    profiles: bool
+    addresses: bool
+    gateways: bool
+    vlan_forwarding: bool
+    bidirectional_paths: bool
+    ip_reachability: bool
+    smtp_enabled: bool
+    pop3_enabled: bool
+
+    def accepts(self, grant_digest: str, challenge: str) -> bool:
+        """Reject stale, misbound or incomplete network observations."""
+        return (
+            type(self.grant_digest) is str
+            and self.grant_digest == grant_digest
+            and type(self.challenge) is str
+            and self.challenge == challenge
+            and all(
+                value is True
+                for value in (
+                    self.profiles,
+                    self.addresses,
+                    self.gateways,
+                    self.vlan_forwarding,
+                    self.bidirectional_paths,
+                    self.ip_reachability,
+                    self.smtp_enabled,
+                    self.pop3_enabled,
+                )
+            )
+        )
+
+
+def mail_setup_episode(scope: str, pair: tuple[str, str] | None) -> int:
+    """Keep routed labels exclusive to the single approved pair for each scenario."""
+    if pair is None and not scope.startswith(("sp3c-a2-", "sp3c-a3-")):
+        return 1
+    matched = re.fullmatch(r"sp3c-a([23])-[0-9]{2,6}", scope)
+    if matched and type(pair) is tuple and all(type(name) is str for name in pair):
+        episode = int(matched[1])
+        expected = ("user04", "user01") if episode == 2 else ("user07", "user01")
+        if pair == expected:
+            return episode
+    raise ValueError("Invalid private routed mail scope or pair.")
 
 
 def _journal_matches(
@@ -277,14 +342,93 @@ def _readbacks_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bo
     )
 
 
+def _routed_setup_matches(
+    cfg: ConfigurationApplicationResult,
+    fixture: Q3ProductContract,
+    pair: tuple[str, str],
+) -> bool:
+    """Recheck the plan and the applied E5 closure without claiming live reachability."""
+    plan = fixture.service_plan
+    services = {service.service_type.value: service for service in plan.services}
+    if len(plan.services) != 2 or services.keys() != {"smtp", "pop3"}:
+        return False
+    smtp, pop3 = services["smtp"], services["pop3"]
+    clients = {
+        a.username: a for a in plan.actions if isinstance(a, ConfigureEmailClient)
+    }
+    sender, recipient = (clients.get(name) for name in pair)
+    if not (
+        sender
+        and recipient
+        and smtp.protocol == pop3.protocol == "tcp"
+        and smtp.ports == [25]
+        and pop3.ports == [110]
+        and smtp.host_device_id == pop3.host_device_id
+        and smtp.address == pop3.address == sender.smtp_server == recipient.pop3_server
+        and {sender.host_device_id, recipient.host_device_id}
+        <= set(smtp.client_device_ids)
+    ):
+        return False
+
+    # State-only POP3 has no client list. Its selected recipient uses the
+    # very same server and bidirectional IP path compiled for that PC.
+    refused, routes = path_admission(
+        fixture.configuration_plan, plan, plan.services, links=fixture.topology.links
+    )
+    submission = routes.get((smtp.id, sender.host_device_id))
+    retrieval = routes.get((smtp.id, recipient.host_device_id))
+    if refused or not retrieval:
+        return False
+    if sender.site_id == recipient.site_id:
+        if submission is not None or not retrieval.single_gateway:
+            return False
+    elif not (
+        submission
+        and submission.single_gateway
+        and retrieval.forward
+        and retrieval.reverse
+    ):
+        return False
+
+    required = _e5_closure(
+        fixture.configuration_plan,
+        plan,
+        plan.services,
+        extra_action_ids=sorted(
+            {key for route in routes.values() for key in route.action_ids}
+        ),
+    )
+    applied = {
+        row.action_id for row in cfg.action_results if row.status.value == "applied"
+    }
+    endpoints = {
+        action.id
+        for action in fixture.configuration_plan.actions
+        if isinstance(action, SetEndpointStaticAddress)
+    }
+    checks = [row for row in cfg.verification_results if row.action_id in required]
+    return required == applied == {row.action_id for row in checks} and all(
+        row.fresh_evidence is True
+        and (row.action_id in endpoints or row.status.value == "verified")
+        for row in checks
+    )
+
+
 def paired_mail_setup(
     record: ServiceRunRecord,
     fixture: Q3ProductContract,
     manifest: DeploymentManifest,
     *,
     catalog_hash: str,
+    private_routed_pair: tuple[str, str] | None = None,
 ) -> bool:
     """Validate the complete pinned setup without authorizing any operation."""
+    try:
+        episode = mail_setup_episode(
+            manifest.deployment_id.removeprefix("qualification/"), private_routed_pair
+        )
+    except ValueError:
+        return False
     cfg = record.configuration_result
     srv = record.service_result
     foundations = {
@@ -295,6 +439,7 @@ def paired_mail_setup(
     version = manifest.backend_version
     return (
         record.bound is True
+        and len(record.clients) == (2, 6, 9)[episode - 1]
         and record.completed_at is not None
         and record.persisted_stage is not None
         and record.persisted_stage.value == "completed"
@@ -350,6 +495,10 @@ def paired_mail_setup(
         and _journal_matches(cfg, fixture.configuration_plan.id)
         and _journal_matches(srv, fixture.service_plan.id)
         and _addresses_match(cfg, fixture.configuration_plan)
+        and (
+            private_routed_pair is None
+            or _routed_setup_matches(cfg, fixture, private_routed_pair)
+        )
         and _actions_match(record, fixture)
         and _readbacks_match(record, fixture)
     )
