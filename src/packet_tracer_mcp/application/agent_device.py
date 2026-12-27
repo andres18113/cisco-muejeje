@@ -14,12 +14,20 @@ def _label(value: object) -> bool:
     )
 
 
-def _device(row: dict) -> bool:
+def _device(row: dict, *, observation: bool = False) -> bool:
     return (
         _label(row.get("name"))
         and _label(row.get("model"))
         and type(row.get("type")) is int
-        and 0 <= row["type"] <= 40
+        and (
+            0 <= row["type"] <= 40
+            or (
+                observation
+                and row["type"] == 45
+                and row.get("model") == "Power Distribution Device"
+                and row.get("ports") == []
+            )
+        )
         and all(
             type(row.get(k)) in (int, float) and -100000 <= row[k] <= 100000
             for k in ("x", "y")
@@ -38,7 +46,7 @@ def _inventory(value: object) -> tuple[dict, list]:
     for row in value["devices"]:
         if (
             not isinstance(row, dict)
-            or not _device(row)
+            or not _device(row, observation=True)
             or row["name"] in devices
             or not isinstance(row.get("ports"), list)
             or not all(_label(port) for port in row["ports"])

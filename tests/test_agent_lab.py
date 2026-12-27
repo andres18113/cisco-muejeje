@@ -297,12 +297,16 @@ def test_insufficient_sequence_space():
 
 
 @pytest.mark.parametrize("ports", [[], ["Eth0"]])
-def test_host_separates_observed_position_and_only_excludes_zero_port_power(ports):
+@pytest.mark.parametrize("kind", [8, 45])
+def test_host_separates_observed_position_and_only_excludes_zero_port_power(
+    ports, kind
+):
     """Never adopt backend objects or ignore port-bearing lookalikes."""
     after = _reads(dict(_A, x=15))
     after[1]["devices"].append(
         dict(
             _A,
+            type=kind,
             name="Power Distribution Device0",
             model="Power Distribution Device",
             ports=ports,
@@ -317,3 +321,12 @@ def test_host_separates_observed_position_and_only_excludes_zero_port_power(port
             "exact": False,
         }
         assert result["lab"]["devices"] == [dict(_A, x=15)]
+
+
+def test_type_45_is_never_a_mutation_target_or_unknown_inventory_exception():
+    """Only the observed backend-managed read shape may have type 45."""
+    target = dict(_A, type=45)
+    assert not lab_change(_Agent([]), "lab.create", target)["verified"]
+    owned, live = _reads()
+    live["devices"].append(dict(target, ports=[]))
+    assert lab_reconcile(_Agent([owned, live]))["code"] == "INVALID_DEVICE"
