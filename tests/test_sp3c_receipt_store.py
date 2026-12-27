@@ -1,5 +1,6 @@
 """Exercise A1 retrieval custody and read-only MCP recovery without PT."""
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -12,6 +13,7 @@ from test_sp3b6b_trace import TRACE
 
 from packet_tracer_mcp.adapters.mcp.mail_identity import mail_owner
 from packet_tracer_mcp.adapters.mcp.mail_tools import _response
+from packet_tracer_mcp.application.use_cases.mail_setup import private_mail_domain
 from packet_tracer_mcp.application.use_cases.mail_submission import (
     MailSubmission,
 )
@@ -22,6 +24,10 @@ from packet_tracer_mcp.application.use_cases.record_mail_receipt import (
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     AccountGrant,
     MailRequest,
+)
+from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    ReceiptState,
+    SingleReceiptEvidence,
 )
 from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
     SQLiteMailWitness,
@@ -41,6 +47,7 @@ REQUEST = MailRequest(
     "endpoint/hq/default/user_pc/002",
     "dispatch_and_observe",
 )
+DOMAIN = private_mail_domain(REQUEST.deployment_id.removeprefix("qualification/"))
 GRANT = AccountGrant(
     REQUEST,
     mail_owner(ISSUER, RESOURCE, "alice", "client"),
@@ -49,8 +56,8 @@ GRANT = AccountGrant(
     "3" * 64,
     "HQ-DEFAULT-PC-01",
     "msg/" + "4" * 32,
-    "5" * 64,
-    "6" * 64,
+    hashlib.sha256(f"user01@{DOMAIN}".encode()).hexdigest(),
+    hashlib.sha256(f"user02@{DOMAIN}".encode()).hexdigest(),
 )
 APPROVAL = ReceiptApproval(GRANT, IDENTITY, CAMPAIGN, 120, True, True, True)
 # The private supervisor challenges the PC twice around SMTP. Each subsequent
@@ -469,3 +476,106 @@ def test_only_the_pc_fact_carries_the_private_observation_digest(lab):
     assert response["client_receipt"]["provenance"]["observation_sha256"] == "d" * 64
     assert "observation_sha256" not in response["dispatch"]["provenance"]
     assert not lab.store.has_unresolved()
+
+
+@pytest.mark.parametrize("drift", ["sender", "recipient", "reverse", "scope"])
+def test_account_profile_cannot_drift_with_the_approval(lab, drift):
+    """Reject noncanonical account digests before live identity access."""
+    grant = replace(
+        GRANT,
+        **{
+            "sender": dict(sender_account="5" * 64),
+            "recipient": dict(recipient_account="6" * 64),
+            "reverse": dict(
+                sender_account=GRANT.recipient_account,
+                recipient_account=GRANT.sender_account,
+            ),
+            "scope": dict(
+                request=replace(REQUEST, deployment_id="qualification/sp3c-a1-29")
+            ),
+        }[drift],
+    )
+    assert grant.valid()
+    lab.approval = replace(APPROVAL, grant=grant)
+    visited = []
+    guard = A1ReceiptRecorder(
+        lab.store,
+        grant,
+        CAMPAIGN,
+        authorize=lambda: lab.approval,
+        current=lambda: visited.append(True) or True,
+        clock=lambda: 100,
+    )
+    assert not guard.current() and not visited
+
+
+def _another_claim(lab, slot):
+    lab.receive()
+    assert lab.finish()
+    keys = ("1" * 64, "2" * 64, "3" * 64)
+    assert lab.store.reserve(*keys, "4" * 64, "5" * 64)
+    assert lab.store.finish(*keys, "VERIFIED", "VERIFIED", "VERIFIED", trace=TRACE)
+    claim = "6" * 64
+    assert lab.store.reserve_receipt(*keys, claim)
+    challenges = [
+        hashlib.sha256(f"{100 + i:032x}".encode()).hexdigest() for i in range(10)
+    ]
+    if slot < 10:
+        challenges[slot] = hashlib.sha256(
+            SAMPLES[(slot + 3) % 10][0].encode()
+        ).hexdigest()
+    facts = SingleReceiptEvidence(
+        claim,
+        "d" * 64 if slot == 10 else "e" * 64,
+        tuple(challenges),
+        tuple(state for _, state in SAMPLES),
+        True,
+        True,
+        True,
+    )
+    assert facts.assessment() is ReceiptState.EXACT
+    return keys, facts
+
+
+@pytest.mark.parametrize("slot", range(11))
+def test_repeated_challenge_or_transcript_retains_the_witnessed_hold(lab, slot):
+    """Refuse one reused challenge at any position, including a different old slot."""
+    keys, facts = _another_claim(lab, slot)
+    previous = lab.status()
+    head = lab.witness.current(IDENTITY)
+    assert not lab.store.finish_receipt(*keys, facts)
+    reopened = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
+    assert reopened.has_unresolved() and reopened.holds_receipt(*keys, facts.binding)
+    assert reopened.lookup(*keys[:2])[-1].state is ReceiptState.PENDING
+    assert lab.status() == previous and head == lab.witness.current(IDENTITY)
+
+
+@pytest.mark.parametrize("slot", range(11))
+def test_recovery_refuses_cross_claim_collisions_even_when_witnessed(lab, slot):
+    """Model a ledger committed by the prior writer without a uniqueness check."""
+    keys, facts = _another_claim(lab, slot)
+    with lab.store._transaction() as conn:
+        assert (
+            conn.execute(
+                "UPDATE operations SET receipt=? WHERE retrieval=?",
+                (lab.store._receipt_text(facts), facts.binding),
+            ).rowcount
+            == 1
+        )
+    head = lab.witness.current(IDENTITY)
+    reopened = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
+    with pytest.raises(OSError):
+        reopened.lookup(*keys[:2])
+    with pytest.raises(OSError):
+        reopened.has_unresolved()
+    assert head == lab.witness.current(IDENTITY)
+
+
+def test_disjoint_historical_pc_receipts_remain_readable(lab):
+    """Preserve distinct complete historical receipts and their original projections."""
+    keys, facts = _another_claim(lab, 11)
+    previous = lab.status()
+    assert lab.store.finish_receipt(*keys, facts)
+    reopened = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
+    assert not reopened.has_unresolved() and lab.status() == previous
+    assert reopened.lookup(*keys[:2])[-1].digest == facts.evidence_sha256

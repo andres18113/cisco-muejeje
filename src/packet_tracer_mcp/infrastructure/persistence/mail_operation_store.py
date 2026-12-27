@@ -388,14 +388,33 @@ class MailReceiptStore(MailReportStore):
     def _pending(self, conn: sqlite3.Connection) -> bool:
         if super()._pending(conn):
             return True
-        # Reuse the sealed evidence decision, including complete contradictions.
-        rows = conn.execute(
-            "SELECT retrieval,receipt FROM operations WHERE retrieval IS NOT NULL OR receipt IS NOT NULL"
-        )
         return any(
-            self._observation(claim, raw).state is not ReceiptState.EXACT
-            for claim, raw in rows
+            facts is None or facts.assessment() is not ReceiptState.EXACT
+            for facts in self._history(conn).values()
         )
+
+    def _history(
+        self, conn: sqlite3.Connection
+    ) -> dict[tuple[str, str], SingleReceiptEvidence | None]:
+        """Reject cross-claim reuse, including in history sealed by older writers."""
+        history: dict[tuple[str, str], SingleReceiptEvidence | None] = {}
+        challenges: set[str] = set()
+        transcripts: set[str] = set()
+        for owner, operation, claim, raw in conn.execute(
+            "SELECT owner,operation,retrieval,receipt FROM operations "
+            "WHERE retrieval IS NOT NULL OR receipt IS NOT NULL"
+        ):
+            _digests(claim)
+            facts = None if raw is None else self._facts(claim, raw)
+            if facts is not None:
+                if facts.evidence_sha256 in transcripts or not challenges.isdisjoint(
+                    facts.challenges
+                ):
+                    raise OSError(_ERROR)
+                challenges.update(facts.challenges)
+                transcripts.add(facts.evidence_sha256)
+            history[owner, operation] = facts
+        return history
 
     @property
     def identity(self) -> str:
@@ -460,6 +479,16 @@ class MailReceiptStore(MailReportStore):
         _digests(owner, operation, binding)
         raw = self._receipt_text(facts)
         with self._transaction() as conn:
+            challenges = set(facts.challenges)
+            if any(
+                prior is not None
+                and (
+                    prior.evidence_sha256 == facts.evidence_sha256
+                    or not challenges.isdisjoint(prior.challenges)
+                )
+                for prior in self._history(conn).values()
+            ):
+                return False
             return (
                 conn.execute(
                     "UPDATE operations SET receipt=? WHERE owner=? AND operation=? "
@@ -476,31 +505,30 @@ class MailReceiptStore(MailReportStore):
             report = self._report(conn, owner, operation)
             if report is None:
                 return None
-            claim, raw = conn.execute(
-                "SELECT retrieval, receipt FROM operations WHERE owner=? AND operation=?",
-                (owner, operation),
-            ).fetchone()
-        if claim is None and raw is None:
+            history = self._history(conn)
+        if (owner, operation) not in history:
             return report
         binding, dispatch, copy, delivery, trace = report
         if trace is None or report[1:4] != ("VERIFIED",) * 3:
             raise OSError(_ERROR)
-        return binding, dispatch, copy, delivery, trace, self._observation(claim, raw)
+        facts = history[owner, operation]
+        observation = (
+            ReceiptObservation(ReceiptState.PENDING)
+            if facts is None
+            else ReceiptObservation(facts.assessment(), facts.evidence_sha256)
+        )
+        return binding, dispatch, copy, delivery, trace, observation
 
-    def _observation(self, claim: str, raw: str | None) -> ReceiptObservation:
-        _digests(claim)
-        result = ReceiptObservation(ReceiptState.PENDING)
-        if raw is not None:
-            try:
-                data = json.loads(raw)
-                facts = SingleReceiptEvidence(
-                    challenges=tuple(data.pop("challenges")),
-                    states=tuple(data.pop("states")),
-                    **data,
-                )
-                if facts.binding != claim or self._receipt_text(facts) != raw:
-                    raise OSError(_ERROR)
-                result = ReceiptObservation(facts.assessment(), facts.evidence_sha256)
-            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                raise OSError(_ERROR) from None
-        return result
+    def _facts(self, claim: str, raw: str) -> SingleReceiptEvidence:
+        try:
+            data = json.loads(raw)
+            facts = SingleReceiptEvidence(
+                challenges=tuple(data.pop("challenges")),
+                states=tuple(data.pop("states")),
+                **data,
+            )
+            if facts.binding != claim or self._receipt_text(facts) != raw:
+                raise OSError(_ERROR)
+            return facts
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            raise OSError(_ERROR) from None

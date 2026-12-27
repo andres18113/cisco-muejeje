@@ -265,6 +265,14 @@ class _ReceiptRecorder(ABC):
                 self._active = False
 
 
+def _accounts_match(grant: AccountGrant, scope: str, pair: tuple[str, str]) -> bool:
+    domain = private_mail_domain(scope)
+    expected = tuple(
+        hashlib.sha256(f"{user}@{domain}".encode()).hexdigest() for user in pair
+    )
+    return (grant.sender_account, grant.recipient_account) == expected
+
+
 class A1ReceiptRecorder(_ReceiptRecorder):
     """Preserve the local two-PC contract independently of routed approvals."""
 
@@ -277,6 +285,11 @@ class A1ReceiptRecorder(_ReceiptRecorder):
             and request.sender_device_id == "endpoint/hq/default/user_pc/001"
             and request.recipient_device_id == "endpoint/hq/default/user_pc/002"
             and self._grant.sender_name == "HQ-DEFAULT-PC-01"
+            and _accounts_match(
+                self._grant,
+                request.deployment_id.removeprefix("qualification/"),
+                ("user01", "user02"),
+            )
         )
 
 
@@ -307,14 +320,9 @@ class RoutedReceiptRecorder(_ReceiptRecorder):
                 "HQ-DEFAULT-PC-01",
             )
         )
-        domain = private_mail_domain(scope)
-        accounts = tuple(
-            hashlib.sha256(f"{user}@{domain}".encode()).hexdigest()
-            for user in approval.pair
-        )
         return (
             request.sender_device_id == sender
             and request.recipient_device_id == recipient
             and grant.sender_name == name
-            and (grant.sender_account, grant.recipient_account) == accounts
+            and _accounts_match(grant, scope, approval.pair)
         )
