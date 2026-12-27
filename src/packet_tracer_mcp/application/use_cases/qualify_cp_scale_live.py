@@ -7,14 +7,12 @@ pipeline.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, fields, is_dataclass
-from datetime import datetime
-from enum import Enum
+from dataclasses import dataclass, field
+from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -33,7 +31,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     ConvergenceOutcome,
     FieldVerificationStatus,
 )
-from ...domain.enterprise.models.execution import satisfies_apply_dependency
+from ...domain.enterprise.models.control_plane import ControlPlaneIntent
 from ...domain.enterprise.models.deployment import EnvironmentFingerprint
 from ...domain.enterprise.models.discovery import (
     BackendVersionProvenance,
@@ -43,27 +41,37 @@ from ...domain.enterprise.models.discovery import (
     ProbeExecutionStatus,
     inventory_restoration_matches,
 )
+from ...domain.enterprise.models.execution import satisfies_apply_dependency
+from ...domain.enterprise.models.intent import EnterpriseIntent
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
     physical_workspace_restoration_matches,
 )
-from ...domain.enterprise.models.intent import EnterpriseIntent
 from ...domain.enterprise.models.voice_plan import (
     VoiceCapabilityProfile,
     VoiceIntent,
     VoicePlan,
 )
 from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
-from ...domain.enterprise.models.control_plane import ControlPlaneIntent
 from ...domain.enterprise.scenarios.cp_scale import CPScalePoint, cp_scale_intent_for
 from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.execution.import_isolation_preflight import ImportIsolationPreflight
+from ...infrastructure.execution.import_isolation_preflight import (
+    ImportIsolationPreflight,
+)
 from ...infrastructure.execution.simulation_time_convergence import (
     classify_extension_stop_reason,
 )
-from ...infrastructure.persistence.capability_snapshot_store import CapabilitySnapshotStore
+from ...infrastructure.persistence.capability_snapshot_store import (
+    CapabilitySnapshotStore,
+)
 from ...shared.utils import resolve_within, safe_name_component
+from ..ports.cp_scale_archive import (
+    CPScaleEvidenceArchive as CPScaleEvidenceArchive,
+)
+from ..ports.cp_scale_archive import (
+    cp_scale_evidence_json,
+)
 from .compose_enterprise_reference import (
     EnterpriseReferenceComposition,
     compose_enterprise_reference,
@@ -78,7 +86,6 @@ from .qualify_cp_scale_offline import (
     cp_scale_control_plane_intent,
     cp_scale_voice_intent,
 )
-
 
 EXPECTED_BRANCH = "feature/runtime-ripv2"
 EXPECTED_UPSTREAM = "cisco/feature/runtime-ripv2"
@@ -101,7 +108,6 @@ def canonical_configuration_reread_scope(
     which is a claim about what a runtime actually dispatched and journaled;
     `canonical_stage_mutation_replay_audit` is the only place that may emit it.
     """
-
     plan_ids = tuple(item.id for item in plan.actions)
     errors: list[str] = []
     if len(set(plan_ids)) != len(plan_ids):
@@ -123,8 +129,7 @@ def canonical_configuration_reread_scope(
                 "deferred Voice preparation evidence is incomplete."
             )
         action_results = [
-            preparation_by_id.get(item.action_id, item)
-            for item in action_results
+            preparation_by_id.get(item.action_id, item) for item in action_results
         ]
     results_by_id = {item.action_id: item for item in action_results}
     if len(results_by_id) != len(action_results):
@@ -181,6 +186,7 @@ class CanonicalMutationSurfaceAudit:
 
     @property
     def verified(self) -> bool:
+        """Check the observed surface for replay, unauthorized work and missing evidence."""
         return not (
             self.replayed_retained_ids
             or self.unauthorized_mutation_ids
@@ -198,20 +204,17 @@ class CanonicalMutationReplayAudit:
 
     @property
     def verified(self) -> bool:
-        return bool(self.surfaces) and all(
-            item.verified for item in self.surfaces
-        )
+        """Require at least one surface and a clean audit on every surface."""
+        return bool(self.surfaces) and all(item.verified for item in self.surfaces)
 
     @property
     def claim(self) -> str:
-        return (
-            "NO_MUTATION_REPLAY"
-            if self.verified
-            else "MUTATION_REPLAY_DETECTED"
-        )
+        """Report the stage verdict supported by the surface audits."""
+        return "NO_MUTATION_REPLAY" if self.verified else "MUTATION_REPLAY_DETECTED"
 
     @property
     def replayed_retained_ids(self) -> tuple[str, ...]:
+        """Qualify each replayed identifier with its mutation surface."""
         return tuple(
             f"{item.surface}:{identifier}"
             for item in self.surfaces
@@ -219,6 +222,7 @@ class CanonicalMutationReplayAudit:
         )
 
     def compact_summary(self) -> dict[str, object]:
+        """Expose stage and surface findings for the run report."""
         return {
             "stage": self.stage,
             "claim": self.claim,
@@ -227,21 +231,13 @@ class CanonicalMutationReplayAudit:
                 {
                     "surface": item.surface,
                     "verified": item.verified,
-                    "authorized_mutation_ids": list(
-                        item.authorized_mutation_ids
-                    ),
+                    "authorized_mutation_ids": list(item.authorized_mutation_ids),
                     "retained_action_ids": list(item.retained_action_ids),
-                    "dispatched_mutation_ids": list(
-                        item.dispatched_mutation_ids
-                    ),
+                    "dispatched_mutation_ids": list(item.dispatched_mutation_ids),
                     "journaled_action_ids": list(item.journaled_action_ids),
                     "replayed_retained_ids": list(item.replayed_retained_ids),
-                    "unauthorized_mutation_ids": list(
-                        item.unauthorized_mutation_ids
-                    ),
-                    "unattested_mutation_ids": list(
-                        item.unattested_mutation_ids
-                    ),
+                    "unauthorized_mutation_ids": list(item.unauthorized_mutation_ids),
+                    "unattested_mutation_ids": list(item.unattested_mutation_ids),
                     "errors": list(item.errors),
                 }
                 for item in self.surfaces
@@ -261,7 +257,6 @@ def canonical_stage_mutation_replay_audit(
     never authorized, or dispatching a mutation no journal attests. Any of the
     three refuses the claim and names the identities responsible.
     """
-
     audits: list[CanonicalMutationSurfaceAudit] = []
     for observation in observations:
         plan_ids = set(observation.plan_action_ids)
@@ -271,22 +266,22 @@ def canonical_stage_mutation_replay_audit(
         if not plan_ids and not authorized and not observation.results:
             # A surface this stage does not carry at all. Nothing to attest,
             # and nothing to hide: it is recorded as an empty audit.
-            audits.append(CanonicalMutationSurfaceAudit(
-                surface=observation.surface,
-                authorized_mutation_ids=(),
-                retained_action_ids=(),
-                dispatched_mutation_ids=(),
-                journaled_action_ids=(),
-                replayed_retained_ids=(),
-                unauthorized_mutation_ids=(),
-                unattested_mutation_ids=(),
-                errors=(),
-            ))
+            audits.append(
+                CanonicalMutationSurfaceAudit(
+                    surface=observation.surface,
+                    authorized_mutation_ids=(),
+                    retained_action_ids=(),
+                    dispatched_mutation_ids=(),
+                    journaled_action_ids=(),
+                    replayed_retained_ids=(),
+                    unauthorized_mutation_ids=(),
+                    unattested_mutation_ids=(),
+                    errors=(),
+                )
+            )
             continue
         if authorized and not observation.results:
-            errors.append(
-                "authorized mutations produced no typed application result"
-            )
+            errors.append("authorized mutations produced no typed application result")
         dispatched: set[str] = set()
         journaled: set[str] = set()
         for result in observation.results:
@@ -294,23 +289,23 @@ def canonical_stage_mutation_replay_audit(
             journal = getattr(result, "execution_journal", None)
             if journal is None:
                 if getattr(result, "mutation_action_ids", ()):
-                    errors.append(
-                        "a dispatching attempt produced no execution journal"
-                    )
+                    errors.append("a dispatching attempt produced no execution journal")
                 continue
             journaled.update(item.action_id for item in journal.entries)
         observed = dispatched | journaled
-        audits.append(CanonicalMutationSurfaceAudit(
-            surface=observation.surface,
-            authorized_mutation_ids=tuple(sorted(authorized)),
-            retained_action_ids=tuple(sorted(retained)),
-            dispatched_mutation_ids=tuple(sorted(dispatched)),
-            journaled_action_ids=tuple(sorted(journaled)),
-            replayed_retained_ids=tuple(sorted(observed & retained)),
-            unauthorized_mutation_ids=tuple(sorted(observed - authorized)),
-            unattested_mutation_ids=tuple(sorted(dispatched - journaled)),
-            errors=tuple(sorted(set(errors))),
-        ))
+        audits.append(
+            CanonicalMutationSurfaceAudit(
+                surface=observation.surface,
+                authorized_mutation_ids=tuple(sorted(authorized)),
+                retained_action_ids=tuple(sorted(retained)),
+                dispatched_mutation_ids=tuple(sorted(dispatched)),
+                journaled_action_ids=tuple(sorted(journaled)),
+                replayed_retained_ids=tuple(sorted(observed & retained)),
+                unauthorized_mutation_ids=tuple(sorted(observed - authorized)),
+                unattested_mutation_ids=tuple(sorted(dispatched - journaled)),
+                errors=tuple(sorted(set(errors))),
+            )
+        )
     return CanonicalMutationReplayAudit(stage=stage, surfaces=tuple(audits))
 
 
@@ -318,7 +313,6 @@ def canonical_required_capability_probes(
     composition: EnterpriseReferenceComposition,
 ) -> dict[str, list[str]]:
     """Derive the registered logical probes required by the canonical plan."""
-
     from .capability_discovery import CapabilityProbeRegistry
 
     if composition.topology is None or composition.configuration is None:
@@ -326,9 +320,7 @@ def canonical_required_capability_probes(
             "Canonical capability prequalification requires complete product plans."
         )
     known = set(CapabilityProbeRegistry().known_capabilities)
-    models_by_device = {
-        item.id: item.model for item in composition.topology.devices
-    }
+    models_by_device = {item.id: item.model for item in composition.topology.devices}
     required: dict[str, set[str]] = {}
     for action in composition.configuration.actions:
         capability = action.required_capability
@@ -360,8 +352,7 @@ def canonical_required_capability_probes(
             )
         required.setdefault(model, set()).add("supports_cme")
     return {
-        model: sorted(capabilities)
-        for model, capabilities in sorted(required.items())
+        model: sorted(capabilities) for model, capabilities in sorted(required.items())
     }
 
 
@@ -373,7 +364,6 @@ def canonical_capability_probe_error(
     packet_tracer_version: str,
 ) -> str:
     """Reject any capability session that is not exact, clean and VERIFIED."""
-
     if snapshot.packet_tracer_version != packet_tracer_version:
         return (
             "Capability probe Packet Tracer version mismatch: expected "
@@ -391,24 +381,29 @@ def canonical_capability_probe_error(
     if (
         snapshot.inventory_restored is not True
         or not inventory_restoration_matches(
-            snapshot.initial_inventory_hash, snapshot.final_inventory_hash,
+            snapshot.initial_inventory_hash,
+            snapshot.final_inventory_hash,
         )
         or not snapshot.reusable
     ):
         return "Capability probe did not prove exact inventory restoration."
 
     identities = [
-        item for item in snapshot.session.devices
+        item
+        for item in snapshot.session.devices
         if item.identity.canonical_id == model
         and item.identity.status is ModelIdentityStatus.CATALOG_MATCHED
         and item.observed
     ]
     if len(identities) != 1:
-        return f"Capability probe did not bind one observed catalog identity for {model}."
+        return (
+            f"Capability probe did not bind one observed catalog identity for {model}."
+        )
 
     results_by_capability = {
         capability: [
-            item for item in snapshot.session.results
+            item
+            for item in snapshot.session.results
             if item.model == model and item.capability == capability
         ]
         for capability in capabilities
@@ -421,10 +416,7 @@ def canonical_capability_probe_error(
             )
         result = results[0]
         if result.status is not CapabilityStatus.SUPPORTED:
-            return (
-                f"Capability probe {model}:{capability} is "
-                f"{result.status.value}."
-            )
+            return f"Capability probe {model}:{capability} is {result.status.value}."
         if (
             result.execution_status is not ProbeExecutionStatus.VERIFIED
             or not result.verified
@@ -437,21 +429,30 @@ def canonical_capability_probe_error(
     return ""
 
 
-class CPScalePointStatus(str, Enum):
+class CPScalePointStatus(StrEnum):
+    """Outcome of one progressive qualification point."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
     COMPLETED = "completed"
     BLOCKED = "blocked"
     FAILED = "failed"
     NOT_RUN = "not_run"
 
 
-class CPScaleFinalDisposition(str, Enum):
+class CPScaleFinalDisposition(StrEnum):
     """What a fully verified canonical workspace does at the final gate."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
 
     CLEANUP = "cleanup"
     RETAIN = "retain"
 
 
 class CPScaleVoiceAccessGroupEvidence(BaseModel):
+    """Per-switch interface observations for a specific voice VLAN."""
+
     switch: str
     voice_vlan_id: int
     expected_interfaces: list[str] = Field(default_factory=list)
@@ -473,6 +474,8 @@ class CPScaleVoiceAccessGroupEvidence(BaseModel):
 
 
 class CPScaleFailedPhoneIdentity(BaseModel):
+    """Identity and observed failure boundary for an individual phone."""
+
     phone_id: str
     phone_name: str = ""
     stage: str
@@ -487,6 +490,8 @@ class CPScaleFailedPhoneIdentity(BaseModel):
 
 
 class CPScaleCanonicalVoiceEvidence(BaseModel):
+    """Correlated access, registration and call evidence for canonical voice."""
+
     stage: str
     expected_phone_count: int = 0
     network_foundation_status: ActionExecutionStatus = ActionExecutionStatus.UNKNOWN
@@ -525,20 +530,17 @@ class CPScaleCanonicalVoiceEvidence(BaseModel):
     complete: bool = False
 
 
-class CPScaleEvidenceArchive(BaseModel):
-    run_identity: str
-    phase: str
-    path: Path
-    sha256: str
-
-
 class CPScaleDimensionMetric(BaseModel):
+    """Result and measured count for one qualification dimension."""
+
     status: str
     count: int = 0
     message: str = ""
 
 
 class CPScaleRepositoryState(BaseModel):
+    """Repository provenance or the error that prevented its observation."""
+
     branch: str = ""
     upstream: str = ""
     head: str = ""
@@ -547,6 +549,8 @@ class CPScaleRepositoryState(BaseModel):
 
 @dataclass(frozen=True)
 class CPScalePreparedPoint:
+    """Prepared intent and composition for a progressive measurement."""
+
     intent: EnterpriseIntent
     composition: EnterpriseReferenceComposition
     control_plane_intent: ControlPlaneIntent | None = None
@@ -555,6 +559,8 @@ class CPScalePreparedPoint:
 
 @dataclass(frozen=True)
 class CPScaleLivePointResult:
+    """Workload, execution evidence and errors for a single point."""
+
     point: CPScalePoint
     expected_workload_endpoints: int
     expected_access_points: int
@@ -567,17 +573,23 @@ class CPScaleLivePointResult:
     errors: list[str] = field(default_factory=list)
 
     def compact_summary(self) -> dict[str, object]:
+        """Summarize the point without embedding its full execution evidence."""
         composition = self.prepared.composition if self.prepared else None
         return {
             "point": self.point.value,
             "status": self.status.value,
             "expected_workload_endpoints": self.expected_workload_endpoints,
             "expected_access_points": self.expected_access_points,
-            "devices": len(composition.topology.devices) if composition and composition.topology else 0,
-            "links": len(composition.topology.links) if composition and composition.topology else 0,
+            "devices": len(composition.topology.devices)
+            if composition and composition.topology
+            else 0,
+            "links": len(composition.topology.links)
+            if composition and composition.topology
+            else 0,
             "physical_topology_hash": (
                 composition.topology.physical_identity_hash
-                if composition and composition.topology else ""
+                if composition and composition.topology
+                else ""
             ),
             "execution": self.execution.compact_summary() if self.execution else None,
             "dimensions": {
@@ -590,18 +602,22 @@ class CPScaleLivePointResult:
 
 @dataclass(frozen=True)
 class CPScaleLiveQualification:
+    """Progressive results and the workload envelope they support."""
+
     points: list[CPScaleLivePointResult]
     reliable_workload_envelope: int
     closure: str
 
     @property
     def full_scale_executed(self) -> bool:
+        """Report whether point D completed."""
         return any(
             item.point is CPScalePoint.D and item.status is CPScalePointStatus.COMPLETED
             for item in self.points
         )
 
     def compact_summary(self) -> dict[str, object]:
+        """Project the closure, reliable envelope and per-point summaries."""
         return {
             "closure": self.closure,
             "reliable_workload_envelope": self.reliable_workload_envelope,
@@ -649,7 +665,9 @@ def qualify_cp_scale_progressive(
 
         repository_state = repository_state_provider()
         gate_errors = _repository_gate_errors(
-            repository_state, expected_branch, expected_upstream,
+            repository_state,
+            expected_branch,
+            expected_upstream,
         )
         try:
             observed_fingerprint = environment_probe()
@@ -658,23 +676,26 @@ def qualify_cp_scale_progressive(
             gate_errors.append(f"Environment fingerprint probe failed: {exc}")
         if (
             observed_fingerprint is not None
-            and observed_fingerprint.semantic_hash != environment_fingerprint.semantic_hash
+            and observed_fingerprint.semantic_hash
+            != environment_fingerprint.semantic_hash
         ):
             gate_errors.append(
                 "Current backend fingerprint does not match the fingerprint supplied "
                 "to the mutating enterprise execution."
             )
         if gate_errors:
-            results.append(CPScaleLivePointResult(
-                point=point,
-                expected_workload_endpoints=workload_count,
-                expected_access_points=access_points,
-                status=CPScalePointStatus.BLOCKED,
-                repository_state=repository_state,
-                observed_fingerprint=observed_fingerprint,
-                dimensions=_not_run_dimensions("pre-mutation gate blocked"),
-                errors=gate_errors,
-            ))
+            results.append(
+                CPScaleLivePointResult(
+                    point=point,
+                    expected_workload_endpoints=workload_count,
+                    expected_access_points=access_points,
+                    status=CPScalePointStatus.BLOCKED,
+                    repository_state=repository_state,
+                    observed_fingerprint=observed_fingerprint,
+                    dimensions=_not_run_dimensions("pre-mutation gate blocked"),
+                    errors=gate_errors,
+                )
+            )
             stopped = True
             continue
 
@@ -709,17 +730,19 @@ def qualify_cp_scale_progressive(
                 "Typed structural composition did not produce topology, control-plane, "
                 "and voice intents."
             ]
-            results.append(CPScaleLivePointResult(
-                point=point,
-                expected_workload_endpoints=workload_count,
-                expected_access_points=access_points,
-                status=CPScalePointStatus.BLOCKED,
-                repository_state=repository_state,
-                observed_fingerprint=observed_fingerprint,
-                prepared=prepared,
-                dimensions=_not_run_dimensions("typed preparation blocked"),
-                errors=preparation_errors,
-            ))
+            results.append(
+                CPScaleLivePointResult(
+                    point=point,
+                    expected_workload_endpoints=workload_count,
+                    expected_access_points=access_points,
+                    status=CPScalePointStatus.BLOCKED,
+                    repository_state=repository_state,
+                    observed_fingerprint=observed_fingerprint,
+                    prepared=prepared,
+                    dimensions=_not_run_dimensions("typed preparation blocked"),
+                    errors=preparation_errors,
+                )
+            )
             stopped = True
             continue
 
@@ -741,19 +764,23 @@ def qualify_cp_scale_progressive(
             execution.status is EnterpriseExecutionStatus.COMPLETED
             and execution.cleanup_confirmed_twice is True
         )
-        status = CPScalePointStatus.COMPLETED if completed else CPScalePointStatus.FAILED
-        results.append(CPScaleLivePointResult(
-            point=point,
-            expected_workload_endpoints=workload_count,
-            expected_access_points=access_points,
-            status=status,
-            repository_state=repository_state,
-            observed_fingerprint=observed_fingerprint,
-            prepared=prepared,
-            execution=execution,
-            dimensions=_execution_dimensions(execution),
-            errors=list(execution.errors),
-        ))
+        status = (
+            CPScalePointStatus.COMPLETED if completed else CPScalePointStatus.FAILED
+        )
+        results.append(
+            CPScaleLivePointResult(
+                point=point,
+                expected_workload_endpoints=workload_count,
+                expected_access_points=access_points,
+                status=status,
+                repository_state=repository_state,
+                observed_fingerprint=observed_fingerprint,
+                prepared=prepared,
+                execution=execution,
+                dimensions=_execution_dimensions(execution),
+                errors=list(execution.errors),
+            )
+        )
         if completed:
             reliable_envelope = workload_count
         else:
@@ -843,7 +870,6 @@ def canonical_checkpoint_repository_error(
     governed_source_changed: bool,
 ) -> str:
     """Return why a retained LIVE checkpoint may not advance."""
-
     errors: list[str] = []
     if branch != EXPECTED_BRANCH:
         errors.append(f"Expected branch {EXPECTED_BRANCH!r}; observed {branch!r}.")
@@ -866,7 +892,6 @@ def canonical_cleanup_restoration_error(
     second: PhysicalWorkspaceObservation,
 ) -> str:
     """Require two fresh restorations of the exact pre-session workspace."""
-
     if not physical_workspace_restoration_matches(baseline, first):
         return "First cleanup observation did not restore the exact baseline."
     if not physical_workspace_restoration_matches(baseline, second):
@@ -880,11 +905,9 @@ def canonical_stage_resume_error(
     topology: TopologyPlan,
 ) -> str:
     """Refuse a post-checkpoint mutation when retained physical state drifted."""
-
     if not physical_workspace_restoration_matches(verified_snapshot, current):
         return (
-            "Retained canonical workspace no longer matches the last VERIFIED "
-            "snapshot."
+            "Retained canonical workspace no longer matches the last VERIFIED snapshot."
         )
     return canonical_stage_workspace_error(current, topology)
 
@@ -896,7 +919,6 @@ def canonical_stage_configuration_error(
     allow_deferred_voice_signal: bool = False,
 ) -> str:
     """Accept only the exact measured CP-SCALE E5 read-back ceilings."""
-
     identity_errors: list[str] = []
     if result.config_plan_id != plan.id:
         identity_errors.append("configuration plan id")
@@ -956,7 +978,9 @@ def canonical_stage_configuration_error(
         )
     )
     if invalid_actions:
-        return "Configuration action status is fail-closed: " + ", ".join(invalid_actions)
+        return "Configuration action status is fail-closed: " + ", ".join(
+            invalid_actions
+        )
 
     expectations = {item.id: item for item in plan.verification_expectations}
     if len(expectations) != len(plan.verification_expectations):
@@ -985,7 +1009,8 @@ def canonical_stage_configuration_error(
         invalid_fields = sorted(
             f"{name}:{status.value}"
             for name, status in item.fields.items()
-            if status in {
+            if status
+            in {
                 FieldVerificationStatus.UNKNOWN,
                 FieldVerificationStatus.FAILED,
             }
@@ -1029,9 +1054,8 @@ def canonical_stage_configuration_error(
                     item.status is not ActionExecutionStatus.UNOBSERVABLE
                     or item.fresh_evidence
                     or set(item.fields) != set(expectation.expected)
-                    or set(item.fields.values()) != {
-                        FieldVerificationStatus.UNOBSERVABLE
-                    }
+                    or set(item.fields.values())
+                    != {FieldVerificationStatus.UNOBSERVABLE}
                 ):
                     return (
                         f"Endpoint verification {item.expectation_id!r} claimed "
@@ -1095,7 +1119,8 @@ def canonical_stage_configuration_error(
 
     expected_status = (
         ConfigurationApplicationStatus.PARTIAL
-        if ceiling_present else ConfigurationApplicationStatus.VERIFIED
+        if ceiling_present
+        else ConfigurationApplicationStatus.VERIFIED
     )
     if result.status is not expected_status:
         return (
@@ -1117,18 +1142,19 @@ def canonical_configuration_retryable_operational_unknown(
     normal typed applicator again.  This helper never promotes the original
     evidence; it only identifies the narrow transient shape worth re-reading.
     """
-
     expectations = {item.id: item for item in plan.verification_expectations}
     candidate = result.model_copy(deep=True)
     found = False
     for item in candidate.verification_results:
         expectation = expectations.get(item.expectation_id)
         unknown_fields = {
-            name for name, status in item.fields.items()
+            name
+            for name, status in item.fields.items()
             if status is FieldVerificationStatus.UNKNOWN
         }
         failed_fields = {
-            name for name, status in item.fields.items()
+            name
+            for name, status in item.fields.items()
             if status is FieldVerificationStatus.FAILED
         }
         if failed_fields:
@@ -1144,11 +1170,15 @@ def canonical_configuration_retryable_operational_unknown(
         found = True
         for name in unknown_fields:
             item.fields[name] = FieldVerificationStatus.VERIFIED
-    return found and canonical_stage_configuration_error(
-        plan,
-        candidate,
-        allow_deferred_voice_signal=allow_deferred_voice_signal,
-    ) == ""
+    return (
+        found
+        and canonical_stage_configuration_error(
+            plan,
+            candidate,
+            allow_deferred_voice_signal=allow_deferred_voice_signal,
+        )
+        == ""
+    )
 
 
 def canonical_stage_workspace_error(
@@ -1163,11 +1193,9 @@ def canonical_stage_workspace_error(
     power objects remain subject to the same narrow classification as the
     disposable-workspace gate.
     """
-
     if not observation.observed:
-        return (
-            "Read-only canonical stage inventory was incomplete: "
-            + (observation.message or "unknown observation failure")
+        return "Read-only canonical stage inventory was incomplete: " + (
+            observation.message or "unknown observation failure"
         )
     invalid_backend_managed = [
         item
@@ -1200,9 +1228,7 @@ def canonical_stage_workspace_error(
         for item in topology.devices
         if item.wireless or item.model == "AccessPoint-PT"
     }
-    antenna_links = [
-        item for item in observation.links if item.class_name == "Antenna"
-    ]
+    antenna_links = [item for item in observation.links if item.class_name == "Antenna"]
     antenna_owners = Counter(item.device_a for item in antenna_links)
     if antenna_owners != Counter(antenna_devices):
         return (
@@ -1222,9 +1248,8 @@ def canonical_stage_workspace_error(
         or item.port_a.casefold() not in ports_by_device.get(item.device_a, set())
     )
     if invalid_antennas:
-        return (
-            "Canonical stage implicit antenna endpoint mismatch: "
-            + ", ".join(invalid_antennas)
+        return "Canonical stage implicit antenna endpoint mismatch: " + ", ".join(
+            invalid_antennas
         )
 
     expected_links = Counter(
@@ -1233,7 +1258,8 @@ def canonical_stage_workspace_error(
     )
     observed_links = Counter(
         endpoints(item.device_a, item.port_a, item.device_b, item.port_b)
-        for item in observation.links if item.class_name != "Antenna"
+        for item in observation.links
+        if item.class_name != "Antenna"
     )
     if observed_links != expected_links:
         return (
@@ -1241,19 +1267,20 @@ def canonical_stage_workspace_error(
             f"{sum(expected_links.values())}, observed {sum(observed_links.values())}."
         )
 
-    missing_ports = sorted({
-        f"{device}:{port}"
-        for link in topology.links
-        for device, port in (
-            (link.device_a, link.port_a),
-            (link.device_b, link.port_b),
-        )
-        if port.casefold() not in ports_by_device.get(device, set())
-    })
+    missing_ports = sorted(
+        {
+            f"{device}:{port}"
+            for link in topology.links
+            for device, port in (
+                (link.device_a, link.port_a),
+                (link.device_b, link.port_b),
+            )
+            if port.casefold() not in ports_by_device.get(device, set())
+        }
+    )
     if missing_ports:
-        return (
-            "Canonical stage required port inventory mismatch: "
-            + ", ".join(missing_ports)
+        return "Canonical stage required port inventory mismatch: " + ", ".join(
+            missing_ports
         )
     return ""
 
@@ -1264,7 +1291,6 @@ def canonical_final_disposition(
     retain_authorized: bool,
 ) -> CPScaleFinalDisposition:
     """Resolve the final checkpoint without turning cleanup into a failure."""
-
     normalized = command.strip().casefold()
     if normalized == "continue":
         return CPScaleFinalDisposition.CLEANUP
@@ -1305,8 +1331,7 @@ def _canonical_voice_access_groups(
     voice_actions = {
         item.id: item
         for item in plan.actions
-        if isinstance(item, ConfigureAccessPort)
-        and item.voice_vlan_id is not None
+        if isinstance(item, ConfigureAccessPort) and item.voice_vlan_id is not None
     }
     expectation_by_action = {
         item.action_id: item
@@ -1317,8 +1342,7 @@ def _canonical_voice_access_groups(
     observed = {
         item.expectation_id: item
         for item in (
-            barrier.post_signal_convergence_results
-            if barrier is not None else []
+            barrier.post_signal_convergence_results if barrier is not None else []
         )
     }
     grouped: dict[tuple[str, int], list[tuple[ConfigureAccessPort, object]]] = {}
@@ -1327,22 +1351,20 @@ def _canonical_voice_access_groups(
         if expectation is None:
             continue
         grouped.setdefault(
-            (action.device_name, int(action.voice_vlan_id)), [],
+            (action.device_name, int(action.voice_vlan_id)),
+            [],
         ).append((action, expectation))
 
     evidence: list[CPScaleVoiceAccessGroupEvidence] = []
     for (switch, voice_vlan), members in sorted(grouped.items()):
         expected_interfaces = sorted(action.interface for action, _ in members)
-        results = [
-            observed.get(expectation.id) for _, expectation in members
-        ]
+        results = [observed.get(expectation.id) for _, expectation in members]
         structured = [
             item.convergence.details
             for item in results
             if item is not None
             and item.convergence is not None
-            and item.convergence.details.get("kind")
-            == "voice_access_forwarding_group"
+            and item.convergence.details.get("kind") == "voice_access_forwarding_group"
         ]
         details = structured[0] if structured else {}
         detailed_verified = sorted(details.get("verified_fwd_interfaces", []))
@@ -1354,9 +1376,7 @@ def _canonical_voice_access_groups(
             )
         }
         detailed_classification = (
-            detailed_verified
-            + detailed_missing
-            + sorted(detailed_non_fwd)
+            detailed_verified + detailed_missing + sorted(detailed_non_fwd)
         )
         structured_consistent = bool(
             len(structured) == len(results)
@@ -1364,22 +1384,19 @@ def _canonical_voice_access_groups(
             and all(
                 item is not None
                 and item.expectation_id == expectation.id
-                and item.fresh_evidence == (
-                    details.get("terminal_authority") == "AUTHORITATIVE"
-                )
-                and (
-                    action.interface in detailed_verified
-                ) == (
+                and item.fresh_evidence
+                == (details.get("terminal_authority") == "AUTHORITATIVE")
+                and (action.interface in detailed_verified)
+                == (
                     item.status is ActionExecutionStatus.VERIFIED
                     and item.fields.get("voice_forwarding")
                     is FieldVerificationStatus.VERIFIED
                 )
-                for (action, expectation), item in zip(members, results)
+                for (action, expectation), item in zip(members, results, strict=False)
             )
             and details.get("switch") == switch
             and details.get("voice_vlan_id") == voice_vlan
-            and sorted(details.get("expected_interfaces", []))
-            == expected_interfaces
+            and sorted(details.get("expected_interfaces", [])) == expected_interfaces
             and sorted(detailed_classification) == expected_interfaces
             and len(set(detailed_classification)) == len(expected_interfaces)
         )
@@ -1391,8 +1408,7 @@ def _canonical_voice_access_groups(
                 details.get("terminal_authority") or "UNOBSERVABLE"
             )
             failure_dimension = str(
-                details.get("terminal_failure_dimension")
-                or "GROUP_EVIDENCE_MISSING"
+                details.get("terminal_failure_dimension") or "GROUP_EVIDENCE_MISSING"
             )
             sample_count = int(details.get("sample_count") or 0)
             elapsed_ms = int(details.get("elapsed_ms") or 0)
@@ -1450,22 +1466,24 @@ def _canonical_voice_access_groups(
             status = ActionExecutionStatus.FAILED
         else:
             status = ActionExecutionStatus.UNOBSERVABLE
-        evidence.append(CPScaleVoiceAccessGroupEvidence(
-            switch=switch,
-            voice_vlan_id=voice_vlan,
-            expected_interfaces=expected_interfaces,
-            verified_fwd_interfaces=verified,
-            missing_interfaces=missing,
-            non_fwd_interfaces=non_fwd,
-            unresolved_interfaces=unresolved,
-            sample_count=sample_count,
-            elapsed_ms=elapsed_ms,
-            terminal_authority=terminal_authority,
-            terminal_failure_dimension=failure_dimension,
-            convergence_outcome=outcome,
-            learning_extension_stop_reason=stop_reason,
-            status=status,
-        ))
+        evidence.append(
+            CPScaleVoiceAccessGroupEvidence(
+                switch=switch,
+                voice_vlan_id=voice_vlan,
+                expected_interfaces=expected_interfaces,
+                verified_fwd_interfaces=verified,
+                missing_interfaces=missing,
+                non_fwd_interfaces=non_fwd,
+                unresolved_interfaces=unresolved,
+                sample_count=sample_count,
+                elapsed_ms=elapsed_ms,
+                terminal_authority=terminal_authority,
+                terminal_failure_dimension=failure_dimension,
+                convergence_outcome=outcome,
+                learning_extension_stop_reason=stop_reason,
+                status=status,
+            )
+        )
     return evidence
 
 
@@ -1473,9 +1491,7 @@ def _voice_binding_sets(
     voice_plan: VoicePlan,
     dhcp_server_bindings: Sequence[dict[str, object]],
 ) -> tuple[dict[str, set[str]], bool, int]:
-    expected_segments = {
-        item.voice_segment_id for item in voice_plan.phone_assignments
-    }
+    expected_segments = {item.voice_segment_id for item in voice_plan.phone_assignments}
     candidates: dict[str, list[tuple[set[str], int | None]]] = {
         segment: [] for segment in expected_segments
     }
@@ -1489,16 +1505,20 @@ def _voice_binding_sets(
             if segment not in candidates:
                 continue
             addresses = {
-                str(address) for address in (
+                str(address)
+                for address in (
                     pool.get("bindings")
-                    if isinstance(pool.get("bindings"), list) else []
+                    if isinstance(pool.get("bindings"), list)
+                    else []
                 )
             }
             count = pool.get("binding_count")
-            candidates[segment].append((
-                addresses,
-                int(count) if type(count) is int and table_readable else None,
-            ))
+            candidates[segment].append(
+                (
+                    addresses,
+                    int(count) if type(count) is int and table_readable else None,
+                )
+            )
 
     complete = True
     total = 0
@@ -1529,39 +1549,40 @@ def canonical_cp_scale_voice_evidence(
     lifecycle_events: Sequence[str],
 ) -> CPScaleCanonicalVoiceEvidence:
     """Correlate the exact canonical phones across FWD, IP, lease, and SCCP."""
-
     assignments = list(voice_plan.phone_assignments)
     expected = len(assignments)
     barrier = configuration_result.voice_signal_barrier
     network_status = (
         barrier.foundation_status
-        if barrier is not None else ActionExecutionStatus.UNKNOWN
+        if barrier is not None
+        else ActionExecutionStatus.UNKNOWN
     )
     signal_status = (
-        barrier.signal_status
-        if barrier is not None else ActionExecutionStatus.UNKNOWN
+        barrier.signal_status if barrier is not None else ActionExecutionStatus.UNKNOWN
     )
     groups = _canonical_voice_access_groups(
-        configuration_plan, configuration_result,
+        configuration_plan,
+        configuration_result,
     )
-    fwd_verified = sum(
-        len(item.verified_fwd_interfaces) for item in groups
-    )
+    fwd_verified = sum(len(item.verified_fwd_interfaces) for item in groups)
     fwd_failed = sum(len(item.non_fwd_interfaces) for item in groups)
     fwd_unobservable = max(0, expected - fwd_verified - fwd_failed)
 
     event_names = list(lifecycle_events)
     signal_event = (
         event_names.index("VOICE_SIGNAL_VERIFIED")
-        if "VOICE_SIGNAL_VERIFIED" in event_names else None
+        if "VOICE_SIGNAL_VERIFIED" in event_names
+        else None
     )
     fwd_event = (
         event_names.index("PHONE_ACCESS_FWD_VERIFIED")
-        if "PHONE_ACCESS_FWD_VERIFIED" in event_names else None
+        if "PHONE_ACCESS_FWD_VERIFIED" in event_names
+        else None
     )
     registration_event = (
         event_names.index("REGISTRATION_STARTED")
-        if "REGISTRATION_STARTED" in event_names else None
+        if "REGISTRATION_STARTED" in event_names
+        else None
     )
     registration_after_fwd = (
         None
@@ -1575,13 +1596,9 @@ def canonical_cp_scale_voice_evidence(
 
     registrations: dict[str, object] = {}
     duplicated_registrations: set[str] = set()
-    expected_registration_ids = Counter(
-        item.phone_id for item in assignments
-    )
+    expected_registration_ids = Counter(item.phone_id for item in assignments)
     expected_call_ids = Counter(item.id for item in voice_plan.call_expectations)
-    observed_call_ids = Counter(
-        item.call_expectation_id for item in voice_result.calls
-    )
+    observed_call_ids = Counter(item.call_expectation_id for item in voice_result.calls)
     call_identity_errors: list[str] = []
     for identifier in sorted(set(expected_call_ids) | set(observed_call_ids)):
         expected_count = expected_call_ids[identifier]
@@ -1599,12 +1616,10 @@ def canonical_cp_scale_voice_evidence(
                 f"duplicate:{identifier}:{observed_count}",
             )
     call_verified = sum(
-        item.status is ActionExecutionStatus.VERIFIED
-        for item in voice_result.calls
+        item.status is ActionExecutionStatus.VERIFIED for item in voice_result.calls
     )
     call_failed = sum(
-        item.status is ActionExecutionStatus.FAILED
-        for item in voice_result.calls
+        item.status is ActionExecutionStatus.FAILED for item in voice_result.calls
     )
     call_unobservable = max(
         0,
@@ -1636,7 +1651,8 @@ def canonical_cp_scale_voice_evidence(
             duplicated_registrations.add(item.phone_id)
         registrations[item.phone_id] = item
     binding_sets, binding_complete, binding_count = _voice_binding_sets(
-        voice_plan, dhcp_server_bindings,
+        voice_plan,
+        dhcp_server_bindings,
     )
     access_actions = {
         item.id: item
@@ -1691,9 +1707,7 @@ def canonical_cp_scale_voice_evidence(
         )
         port_key = (switch, voice_vlan, port)
         registration = registrations.get(assignment.phone_id)
-        endpoint_ipv4 = (
-            registration.endpoint_ipv4 if registration is not None else ""
-        )
+        endpoint_ipv4 = registration.endpoint_ipv4 if registration is not None else ""
         if registration is not None and registration.endpoint_interface_present:
             svi_present += 1
         if registration is not None and registration.endpoint_dhcp_enabled is True:
@@ -1750,19 +1764,21 @@ def canonical_cp_scale_voice_evidence(
         if not boundary and sccp_state != "REGISTERED":
             boundary = "SCCP"
         if boundary:
-            failed_phones.append(CPScaleFailedPhoneIdentity(
-                phone_id=assignment.phone_id,
-                phone_name=assignment.physical_device_name,
-                stage=stage,
-                site_id=assignment.site_id,
-                switch=switch,
-                port=port,
-                voice_vlan_id=voice_vlan,
-                ipv4=endpoint_ipv4,
-                binding_state=binding_state,
-                sccp_state=sccp_state,
-                first_contradicted_boundary=boundary,
-            ))
+            failed_phones.append(
+                CPScaleFailedPhoneIdentity(
+                    phone_id=assignment.phone_id,
+                    phone_name=assignment.physical_device_name,
+                    stage=stage,
+                    site_id=assignment.site_id,
+                    switch=switch,
+                    port=port,
+                    voice_vlan_id=voice_vlan,
+                    ipv4=endpoint_ipv4,
+                    binding_state=binding_state,
+                    sccp_state=sccp_state,
+                    first_contradicted_boundary=boundary,
+                )
+            )
 
     sccp_unobservable = max(0, expected - sccp_registered - sccp_failed)
     if early_boundary:
@@ -1783,11 +1799,7 @@ def canonical_cp_scale_voice_evidence(
         first_boundary = "CALL_BEHAVIOR"
     else:
         first_boundary = "NONE"
-    complete = bool(
-        first_boundary == "NONE"
-        and not failed_phones
-        and expected > 0
-    )
+    complete = bool(first_boundary == "NONE" and not failed_phones and expected > 0)
     return CPScaleCanonicalVoiceEvidence(
         stage=stage,
         expected_phone_count=expected,
@@ -1801,7 +1813,8 @@ def canonical_cp_scale_voice_evidence(
         phone_access_fwd_unobservable=fwd_unobservable,
         phone_access_fwd_groups=groups,
         phone_access_fwd_max_duration_ms=max(
-            (item.elapsed_ms for item in groups), default=0,
+            (item.elapsed_ms for item in groups),
+            default=0,
         ),
         lifecycle_events=event_names,
         registration_started_after_fwd_barrier=registration_after_fwd,
@@ -1826,39 +1839,6 @@ def canonical_cp_scale_voice_evidence(
     )
 
 
-def archive_cp_scale_canonical_evidence(
-    evidence: object,
-    *,
-    base_dir: Path,
-    run_identity: str,
-    phase: str,
-) -> CPScaleEvidenceArchive:
-    """Write one immutable, path-confined canonical evidence artifact."""
-
-    safe_run = safe_name_component(run_identity, "canonical-cp-scale")
-    safe_phase = safe_name_component(phase, "evidence")
-    target = resolve_within(base_dir, f"{safe_run}-{safe_phase}.json")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    payload = (
-        json.dumps(
-            _jsonable(evidence),
-            indent=2,
-            sort_keys=True,
-            ensure_ascii=False,
-        )
-        + "\n"
-    ).encode("utf-8")
-    with target.open("xb") as stream:
-        stream.write(payload)
-        stream.flush()
-    return CPScaleEvidenceArchive(
-        run_identity=run_identity,
-        phase=phase,
-        path=target,
-        sha256=hashlib.sha256(payload).hexdigest(),
-    )
-
-
 def write_cp_scale_live_artifacts(
     qualification: CPScaleLiveQualification,
     base_dir: Path,
@@ -1875,7 +1855,7 @@ def write_cp_scale_live_artifacts(
     for point in qualification.points:
         target = resolve_within(run_dir, f"point-{point.point.value.casefold()}.json")
         target.write_text(
-            json.dumps(_jsonable(point), indent=2, sort_keys=True, ensure_ascii=False),
+            cp_scale_evidence_json(point),
             encoding="utf-8",
         )
     return run_dir
@@ -1901,7 +1881,8 @@ def _default_preparer(
             intent=intent,
             composition=composition,
             control_plane_intent=cp_scale_control_plane_intent(
-                composition.enterprise, composition.topology,
+                composition.enterprise,
+                composition.topology,
             ),
             voice_intent=cp_scale_voice_intent(composition.topology),
         )
@@ -1916,9 +1897,13 @@ def _repository_gate_errors(
 ) -> list[str]:
     errors = [state.error] if state.error else []
     if state.branch != expected_branch:
-        errors.append(f"Expected branch {expected_branch!r}; observed {state.branch!r}.")
+        errors.append(
+            f"Expected branch {expected_branch!r}; observed {state.branch!r}."
+        )
     if state.upstream != expected_upstream:
-        errors.append(f"Expected upstream {expected_upstream!r}; observed {state.upstream!r}.")
+        errors.append(
+            f"Expected upstream {expected_upstream!r}; observed {state.upstream!r}."
+        )
     if not state.head:
         errors.append("Repository HEAD could not be proven.")
     return errors
@@ -1935,37 +1920,49 @@ def _execution_dimensions(
         "configuration": CPScaleDimensionMetric(
             status=(
                 execution.configuration_result.status.value
-                if execution.configuration_result else "not_run"
+                if execution.configuration_result
+                else "not_run"
             ),
             count=(
                 len(execution.configuration_result.action_results)
-                if execution.configuration_result else 0
+                if execution.configuration_result
+                else 0
             ),
         ),
         "voice": CPScaleDimensionMetric(
-            status=execution.voice_result.status.value if execution.voice_result else "not_run",
-            count=len(execution.voice_result.action_results) if execution.voice_result else 0,
+            status=execution.voice_result.status.value
+            if execution.voice_result
+            else "not_run",
+            count=len(execution.voice_result.action_results)
+            if execution.voice_result
+            else 0,
         ),
         "control_plane": CPScaleDimensionMetric(
             status=(
                 execution.control_plane_result.status.value
-                if execution.control_plane_result else "not_run"
+                if execution.control_plane_result
+                else "not_run"
             ),
             count=(
                 len(execution.control_plane_result.action_results)
-                if execution.control_plane_result else 0
+                if execution.control_plane_result
+                else 0
             ),
         ),
         "cleanup": CPScaleDimensionMetric(
-            status="verified" if execution.cleanup_confirmed_twice is True else "failed",
+            status="verified"
+            if execution.cleanup_confirmed_twice is True
+            else "failed",
             count=2 if execution.cleanup_confirmed_twice is True else 0,
         ),
         "wireless_association": CPScaleDimensionMetric(
-            status="not_run", count=0,
+            status="not_run",
+            count=0,
             message="No registered governed association primitive is claimed.",
         ),
         "iot_function": CPScaleDimensionMetric(
-            status="not_run", count=0,
+            status="not_run",
+            count=0,
             message=(
                 "Exact catalog model identity is structural; IoT function "
                 "remains unqualified."
@@ -1978,8 +1975,13 @@ def _not_run_dimensions(message: str) -> dict[str, CPScaleDimensionMetric]:
     return {
         name: CPScaleDimensionMetric(status="not_run", count=0, message=message)
         for name in (
-            "physical", "configuration", "voice", "control_plane", "cleanup",
-            "wireless_association", "iot_function",
+            "physical",
+            "configuration",
+            "voice",
+            "control_plane",
+            "cleanup",
+            "wireless_association",
+            "iot_function",
         )
     }
 
@@ -2007,22 +2009,3 @@ def _git(root: Path, *args: str) -> str:
         text=True,
     )
     return completed.stdout.strip()
-
-
-def _jsonable(value):
-    if isinstance(value, BaseModel):
-        return value.model_dump(mode="json")
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if is_dataclass(value):
-        return {
-            item.name: _jsonable(getattr(value, item.name))
-            for item in fields(value)
-        }
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    return value

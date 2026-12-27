@@ -1,4 +1,5 @@
 """Atomic CP-LIVE persistence, rooted explicitly by the composition adapter."""
+
 from __future__ import annotations
 
 import hashlib
@@ -6,37 +7,74 @@ import json
 import os
 from pathlib import Path
 
-from ...application.use_cases.qualify_cp_scale_live import archive_cp_scale_canonical_evidence
-from ...application.cp_scale_live.run_contracts import CPScaleRunReport, CPScaleCleanupAttestation
-from .cp_scale_run_evidence import run_evidence, attestation_evidence
+from ...application.cp_scale_live.run_contracts import (
+    CPScaleCleanupAttestation,
+    CPScaleRunReport,
+)
+from ...application.ports.cp_scale_archive import (
+    CPScaleArchiveStore,
+    CPScaleEvidenceArchive,
+)
+from .cp_scale_archive import archive_cp_scale_canonical_evidence
+from .cp_scale_run_evidence import attestation_evidence, run_evidence
 
 
 class CPScaleLivePersistence:
-    def __init__(self, governed_root: Path) -> None:
+    """Persist CP-SCALE archives, progress and checkpoint summaries."""
+
+    def __init__(
+        self, governed_root: Path, *, archive_store: CPScaleArchiveStore | None = None
+    ) -> None:
+        """Bind all paths to the governed root and select an optional archive store."""
+        self._archive_store = archive_store
         self.root = governed_root.resolve()
-        self.evidence_path = self.root / "data" / "cp-scale" / "live-canonical-progress.json"
-        self.checkpoint_path = self.evidence_path.parent / "live-canonical-checkpoint.json"
-        self.final_checkpoint_path = self.root / "docs" / "reference" / "cp-scale" / "live_canonical_checkpoint.json"
+        self.evidence_path = (
+            self.root / "data" / "cp-scale" / "live-canonical-progress.json"
+        )
+        self.checkpoint_path = (
+            self.evidence_path.parent / "live-canonical-checkpoint.json"
+        )
+        self.final_checkpoint_path = (
+            self.root
+            / "docs"
+            / "reference"
+            / "cp-scale"
+            / "live_canonical_checkpoint.json"
+        )
         self.archive_dir = self.final_checkpoint_path.parent / "canonical-live-evidence"
 
-    def archive(self, phase: str, payload: object, *, run_identity: str):
+    def archive(
+        self, phase: str, payload: object, *, run_identity: str
+    ) -> CPScaleEvidenceArchive:
+        """Project reports and attestations before a single archive request."""
         if isinstance(payload, CPScaleRunReport):
             payload = run_evidence(payload)
         elif isinstance(payload, CPScaleCleanupAttestation):
             payload = attestation_evidence(payload)
         return archive_cp_scale_canonical_evidence(
-            payload, base_dir=self.archive_dir, run_identity=run_identity, phase=phase,
+            payload,
+            base_dir=self.archive_dir,
+            run_identity=run_identity,
+            phase=phase,
+            store=self._archive_store,
         )
 
     def write_progress(self, report: CPScaleRunReport) -> None:
+        """Publish the current report as the progress snapshot."""
         self.write_evidence(run_evidence(report))
 
-    def checkpoint(self, stage: str, report: CPScaleRunReport, *, final: bool = False) -> None:
-        self.write_checkpoint_summary(stage, run_evidence(report), destination=(
-            self.final_checkpoint_path if final else self.checkpoint_path
-        ))
+    def checkpoint(
+        self, stage: str, report: CPScaleRunReport, *, final: bool = False
+    ) -> None:
+        """Publish a stage checkpoint at the selected destination."""
+        self.write_checkpoint_summary(
+            stage,
+            run_evidence(report),
+            destination=(self.final_checkpoint_path if final else self.checkpoint_path),
+        )
 
     def write_evidence(self, evidence: dict[str, object]) -> None:
+        """Atomically replace the mutable progress file."""
         self.evidence_path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(evidence, ensure_ascii=False, indent=2) + "\n"
         temporary = self.evidence_path.with_suffix(".json.tmp")
@@ -53,6 +91,7 @@ class CPScaleLivePersistence:
         *,
         destination: Path | None = None,
     ) -> None:
+        """Bind a checkpoint to the digest of the current progress file."""
         destination = destination if destination is not None else self.checkpoint_path
         stages = evidence.get("stages", [])
         latest = stages[-1] if isinstance(stages, list) and stages else {}
@@ -72,15 +111,18 @@ class CPScaleLivePersistence:
                 plan.get("topology_hash", "")
                 if isinstance(plan, dict) and plan.get("topology_hash")
                 else physical.get("physical_topology_hash", "")
-                if isinstance(physical, dict) else ""
+                if isinstance(physical, dict)
+                else ""
             ),
             "configuration_status": (
                 latest.get("configuration", {}).get("status", "")
-                if isinstance(latest.get("configuration"), dict) else ""
+                if isinstance(latest.get("configuration"), dict)
+                else ""
             ),
             "control_plane_status": (
                 latest.get("control_plane", {}).get("status", "")
-                if isinstance(latest.get("control_plane"), dict) else ""
+                if isinstance(latest.get("control_plane"), dict)
+                else ""
             ),
             "verification_scope": latest.get("verification_scope", ""),
             "workspace_verified_twice": latest.get("workspace_verified_twice", False),

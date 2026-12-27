@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -11,12 +10,8 @@ from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalStage,
     project_cp_scale_canonical_stage,
 )
-from tests.poe_delivery_capabilities import (
-    compose_delivery_qualified_cp_scale_canonical as compose_cp_scale_canonical,
-)
 from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
     CPScaleFinalDisposition,
-    archive_cp_scale_canonical_evidence,
     canonical_cp_scale_voice_evidence,
     canonical_final_disposition,
 )
@@ -26,9 +21,9 @@ from packet_tracer_mcp.domain.enterprise.models.configuration import (
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
     ConfigurationApplicationResult,
-    ConvergenceOutcome,
     ConfigurationApplicationStatus,
     ConfigurationFailureCode,
+    ConvergenceOutcome,
     ConvergenceReport,
     FieldVerificationStatus,
     VerificationResult,
@@ -45,6 +40,12 @@ from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
 from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
 )
+from packet_tracer_mcp.infrastructure.persistence.cp_scale_archive import (
+    archive_cp_scale_canonical_evidence,
+)
+from tests.poe_delivery_capabilities import (
+    compose_delivery_qualified_cp_scale_canonical as compose_cp_scale_canonical,
+)
 
 
 def _floor1():
@@ -54,7 +55,8 @@ def _floor1():
     )
     assert composition.valid, composition.issues
     return project_cp_scale_canonical_stage(
-        composition, CPScaleCanonicalStage.FLOOR1,
+        composition,
+        CPScaleCanonicalStage.FLOOR1,
     )
 
 
@@ -62,11 +64,13 @@ def _complete_floor1_evidence():
     projection = _floor1()
     assert projection.voice is not None
     access_actions = {
-        item.id: item for item in projection.configuration.actions
+        item.id: item
+        for item in projection.configuration.actions
         if isinstance(item, ConfigureAccessPort) and item.voice_vlan_id is not None
     }
     access_expectations = [
-        item for item in projection.configuration.verification_expectations
+        item
+        for item in projection.configuration.verification_expectations
         if item.action_id in access_actions
     ]
     interfaces = sorted(item.interface for item in access_actions.values())
@@ -121,22 +125,24 @@ def _complete_floor1_evidence():
     for index, assignment in enumerate(projection.voice.phone_assignments, 11):
         address = f"172.16.20.{index}"
         bindings_by_segment.setdefault(assignment.voice_segment_id, []).append(address)
-        registrations.append(PhoneRegistrationResult(
-            expectation_id=f"verify/{assignment.phone_id}",
-            phone_id=assignment.phone_id,
-            extension=assignment.extension,
-            status=ActionExecutionStatus.VERIFIED,
-            direct_readback=FieldVerificationStatus.VERIFIED,
-            evidence_method="fresh_privileged_show_ephone",
-            fresh_evidence=True,
-            call_control_ipv4=address,
-            endpoint_ipv4=address,
-            endpoint_interface="Vlan20",
-            endpoint_interface_present=True,
-            endpoint_address_channel=True,
-            endpoint_dhcp_enabled=True,
-            addressing_status=ActionExecutionStatus.VERIFIED,
-        ))
+        registrations.append(
+            PhoneRegistrationResult(
+                expectation_id=f"verify/{assignment.phone_id}",
+                phone_id=assignment.phone_id,
+                extension=assignment.extension,
+                status=ActionExecutionStatus.VERIFIED,
+                direct_readback=FieldVerificationStatus.VERIFIED,
+                evidence_method="fresh_privileged_show_ephone",
+                fresh_evidence=True,
+                call_control_ipv4=address,
+                endpoint_ipv4=address,
+                endpoint_interface="Vlan20",
+                endpoint_interface_present=True,
+                endpoint_address_channel=True,
+                endpoint_dhcp_enabled=True,
+                addressing_status=ActionExecutionStatus.VERIFIED,
+            )
+        )
     voice = VoiceApplicationResult(
         voice_plan_id=projection.voice.id,
         voice_semantic_hash=projection.voice.semantic_hash,
@@ -158,19 +164,21 @@ def _complete_floor1_evidence():
             for item in projection.voice.call_expectations
         ],
     )
-    binding_evidence = [{
-        "device_name": "Router4",
-        "table_readable": True,
-        "pools": [
-            {
-                "segment_id": segment_id,
-                "voice": True,
-                "binding_count": len(addresses),
-                "bindings": addresses,
-            }
-            for segment_id, addresses in bindings_by_segment.items()
-        ],
-    }]
+    binding_evidence = [
+        {
+            "device_name": "Router4",
+            "table_readable": True,
+            "pools": [
+                {
+                    "segment_id": segment_id,
+                    "voice": True,
+                    "binding_count": len(addresses),
+                    "bindings": addresses,
+                }
+                for segment_id, addresses in bindings_by_segment.items()
+            ],
+        }
+    ]
     lifecycle = [
         "DATA_ONLY_ACCESS_APPLIED",
         "NETWORK_VERIFIED",
@@ -195,11 +203,13 @@ def _floor1_pending_voice_evidence(
     projection = _floor1()
     assert projection.voice is not None
     access_actions = {
-        item.id: item for item in projection.configuration.actions
+        item.id: item
+        for item in projection.configuration.actions
         if isinstance(item, ConfigureAccessPort) and item.voice_vlan_id is not None
     }
     access_expectations = [
-        item for item in projection.configuration.verification_expectations
+        item
+        for item in projection.configuration.verification_expectations
         if item.action_id in access_actions
     ]
     interfaces = sorted(item.interface for item in access_actions.values())
@@ -269,16 +279,19 @@ def _floor1_pending_voice_evidence(
     return interfaces, evidence
 
 
-@pytest.mark.parametrize("stop_reason", [
-    "simulation_clock_read_failed",
-    "simulation_clock_unobservable",
-    "simulation_clock_not_realtime",
-    "simulation_clock_invalid",
-    "simulation_clock_untyped",
-    "simulation_clock_regressed",
-    "wall_clock_safety_cap",
-    "inspection_failed",
-])
+@pytest.mark.parametrize(
+    "stop_reason",
+    [
+        "simulation_clock_read_failed",
+        "simulation_clock_unobservable",
+        "simulation_clock_not_realtime",
+        "simulation_clock_invalid",
+        "simulation_clock_untyped",
+        "simulation_clock_regressed",
+        "wall_clock_safety_cap",
+        "inspection_failed",
+    ],
+)
 def test_a_lost_convergence_authority_is_never_an_authoritative_failure(
     stop_reason,
 ):
@@ -302,13 +315,10 @@ def test_a_lost_convergence_authority_is_never_an_authoritative_failure(
 
 def test_an_all_forwarding_group_is_never_demoted_by_the_convergence_cause():
     """The cause gates a NO from the network, never a directly observed YES."""
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
-    )
-    details = (
-        configuration.voice_signal_barrier.post_signal_convergence_results[0]
-        .convergence.details
-    )
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
+    details = configuration.voice_signal_barrier.post_signal_convergence_results[
+        0
+    ].convergence.details
     assert "learning_extension_stop_reason" not in details
 
     evidence = canonical_cp_scale_voice_evidence(
@@ -328,9 +338,7 @@ def test_an_all_forwarding_group_is_never_demoted_by_the_convergence_cause():
     assert group.terminal_failure_dimension == "NONE"
     assert group.status is ActionExecutionStatus.VERIFIED
     assert group.unresolved_interfaces == {}
-    assert evidence.phone_access_fwd_verified == (
-        evidence.phone_access_fwd_expected
-    )
+    assert evidence.phone_access_fwd_verified == (evidence.phone_access_fwd_expected)
 
 
 def test_an_exhausted_simulation_budget_stays_a_measured_network_failure():
@@ -351,7 +359,8 @@ def test_an_exhausted_simulation_budget_stays_a_measured_network_failure():
 def test_a_stale_terminal_sample_cannot_conclude_for_the_round_it_missed():
     """A retained earlier sample is not evidence about the round that failed."""
     interfaces, evidence = _floor1_pending_voice_evidence(
-        "continuation_unauthorized", terminal_sample_round=6,
+        "continuation_unauthorized",
+        terminal_sample_round=6,
     )
     group = evidence.phone_access_fwd_groups[0]
 
@@ -363,9 +372,8 @@ def test_a_stale_terminal_sample_cannot_conclude_for_the_round_it_missed():
 
 
 def test_complete_floor1_voice_evidence_requires_identities_not_just_counts():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
-    )
+    """Require the expected phone identities on floor one."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
 
     evidence = canonical_cp_scale_voice_evidence(
         stage="floor1",
@@ -399,9 +407,8 @@ def test_complete_floor1_voice_evidence_requires_identities_not_just_counts():
 
 
 def test_missing_matching_binding_fails_the_exact_phone_closed():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
-    )
+    """Attribute a missing binding to the affected phone."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
     missing_address = voice.registrations[0].endpoint_ipv4
     bindings[0]["pools"][0]["bindings"].remove(missing_address)
     bindings[0]["pools"][0]["binding_count"] -= 1
@@ -425,9 +432,8 @@ def test_missing_matching_binding_fails_the_exact_phone_closed():
 
 
 def test_matching_endpoint_and_binding_localize_missing_ephone_row_to_sccp():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
-    )
+    """Use the preceding evidence to isolate a missing SCCP row."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
     registration = voice.registrations[0]
     registration.status = ActionExecutionStatus.UNOBSERVABLE
     registration.direct_readback = FieldVerificationStatus.UNOBSERVABLE
@@ -454,21 +460,18 @@ def test_matching_endpoint_and_binding_localize_missing_ephone_row_to_sccp():
     assert evidence.sccp_registered_count == 20
     assert evidence.sccp_unobservable_count == 1
     assert evidence.first_contradicted_boundary == "SCCP"
-    assert evidence.failed_phone_identities[0].first_contradicted_boundary == (
-        "SCCP"
-    )
+    assert evidence.failed_phone_identities[0].first_contradicted_boundary == ("SCCP")
 
 
 def test_failed_call_contradicts_canonical_voice_after_phone_lifecycle():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
+    """Require a verified call after successful phone setup."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
+    voice.calls[0] = voice.calls[0].model_copy(
+        update={
+            "status": ActionExecutionStatus.FAILED,
+            "failure_code": (ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED),
+        }
     )
-    voice.calls[0] = voice.calls[0].model_copy(update={
-        "status": ActionExecutionStatus.FAILED,
-        "failure_code": (
-            ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED
-        ),
-    })
 
     evidence = canonical_cp_scale_voice_evidence(
         stage="floor1",
@@ -488,9 +491,8 @@ def test_failed_call_contradicts_canonical_voice_after_phone_lifecycle():
 
 
 def test_missing_structured_group_evidence_never_promotes_per_port_flags():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
-    )
+    """Keep isolated port flags subordinate to group evidence."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
     barrier = configuration.voice_signal_barrier
     assert barrier is not None
     for item in barrier.post_signal_convergence_results:
@@ -514,13 +516,16 @@ def test_missing_structured_group_evidence_never_promotes_per_port_flags():
 
 
 def test_unexpected_registration_identity_fails_exact_correlation():
-    projection, configuration, voice, bindings, lifecycle = (
-        _complete_floor1_evidence()
+    """Reject an unexpected phone identity during registration."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
+    voice.registrations.append(
+        voice.registrations[0].model_copy(
+            update={
+                "phone_id": "phone/unexpected",
+                "expectation_id": "verify/phone/unexpected",
+            }
+        )
     )
-    voice.registrations.append(voice.registrations[0].model_copy(update={
-        "phone_id": "phone/unexpected",
-        "expectation_id": "verify/phone/unexpected",
-    }))
 
     evidence = canonical_cp_scale_voice_evidence(
         stage="floor1",
@@ -540,17 +545,27 @@ def test_unexpected_registration_identity_fails_exact_correlation():
 
 
 def test_final_continue_means_verified_cleanup_not_an_artificial_failure():
-    assert canonical_final_disposition(
-        "continue", retain_authorized=False,
-    ) is CPScaleFinalDisposition.CLEANUP
-    assert canonical_final_disposition(
-        "retain", retain_authorized=True,
-    ) is CPScaleFinalDisposition.RETAIN
+    """Require cleanup for a completed final continuation."""
+    assert (
+        canonical_final_disposition(
+            "continue",
+            retain_authorized=False,
+        )
+        is CPScaleFinalDisposition.CLEANUP
+    )
+    assert (
+        canonical_final_disposition(
+            "retain",
+            retain_authorized=True,
+        )
+        is CPScaleFinalDisposition.RETAIN
+    )
     with pytest.raises(ValueError, match="retention was not authorized"):
         canonical_final_disposition("retain", retain_authorized=False)
 
 
 def test_canonical_archive_is_unique_exact_and_never_overwritten(tmp_path):
+    """Preserve the first archive when its name is requested again."""
     evidence = {"run_identity": "canonical-run-24", "value": [1, 2, 3]}
 
     archived = archive_cp_scale_canonical_evidence(

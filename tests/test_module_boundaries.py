@@ -168,7 +168,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.persistence.cp_scale_live": {
         "application.cp_scale_live.run_contracts",
-        "application.use_cases.qualify_cp_scale_live",
     },
     "infrastructure.persistence.cp_scale_run_evidence": {
         "application.cp_scale_live",
