@@ -174,6 +174,11 @@ from .compose_enterprise_reference import (
 from .dhcp_recovery_census import DhcpCohortReads, DhcpShortReads
 from .execute_enterprise_reference import configuration_application_contradiction
 from .foundational_evidence import derive_service_foundational_statuses
+from .named_mail_trial import (
+    NamedSetupPermit,
+    _NamedSetupExecution,
+    authorize_named_setup,
+)
 from .recover_dhcp_clients import (
     DhcpCensusReader,
     DhcpRecoveryResult,
@@ -269,6 +274,9 @@ class ServiceInvocationBinding:
     device_capability_catalog: Any = None
     dhcp_cohort_grants: tuple[ServerPtDhcpCohortGrant, ...] = ()
     dhcp_cohort_reader: DhcpCohortReads | None = None
+    #: Read only the independently pinned private trial. Ordinary sessions
+    #: have no issuer. The exact A11 closure admission is still required.
+    named_setup_reader: Callable[[], NamedSetupPermit | None] | None = None
 
 
 @dataclass
@@ -602,6 +610,27 @@ def _unbound_result(
         admission=trace,
         duration_ms=int((monotonic() - started) * 1000),
     )
+
+
+def _unresolved_secrets(
+    run: _Run,
+    references: list[str],
+    secret_resolver: SecretResolver | None,
+    step: str = "A9",
+) -> list[str]:
+    """Check the exact opaque references before allowing the first effect."""
+    unresolved: list[str] = []
+    for reference in references:
+        try:
+            if secret_resolver is None:
+                raise LookupError("no secret resolver is bound")
+            secret_resolver.resolve(reference)
+        except Exception as exc:
+            category = getattr(exc, "reason", "") or type(exc).__name__
+            unresolved.append(f"{reference}:{category}")
+            continue
+        run.read(step, f"secret_ref:{reference}", "resolved")
+    return unresolved
 
 
 def _selected_clients(
@@ -1983,6 +2012,27 @@ def apply_enterprise_services(
     # and every one of them must resolve on the authenticated HTTP channel
     # before E5 runs. A refusal names references, never a value or a
     # resolver's own message.
+    try:
+        named_setup = authorize_named_setup(
+            intent,
+            selected_plan,
+            manifest,
+            source_tree,
+            run_label,
+            channel=transport_selection.channel,
+            reader=getattr(binding, "named_setup_reader", None),
+            guarded=callable(effect_admission),
+            default_catalogs=capability_catalog is None
+            and device_capability_catalog is None,
+        )
+    except PermissionError:
+        return refuse(
+            "A9",
+            ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+            "The private named setup requires exact independent authority.",
+        )
+    if named_setup is not None:
+        run.limitations.append("private_named_mail_setup:configuration_only")
     references = secret_refs(selected_plan.actions)
     if references:
         if transport_selection.channel != SECRET_CHANNEL:
@@ -1993,17 +2043,8 @@ def apply_enterprise_services(
                 f"{transport_selection.channel!r} was selected and no fallback "
                 "exists.",
             )
-        unresolved: list[str] = []
-        for reference in references:
-            try:
-                if secret_resolver is None:
-                    raise LookupError("no secret resolver is bound")
-                secret_resolver.resolve(reference)
-            except Exception as exc:
-                category = getattr(exc, "reason", "") or type(exc).__name__
-                unresolved.append(f"{reference}:{category}")
-                continue
-            run.read("A9", f"secret_ref:{reference}", "resolved")
+    if references and named_setup is None:
+        unresolved = _unresolved_secrets(run, references, secret_resolver)
         if unresolved:
             return refuse(
                 "A9",
@@ -2246,7 +2287,12 @@ def apply_enterprise_services(
             recovery=recovery,
         )
         try:
-            refusal_detail = str(effect_admission(closure) or "")
+            answer = effect_admission(closure)
+            refusal_detail = (
+                named_setup.admit_closure(closure, answer, selected_plan, manifest)
+                if named_setup is not None
+                else str(answer or "")
+            )
         except Exception as exc:
             refusal_detail = f"effect_admission_failed:{_external_cause(exc)}"
         run.read(
@@ -2260,6 +2306,14 @@ def apply_enterprise_services(
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
+    if named_setup is not None and _unresolved_secrets(
+        run, references, secret_resolver, "A11"
+    ):
+        return refuse(
+            "A11",
+            ServiceEntryRefusal.SECRET_UNRESOLVED,
+            "Private named setup credentials unavailable.",
+        )
     if cohort is not None:
         run.read("A11", "dhcp_cohort_grant", cohort.grant.grant_id)
         run.read("A11", "dhcp_cohort_seal", cohort.grant.sealed_evidence_sha256)
@@ -2288,6 +2342,7 @@ def apply_enterprise_services(
         routed_paths=routed_paths,
         recovery=recovery,
         dhcp_relay_binding=cohort.relays if cohort is not None else None,
+        named_setup=named_setup,
     )
 
 
@@ -2316,6 +2371,7 @@ def _execute(
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     routed_paths: Mapping[tuple[str, str], RoutedPath] | None = None,
     recovery: ProductDhcpRecovery | None = None,
+    named_setup: _NamedSetupExecution | None = None,
     dhcp_relay_binding: DhcpRelayEffectBinding | None = None,
 ) -> ServiceStageResult:
     """Run the effect stages, in order, behind the mutation gate.
@@ -2635,6 +2691,7 @@ def _execute(
             runtime_context=context,
             deployment_manifest=manifest,
             operational_readiness=readiness_gate,
+            named_setup=named_setup,
             recover_dhcp=recover if recovery is not None else None,
             withheld_clients=withheld_clients,
         )

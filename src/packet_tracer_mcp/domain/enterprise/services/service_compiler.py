@@ -73,6 +73,7 @@ from .configuration_dependencies import (
     ConfigurationDependencyError,
     order_dependency_actions,
 )
+from .named_mail_setup import named_mail_server
 from .native_dhcp_policy import (
     MAX_NATIVE_INACTIVE_CLIENTS,
     native_policy_network,
@@ -361,6 +362,21 @@ class ServiceCompiler:
         mail_recipients: dict[str, str] = {}
         action_ids_by_service: dict[str, list[str]] = {}
 
+        try:
+            mail_server = named_mail_server(
+                requirements, topology, configuration, enterprise.metadata
+            )
+        except ValueError:
+            issues.append(
+                _error(
+                    ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                    "The private named setup does not match the complete A1 profile.",
+                    topology.id,
+                )
+            )
+            return self._result(
+                None, actions, topology, configuration, services, expectations, issues
+            )
         configuration_pair = self.mail_configuration_pair(requirements)
         lookup_requested = any(
             req.nslookup or req.verify_by_name for _, req in requirements
@@ -610,7 +626,7 @@ class ServiceCompiler:
                     service_id,
                     requirement,
                     host,
-                    address,
+                    mail_server or address,
                     client_ids,
                     devices,
                     issues,
