@@ -90,6 +90,7 @@ nav:
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
       - Module Dependency Review: engineering/change-briefs/module-dependency-boundaries.md
       - First-party Packet Tracer Agent Plan: engineering/change-briefs/first-party-packet-tracer-agent.md
+      - Agent Deployment and Integrity: engineering/change-briefs/agent-deployment.md
       - Namespace Migration Brief: engineering/change-briefs/namespace-migration.md
       - Mechanical Migration Boundary Brief: engineering/change-briefs/mechanical-migration-quality-boundary.md
       - Server-PT Services Brief: engineering/change-briefs/server-pt-services.md
