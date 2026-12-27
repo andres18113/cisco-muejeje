@@ -466,3 +466,28 @@ access, account configuration or message operation. Test missing and
 duplicate candidates, changed ownership, interruption, timeout, late
 or unrelated replies and failed restoration. Hold on unresolved
 ownership or release. A confirmed dialog proves only device entry.
+
+### Selection and keyboard focus
+
+[Discovery 13](../../reference/server-pt/evidence/sp3c/discovery-13.json)
+at `b04c415d140e61e0ebe93a95f9517ae9b14a08b2` was INCONCLUSIVE.
+One Invoke on the public SP3B name returned. No fourth foreground
+window was attributed. Neither PC had an IPC dialog in the fresh
+response. This does not rule out a transient window. The list closed,
+the menu collapsed and two empty Realtime reads matched the baseline.
+The process exited with code zero and the lock was released. Launch,
+setup, observation, cleanup and retirement with coordination took
+22.34, 20.71, 21.83, 17.59 and 40.82 seconds. Both hosts passed 88
+affected and 121 probe tests. The Linux suite passed 11,379 tests
+with 23 skipped.
+
+Discovery 14 starts from that commit, risk L. Keep the same ownership,
+IPC, single action and restoration controls. On a new pair, use only
+SelectionItem.Select on the eligible SP3B name. With the original list
+still focused, recheck the exact public name and measure selection and
+keyboard focus without moving focus. Keep both UNKNOWN if unavailable.
+The installed AccessibilityBasics.htm line 115 requires the Name cell
+for Enter. No keys, pointer, focus request on the cell, second action,
+mail or account access. Test mixed replies, missing and changed focus,
+ineligible selection, malformed flags and backward compatibility.
+Selection or focus alone cannot qualify device entry.

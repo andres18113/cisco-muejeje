@@ -3,6 +3,16 @@ public sealed class CellFacts {
     public bool Enabled, Invoke, Select, Focusable;
 }
 
+public sealed class SelectionFacts {
+    public bool? Selected, Focused;
+
+    internal void Capture(object selected, object focused) {
+        if (!(selected is bool) || !(focused is bool)) return;
+        Selected=(bool)selected;
+        Focused=(bool)focused;
+    }
+}
+
 public sealed class ListFacts {
     public MenuFacts Menu;
     public CellFacts RecipientName, RecipientModel;
@@ -109,7 +119,7 @@ public static class ListProbe {
     }
 
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
-                      long document, long log, Action<InvokePattern,IntPtr> recipient) {
+                      long document, long log, Action<Action,IntPtr> recipient, SelectionFacts selection) {
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
         var target = IntPtr.Zero;
@@ -161,7 +171,7 @@ public static class ListProbe {
                 DeviceTable.Scan(root,pid,0,table,guard,delegate(AutomationElement node, GridPattern grid, int row) {
                     name = Inspect(node,grid,row,0,pid,guard);
                     model = Inspect(node,grid,row,1,pid,guard);
-                    if (recipient == null || !name.Enabled || !name.Invoke) return;
+                    if (recipient == null || !name.Enabled || !(selection == null ? name.Invoke : name.Select)) return;
                     var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
                     activate = delegate {
                         guard();
@@ -178,11 +188,33 @@ public static class ListProbe {
                         var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
                         Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == "SP3B");
                         guard();
-                        var invoke = (InvokePattern)cell.GetCurrentPattern(InvokePattern.Pattern);
+                        Action perform;
+                        if (selection == null) {
+                            var invoke = (InvokePattern)cell.GetCurrentPattern(InvokePattern.Pattern);
+                            perform = invoke.Invoke;
+                        } else {
+                            var item = (SelectionItemPattern)cell.GetCurrentPattern(SelectionItemPattern.Pattern);
+                            perform = delegate {
+                                item.Select();
+                                // Never chase a focus change or reactivate an uncertain item.
+                                try {
+                                    Thread.Sleep(120);
+                                    var current = DeviceTable.Cell(node,grid,row,0,pid,guard);
+                                    Require(Automation.Compare(cell,current) && DeviceTable.Label(current,pid,guard) == "SP3B");
+                                    guard();
+                                    object selected = current.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true);
+                                    Require(DeviceTable.Label(current,pid,guard) == "SP3B");
+                                    guard();
+                                    object focused = current.GetCurrentPropertyValue(AutomationElement.HasKeyboardFocusProperty,true);
+                                    guard();
+                                    selection.Capture(selected,focused);
+                                } catch (Exception) { /* Both observations remain unknown. */ }
+                            };
+                        }
                         guard();
                         Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == "SP3B");
                         guard();
-                        recipient(invoke,target);
+                        recipient(perform,target);
                     };
                 });
                 guard();
@@ -216,10 +248,10 @@ public static class ListProbe {
     }
 
     internal static ListFacts Observe(int pid, long ticks, long document, long log,
-                                      Action<InvokePattern,IntPtr> recipient) {
+                                      Action<Action,IntPtr> recipient, SelectionFacts selection = null) {
         var f = new ListFacts();
         f.Menu = ViewMenu.Observe(pid,ticks,document,log,
-            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient));
+            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,selection));
         return f;
     }
 }

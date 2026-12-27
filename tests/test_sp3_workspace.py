@@ -553,3 +553,29 @@ def test_recipient_needs_independent_dialog_and_restoration():
         json.dumps(ok | {"List": lost}).encode(), "recipient"
     )
     assert result["Status"] == "INCONCLUSIVE" and not result["Restored"]
+
+    # Selection can affect focus without producing any attributable dialog.
+    selected = ok | dict(Shown=False, Confirmed=False, CloseReturned=False)
+    for chosen, focus in product((True, False, None), repeat=2):
+        patch = dict(Selected=chosen, Focused=focus)
+        wire = json.dumps(selected | dict(Selection=patch)).encode()
+        if (chosen is None) != (focus is None):
+            with pytest.raises(ValueError):
+                workspace.decode_recipient(wire, "absent")
+        else:
+            observation = workspace.decode_recipient(wire, "absent")
+            assert observation["Status"] == "INCONCLUSIVE"
+            assert observation["Selection"] == patch
+    flags = dict(Selected=True, Focused=True)
+    for fault in [
+        {"Selection": flags | {"Focused": 1}},
+        {"Selection": flags | {"Extra": False}},
+        {"Selection": None},
+        {"Selection": {}},
+        {"Attempted": False, "Returned": False},
+        {"List": rows | {"RecipientName": cell | {"Select": False}}},
+    ]:
+        with pytest.raises(ValueError):
+            workspace.decode_recipient(
+                json.dumps(selected | {"Selection": flags} | fault).encode(), "absent"
+            )

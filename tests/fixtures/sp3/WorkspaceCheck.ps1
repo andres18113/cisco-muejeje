@@ -96,6 +96,14 @@ public static class MetadataCheck {
         var logHandle = new IntPtr(2);
         var listHandle = new IntPtr(3);
         var deviceHandle = new IntPtr(4);
+        object[] readings = { true, false, 0, null, AutomationElement.NotSupported };
+        foreach (object selected in readings) foreach (object focused in readings) {
+            var facts = new SelectionFacts();
+            facts.Capture(selected,focused);
+            if (selected is bool && focused is bool)
+                Need(facts.Selected == (bool)selected && facts.Focused == (bool)focused);
+            else Need(facts.Selected == null && facts.Focused == null);
+        }
         for (int mask=0; mask<32; ++mask) {
             var windows = new HashSet<IntPtr>();
             for (int i=0; i<5; ++i) if ((mask & (1<<i))!=0) windows.Add(new IntPtr(i+1));

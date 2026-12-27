@@ -1,7 +1,11 @@
 // Private, empty fixture only. The parent performs the independent IPC read.
-public sealed class RecipientFacts {
+public class RecipientFacts {
     public ListFacts List;
     public bool Attempted, Returned, Shown, Confirmed, CloseReturned, Released;
+}
+
+public sealed class SelectionResult : RecipientFacts {
+    public SelectionFacts Selection = new SelectionFacts();
 }
 
 public static class Recipient {
@@ -43,12 +47,22 @@ public static class Recipient {
     }
 
     public static RecipientFacts Run(int pid, long ticks, long document, long log) {
-        var facts = new RecipientFacts();
+        return Observe(pid,ticks,document,log,new RecipientFacts(),null);
+    }
+
+    public static SelectionResult SelectName(int pid, long ticks, long document, long log) {
+        var facts = new SelectionResult();
+        Observe(pid,ticks,document,log,facts,facts.Selection);
+        return facts;
+    }
+
+    static RecipientFacts Observe(int pid, long ticks, long document, long log,
+                                  RecipientFacts facts, SelectionFacts selection) {
         var main = new IntPtr(document);
         var logger = new IntPtr(log);
-        facts.List = ListProbe.Observe(pid,ticks,document,log,delegate(InvokePattern pattern,IntPtr list) {
+        facts.List = ListProbe.Observe(pid,ticks,document,log,delegate(Action perform,IntPtr list) {
             Func<IntPtr> check = () => Dialog(pid,ticks,main,logger,list);
-            Visit(facts, delegate { pattern.Invoke(); Thread.Sleep(650); }, check,
+            Visit(facts, delegate { perform(); Thread.Sleep(650); }, check,
                 delegate {
                     Console.Out.WriteLine("observe");
                     Console.Out.Flush();
@@ -68,7 +82,7 @@ public static class Recipient {
                     var view = OwnedView.Run(pid,ticks,document,log,"unfocused");
                     return view.Attributed && view.Focused && view.Candidate == list.ToInt64();
                 });
-        });
+        }, selection);
         return facts;
     }
 }

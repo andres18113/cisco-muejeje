@@ -267,14 +267,31 @@ def decode_recipient(raw: bytes, state: str) -> dict:
         raise ValueError("recipient reply")
     f = json.loads(raw, object_pairs_hook=_unique)
     flags = {"Attempted", "Returned", "Shown", "Confirmed", "CloseReturned", "Released"}
+    fields = flags | {"List"}
     if (
         type(f) is not dict
-        or set(f) != flags | {"List"}
+        or set(f) not in (fields, fields | {"Selection"})
         or any(type(f[k]) is not bool for k in flags)
     ):
         raise ValueError("recipient schema")
     rows = decode_list(json.dumps(f["List"]).encode())
     target = rows.get("RecipientName")
+    action = "Invoke"
+    if "Selection" in f:
+        action = "Select"
+        reading = f["Selection"]
+        if (
+            type(reading) is not dict
+            or set(reading) != {"Selected", "Focused"}
+            or not (
+                all(value is None for value in reading.values())
+                or (
+                    f["Returned"]
+                    and all(type(value) is bool for value in reading.values())
+                )
+            )
+        ):
+            raise ValueError("selection")
     if not (
         f["CloseReturned"]
         <= f["Confirmed"]
@@ -294,7 +311,7 @@ def decode_recipient(raw: bytes, state: str) -> dict:
         and (
             not f["Attempted"]
             or rows["ListStage"] != "observed"
-            or (target and target["Enabled"] and target["Invoke"])
+            or (target and target["Enabled"] and target[action])
         )
     ):
         raise ValueError("recipient sequence")
