@@ -4861,19 +4861,20 @@ def register_tools(
         errors = list(res.errors)
         warnings = list(res.warnings)
 
-        bridge_ok = _pick_channel() != ""
-        if bridge_ok:
+        channel = _pick_channel()
+        if channel in ("file", "http"):
             try:
-                topo = validate_netflow_against_topology(cfg, _live_devices())
+                topo = validate_netflow_against_topology(
+                    cfg, _live_devices(channel=channel)
+                )
                 errors.extend(topo.errors)
                 warnings.extend(topo.warnings)
-            except Exception as exc:  # pragma: no cover
-                warnings.append(
+            except Exception:
+                errors.append(
                     PlanError(
                         code=ErrorCode.VALIDATION_ERROR,
                         device=cfg.device,
-                        message=f"No se pudo validar contra PT: {exc}",
-                        suggestion="Verificá el bridge con pt_bridge_status.",
+                        message="Topology validation unavailable.",
                     )
                 )
 
@@ -4944,11 +4945,12 @@ def register_tools(
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        err = _check_bridge()
-        if err:
-            return err
-
-        raw = _bridge_send_and_wait(js, timeout=15.0)
+        if channel not in ("http", "file"):
+            return (
+                _check_bridge()
+                or "Topology unavailable at validation time. No command sent."
+            )
+        raw = _bridge_send_and_wait(js, timeout=15.0, channel=channel)
         if raw is None:
             return _TIMEOUT_MSG
         if raw.startswith("ERROR:"):

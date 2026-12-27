@@ -9,18 +9,19 @@ Pipeline (idéntico al de ACLs):
 """
 
 from __future__ import annotations
-from typing import Callable
+
+from collections.abc import Callable
 
 from ...domain.models.nat import NATConfig, NATPool, NATStaticMapping
-from ...domain.models.errors import PlanError, ErrorCode, ValidationResult
-from ...domain.rules.nat_rules import validate_nat_config, validate_nat_against_topology
+from ...domain.rules.nat_rules import validate_nat_against_topology, validate_nat_config
 from ...infrastructure.generator.nat_cli_generator import (
     build_nat_configure_payload,
-    build_nat_remove_payload,
     build_nat_js_call,
-    generate_nat_interface_cli,
+    build_nat_remove_payload,
     generate_nat_body_cli,
+    generate_nat_interface_cli,
 )
+from .classic_topology import check_topology
 
 
 def build_nat_config(
@@ -87,18 +88,13 @@ def apply_nat_uc(
     warnings = list(result.warnings)
 
     # 2. Validación dinámica contra PT
-    if query_pt_topology is not None:
-        try:
-            devices_in_pt = query_pt_topology()
-            topo_result = validate_nat_against_topology(config, devices_in_pt)
-            errors.extend(topo_result.errors)
-            warnings.extend(topo_result.warnings)
-        except Exception as exc:
-            warnings.append(PlanError(
-                code=ErrorCode.VALIDATION_ERROR,
-                device=config.router,
-                message=f"No se pudo consultar topología activa: {exc}. Validación estática aplicada.",
-            ))
+    topology = check_topology(
+        query_pt_topology,
+        lambda devices: validate_nat_against_topology(config, devices),
+        config.router,
+    )
+    errors.extend(topology.errors)
+    warnings.extend(topology.warnings)
 
     # 3. Generar CLI siempre (útil para inspección incluso si hay errores)
     cli_lines = generate_nat_interface_cli(config)

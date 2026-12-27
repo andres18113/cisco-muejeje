@@ -18,6 +18,7 @@ from collections.abc import Callable
 from ...domain.models.acls import ACLBinding, ACLEntry, ACLPlan
 from ...domain.models.errors import ErrorCode, PlanError, ValidationResult
 from ...domain.rules.acl_rules import validate_acl_binding, validate_acl_plan
+from .classic_topology import check_topology
 
 
 def build_acl_plan(
@@ -126,20 +127,13 @@ def apply_acl_uc(
         warnings.extend(binding_result.warnings)
 
     # 3. Validación dinámica contra PT
-    if query_pt_topology is not None:
-        try:
-            devices_in_pt = query_pt_topology()
-            topo_result = validate_against_topology(plan, binding, devices_in_pt)
-            errors.extend(topo_result.errors)
-            warnings.extend(topo_result.warnings)
-        except Exception:
-            errors.append(
-                PlanError(
-                    code=ErrorCode.VALIDATION_ERROR,
-                    device=plan.router,
-                    message="Topology validation unavailable.",
-                )
-            )
+    topology = check_topology(
+        query_pt_topology,
+        lambda devices: validate_against_topology(plan, binding, devices),
+        plan.router,
+    )
+    errors.extend(topology.errors)
+    warnings.extend(topology.warnings)
 
     cli_lines, js_call = render(plan, binding)
 
