@@ -106,6 +106,7 @@ def test_operation_surface_only_exports_typed_tools():
         "pt_agent_dhcp",
         "pt_agent_ios_query",
         "pt_agent_ios_state",
+        "pt_agent_reconcile_plan",
         "pt_agent_hostname",
         "pt_lab_create",
         "pt_lab_delete",

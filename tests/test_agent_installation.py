@@ -219,3 +219,20 @@ def test_source_open_does_not_permit_artifact_swap(install, monkeypatch):
     monkeypatch.setattr(os, "open", swap)
     with pytest.raises(AgentError):
         install.verify(_ID, _PIN)
+
+
+def test_foreign_session_cannot_be_claimed_by_a_pinned_reader(
+    tmp_path, install, monkeypatch
+):
+    """Reject before persisting ownership or sending even the handshake."""
+    from packet_tracer_mcp.infrastructure.agent import mailbox
+
+    foreign = replace(_ID, session="a" * 32)
+    folder = tmp_path / foreign.session
+    folder.mkdir()
+    monkeypatch.setattr(mailbox, "discover", lambda *a, **kw: (foreign, 0))
+    client = mailbox.MailboxAgent(_BUILD, tmp_path, installation=install)
+    monkeypatch.setattr(client, "_send", lambda *a: pytest.fail("foreign handshake"))
+    with pytest.raises(AgentError, match="INSTALL_IDENTITY_MISMATCH"):
+        client.identity()
+    assert not list(folder.iterdir())

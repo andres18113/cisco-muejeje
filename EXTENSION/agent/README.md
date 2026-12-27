@@ -299,12 +299,18 @@ ios.hostname. None is qualified for production by these offline tests.
 - class_cisco_device.html documents getConsoleLine(), getIpcTerminalLine(),
   enterCommand(string,string), getHostName() and setHostName(string).
   class_terminal_line.html provides getPrompt(), getOwnerDevice(), getMode()
-  and getCommandInput(). class_console_line.html provides getOutput(). Both
-  IOS handlers require an idle console in enable mode. The fixed query
-  additionally requires an idle IPC terminal in enable mode. No mode elevation,
-  password prompts or pager automation. Unknown JS representations of the
-  documented (CommandStatus,string) pair stop the query, as do a nonzero
-  status and unreadable output. Only the query's own return text is exposed.
+  and getCommandInput(). class_console_line.html provides getOutput().
+  The IPC terminal on 9.0.1.0858 lacks getOutput(). A new 2911 and 2960-24TT
+  both reported logout with an empty prompt and empty input. In an owned lab,
+  inspect the two lines with pt_agent_ios_state. For a locally confirmed
+  operation, require matching owners, empty inputs, completed boot, empty
+  enable credentials and an idle IPC line. Accept the observed fresh logout
+  state or a matching user or enable prompt. Use CiscoDevice.enterCommand
+  with the explicit requested mode and check each result before continuing.
+  Never answer a console question, supply a password or advance a pager.
+  An unrecognized result or a failure after dispatch requires reconciliation.
+  Use independent state reads before reporting behavior. Only registered
+  query text is accepted and no console history is returned.
   The hostname operation uses the typed setter and checks getHostName(). This
   changes the device hostname and does not imply a saved startup configuration.
 - Qualification must measure availability of those methods, terminal modes,

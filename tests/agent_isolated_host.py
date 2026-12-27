@@ -25,4 +25,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--negative-control"]:
         __import__("packet_tracer_mcp.infrastructure.execution.live_bridge")
         raise SystemExit("Import guard missing")
-    runpy.run_module("packet_tracer_mcp.agent_server", run_name="__main__")
+    entrypoint = (
+        "packet_tracer_mcp"
+        if sys.argv[1:2] == ["agent"]
+        else "packet_tracer_mcp.agent_server"
+    )
+    runpy.run_module(entrypoint, run_name="__main__")

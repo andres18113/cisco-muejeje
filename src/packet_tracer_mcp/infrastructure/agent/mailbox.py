@@ -79,6 +79,8 @@ class MailboxAgent:
 
     def _connect(self, *, mutation: bool) -> AgentIdentity:
         identity, last = discover(self._root, self._build, mutation=mutation)
+        if self._installation and self._installation.session != identity.session:
+            raise AgentError("INSTALL_IDENTITY_MISMATCH")
         owner = checked(self._root, identity.session, "controller")
         if self._agent is None:
             if last != 0:

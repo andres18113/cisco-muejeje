@@ -3,12 +3,14 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 from .adapters.mcp.agent_lab_tools import register_lab_tools
+from .adapters.mcp.agent_plan_tools import register_plan_tools
 from .adapters.mcp.agent_service_tools import register_service_tools
 from .adapters.mcp.agent_tools import register_agent_tools
 from .application.ports.packet_tracer_agent import (
@@ -18,7 +20,7 @@ from .application.ports.packet_tracer_agent import (
 )
 from .infrastructure.agent import MailboxAgent
 from .infrastructure.agent.installation import ControlledInstall
-from .infrastructure.agent.protocol import read_object
+from .infrastructure.agent.protocol import BUILD, ID, read_object
 
 
 def render_topology(value: object) -> str:
@@ -136,24 +138,50 @@ def create_server(agent: MailboxAgent, *, operations: bool = False) -> FastMCP:
         register_agent_tools(server, agent)
         register_lab_tools(server, agent)
         register_service_tools(server, agent)
+        register_plan_tools(server, agent)
     return server
 
 
-def main() -> None:
-    """Launch for the pinned module with one controller per engine session."""
-    parser = argparse.ArgumentParser(description=__doc__)
+def server_from_args(
+    argv: Sequence[str] | None = None, *, prog: str | None = None
+) -> FastMCP:
+    """Bind a controller to explicit pins. Reject incomplete arguments before serving."""
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__, allow_abbrev=False)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--operations", action="store_true")
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--artifact-sha256")
     parser.add_argument("--registered-source", type=Path)
     parser.add_argument("--session")
-    args = parser.parse_args()
-    manifest = read_object(args.manifest)
+    args = parser.parse_args(argv)
+    try:
+        manifest = read_object(args.manifest)
+    except AgentError as exc:
+        parser.error(exc.code)
+    except OSError:
+        parser.error("Cannot read the agent manifest")
+    if (
+        manifest.get("module") != "org.ciscomuejeje.agent"
+        or manifest.get("pt") != "9.0.1.0858"
+        or type(manifest.get("protocol")) is not int
+        or manifest["protocol"] != 1
+        or manifest.get("version") not in ("1.0.0", "1.1.0")
+        or any(
+            not isinstance(manifest.get(key), str) or not BUILD.fullmatch(manifest[key])
+            for key in ("build", "source_sha256")
+        )
+    ):
+        parser.error("Unsupported or incomplete agent manifest")
     installation = None
     if args.operations:
-        if manifest.get("version") != "1.1.0" or not all(
-            (args.artifact, args.artifact_sha256, args.registered_source, args.session)
+        if (
+            manifest["version"] != "1.1.0"
+            or not args.artifact
+            or not args.artifact.is_absolute()
+            or not args.registered_source
+            or not args.registered_source.is_absolute()
+            or not BUILD.fullmatch(args.artifact_sha256 or "")
+            or not ID.fullmatch(args.session or "")
         ):
             parser.error(
                 "Writes require 1.1.0, --artifact, --artifact-sha256, --registered-source and --session"
@@ -171,7 +199,12 @@ def main() -> None:
         source_sha256=manifest["source_sha256"] if args.operations else None,
         timeout=60 if args.operations else 10,
     )
-    create_server(agent, operations=args.operations).run(transport="stdio")
+    return create_server(agent, operations=args.operations)
+
+
+def main() -> None:
+    """Serve the standalone controller without additional planning tools."""
+    server_from_args().run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -48,3 +48,70 @@ behind syslog, mode drift and status zero with authentication prompts.
 Extended the fault cases and refreshed the IPC line between commands.
 Only fixed queries enter the command path. Command acceptance must remain
 separate from observed state or traffic.
+On 69b3ccb the controller verified empty inventory and two new devices.
+Read-only ios.state failed before configuration. The controller ended with
+both devices still in the disposable workspace. After stopping and removing
+the agent, a separate on-demand inspector measured the IPC mode as logout,
+empty input and empty prompt, matching owner and no getOutput function.
+Both devices had finished booting and had empty enable credentials. The
+2911 console was at setup. The 2960 console was logged out. Removed the
+inspector and discarded the unsaved lab. Reproduced the missing accessor
+in the harness. Use the documented command result for IPC output.
+
+### Running the integrated controller
+
+Use the checkout's installed `pt-mcp` command or its Python module equivalent.
+Configure the MCP client for stdio with a separate process for each fresh
+session. The controller reads `LOCALAPPDATA` from its environment. Under WSL
+set it to the absolute Linux mount path of the Windows user's local app data.
+
+```text
+pt-mcp agent --manifest dist/ios/manifest.json
+python -m packet_tracer_mcp agent --manifest dist/ios/manifest.json
+```
+
+Select one command. The default agent surface provides device and template
+catalogs, model details, plan estimation, generation, validation, automatic
+plan repair and explanation alongside inventory, status and settlement. These
+eight planning tools operate offline and retain their existing MCP schemas.
+Plan repair changes only the returned plan. Start with `pt_list_devices`,
+`pt_list_templates`, `pt_get_device_details`, `pt_plan_topology` and
+`pt_validate_plan`. Planning success grants no deployment authority.
+
+For an authorized disposable lab follow the controlled installation procedure
+in `EXTENSION/agent/README.md`. Supply all of these additional arguments at
+startup with paths and digests obtained from the selected installation.
+
+```text
+--operations --artifact <absolute-pts-path> --artifact-sha256 <independent-sha256> --registered-source <absolute-editor-export> --session <fresh-32-hex-session>
+```
+
+Registration exposes the typed operations. It does not prove a live session
+or validate the artifact bytes. Per-mutation checks still enforce the
+installation, process and session bindings. Use `pt_agent_status` to inspect
+the selected session. A pending operation must be settled before another
+request. Never restart a controller to replay an uncertain mutation.
+
+The explicit agent route has no raw execution, HTTP bridge, automatic plan
+deployment or enterprise reference orchestration. `pt-mcp` without the agent
+subcommand continues to select the original enterprise server. The standalone
+`python -m packet_tracer_mcp.agent_server` retains its narrower agent surface.
+
+### Baseline evidence
+
+The original console and module entry paths failed all three new integration
+tests. AST comparison at b89ffc3 confirmed identical function bodies for
+all 64 named handlers, with eight moved into the shared offline adapter.
+
+Independent review reproduced a foreign-session handshake and false MATCH for
+missing or duplicate ports. Added pre-claim session pinning and checked port
+existence and multiplicity on both ends. Regression coverage includes all
+eight CP-LIVE projections, 314 devices, 219 cable pairs, 132 endpoint targets,
+69 phones and eight printers in the final synthetic CP-SCALE workload.
+A separate Server-PT fixture covers listener flags. No native traffic claim.
+
+The first trial process 43244 raised a Cisco crash dialog after exit. Its
+local dump reports an execute access violation outside the loaded module
+ranges. A previous dump for 40696 has the same broad classification. The
+metadata does not establish a common fault or an agent cause. No dumps or
+application logs are included in the release kit.

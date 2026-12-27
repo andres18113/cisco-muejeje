@@ -154,3 +154,27 @@ for (const method of ["isBooting", "getEnablePassword", "getEnableSecret"]) {
     assert.equal(entries, 0);
     device[method] = original;
 }
+
+// 9.0.1.0858, 2911 and 2960-24TT. IPC has no getOutput binding.
+// Its empty prompt and logout mode are independent of the visible console.
+function nativeLine(initialMode, initialPrompt) {
+    return () => {
+        const ipc = idle();
+        delete ipc.getOutput;
+        if (!calls.length) {
+            ipc.getMode = () => initialMode;
+            ipc.getPrompt = () => initialPrompt;
+        }
+        return ipc;
+    };
+}
+for (const [mode, initialPrompt] of [["user", ""], ["logout", "Edge>"], ["", ""], ["global", ""]]) {
+    reset(0);
+    device.getIpcTerminalLine = nativeLine(mode, initialPrompt);
+    assert.throws(() => address.run(args, () => entries++));
+    assert.equal(entries, 0);
+}
+reset(0);
+device.getIpcTerminalLine = nativeLine("logout", "");
+assert.equal(ops["ios.state"].run({name: "Edge"}).ipc.mode, "logout");
+assert.equal(address.run(args, () => entries++).accepted, 3);

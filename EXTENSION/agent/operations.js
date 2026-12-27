@@ -318,7 +318,11 @@ function cmRegistry(ipc, primitivesOnly) {
     // prompt text. The visible console and the Cisco IPC line are independent.
     function terminalState(d, line) {
         var host = d.getHostName();
-        var mode = line.getMode(), prompt = line.getPrompt(), history = line.getOutput();
+        var mode = line.getMode(), prompt = line.getPrompt();
+        // Cisco's internal TerminalLine lacks the console output accessor.
+        // On that line the synchronous command result supplies the output.
+        var hasHistory = typeof line.getOutput === "function";
+        var history = hasHistory ? line.getOutput() : "";
         var suffix = prompt === host + "#" ? "#" : prompt === host + ">" ? ">" :
             prompt === "" ? "empty" : prompt === host + "(config)#" ? "(config)#" :
             prompt === host + "(config-if)#" ? "(config-if)#" :
@@ -334,12 +338,13 @@ function cmRegistry(ipc, primitivesOnly) {
             break;
         }
         if (tail === null && typeof history === "string") tail = "";
-        var blocked = tail === null || (tail !== "" && tail !== prompt);
+        var blocked = typeof history !== "string" || tail === null || (tail !== "" && tail !== prompt);
         return {
-            owned: owned, empty: empty, suffix: suffix, blocked: blocked,
-            mode: /^(user|enable|global|interface|vlan|config-if|config-vlan|config|)$/.test(mode) ? mode : "other",
+            owned: owned, empty: empty, suffix: suffix, blocked: blocked, history: hasHistory,
+            mode: /^(logout|user|enable|global|interface|vlan|config-if|config-vlan|config|)$/.test(mode) ? mode : "other",
             ready: owned && empty && !blocked && validHostname(host) &&
-                ((mode === "enable" && suffix === "#") || (mode === "user" && suffix === ">"))
+                ((mode === "enable" && suffix === "#") || (mode === "user" && suffix === ">") ||
+                (mode === "logout" && suffix === "empty" && !hasHistory))
         };
     }
 
@@ -380,6 +385,11 @@ function cmRegistry(ipc, primitivesOnly) {
         lastCommand.shape = tuple ? "array" : typeof result;
         lastCommand.status = integer(0, 4)(status) ? status : null;
         lastCommand.output = typeof text;
+        if (result && typeof result === "object") {
+            lastCommand.fields = Object.keys(result).filter(function (key) {
+                return /^(0|1|first|second|status|output|value|result|commandStatus|commandOutput)$/.test(key);
+            });
+        }
         requireFact((!tuple || result.length === 2) && status === 0 &&
             typeof text === "string" && !/--More--|password:|username:|\[confirm\]|\[yes\/no\]|[\x00\x08\x1b]/i.test(text), "IOS_INCOMPLETE");
         return text;
