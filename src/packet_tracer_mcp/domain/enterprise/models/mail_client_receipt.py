@@ -1,4 +1,4 @@
-"""Bounded, private evidence of one independently controlled A1 retrieval."""
+"""Bounded, private evidence of one independently controlled single-message retrieval."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -27,7 +27,7 @@ class ReceiptObservation:
         return type(self.state) is ReceiptState and (
             self.digest is None
             if self.state is ReceiptState.PENDING
-            else is_digest(self.digest)
+            else self.digest is not None and is_digest(self.digest)
         )
 
 
@@ -37,7 +37,7 @@ ReceiptRow = tuple[str, str, str, str, MailTrace, ReceiptObservation]
 
 
 @dataclass(frozen=True, repr=False)
-class A1ReceiptEvidence:
+class SingleReceiptEvidence:
     """Two PC baselines, then server and PC pairs before and after each effect.
 
     The supervisor verifies the UI and the restored windows separately. The

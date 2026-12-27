@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 
 from packet_tracer_mcp.application.server_service_qualification.contracts import (
     Q3ProductContract,
@@ -85,6 +86,18 @@ class RoutedMailReadback:
                 )
             )
         )
+
+
+def private_mail_domain(scope: str) -> str:
+    """Return the measured two-label spelling for an isolated IP-only fixture."""
+    if not re.fullmatch(r"sp3c-a[123]-[0-9]{2,6}", scope):
+        raise ValueError("Unknown mail campaign.")
+    suffix = sha256(scope.encode()).hexdigest()[:12]
+    return (
+        "x"
+        + suffix.translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+        + ".com"
+    )
 
 
 def mail_setup_episode(scope: str, pair: tuple[str, str] | None) -> int:

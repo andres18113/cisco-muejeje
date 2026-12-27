@@ -114,3 +114,14 @@ checks. Ruff, formatting, the configured mypy scope and the four modified
 production modules passed. MkDocs built with the two existing CP-SCALE
 links to the absent handoff still unresolved. Independent review, the
 integrated delivery gate and routed LIVE qualification remain outstanding.
+
+### Private receipt authority after A1-29
+
+Share the empty-inbox order and witness machinery. The A1 entry continues
+to require the original type of approval. The routed entry independently
+checks its ordered pair, device IDs, physical sender, short domain and
+account digests. The old shape is ineligible even when the SMTP grant
+matches. Tests challenge the pair, grant, permission, source campaign and
+each device before any current-session reading. No new tool or catalog
+entry is introduced. The private host must still verify a fresh network,
+user interface, cleanup and digest-bound status for each topology.

@@ -1,4 +1,4 @@
-"""Private one-shot A1 handoffs. No public tool, client action or transport.
+"""Private one-shot client handoffs. No public tool, client action or transport.
 
 The trusted supervisor checks current setup, claim and custody, supplies
 previously approved rights and correlates the real reads. Call current()
@@ -11,11 +11,16 @@ import math
 import re
 import secrets
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from threading import Lock
 from typing import Protocol
 
+from packet_tracer_mcp.application.use_cases.mail_setup import (
+    mail_setup_episode,
+    private_mail_domain,
+)
 from packet_tracer_mcp.application.use_cases.mail_submission import (
     MailLedger,
     mail_operation_keys,
@@ -26,7 +31,7 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
     BASELINES,
-    A1ReceiptEvidence,
+    SingleReceiptEvidence,
 )
 
 Reading = tuple[str, str]  # Fresh IPC challenge and fixed state, never message content.
@@ -43,6 +48,13 @@ class ReceiptApproval:
     read: bool
     save: bool
     receive: bool
+
+
+@dataclass(frozen=True, repr=False)
+class RoutedReceiptApproval(ReceiptApproval):
+    """Require a distinct external order for the two observed routed accounts."""
+
+    pair: tuple[str, str]
 
 
 class ReceiptLedger(MailLedger, Protocol):
@@ -71,13 +83,13 @@ class ReceiptLedger(MailLedger, Protocol):
         ...
 
     def finish_receipt(
-        self, owner: str, operation: str, binding: str, facts: A1ReceiptEvidence
+        self, owner: str, operation: str, binding: str, facts: SingleReceiptEvidence
     ) -> bool:
         """Record the completed handoff once."""
         ...
 
 
-class A1ReceiptRecorder:
+class _ReceiptRecorder(ABC):
     """Own one private observation sequence. Never resume a lost UI handoff."""
 
     def __init__(
@@ -101,6 +113,10 @@ class A1ReceiptRecorder:
         self._lock = Lock()
         self._active = True
 
+    @abstractmethod
+    def _permits_profile(self, approval: ReceiptApproval) -> bool:
+        """Require the exact private permission type and physical pair."""
+
     def _approved(self) -> bool:
         grant = self._grant
         request = grant.request
@@ -110,11 +126,8 @@ class A1ReceiptRecorder:
             type(grant) is AccountGrant
             and grant.valid()
             and request.mode == "dispatch_and_observe"
-            and re.fullmatch(r"qualification/sp3c-a1-[0-9]{2,6}", request.deployment_id)
-            and request.sender_device_id == "endpoint/hq/default/user_pc/001"
-            and request.recipient_device_id == "endpoint/hq/default/user_pc/002"
-            and grant.sender_name == "HQ-DEFAULT-PC-01"
-            and type(approval) is ReceiptApproval
+            and approval is not None
+            and self._permits_profile(approval)
             and (self._approval is None or self._approval == approval)
             and type(approval.grant) is AccountGrant
             and approval.grant == grant
@@ -235,7 +248,7 @@ class A1ReceiptRecorder:
                     and self._observe(6, *fetched, *closed)
                 ):
                     return False
-                facts = A1ReceiptEvidence(
+                facts = SingleReceiptEvidence(
                     self._claim,
                     evidence_sha256,
                     tuple(self._challenges),
@@ -250,3 +263,58 @@ class A1ReceiptRecorder:
                 return False
             finally:
                 self._active = False
+
+
+class A1ReceiptRecorder(_ReceiptRecorder):
+    """Preserve the local two-PC contract independently of routed approvals."""
+
+    def _permits_profile(self, approval: ReceiptApproval) -> bool:
+        request = self._grant.request
+        return (
+            type(approval) is ReceiptApproval
+            and re.fullmatch(r"qualification/sp3c-a1-[0-9]{2,6}", request.deployment_id)
+            is not None
+            and request.sender_device_id == "endpoint/hq/default/user_pc/001"
+            and request.recipient_device_id == "endpoint/hq/default/user_pc/002"
+            and self._grant.sender_name == "HQ-DEFAULT-PC-01"
+        )
+
+
+class RoutedReceiptRecorder(_ReceiptRecorder):
+    """Accept exactly the private pair of the measured static routed setup."""
+
+    def _permits_profile(self, approval: ReceiptApproval) -> bool:
+        if type(approval) is not RoutedReceiptApproval:
+            return False
+        grant = self._grant
+        request = grant.request
+        prefix, separator, scope = request.deployment_id.partition("/")
+        if prefix != "qualification" or not separator:
+            return False
+        episode = mail_setup_episode(scope, approval.pair)
+        if episode not in (2, 3):
+            return False
+        sender, recipient, name = (
+            (
+                "endpoint/hq/hq/a/lab/user_pc/004",
+                "endpoint/hq/hq/a/lab/user_pc/001",
+                "HQ-HQ-A-LAB-PC-04",
+            )
+            if episode == 2
+            else (
+                "endpoint/hq/default/user_pc/001",
+                "endpoint/br1/default/user_pc/001",
+                "HQ-DEFAULT-PC-01",
+            )
+        )
+        domain = private_mail_domain(scope)
+        accounts = tuple(
+            hashlib.sha256(f"{user}@{domain}".encode()).hexdigest()
+            for user in approval.pair
+        )
+        return (
+            request.sender_device_id == sender
+            and request.recipient_device_id == recipient
+            and grant.sender_name == name
+            and (grant.sender_account, grant.recipient_account) == accounts
+        )

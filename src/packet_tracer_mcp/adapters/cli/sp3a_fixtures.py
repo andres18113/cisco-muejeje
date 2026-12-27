@@ -13,7 +13,10 @@ from packet_tracer_mcp.application.server_service_qualification.contracts import
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
 )
-from packet_tracer_mcp.application.use_cases.mail_setup import mail_setup_episode
+from packet_tracer_mcp.application.use_cases.mail_setup import (
+    mail_setup_episode,
+    private_mail_domain,
+)
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
 )
@@ -146,8 +149,7 @@ def sp3a_fixture(
     if private_a1 or private_routed_pair is not None:
         # Run 27 accepted this spelling in A1. These isolated labs use a
         # private IP directly. The address domain must never leave the lab.
-        letters = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
-        domain = "x" + suffix.translate(letters) + ".com"
+        domain = private_mail_domain(run_id)
     usernames = [f"user{i:02}" for i in range(1, len(clients) + 1)]
     refs = tuple(f"sp3a.a{episode}.{name}" for name in usernames)
     smtp, pop3 = intent["sites"][0]["services"]

@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Self
 
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
-    A1ReceiptEvidence,
     ReceiptObservation,
     ReceiptRow,
     ReceiptState,
     ReportRow,
+    SingleReceiptEvidence,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailSample, MailTrace
 from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
@@ -447,14 +447,14 @@ class MailReceiptStore(MailReportStore):
             )
 
     @staticmethod
-    def _receipt_text(facts: A1ReceiptEvidence) -> str:
-        if type(facts) is not A1ReceiptEvidence:
+    def _receipt_text(facts: SingleReceiptEvidence) -> str:
+        if type(facts) is not SingleReceiptEvidence:
             raise ValueError("Invalid private mail receipt")
         facts.assessment()
         return json.dumps(asdict(facts), sort_keys=True, separators=(",", ":"))
 
     def finish_receipt(
-        self, owner: str, operation: str, binding: str, facts: A1ReceiptEvidence
+        self, owner: str, operation: str, binding: str, facts: SingleReceiptEvidence
     ) -> bool:
         """Seal one complete private reading. No second completion or claim reset."""
         _digests(owner, operation, binding)
@@ -493,7 +493,7 @@ class MailReceiptStore(MailReportStore):
         if raw is not None:
             try:
                 data = json.loads(raw)
-                facts = A1ReceiptEvidence(
+                facts = SingleReceiptEvidence(
                     challenges=tuple(data.pop("challenges")),
                     states=tuple(data.pop("states")),
                     **data,

@@ -475,3 +475,61 @@ def test_overwide_sample_cannot_escape_the_pair(routed_operation, monkeypatch):
         replace(lab.execute, routed_readback=_observation)(lab.grant, lambda: True)
     assert lab.wire.events.count("send") == 1
     assert list(lab.execute.reservations.iterdir())
+
+
+def test_routed_grant_needs_its_own_exact_receipt_authority(routed, tmp_path):
+    """A routed operation and both accounts must match the current OS permission."""
+    from packet_tracer_mcp.application.use_cases import record_mail_receipt as receipt
+    from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
+        SQLiteMailWitness,
+    )
+    from packet_tracer_mcp.infrastructure.persistence.mail_operation_store import (
+        MailReceiptStore,
+    )
+
+    root, remote = tmp_path / "ledger", tmp_path / "witness"
+    root.mkdir()
+    remote.mkdir()
+    identity, campaign = "1" * 64, "2" * 64
+    store = MailReceiptStore.create_guarded(root, identity, SQLiteMailWitness(remote))
+    grant = routed.grant
+    pair = routed.fixture.private_routed_pair
+    base = (grant, identity, campaign, 120, True, True, True)
+    original = receipt.ReceiptApproval(*base)
+    approval = receipt.RoutedReceiptApproval(*base, pair)
+    observed = []
+
+    def evaluate(candidate, permission, kind=receipt.RoutedReceiptRecorder):
+        observed.clear()
+        return kind(
+            store,
+            candidate,
+            campaign,
+            authorize=lambda: permission,
+            current=lambda: observed.append(True) is None,
+            clock=lambda: 100,
+        ).current()
+
+    assert evaluate(grant, approval)
+    assert observed == [True]
+    assert not evaluate(grant, approval, receipt.A1ReceiptRecorder)
+    assert not evaluate(grant, original)
+    for altered in (pair[::-1], ("user04", "user02"), ("user07", "user04"), None):
+        assert not evaluate(grant, replace(approval, pair=altered))
+        assert not observed
+    for label in ("sender_name", "sender_account", "recipient_account"):
+        fault = replace(grant, **{label: "c" * 64})
+        assert not evaluate(fault, replace(approval, grant=fault))
+        assert not observed
+    for label in ("sender_device_id", "recipient_device_id", "mode", "deployment_id"):
+        fault = replace(grant, request=replace(grant.request, **{label: "other"}))
+        assert not evaluate(fault, replace(approval, grant=fault))
+        assert not observed
+    other = replace(
+        grant,
+        request=replace(
+            grant.request, deployment_id=grant.request.deployment_id[:-2] + "77"
+        ),
+    )
+    assert not evaluate(other, replace(approval, grant=other))
+    assert not observed
