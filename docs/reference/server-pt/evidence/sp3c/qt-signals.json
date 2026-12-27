@@ -1,0 +1,90 @@
+{
+  "fixture_sha256": "a0b26b88aa46f075e926ff8163e3b2ff19d1620ab1339e6a0856dbd3ac5ce3c0",
+  "measurements": [
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.0,
+      "mode": "SendMessageTimeout",
+      "up": true,
+      "wrongTarget": 0
+    },
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.0,
+      "mode": "PostMessage",
+      "up": true,
+      "wrongTarget": 0
+    },
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.25,
+      "mode": "SendMessageTimeout",
+      "up": true,
+      "wrongTarget": 0
+    },
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.25,
+      "mode": "PostMessage",
+      "up": true,
+      "wrongTarget": 0
+    },
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.5,
+      "mode": "SendMessageTimeout",
+      "up": true,
+      "wrongTarget": 0
+    },
+    {
+      "captureFree": true,
+      "cellClicked": 1,
+      "cellDoubleClicked": 0,
+      "cellPressed": 1,
+      "cleaned": true,
+      "currentCellChanged": 1,
+      "down": true,
+      "dpiScale": 1.5,
+      "mode": "PostMessage",
+      "up": true,
+      "wrongTarget": 0
+    }
+  ],
+  "qt": "6.8.3",
+  "scope": "offline",
+  "source_file_sha256": {
+    "result-0.8.json": "2b25c22231575de4f7355a503961a4a29bfdef0bb7aa77af5855edda106dc679",
+    "result-1.2.json": "978d67e4599aa3472687e1be4b81c9a53e9c23808f77bd38cb8e7a2f0c626df8",
+    "result-1.json": "3161dbee579369760e8538483eb46b170caaf99b52ac4b6db74b7ec982250ba3"
+  }
+}

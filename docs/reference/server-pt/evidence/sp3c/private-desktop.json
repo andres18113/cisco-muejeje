@@ -1,0 +1,356 @@
+{
+  "authorization": "SP3C spec 10, synthetic Qt and UIA only",
+  "cases": {
+    "pair": {
+      "broker": {
+        "absent": true,
+        "case": "pair",
+        "desktopClosed": true,
+        "ended": "2026-12-27T18:28:41.818281+00:00",
+        "foregroundKnown": true,
+        "initialKnown": true,
+        "observerExit": 0,
+        "onDesktop": true,
+        "sameForeground": true,
+        "separate": true,
+        "stage": "observed",
+        "started": "2026-12-27T18:28:40.482057+00:00",
+        "tableExit": 0
+      },
+      "observer": {
+        "Bound": true,
+        "CaptureFree": true,
+        "Desktop": true,
+        "Down": true,
+        "Grid": true,
+        "Owner": true,
+        "Pair": true,
+        "Point": true,
+        "Root": true,
+        "Stage": "complete",
+        "Up": true
+      },
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 1,
+        "cellPressed": 1,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "sha256": {
+        "broker": "d847a26e23df3ac784dbb14dd4ebe59bea05dbc2e9d67c6ebc0577513cd5ba44",
+        "final": "2b1d51cff54900b5e841076b438992c7b6f50964a792ec60f74639dcf29e5823",
+        "ui": "a50b884cac4caf6d88421c075271e22f15bfc95d178cf97a4b67fcd9f73c35fd"
+      }
+    },
+    "wrong-desktop": {
+      "broker": {
+        "absent": true,
+        "case": "wrong-desktop",
+        "desktopClosed": true,
+        "ended": "2026-12-27T18:28:38.932315+00:00",
+        "foregroundKnown": true,
+        "initialKnown": true,
+        "observerExit": 1,
+        "onDesktop": true,
+        "sameForeground": true,
+        "separate": true,
+        "stage": "observed",
+        "started": "2026-12-27T18:28:37.715686+00:00",
+        "tableExit": 0
+      },
+      "observer": {
+        "Bound": false,
+        "CaptureFree": false,
+        "Desktop": false,
+        "Down": false,
+        "Grid": false,
+        "Owner": false,
+        "Pair": false,
+        "Point": false,
+        "Root": false,
+        "Stage": "desktop",
+        "Up": false
+      },
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "sha256": {
+        "broker": "d804c6b9204c92b2d099453821333c9ef22e0efd8f212b85732abfcf3dcb37a6",
+        "final": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+        "ui": "eb9d9fe24dc5d6c4e6ac36d8677156acd7cb5bdeeae60510b86156ccc5ab39dd"
+      }
+    },
+    "wrong-row": {
+      "broker": {
+        "absent": true,
+        "case": "wrong-row",
+        "desktopClosed": true,
+        "ended": "2026-12-27T18:28:40.368281+00:00",
+        "foregroundKnown": true,
+        "initialKnown": true,
+        "observerExit": 1,
+        "onDesktop": true,
+        "sameForeground": true,
+        "separate": true,
+        "stage": "observed",
+        "started": "2026-12-27T18:28:39.065560+00:00",
+        "tableExit": 0
+      },
+      "observer": {
+        "Bound": false,
+        "CaptureFree": false,
+        "Desktop": true,
+        "Down": false,
+        "Grid": true,
+        "Owner": true,
+        "Pair": false,
+        "Point": false,
+        "Root": true,
+        "Stage": "pair",
+        "Up": false
+      },
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "sha256": {
+        "broker": "55dcb4891311272dee32a371286f98301d0983de26dc9b77e48f53595e64f65d",
+        "final": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+        "ui": "014953ca8572d1abbebeb81c45351ebf009a7906c55b650beaedd009f4f27b6d"
+      }
+    }
+  },
+  "first_series": {
+    "cases": {
+      "pair": {
+        "broker": {
+          "absent": true,
+          "brokerOriginal": true,
+          "case": "pair",
+          "desktopClosed": true,
+          "foregroundKnown": true,
+          "initialKnown": true,
+          "observerExit": 0,
+          "onDesktop": true,
+          "sameForeground": true,
+          "separate": true,
+          "stage": "observed",
+          "tableExit": 0
+        },
+        "observer": {
+          "Bound": true,
+          "CaptureFree": true,
+          "Desktop": true,
+          "Down": true,
+          "Grid": true,
+          "Owner": true,
+          "Pair": true,
+          "Point": true,
+          "Root": true,
+          "Stage": "complete",
+          "Up": true
+        },
+        "qt": {
+          "captureFree": true,
+          "cellClicked": 1,
+          "cellPressed": 1,
+          "cleaned": true,
+          "isolated": true,
+          "wrongTarget": 0
+        },
+        "sha256": {
+          "broker": "2798dc01ec540b4b1ea8edeadd65fdf32ff3e6bb1a803581225171aacd8a74d9",
+          "final": "2b1d51cff54900b5e841076b438992c7b6f50964a792ec60f74639dcf29e5823",
+          "ui": "a50b884cac4caf6d88421c075271e22f15bfc95d178cf97a4b67fcd9f73c35fd"
+        }
+      },
+      "wrong-desktop": {
+        "broker": {
+          "absent": true,
+          "brokerOriginal": true,
+          "case": "wrong-desktop",
+          "desktopClosed": true,
+          "foregroundKnown": true,
+          "initialKnown": true,
+          "observerExit": 1,
+          "onDesktop": true,
+          "sameForeground": false,
+          "separate": true,
+          "stage": "observed",
+          "tableExit": 0
+        },
+        "observer": {
+          "Bound": false,
+          "CaptureFree": false,
+          "Desktop": false,
+          "Down": false,
+          "Grid": false,
+          "Owner": false,
+          "Pair": false,
+          "Point": false,
+          "Root": false,
+          "Stage": "desktop",
+          "Up": false
+        },
+        "qt": {
+          "captureFree": true,
+          "cellClicked": 0,
+          "cellPressed": 0,
+          "cleaned": true,
+          "isolated": true,
+          "wrongTarget": 0
+        },
+        "sha256": {
+          "broker": "b7f3d79a0d71479b83d40b7f85b7131062ddd84579c44137cdee46b372588b73",
+          "final": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+          "ui": "eb9d9fe24dc5d6c4e6ac36d8677156acd7cb5bdeeae60510b86156ccc5ab39dd"
+        }
+      },
+      "wrong-row": {
+        "broker": {
+          "absent": true,
+          "brokerOriginal": true,
+          "case": "wrong-row",
+          "desktopClosed": true,
+          "foregroundKnown": true,
+          "initialKnown": true,
+          "observerExit": 1,
+          "onDesktop": true,
+          "sameForeground": true,
+          "separate": true,
+          "stage": "observed",
+          "tableExit": 0
+        },
+        "observer": {
+          "Bound": false,
+          "CaptureFree": false,
+          "Desktop": true,
+          "Down": false,
+          "Grid": true,
+          "Owner": true,
+          "Pair": false,
+          "Point": false,
+          "Root": true,
+          "Stage": "pair",
+          "Up": false
+        },
+        "qt": {
+          "captureFree": true,
+          "cellClicked": 0,
+          "cellPressed": 0,
+          "cleaned": true,
+          "isolated": true,
+          "wrongTarget": 0
+        },
+        "sha256": {
+          "broker": "5e2204d502be3cb3471b35f3e8bd9acb05fb36dbaced42f80b4761ab43fee999",
+          "final": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+          "ui": "014953ca8572d1abbebeb81c45351ebf009a7906c55b650beaedd009f4f27b6d"
+        }
+      }
+    },
+    "packet_tracer": "UNKNOWN",
+    "scope": "synthetic Windows Qt 6.8.3",
+    "source_sha256": {
+      "broker.py": "9333cdafbdac36bda1cb37b0259b325cfef063cd4b81a46db8352e11a3c37e04",
+      "table.py": "3b410176d5993ead8f930796804efea6f288375de35328e1db5d568d23e9077a",
+      "view.ps1": "46cbfb7fc980ca54f471820cee8cf5410b987fd9c9e32b7e84b9deeb3378ce6c"
+    }
+  },
+  "packet_tracer": "UNKNOWN",
+  "powershell": "5.1.26100.10248",
+  "preliminary": [
+    {
+      "broker_sha256": "a985b4d1f3d7db2cfcabb94fd147d52b393e61cda8b2be39c8939aa205338ae8",
+      "final_sha256": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+      "index": 1,
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "stage": "table"
+    },
+    {
+      "broker_sha256": "074f8c31778736e9a57c64a7efc2c6b9c3670089f3b1eaaacb4bed1ef7970c4f",
+      "final_sha256": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+      "index": 2,
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "stage": "observe"
+    },
+    {
+      "broker_sha256": "02937ceaec1ce81528df47993f0b637c60373cd21a0e86eba76a9b6ab3363dfc",
+      "final_sha256": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+      "index": 3,
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "stage": "observe"
+    },
+    {
+      "broker_sha256": "38b9895a7ed887f550fc6253602d7ebb94635658264a94d955bd83353412fef2",
+      "final_sha256": "d366f126ec8c8cbbd9f79e249c60ad8bc1103a64b97fd2d627b3039f07066033",
+      "index": 4,
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 0,
+        "cellPressed": 0,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "stage": "observe"
+    },
+    {
+      "broker_sha256": "2b0b9835fef0f671db6d2e4623b2b0ee444a1f22b65cd3e73f35abbab85f07f4",
+      "final_sha256": "2b1d51cff54900b5e841076b438992c7b6f50964a792ec60f74639dcf29e5823",
+      "index": 5,
+      "qt": {
+        "captureFree": true,
+        "cellClicked": 1,
+        "cellPressed": 1,
+        "cleaned": true,
+        "isolated": true,
+        "wrongTarget": 0
+      },
+      "stage": "observed"
+    }
+  ],
+  "python": "3.13.17",
+  "review_job": "3d8c99a5-08f0-4260-b102-1268b4aeee29",
+  "scope": "synthetic Windows Qt 6.8.3",
+  "source_sha": "22183acc47b0c4efe30f7405e51ea29932ba802f",
+  "source_sha256": {
+    "broker.py": "1e2393072b39d6678977bde8c4af880f2f7ca1b0d7ebdaf18ba9aa6827c179c4",
+    "table.py": "3b410176d5993ead8f930796804efea6f288375de35328e1db5d568d23e9077a",
+    "view.ps1": "46cbfb7fc980ca54f471820cee8cf5410b987fd9c9e32b7e84b9deeb3378ce6c"
+  },
+  "source_tree": "b165e555fa59870e839c0da769c328f2f93b2cf0",
+  "windows": "10.0.26300.0"
+}

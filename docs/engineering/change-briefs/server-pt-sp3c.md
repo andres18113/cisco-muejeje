@@ -89,6 +89,13 @@ credentials, listener, Java session, public capability change or fetch.
    collapse. Hold on uncertain release. Test duplicate targets, missing
    controls, unexpected windows, lost replies and restoration faults.
 
+10. Prove independent desktop targeting with synthetic Qt and UIA
+    workers. Match a unique private desktop, window, owner, grid and
+    row. Reject a wrong expected desktop name or wrong row without
+    sending a click. Keep foreground comparison, input desktop, launch
+    handles, capture and desktop disposal as separate observations.
+    Do not open PT, change foreground or use global input.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -99,6 +106,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T6 (7) test inactivity bounds and request only the owned foreground.
 - T7 (8) place bounded eligibility waiting immediately before observation.
 - T8 (9) observe list identity, PC rows and release without manual input.
+- T9 (10) measure the two negative cases and the exact target on Windows.
 
 ## Log
 
@@ -564,3 +572,111 @@ any new recipient window with an independent IPC challenge before
 closing it. No action inside the PC. Exercise simulated wrong targets,
 changed geometry, ambiguous delivery, release failure and capture.
 Require the synthetic Windows compiler test and exact delivery gate.
+
+### Timing and the foreground window
+
+Claude's independent investigation via Muejeje, job
+`09f4b14f-f1c9-45da-a254-267cc89de966`, suggested measuring actual Qt
+signals before acting. [Six Windows trials](../../reference/server-pt/evidence/sp3c/qt-signals.json)
+on a synthetic QTableWidget in Qt 6.8.3 each recorded one press,
+one click, one current-cell change, no double click, no other target
+and confirmed release. Two methods, PostMessage and SendMessageTimeout,
+were exercised separately at effective scales 100%, 125% and 150%.
+The latter provides a [bounded wait](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw).
+Use only that method on PT. It remains an experiment on Qt 6.8.7.
+
+[Discovery 15](../../reference/server-pt/evidence/sp3c/discovery-15.json)
+at `c5f92ebfacb16c6e4eaaafcab43e4300e4e6879f` was INCONCLUSIVE.
+The context was VERIFIED. The interval expired before worker handoff.
+Zero clicks. Both empty Realtime checks, exit code zero and release
+were VERIFIED. Launch, setup, observation, cleanup and retirement
+with coordination took 23.30, 23.51, 129.85, 16.81 and 38.96 seconds.
+
+### Independent Windows desktop
+
+At c5f92eb, the operator requires the interactive desktop to remain
+available for other applications throughout execution. The proposed
+shorter wait was withdrawn before implementation or launch. No
+scheduled interactive desktop test remains. The local export prototype
+uses Win32 messages addressed to a verified process window. Its normal
+startup and application dialogs could still take foreground. Adopt
+the handle targeting technique and measure desktop isolation separately.
+
+Risk L. First exercise a synthetic Qt table and UI Automation in two
+fresh processes on one randomly named non-input desktop. Require the
+desktop name and non-input state on the Qt and UIA threads. Use an
+explicit desktop and disable handle inheritance on both launches
+from the broker. Do not switch
+desktops, change foreground, send global input, collect screen images
+or read another application's data. Use only the known disposable Qt
+window and synthetic device names. Check message effects, pointer
+capture release, both process exits and desktop retirement separately.
+Reject identity errors, missing desktop observations and lost responses.
+No PT or credential access in this control. A successful fixture cannot
+establish placement of PT, its helpers or the V5 webview.
+
+The Windows control uses [CreateDesktopW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createdesktopw)
+and an explicit [startup desktop](https://learn.microsoft.com/en-us/windows/win32/winstation/thread-connection-to-a-desktop)
+for both children. The broker enumerates windows only on that desktop.
+Each worker checks its own desktop and the input flag. The observer
+matches the window with the Qt PID and UI thread, then uses the public
+grid beneath that root. Both cell readings must agree on the owner,
+grid, row and client point. A single paired button message addresses
+that handle. The Qt process measures the effects independently.
+
+Run the [synthetic fixture](https://github.com/andres18113/cisco-muejeje/tree/22183acc47b0c4efe30f7405e51ea29932ba802f/tests/fixtures/sp3/private_desktop)
+on Windows with a separate Python 3.13 environment containing
+`PySide6-Essentials==6.8.3`. The OS PowerShell host must allow local
+scripts. From the repository root, using that environment's interpreter
+as `$python`, run each case once.
+
+```powershell
+foreach ($case in 'wrong-desktop', 'wrong-row', 'pair') {
+    & $python -I -B tests/fixtures/sp3/private_desktop/broker.py $case
+    if ($LASTEXITCODE -ne 0) { throw "Check the fixture records" }
+}
+```
+
+Early trials found a launcher PID different from its Python child
+and a native root class that did not identify the table. The broker
+now checks the child relationship and verifies actual membership by
+enumeration. The observer checks one public grid in a bounded tree.
+An embedded Qt table proved observable. A bare top-level widget did
+not yield an equivalent reading. Early counter records are included
+with the fixture measurements.
+
+The [isolated table controls](../../reference/server-pt/evidence/sp3c/private-desktop.json)
+record each case separately. Zero clicks and a refusal with observer
+exit 1 are expected for a wrong expected desktop name or a mismatched
+row. The wrong-name observer actually runs on the correct private
+desktop. Actual placement on an input desktop was never attempted.
+The positive case requires one press and one click on SP3B, zero
+other targets, no remaining capture, both processes exited, handle
+closed and desktop absent. The input desktop remained distinct at
+each sample. A foreground comparison can change for unrelated reasons.
+It does not identify a cause or prove continuous focus. In the first
+series the foreground changed in the name-mismatch case. Unchanged
+foreground is INCONCLUSIVE for that case. The other two comparisons
+matched. The broker tracks the Python launcher and PowerShell exits.
+It does not independently measure the compiler process or the actual
+Qt child exit code. A hung worker can outlive the bounded wait. A
+missing exit or remaining desktop withholds verification.
+
+The first-party agent at `242a50c` on `feature/first-party-pts`
+resolves device and port identities again for each operation.
+Its deterministic assembly and independent source comparison address
+module identity. Its shutdown comparison is still pending. Its file
+protocol excludes credentialed mail. V5 remains on authenticated HTTP.
+
+This control exercises no Packet Tracer code. Isolation of Packet
+Tracer, its webview and auxiliary processes remains UNKNOWN. The
+existing interactive launcher uses Start-Process, foreground and
+session-wide inactivity. It is BLOCKED during foreground use by the
+operator. Do not infer isolation from targeted window messages alone.
+
+The repeat on the committed fixture at `22183ac` matched the original
+signal counts in all three cases. All three foreground comparisons
+matched in that series. The historical first series predates the
+commit and has file hashes only. The repeat adds UTC start and end
+times. In both series, the evidence retains named fields and SHA-256
+digests, omitting raw handles, desktop names and process identifiers.
