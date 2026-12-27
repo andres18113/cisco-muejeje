@@ -83,7 +83,7 @@ def apply_vlan_uc(
     warnings.extend(topology.warnings)
 
     cli_lines: list[str] = []
-    js_calls: list[str] = []
+    submissions: list[tuple[str, str]] = []
 
     if plan.switch and (plan.vlans or plan.access_ports or plan.trunks):
         cli_lines.extend(
@@ -94,23 +94,33 @@ def apply_vlan_uc(
         payload = build_switch_vlan_payload(
             plan.vlans, plan.access_ports, plan.trunks, supports_encap
         )
-        js_calls.append(build_vlan_js_call(plan.switch, payload))
+        submissions.append((plan.switch, build_vlan_js_call(plan.switch, payload)))
 
     if plan.router and plan.subinterfaces:
         cli_lines.extend(generate_router_subinterface_cli(plan.subinterfaces))
         payload = build_router_subinterface_payload(plan.subinterfaces)
-        js_calls.append(build_vlan_js_call(plan.router, payload))
+        submissions.append((plan.router, build_vlan_js_call(plan.router, payload)))
 
-    sent = False
-    if not errors and not dry_run and bridge_send is not None and js_calls:
-        sent = all(bool(bridge_send(j)) for j in js_calls)
+    queued: list[str] = []
+    unknown = {}
+    if not errors and not dry_run and bridge_send is not None:
+        for target, script in submissions:
+            if not bridge_send(script):
+                unknown = {
+                    "outcome_unknown": True,
+                    "queued_targets": queued,
+                    "uncertain_target": target,
+                }
+                break
+            queued.append(target)
 
     return {
         "valid": len(errors) == 0,
         "errors": [e.to_dict() for e in errors],
         "warnings": [w.to_dict() for w in warnings],
         "cli_lines": cli_lines,
-        "js_payload": "".join(js_calls),
-        "sent": sent,
+        "js_payload": "".join(script for _, script in submissions),
+        "sent": bool(queued) and len(queued) == len(submissions),
         "dry_run": dry_run,
+        **unknown,
     }

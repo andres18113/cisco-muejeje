@@ -304,28 +304,30 @@ def register_module_tools(
             [[v["device"], v["slot"], v["module"]] for v in validated],
             separators=(",", ":"),
         )
+        # Save each powered target before calling setPower. An exception can
+        # follow the effect. Isolate restoration failures so later devices
+        # still get their one restoration attempt under the bridge guard.
         js = (
             "var DEVS=" + devs_js + ";var MODS=" + mods_js + ";"
-            "var saved=[];"
+            "var saved=[];try{"
             "for(var i=0;i<DEVS.length;i++){"
             "var d=ipc.network().getDevice(DEVS[i]);"
             "if(!d)continue;"
             'var hp=typeof d.getPower==="function";'
             "var was=hp?d.getPower():false;"
-            "if(hp&&was)d.setPower(false);"
-            "saved.push({n:DEVS[i],hp:hp,was:was});"
+            "if(hp&&was){saved.push(DEVS[i]);d.setPower(false);}"
             "}"
             "for(var j=0;j<MODS.length;j++){"
             "var m=MODS[j];var dd=ipc.network().getDevice(m[0]);"
             "if(!dd)continue;"
             "dd.addModule(m[1],allModuleTypes[m[2]],m[2]);"
             "}"
-            "for(var k=0;k<saved.length;k++){"
-            "var s=saved[k];if(!s.hp||!s.was)continue;"
-            "var dx=ipc.network().getDevice(s.n);if(!dx)continue;"
+            "}finally{"
+            "for(var k=0;k<saved.length;k++){try{"
+            "var dx=ipc.network().getDevice(saved[k]);if(!dx)continue;"
             "dx.setPower(true);"
             'if(typeof dx.skipBoot==="function")dx.skipBoot();'
-            "}"
+            "}catch(__restoreError){}}}"
         )
 
         summary = {
@@ -358,8 +360,8 @@ def register_module_tools(
 
         summary["sent"] = True
         summary["summary"] = (
-            f"Batch enviado: {len(validated)} módulo(s) en {len(unique_devs)} dispositivo(s).\n"
-            f"PT está apagando, instalando y reencendiendo en un solo paso. "
-            f"Verifica con pt_query_topology o consultando getPorts() en cada router."
+            f"Batch queued for {len(validated)} module(s) on {len(unique_devs)} device(s). "
+            "Installation and power restoration are unverified. "
+            "Inspect each device before any further action."
         )
         return json.dumps(summary, indent=2, ensure_ascii=False)

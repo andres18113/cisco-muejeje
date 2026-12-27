@@ -2898,23 +2898,20 @@ def register_tools(
         if dry_run:
             summary.append("Modo dry_run — NO se envió al bridge.")
         elif result["sent"]:
-            summary.append("[OK] Aplicado vía bridge (configureIosDevice).")
+            summary.append("VLAN commands queued. Application has not been verified.")
+        elif result.get("outcome_unknown"):
+            summary.append(
+                f"[WARNING] {len(result['queued_targets'])} submission(s) queued. "
+                f"Outcome unknown for {result['uncertain_target']}. "
+                "Do not retry. Inspect the affected devices first."
+            )
         elif result["valid"] and not operation.connected:
             summary.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
 
         return json.dumps(
-            {
-                "summary": "\n".join(summary),
-                "valid": result["valid"],
-                "errors": result["errors"],
-                "warnings": result["warnings"],
-                "cli_lines": result["cli_lines"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
+            {"summary": "\n".join(summary), **result},
             indent=2,
             ensure_ascii=False,
         )

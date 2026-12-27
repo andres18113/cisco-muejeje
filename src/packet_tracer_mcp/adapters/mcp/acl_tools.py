@@ -17,6 +17,38 @@ from ...infrastructure.generator.classic_ios import render_acl, render_removal
 from .classic_transport import ClassicBridge
 
 
+def _object_receipt(response: str | None, payload: dict) -> dict | None:
+    """Keep a lost reply distinct from a refusal before any ACL effect."""
+    try:
+        receipt = json.loads(response) if response is not None else None
+    except (ValueError, TypeError, RecursionError):
+        receipt = None
+    if isinstance(receipt, dict):
+        if receipt.get("success") is True:
+            counts = (receipt.get("added"), receipt.get("cmdCount"))
+            removed = receipt.get("removed")
+            if all(n is None or (type(n) is int and n >= 0) for n in counts) and (
+                removed is None or type(removed) in (bool, int)
+            ):
+                return receipt
+        error = receipt.get("error")
+        if receipt.get("success") is False and error in (
+            "router not found",
+            "AclProcess not available",
+        ):
+            payload["summary"] = f"Error PT: {error}"
+            return None
+
+    # Replacement may already have removed the old ACL when addAcl fails.
+    reason = "No reply" if response is None else "Inconclusive reply"
+    payload["outcome_unknown"] = True
+    payload["summary"] = (
+        f"[WARNING] {reason} from PT. The ACL change may have taken effect. "
+        "Do not retry. Inspect the ACL and interface binding first."
+    )
+    return None
+
+
 def register_acl_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
     """Share the host's inventory and dispatch callbacks without opening a bridge."""
 
@@ -286,25 +318,16 @@ def register_acl_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        response = operation.wait(js, 10.0)
-        if response is None:
-            payload["summary"] = "Sin respuesta de PT."
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        try:
-            r = json.loads(response)
-            if r.get("success"):
-                payload["sent"] = True
-                payload["added"] = r.get("added")
-                payload["cmd_count"] = r.get("cmdCount")
-                payload["summary"] = (
-                    f"[OK] ACL '{plan.name_or_number}' aplicada en '{router}' vía AclProcess "
-                    f"({r.get('added')}/{len(statements)} statements). Binding={bound}."
-                )
-            else:
-                payload["summary"] = f"Error PT: {r.get('error', 'desconocido')}"
-        except Exception:
-            payload["summary"] = f"Respuesta inesperada: {response}"
+        receipt = _object_receipt(operation.wait(js, 10.0), payload)
+        if receipt is not None:
+            payload["sent"] = True
+            payload["added"] = receipt.get("added")
+            payload["cmd_count"] = receipt.get("cmdCount")
+            count = payload["added"] if payload["added"] is not None else "unknown"
+            payload["summary"] = (
+                f"PT acknowledged ACL '{plan.name_or_number}' on '{router}'. "
+                f"Statements added={count}/{len(statements)}. Requested binding={bound}."
+            )
 
         return json.dumps(payload, indent=2, ensure_ascii=False)
 
@@ -386,24 +409,17 @@ def register_acl_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        response = operation.wait(js, 10.0)
-        if response is None:
-            payload["summary"] = "Sin respuesta de PT."
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        try:
-            r = json.loads(response)
-            if r.get("success"):
-                payload["sent"] = True
-                payload["removed"] = r.get("removed")
-                payload["summary"] = (
-                    f"[OK] ACL '{name_or_number}' removida en '{router}' vía AclProcess "
-                    f"(removed={r.get('removed')}, binding={bound_label})."
-                )
-            else:
-                payload["summary"] = f"Error PT: {r.get('error', 'desconocido')}"
-        except Exception:
-            payload["summary"] = f"Respuesta inesperada: {response}"
+        receipt = _object_receipt(operation.wait(js, 10.0), payload)
+        if receipt is not None:
+            payload["sent"] = True
+            payload["removed"] = receipt.get("removed")
+            removed = (
+                payload["removed"] if payload["removed"] is not None else "unknown"
+            )
+            payload["summary"] = (
+                f"PT acknowledged the removal request for ACL '{name_or_number}' on "
+                f"'{router}'. Reported removal={removed}. Requested binding={bound_label}."
+            )
 
         return json.dumps(payload, indent=2, ensure_ascii=False)
 
