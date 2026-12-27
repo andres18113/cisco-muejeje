@@ -52,6 +52,12 @@ class _Transport(PacketTracerHttpTransport):
 @pytest.fixture
 def execution_lab(tmp_path, monkeypatch):
     """Model the actual paired fixture with the measured P07 owner getter."""
+    install_owner_getter(monkeypatch)
+    return make_execution_lab(tmp_path, sp3a_fixture(1, "9.0.1.0858", "sp3b5-a1-01"))
+
+
+def install_owner_getter(monkeypatch):
+    """Install the P07 getter once per test, even with multiple engines."""
     stub._needs_node()
     monkeypatch.setattr(
         stub,
@@ -61,7 +67,10 @@ def execution_lab(tmp_path, monkeypatch):
             "getSmtpClient: () => ({getOwnerDevice: () => deviceApi(dev.name),",
         ),
     )
-    f = sp3a_fixture(1, "9.0.1.0858", "sp3b5-a1-01")
+
+
+def make_execution_lab(tmp_path, f):
+    """Build a separate Script Engine and transport for a paired fixture."""
     send, recv = [
         a for a in f.service_plan.actions if isinstance(a, ConfigureEmailClient)
     ]

@@ -12,7 +12,7 @@ import pytest
 import test_service_mail_script_harness as stub
 from test_service_mail_compiler import SERVER, _payload, _pc, _plan, _sends
 from test_sp3b6b_execution import execution_lab as execution_lab
-from test_sp3c_mail_receipt import _KEYS, _PHASES, _grant
+from test_sp3c_mail_receipt import _KEYS, _PHASES, _change, _grant, _matches
 from test_sp3c_recovery import _digest, _domain, _Operator
 
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
@@ -44,14 +44,14 @@ def _box(device_id, account, mails):
 class _History:
     """A complete client cohort with two old equal copies and an unrelated account."""
 
-    def __init__(self, pairs, *, shared=False):
+    def __init__(self, pairs, *, shared=False, population=5):
         stub._needs_node()
-        users = {i: f"user{i}" for i in range(1, 6)}
+        users = {i: f"user{i}" for i in range(1, population + 1)}
         if shared:
             users[4] = users[3]
         plan = _plan(
             _payload(
-                5,
+                population,
                 pairs=list(dict.fromkeys(pairs)),
                 email_clients=[
                     {"client_device_id": _pc(i), "username": user}
@@ -299,3 +299,37 @@ def test_cancel_after_node_smtp_cannot_reenter_execution(execution_lab, tmp_path
     assert operator.head == before and operator.reopen().has_unresolved()
     assert len(lab.engine.scripts) == calls and len(lab.engine.state["sends"]) == 1
     assert lab.resolved == [lab.send.secret_ref]
+
+
+@pytest.mark.parametrize("population", [20, 200])
+def test_selected_pairs_from_service_plan_to_complete_histories(population):
+    """Run one directed matching at scale and detect faults throughout the cohort."""
+    pairs = ((1, 3), (2, 4), *((i, i + 1) for i in range(5, population, 2)))
+    lab = _History(pairs, population=population)
+    assert len(lab.clients) == population
+    assert {i for pair in pairs for i in pair} == set(range(1, population + 1))
+    assert all(row.sticky for row in lab.send())
+    assert len(lab.engine.state["sends"]) == len(pairs) == population // 2
+    lab.observe()
+    lab.transfer(*(right for _, right in reversed(pairs)))
+    lab.observe()
+    lab.observe()
+    samples = tuple(lab.snapshots)
+    _matches(lab.scope, samples)
+    assert len(lab.accounts["user5"]["mails"]) == 1
+    assert len(lab.pc(3)["mails"]) == 3
+    boxes = {b.device_id: b.messages for b in samples[4].boxes if b.device_id != SERVER}
+    for index in (0, len(pairs) // 2, len(pairs) - 1):
+        _, target = pairs[index]
+        _, other = pairs[index - 1]
+        copies = boxes[_pc(target)]
+        for rows in (
+            copies[:-1],
+            (*copies, copies[-1]),
+            (*copies[:-1], boxes[_pc(other)][-1]),
+        ):
+            faulty = _change(
+                samples, 4, _pc(target), target, messages=rows, total=len(rows)
+            )
+            result = compare_receipt(lab.scope, _KEYS, faulty)
+            assert result.reason == "mismatch_released" and not result.operations
