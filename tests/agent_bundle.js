@@ -26,7 +26,9 @@ const app = {
     getUserFolder: () => "C:/Users/Test/Cisco Packet Tracer 9.0.1",
     getVersion: () => "9.0.1.0858"
 };
-const network = { getDevice: () => null, getDeviceCount: () => 0, getLinkCount: () => 0 };
+const network = process.argv[4] === "enterprise"
+    ? require("./test_agent_enterprise.js")
+    : { getDevice: () => null, getDeviceCount: () => 0, getLinkCount: () => 0 };
 const context = vm.createContext({
     ipc: {appWindow: () => app, systemFileManager: () => files, network: () => network},
     _ScriptModule: { getScriptCode: id => id === "main.js" ? source : "" },

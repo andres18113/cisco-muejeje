@@ -146,3 +146,13 @@ at both transitions. A failure after entry stays uncertain. Test another IOS
 action on the same device immediately after rename. Add automatic same-session
 readback for router address and administrative switch access/trunk settings.
 Leave operational state and forwarding to separate queries.
+
+### Integration regression and controlled qualification
+
+At 365bba2 extend the CP-LIVE checks through a real stdio client and a
+temporary mailbox using the existing synthetic Cisco network fixture.
+Require plan binding before publication, exact receipt order, a final
+four-target page after the first 128 and detection of one wrong gateway
+on that last page. The unchanged empty network control failed all three
+cases. Also cover the observed split between console and no-history IPC
+lines on a renamed device. These are offline guards for specs 3 and 4.

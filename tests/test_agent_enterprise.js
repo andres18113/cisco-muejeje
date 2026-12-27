@@ -48,9 +48,14 @@ const network = {
         return {getPort1: () => net.get(a).getPort(pa), getPort2: () => net.get(b).getPort(pb)};
     }
 };
-const scope = vm.createContext({}, {codeGeneration: {strings: false, wasm: false}});
-vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), scope, {timeout: 2000});
-const op = scope.cmOperations({network: () => network})[request.name];
-assert.equal(op.mutates, false);
-assert(op.validate(request.args));
-process.stdout.write(JSON.stringify(op.run(request.args)));
+if (require.main === module) {
+    const scope = vm.createContext({}, {codeGeneration: {strings: false, wasm: false}});
+    vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), scope, {timeout: 2000});
+    const op = scope.cmOperations({network: () => network})[request.name];
+    assert.equal(op.mutates, false);
+    assert(op.validate(request.args));
+    process.stdout.write(JSON.stringify(op.run(request.args)));
+} else {
+    // agent_bundle.js supplies the complete kernel and mailbox.
+    module.exports = network;
+}

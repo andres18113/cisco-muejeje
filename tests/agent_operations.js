@@ -258,6 +258,17 @@ assert.equal(rename.run(renamed).hostname, "Edge-2");
 assert.equal(show.run(query).status, 0);
 assert.deepEqual(cli.slice(1), [["hostname Edge-2", "global"], ["end", ""],
     ["show ip interface brief", "enable"]]);
+// Reproduce the internal no-history logged-out line, separate from a
+// visible console that is still displaying the startup dialog.
+renameScenario("");
+const {getOutput, ...ipcLine} = terminal;
+router.getIpcTerminalLine = () => ipcLine;
+router.getConsoleLine = () => ({...terminal, getOutput: () => "initial configuration dialog?"});
+mode = "logout";
+prompt = "";
+assert.equal(rename.run(renamed).hostname, "Edge-2");
+assert.equal(show.run(query).status, 0);
+router.getIpcTerminalLine = router.getConsoleLine = () => terminal;
 for (const fault of ["wrong-mode", "stale", "rejected", "old-end", "pager"]) {
     renameScenario(fault);
     let entered = 0;
