@@ -198,3 +198,14 @@ base, including all generated commands and both VLAN submissions. On Linux
 653 affected checks passed with loopback. Fifteen further controls covered
 preview reads, model evidence and escaping. The final focused run passed 471
 checks. No Packet Tracer behavior is inferred.
+
+### Expand the checked type boundary
+
+Keep the five established files. Check the 18 added mail, classic channel
+and DHCP observation modules in the same command and hosted job. This is
+an offline verification change. Use the source directory as the root for
+the checker and explicit package bases, matching the one production
+namespace without changing the process import path. Require the same
+locked build and version. A first run over 23 modules found one nullable
+receipt digest passed to the string validator. Check presence before
+validation and leave the evidence semantics intact.

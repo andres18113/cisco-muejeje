@@ -59,9 +59,29 @@ select = ["E4", "E7", "E9", "F", "I", "B", "UP", "D", "RUF"]
 convention = "pep257"
 
 [tool.mypy]
+mypy_path = "src"
+explicit_package_bases = true
 check_untyped_defs = true
 follow_imports = "silent"
 files = [
+    "src/packet_tracer_mcp/application/use_cases/record_mail_receipt.py",
+    "src/packet_tracer_mcp/application/use_cases/mail_setup.py",
+    "src/packet_tracer_mcp/application/use_cases/mail_submission.py",
+    "src/packet_tracer_mcp/application/use_cases/authorized_mail.py",
+    "src/packet_tracer_mcp/application/use_cases/monitor_server_mail.py",
+    "src/packet_tracer_mcp/adapters/cli/mail_setup_authority.py",
+    "src/packet_tracer_mcp/adapters/cli/sp3a_fixtures.py",
+    "src/packet_tracer_mcp/adapters/cli/mail_execution.py",
+    "src/packet_tracer_mcp/infrastructure/persistence/mail_operation_store.py",
+    "src/packet_tracer_mcp/infrastructure/persistence/mail_grant_store.py",
+    "src/packet_tracer_mcp/domain/enterprise/models/mail_authorization.py",
+    "src/packet_tracer_mcp/domain/enterprise/models/mail_client_receipt.py",
+    "src/packet_tracer_mcp/domain/enterprise/models/mail_trace.py",
+    "src/packet_tracer_mcp/domain/enterprise/services/mail_receipt.py",
+    "src/packet_tracer_mcp/adapters/mcp/mail_tools.py",
+    "src/packet_tracer_mcp/adapters/mcp/mail_operator.py",
+    "src/packet_tracer_mcp/adapters/mcp/classic_transport.py",
+    "src/packet_tracer_mcp/domain/enterprise/services/native_dhcp_observation.py",
     "src/packet_tracer_mcp/application/use_cases/apply_acl.py",
     "src/packet_tracer_mcp/application/use_cases/apply_interface_tuning.py",
     "src/packet_tracer_mcp/infrastructure/execution/mailbox_scan.py",
