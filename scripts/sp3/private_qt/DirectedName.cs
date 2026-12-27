@@ -39,31 +39,32 @@ public static class DirectedName {
     }
 
     static bool PointOnName(AutomationElement cell, IntPtr h,int pid,Action guard,
-                            WorkspaceScope scope,out Point screen,out IntPtr packed) {
+                            WorkspaceScope scope,WorkerDiagnostic diagnostic,out Point screen,out IntPtr packed) {
         packed=IntPtr.Zero;
         screen=new Point();
         guard();
-        if (!cell.Current.IsEnabled || DeviceTable.Label(cell,pid,guard)!=scope.RecipientName) return false;
+        if (!cell.Current.IsEnabled || DeviceTable.Label(cell,pid,guard)!=scope.RecipientName) return diagnostic.Stop("identity");
         guard();
-        if (!false.Equals(cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true))) return false;
+        if (!false.Equals(cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true))) return diagnostic.Stop("selection");
         guard();
         var rect=cell.Current.BoundingRectangle;
-        if (rect.IsEmpty || rect.Width<6 || rect.Height<6) return false;
+        if (rect.IsEmpty || rect.Width<6 || rect.Height<6) return diagnostic.Stop("bounds");
         screen.X=checked((int)Math.Floor(rect.Left+rect.Width/2));
         screen.Y=checked((int)Math.Floor(rect.Top+rect.Height/2));
         guard();
-        if (!false.Equals(cell.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true))) return false;
+        if (!false.Equals(cell.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true))) return diagnostic.Stop("bounds");
         guard();
         var client=screen;
         Box bounds;
         if (!ScreenToClient(h,ref client) || !GetClientRect(h,out bounds) ||
-            !Interior(client.X,client.Y,bounds.Right,bounds.Bottom)) return false;
+            !Interior(client.X,client.Y,bounds.Right,bounds.Bottom)) return diagnostic.Stop("bounds");
         packed=new IntPtr((client.Y<<16)|client.X);
         return ClientToScreen(h,ref client) && client.X==screen.X && client.Y==screen.Y;
     }
 
     internal static void Pair(ClickFacts f,Func<bool> same,Func<bool,bool> send,Func<bool> free) {
         if (f.Bound || !same()) throw new InvalidOperationException();
+        f.Stage="delivery";
         f.Bound=true;
         try { f.Down=send(true); }
         finally {
@@ -73,22 +74,24 @@ public static class DirectedName {
         f.CaptureFree=same() && free();
     }
 
-    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard,WorkspaceScope scope) {
+    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard,WorkspaceScope scope,WorkerDiagnostic diagnostic) {
         f.Stage="thread";
         int owner;
         uint thread=GetWindowThreadProcessId(list,out owner);
-        if (owner!=pid || !Free(thread,list)) return null;
+        if (owner!=pid || !Free(thread,list)) { diagnostic.Stop("thread");return null; }
         Point a,b;
         IntPtr first,last;
         f.Stage="point";
-        if (!PointOnName(cell,list,pid,guard,scope,out a,out first)) return null;
+        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out a,out first)) {
+            diagnostic.Stop("projection"); return null;
+        }
         f.Stage="recheck";
-        if (!PointOnName(cell,list,pid,guard,scope,out b,out last) || a.X!=b.X || a.Y!=b.Y || first!=last) return null;
+        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out b,out last) ||
+            a.X!=b.X || a.Y!=b.Y || first!=last) { diagnostic.Stop("projection");return null; }
         return delegate {
             guard();
             if (!Free(thread,list) || !OwnedView.Ready(list,pid))
                 throw new InvalidOperationException();
-            f.Stage="delivery";
             scope.RequirePermission();
             Pair(f,()=>SameThread(list,pid,thread),delegate(bool down) {
                 UIntPtr ignored;

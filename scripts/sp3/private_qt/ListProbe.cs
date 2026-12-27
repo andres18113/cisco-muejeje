@@ -80,7 +80,7 @@ public static class ListProbe {
     }
 
     internal static void Measure(ListFacts f, Action invoke, Action bind, Action scan,
-                                 Action startCleanup, Action close, Func<bool> confirmed) {
+                                 Action startCleanup, Action close, Func<bool> confirmed, WorkerDiagnostic diagnostic) {
         f.Requested = true;
         f.ListStage = "invoke";
         invoke();
@@ -93,8 +93,13 @@ public static class ListProbe {
             scan();
             f.ListStage = "observed";
         } catch (TimeoutException) {
+            diagnostic.Stop("timeout");
             f.ListStage = "timeout";
+        } catch (Exception error) {
+            diagnostic.Capture(error);
+            throw;
         } finally {
+            diagnostic.Step("list_release");
             f.ReleaseStage = "recheck";
             startCleanup();
             close();
@@ -102,12 +107,13 @@ public static class ListProbe {
             if (confirmed()) {
                 f.Closed = true;
                 f.ReleaseStage = "closed";
-            }
+            } else diagnostic.Stop("release");
         }
     }
 
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
-                      long document, long log, Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope) {
+                      long document, long log, Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope, WorkerDiagnostic diagnostic) {
+        diagnostic.Step("list");
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
         var target = IntPtr.Zero;
@@ -128,7 +134,8 @@ public static class ListProbe {
                 && OwnedView.SameProcess(new IntPtr(log),pid));
         };
         before();
-        Measure(f, delegate { scope.RequirePermission(); action.Invoke(); },
+        scope.RequirePermission();
+        Measure(f, delegate { action.Invoke(); },
             delegate {
                 Thread.Sleep(500);
                 var added = OwnedView.Run(pid,ticks,document,log,"list");
@@ -145,6 +152,7 @@ public static class ListProbe {
                 root = AutomationElement.FromHandle(target);
                 guard();
                 Require(root.Current.NativeWindowHandle == target.ToInt32());
+                diagnostic.Step("controls");
                 f.ListStage = "controls";
                 var marks = new HashSet<string>();
                 int count = 0;
@@ -153,39 +161,52 @@ public static class ListProbe {
                 finally { f.Counts = marks.Count; }
             },
             delegate {
+                diagnostic.Step("grid");
                 var table = new TableFacts();
                 CellFacts name = null, model = null;
                 Action activate = null;
-                DeviceTable.Scan(root,pid,0,table,guard,scope,delegate(AutomationElement node, GridPattern grid, int row) {
-                    name = Inspect(node,grid,row,0,pid,guard,scope);
-                    model = Inspect(node,grid,row,1,pid,guard,scope);
-                    if (recipient == null || !name.Enabled || !name.Invoke) return;
-                    var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
-                    activate = delegate {
-                        guard();
-                        var view = OwnedView.Run(pid,ticks,document,log,"list");
-                        Require(view.Attributed && view.Candidate == target.ToInt64());
-                        guard();
-                        Require(DeviceTable.Match(node,grid,pid,guard,scope,new TableFacts())==row);
-                        var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
-                        Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
-                        guard();
-                        var perform = DirectedName.Prepare(click,cell,target,pid,guard,scope);
-                        if (perform == null) return;
-                        guard();
-                        Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
-                        guard();
-                        recipient(perform,target);
-                    };
-                });
-                guard();
-                bool pair = table.Tables == 1 && table.First == 1 && table.Second == 1;
-                if (scope.Actionable(table) && activate != null) activate();
-                f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
-                f.Second=table.Second; f.Private=table.Private;
-                if (pair) {
-                    f.RecipientName=name; f.RecipientModel=model;
-                }
+                try {
+                    DeviceTable.Scan(root,pid,0,table,guard,scope,delegate(AutomationElement node, GridPattern grid, int row) {
+                        diagnostic.Step("cell");
+                        name = Inspect(node,grid,row,0,pid,guard,scope);
+                        model = Inspect(node,grid,row,1,pid,guard,scope);
+                        diagnostic.Step("grid");
+                        if (!name.Enabled || !name.Invoke) return;
+                        var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
+                        activate = delegate {
+                            guard();
+                            var view = OwnedView.Run(pid,ticks,document,log,"list");
+                            Require(view.Attributed && view.Candidate == target.ToInt64());
+                            guard();
+                            Require(DeviceTable.Match(node,grid,pid,guard,scope,new TableFacts())==row);
+                            var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
+                            Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
+                            guard();
+                            if (recipient==null) {
+                                scope.RequirePermission();
+                                var verified=Inspect(node,grid,row,0,pid,guard,scope);
+                                Require(verified.Enabled && verified.Invoke);
+                                return;
+                            }
+                            diagnostic.Step("click");
+                            var perform = DirectedName.Prepare(click,cell,target,pid,guard,scope,diagnostic);
+                            if (perform == null) return;
+                            guard();
+                            Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
+                            guard();
+                            recipient(perform,target);
+                        };
+                    });
+                    guard();
+                    if (!scope.Actionable(table)) {
+                        diagnostic.Stop(table.Grids!=1 ? "ambiguous" : table.Private!=0 ? "private" :
+                            table.Tables==0 ? "shape" : "inventory");
+                        return;
+                    }
+                    diagnostic.Step("cell");
+                    if (activate==null) { diagnostic.Stop("unavailable"); return; }
+                    activate();
+                } finally { Retain(f,table,name,model,scope,diagnostic); }
             },
             delegate { closing=true; clock.Restart(); },
             delegate {
@@ -201,14 +222,31 @@ public static class ListProbe {
             delegate {
                 Thread.Sleep(400);
                 return OwnedView.Run(pid,ticks,document,log,"restored").Status == "VERIFIED";
-            });
+            },diagnostic);
+    }
+
+    internal static void Retain(ListFacts f,TableFacts table,CellFacts name,CellFacts model,
+                                WorkspaceScope scope,WorkerDiagnostic diagnostic) {
+        f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
+        f.Second=table.Second; f.Private=table.Private;
+        diagnostic.Rows=table.Rows; diagnostic.Columns=table.Columns;
+        diagnostic.Matched=table.Matched; diagnostic.Shapes=table.Shapes;
+        if (table.Tables==1 && table.First==1 && table.Second==1 &&
+            (scope==WorkspaceScope.Empty || table.Private==0)) {
+            f.RecipientName=name; f.RecipientModel=model;
+        }
     }
 
     internal static ListFacts Observe(int pid, long ticks, long document, long log,
-                                      Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope) {
+                                      Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope, WorkerDiagnostic diagnostic) {
+        Require(scope.Inspection==(recipient==null) && scope.Inspection==(click==null));
         var f = new ListFacts();
+        diagnostic.Step("menu");
         f.Menu = ViewMenu.Observe(pid,ticks,document,log,scope,
-            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,click,scope));
+            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,click,scope,diagnostic),
+            diagnostic);
+        if (!f.Requested) diagnostic.Stop("unavailable");
+        else if (!f.Closed || !f.Menu.Restored) diagnostic.Stop("release");
         return f;
     }
 }

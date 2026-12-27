@@ -109,7 +109,7 @@ public static class ViewMenu {
     }
 
     internal static MenuFacts Observe(int pid, long ticks, long document, long log,
-                                      WorkspaceScope scope, Action<AutomationElement,Action,Func<bool>> visit) {
+                                      WorkspaceScope scope, Action<AutomationElement,Action,Func<bool>> visit, WorkerDiagnostic diagnostic=null) {
         var f = new MenuFacts();
         var clock = Stopwatch.StartNew();
         var main = new IntPtr(document);
@@ -150,12 +150,15 @@ public static class ViewMenu {
             Require(state() == ExpandCollapseState.Collapsed && original());
             guard();
             var rows = new WorkspaceFacts();
-            Measure(f, delegate { guard(); scope.RequirePermission(); pattern.Expand(); Thread.Sleep(200); },
+            guard();
+            scope.RequirePermission();
+            Measure(f, delegate { pattern.Expand(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Expanded,
                 delegate {
                     AutomationElement candidate = null;
                     Scan(view,pid,guard,rows,0,ref candidate);
                     Require(state() == ExpandCollapseState.Expanded);
+                    if (visit!=null && !Single(rows) && diagnostic!=null) diagnostic.Stop("unavailable");
                     if (visit != null && Single(rows)) {
                         var check = new WorkspaceFacts();
                         Workspace.Classify(check,pid,1,true,p => Read(candidate,p,guard));
@@ -166,13 +169,17 @@ public static class ViewMenu {
                 },
                 delegate { guard(); pattern.Collapse(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Collapsed, original,
-                delegate { restoring = true; BeginRestore(clock); });
+                delegate {
+                    if (diagnostic!=null && f.Stage=="observed") diagnostic.Step("menu_release");
+                    restoring = true;
+                    BeginRestore(clock);
+                });
             if (f.Stage == "observed" && f.Restored) {
                 f.HelpMatches=rows.HelpMatches; f.Items=rows.Actions; f.Labels=rows.Labels; f.Invokable=rows.Invokable;
                 f.Shortcuts=rows.Shortcuts; f.Matches=rows.Matches;
             }
-        } catch (Exception) {
-            // Discard all provider detail. The phase and observed cleanup are independent.
+        } catch (Exception error) {
+            if (diagnostic!=null) diagnostic.Capture(error);
         }
         if (!f.Attempted) f.Restored = original();
         return f;

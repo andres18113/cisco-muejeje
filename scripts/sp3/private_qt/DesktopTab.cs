@@ -19,13 +19,14 @@ public sealed partial class DesktopTab {
     bool cleanup;
     AutomationElement buttonParent, labelParent;
     readonly WorkspaceScope scope;
+    readonly WorkerDiagnostic diagnostic;
     // Empty launchers omit all three partial methods at compile time.
     partial void MarkButton(AutomationElement item);
     partial void MarkLabel(AutomationElement item);
     partial void ObserveMailbox();
 
-    DesktopTab(int p,IntPtr h,Func<IntPtr> check,WorkspaceScope selected) {
-        pid=p; handle=h; dialog=check; scope=selected;
+    DesktopTab(int p,IntPtr h,Func<IntPtr> check,WorkspaceScope selected,WorkerDiagnostic detail) {
+        pid=p; handle=h; dialog=check; scope=selected; diagnostic=detail;
     }
 
     static void Require(bool ok) {
@@ -194,9 +195,10 @@ public sealed partial class DesktopTab {
                 Public(buttonParent) && Public(labelParent) && Automation.Compare(buttonParent,labelParent);
             facts.Stage="observed";
             ObserveMailbox();
-        } catch (TimeoutException) { facts.Stage="timeout"; }
-          catch (Exception) { /* Fixed stage only. Never export provider text. */ }
+        } catch (TimeoutException) { facts.Stage="timeout"; diagnostic.Stop("timeout"); }
+          catch (Exception error) { diagnostic.Capture(error); }
         finally {
+            diagnostic.Step("tab_release");
             cleanup=true;
             timer.Restart();
             if (facts.Prior) {
@@ -224,11 +226,12 @@ public sealed partial class DesktopTab {
                     }
                 } catch (TimeoutException) { facts.Release="timeout"; }
                   catch (Exception) { facts.Restored=false; }
+                if (!facts.Restored) diagnostic.Stop("release");
             }
         }
     }
-    internal static TabFacts Probe(int pid,IntPtr h,Func<IntPtr> check,WorkspaceScope scope) {
-        var probe=new DesktopTab(pid,h,check,scope);
+    internal static TabFacts Probe(int pid,IntPtr h,Func<IntPtr> check,WorkspaceScope scope,WorkerDiagnostic diagnostic) {
+        var probe=new DesktopTab(pid,h,check,scope,diagnostic);
         probe.Observe();
         return probe.facts;
     }

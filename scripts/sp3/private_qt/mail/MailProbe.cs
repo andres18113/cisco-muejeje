@@ -133,12 +133,13 @@ public sealed class MailProbe {
             Need(MailSetup.Accept(mask,unique,slots[3].Current.BoundingRectangle==box,
                 f.SaveEnabled==1,f.ReceiveEnabled!=0,slots[3].TryGetCurrentPattern(InvokePattern.Pattern,out p)));
             action=(InvokePattern)p;
-            return true;
-        },delegate {
             Exact();
             Need(Public(slots[3]) && Visible(slots[3]) && slots[3].Current.IsEnabled &&
                 Name(slots[3])=="Save" && slots[3].Current.ControlType==ControlType.Button &&
                 slots[3].Current.BoundingRectangle==box && !receive.Current.IsEnabled && pattern.Current.RowCount==0);
+            Exact();
+            return true;
+        },delegate {
             action.Invoke();
         },delegate {
             AutomationElement previous=null,button=null;

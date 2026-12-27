@@ -2,6 +2,19 @@
 public sealed class TableFacts {
     public int Nodes, Grids, Tables, First, Second, Private;
     public string Reason = "incomplete";
+    internal int Rows=-1, Columns=-1, Matched;
+    internal readonly List<int> Shapes=new List<int>();
+    static int Bounded(int n) { return Math.Min(193,Math.Max(-1,n)); }
+    internal void Dimension(int rows,int columns,bool candidate) {
+        if (Shapes.Count<16) {
+            Shapes.Add(Bounded(rows));
+            Shapes.Add(Bounded(columns));
+        }
+        if (Grids==1 || (candidate && Tables==0)) {
+            Rows=Bounded(rows);
+            Columns=Bounded(columns);
+        }
+    }
 }
 
 // The empty launcher compiles only this closed two-PC scope. Configured
@@ -11,6 +24,7 @@ internal sealed partial class WorkspaceScope {
     readonly Func<bool> active;
     internal readonly string RecipientName, Sender, Profile;
     bool allowed;
+    internal bool Inspection { get; private set; }
     internal static readonly WorkspaceScope Empty = new WorkspaceScope("SP3B",null,null,()=>true,
         new Dictionary<string,string> {{"SP3A","PC-PT"},{"SP3B","PC-PT"}});
 
@@ -39,6 +53,7 @@ internal sealed partial class WorkspaceScope {
                 if (this==Empty) continue;
                 return -1;
             }
+            facts.Matched=Math.Max(facts.Matched,seen.Count);
             if (key==RecipientName && kind=="PC-PT") target=i;
         }
         if (seen.Count!=rows || target<0) return -1;
@@ -118,7 +133,10 @@ public static class DeviceTable {
             var grid = (GridPattern)projection;
             guard();
             int width = grid.Current.ColumnCount;
-            if (scope.Shape(grid.Current.RowCount,width)) {
+            int rows=grid.Current.RowCount;
+            bool candidate=scope.Shape(rows,width);
+            f.Dimension(rows,width,candidate);
+            if (candidate) {
                 ++f.Tables;
                 int target=Match(node,grid,pid,guard,scope,f);
                 if (target>=0 && f.Tables==1) recipient(node,grid,target);
