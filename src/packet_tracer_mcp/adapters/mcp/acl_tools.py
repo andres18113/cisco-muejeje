@@ -480,7 +480,3 @@ def register_acl_tools(
             indent=2,
             ensure_ascii=False,
         )
-
-    # ------------------------------------------------------------------
-    # NAT / PAT — aplicar y eliminar traducción de direcciones vía bridge
-    # ------------------------------------------------------------------

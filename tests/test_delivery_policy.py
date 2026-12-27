@@ -21,6 +21,10 @@ def test_main_runs_the_locked_suite():
         Loader=yaml.BaseLoader,
     )
     assert workflow["on"]["push"]["branches"] == ["main"]
+    assert (
+        "github.event_name == 'push' && github.run_id"
+        in workflow["concurrency"]["group"]
+    )
     job = workflow["jobs"]["pytest"]
     assert "github.event_name == 'push'" in job["if"]
     assert "!github.event.pull_request.draft" in job["if"]

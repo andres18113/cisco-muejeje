@@ -59,7 +59,7 @@ def mailbox_scan_incoherence(payload: dict) -> str:
     prevent.
 
     The relations are the bounded scanner's own, read off the script
-    `_verify_smtp_delivered` generates: it reads `count` once, walks the
+    `mailbox_scan_script` generates: it reads `count` once, walks the
     mailbox newest first while `scanned < MAILBOX_SCAN_LIMIT`, increments
     exactly one of `matches`/`mismatched` per subject hit, sets `truncated`
     from what it did not reach, and touches nothing at all when the recipient
