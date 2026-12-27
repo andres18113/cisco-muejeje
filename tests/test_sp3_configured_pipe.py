@@ -1,0 +1,277 @@
+"""The private child cannot widen or skip a reviewed observation sequence."""
+
+import json
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from scripts.sp3.private_qt.mail import worker as w
+
+POSITIVE = b'{"Status":"VERIFIED","Restored":true}'
+NEGATIVE = b'{"Status":"INCONCLUSIVE","Restored":true}'
+SEQUENCE = [
+    b"authorize:A2",
+    b"observe",
+    b"save",
+    b"baseline",
+    b"fetched",
+    POSITIVE,
+    None,
+]
+
+
+def _play(lines, decision=True, *, inspect=False, late=-1, sample="recipient"):
+    inputs = iter(lines)
+    sent = []
+    authorized = []
+    trace = w.Trace()
+
+    def authorize(phase):
+        authorized.append(phase)
+        return decision if type(decision) is not dict else decision.get(phase, True)
+
+    def receive():
+        return next(inputs, None)
+
+    def exchange():
+        return w.exchange(
+            "A2",
+            inspect,
+            receive,
+            sent.append,
+            authorize,
+            lambda: sample,
+            lambda: len(sent) == late,
+            trace,
+        )
+
+    return exchange, sent, authorized, trace
+
+
+@pytest.mark.parametrize("inspect", [True, False])
+def test_message_order_and_explicit_eof(inspect):
+    """The last decision may not stand in for receipt of the final result."""
+    lines = [b"inspect:A2", POSITIVE, None] if inspect else SEQUENCE
+    exchange, sent, approved, trace = _play(lines, inspect=inspect)
+    assert exchange() == (POSITIVE, "unrequested" if inspect else "recipient")
+    assert approved == (
+        ["inspect"] if inspect else ["authorize", "save", "baseline", "fetched"]
+    )
+    assert sent == (
+        ["allow"] if inspect else ["allow", "recipient", "allow", "allow", "allow"]
+    )
+    assert trace.complete is True and trace.phase == "eof"
+
+
+@pytest.mark.parametrize("index", range(7))
+@pytest.mark.parametrize(
+    "fault",
+    ["other", "repeat", "empty", "too_large", "missing", "mixed", "early", "space"],
+)
+def test_corrupt_channel(index, fault):
+    """A final object alone never implies an earlier handoff."""
+    lines = list(SEQUENCE)
+    lines[index] = dict(
+        other=b"authorize:A3",
+        repeat=SEQUENCE[max(0, index - 1)],
+        empty=b"",
+        too_large=b"{" + b"a" * 8192,
+        missing=None,
+        mixed=b"inspect:A2",
+        early=POSITIVE,
+        space=b"  ",
+    )[fault]
+    if lines[index] == SEQUENCE[index]:
+        lines.insert(index, b"another")
+    perform, sent, approved, trace = _play(lines)
+    try:
+        perform()
+    except (ValueError, TimeoutError):
+        pass
+    assert trace.complete is False
+    assert approved == ["authorize", "save", "baseline", "fetched"][: len(approved)]
+    assert len(sent) <= min(index, 5)
+
+
+@pytest.mark.parametrize("phase", ["authorize", "save", "baseline", "fetched"])
+@pytest.mark.parametrize("answer", [None, False, 0, 1, "yes", [], {}])
+def test_malformed_permissions_stop_before_the_next_effect(phase, answer):
+    """Only a literal True opens the next transition."""
+    perform, sent, approved, trace = _play(SEQUENCE, {phase: answer})
+    try:
+        perform()
+    except ValueError:
+        pass
+    assert sent[-1] == "stop" and approved[-1] == phase
+    assert not trace.complete
+
+
+@pytest.mark.parametrize(
+    "state", ["unfocused", "absent", "unknown", "other", None, True, "allow"]
+)
+def test_no_save_without_exact_ipc(state):
+    """Prevent the peer from upgrading a non-recipient observation."""
+    perform, sent, approved, trace = _play(SEQUENCE, sample=state)
+    with pytest.raises(ValueError):
+        perform()
+    assert approved == ["authorize"]
+    assert sent[0] == "allow" and "allow" not in sent[1:]
+    assert not trace.complete
+
+
+@pytest.mark.parametrize("late", range(6))
+def test_expired_pipe(late):
+    """Every transition observes the same deadline."""
+    perform, sent, _, trace = _play(SEQUENCE, late=late)
+    with pytest.raises(TimeoutError):
+        perform()
+    assert not trace.complete and len(sent) == late
+
+
+@pytest.mark.parametrize("phase", range(6))
+def test_early_negative_is_retained(phase):
+    """A worker can refuse before any handoff or decline a later handoff."""
+    perform, _, _, trace = _play([*SEQUENCE[:phase], NEGATIVE, None])
+    assert perform()[0] == NEGATIVE
+    assert trace.complete is (phase == 5)
+
+
+def _spec(tmp_path):
+    return w.Target(
+        "A2",
+        21,
+        300,
+        101,
+        102,
+        tmp_path / "CANCEL",
+        "user04@host.test",
+        "MCP-E6-MAIL-" + "0" * 32,
+    )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("profile", "A4"),
+        ("pid", True),
+        ("ticks", 0),
+        ("document", 102),
+        ("log", -2),
+        ("sender", "user02@host.test"),
+        ("subject", "bad"),
+        ("cancel", Path("CANCEL")),
+    ],
+)
+def test_invalid_target_precedes_spawn(tmp_path, field, value):
+    """Refuse malformed command parameters before creating the helper."""
+    with pytest.raises(ValueError):
+        replace(_spec(tmp_path), **{field: value}).validate()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "ok",
+        "cancelled",
+        "inventory",
+        "denied",
+        "positive_early",
+        "empty",
+        "nonzero",
+        "diagnostic",
+        "extra",
+        "truncated",
+        "huge",
+        "timeout",
+        "secret",
+        "exception",
+    ],
+)
+def test_controlled_child_exit_and_redaction(fault, tmp_path, monkeypatch):
+    """A real process pipe bounds reads and never returns raw process failures."""
+    monkeypatch.setenv("SP3_DESK", "SP3D" + "1" * 32)
+    monkeypatch.setenv("PT_MCP_BRIDGE_TOKEN", "private-value")
+    monkeypatch.setenv("UNRELATED_SECRET", "private-value")
+    target = _spec(tmp_path)
+    program = tmp_path / "worker.py"
+    program.write_text(
+        r"""
+import os,sys,time
+assert not ({"PT_MCP_BRIDGE_TOKEN","UNRELATED_SECRET"}&os.environ.keys())
+mode=sys.argv[1]
+def ask(key,answer):
+    print(key,flush=True)
+    assert input()==answer
+if mode=="diagnostic":
+    print('{"Failure":{"Phase":"compile","Cause":"exception"}}')
+    sys.exit(2)
+if mode=="secret":
+    print("private-value")
+    sys.exit(2)
+if mode=="timeout":
+    time.sleep(3)
+if mode=="inventory":
+    ask("inspect:A2","allow")
+elif mode=="denied":
+    ask("authorize:A2","stop")
+elif mode!="positive_early":
+    ask("authorize:A2","allow")
+    ask("observe","recipient")
+    for key in ("save","baseline","fetched"):
+        ask(key,"allow")
+final='{"Status":"VERIFIED","Restored":true}'
+if mode=="huge":final='{"'+"x"*9000+'":123}'
+print(final,end="" if mode=="truncated" else "\n",flush=True)
+if mode=="empty":print("")
+if mode=="extra":print(final)
+sys.exit(1 if mode=="nonzero" else 0)
+""",
+        encoding="utf-8",
+    )
+
+    def command(_target, _inspect):
+        return [sys.executable, "-I", str(program), fault]
+
+    monkeypatch.setattr(w, "_command", command)
+
+    def authorize(phase):
+        if fault == "exception":
+            raise ValueError("private-value")
+        return fault != "denied"
+
+    def decode(raw, state):
+        data = json.loads(raw)
+        if "Failure" in data:
+            return {
+                "Status": "UNKNOWN",
+                "Restored": False,
+                "Diagnostic": data["Failure"],
+            }
+        if raw != POSITIVE:
+            raise ValueError("private-value")
+        return data
+
+    now = time.monotonic()
+    outcome = w.run(
+        target,
+        inspect=fault == "inventory",
+        deadline=now + (0.2 if fault == "timeout" else 8),
+        cancelled=lambda: fault == "cancelled",
+        authorize=authorize,
+        sample=lambda: "recipient",
+        decode=decode,
+    )
+    assert (outcome["Status"] == "VERIFIED") is (fault in ("ok", "inventory"))
+    assert outcome["Restored"] is (fault in ("ok", "inventory"))
+    assert "private-value" not in json.dumps(outcome)
+    if fault == "diagnostic":
+        assert outcome["Diagnostic"] == {"Phase": "compile", "Cause": "exception"}
+    if fault == "timeout":
+        assert time.monotonic() - now < 3
+    if fault in ("ok", "inventory"):
+        assert outcome["Protocol"]["complete"] is True
+    if fault != "cancelled":
+        assert outcome["Protocol"]["exited"] is True
