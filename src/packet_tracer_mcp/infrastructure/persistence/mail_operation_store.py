@@ -19,7 +19,14 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import Self
 
+from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    A1ReceiptEvidence,
+    ReceiptRow,
+    ReceiptState,
+    ReportRow,
+)
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailSample, MailTrace
 from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
     MailHeadWitness,
@@ -84,9 +91,7 @@ class MailOperationStore:
         return self._witness is not None
 
     @classmethod
-    def open_guarded(
-        cls, root: Path, identity: str, witness: MailHeadWitness
-    ) -> MailOperationStore:
+    def open_guarded(cls, root: Path, identity: str, witness: MailHeadWitness) -> Self:
         """Recover guarded history only with its independently pinned head."""
         if witness is None:
             raise ValueError("A mail witness is required.")
@@ -109,14 +114,14 @@ class MailOperationStore:
         return db, pin
 
     @classmethod
-    def create(cls, root: Path, identity: str) -> MailOperationStore:
+    def create(cls, root: Path, identity: str) -> Self:
         """Provision both files exclusively, retaining any partial artifacts."""
         return cls._provision(root, identity, None)
 
     @classmethod
     def create_guarded(
         cls, root: Path, identity: str, witness: MailHeadWitness
-    ) -> MailOperationStore:
+    ) -> Self:
         """Provision guarded history and a new independent witness exactly once."""
         if witness is None:
             raise ValueError("A mail witness is required.")
@@ -125,7 +130,7 @@ class MailOperationStore:
     @classmethod
     def _provision(
         cls, root: Path, identity: str, witness: MailHeadWitness | None
-    ) -> MailOperationStore:
+    ) -> Self:
         store = cls.__new__(cls)
         store._bind(root, identity, witness)
         for path in (store._pin, store._db):
@@ -231,7 +236,7 @@ class MailOperationStore:
 
     def lookup(
         self, owner: str, operation: str
-    ) -> tuple[str, str, str, str] | tuple[str, str, str, str, MailTrace | None] | None:
+    ) -> tuple[str, str, str, str] | ReportRow | ReceiptRow | None:
         """Read only the matching owner's recorded outcomes."""
         _digests(owner, operation)
         with self._transaction() as conn:
@@ -291,16 +296,19 @@ class MailReportStore(MailOperationStore):
             raise ValueError("Mail reports require an independent witness.")
         super()._bind(root, identity, witness)
 
-    def lookup(
-        self, owner: str, operation: str
-    ) -> tuple[str, str, str, str, MailTrace | None] | None:
+    def lookup(self, owner: str, operation: str) -> ReportRow | ReceiptRow | None:
         """Read one coherent snapshot or refuse unreadable history."""
         _digests(owner, operation)
         with self._transaction() as conn:
-            row = conn.execute(
-                "SELECT binding,dispatch,copy,delivery,trace,finished FROM operations WHERE owner=? AND operation=?",
-                (owner, operation),
-            ).fetchone()
+            return self._report(conn, owner, operation)
+
+    def _report(
+        self, conn: sqlite3.Connection, owner: str, operation: str
+    ) -> ReportRow | None:
+        row = conn.execute(
+            "SELECT binding,dispatch,copy,delivery,trace,finished FROM operations WHERE owner=? AND operation=?",
+            (owner, operation),
+        ).fetchone()
         if row is None:
             return None
         binding, dispatch, copy, delivery, raw, finished = row
@@ -364,3 +372,119 @@ class MailReportStore(MailOperationStore):
                 ).rowcount
                 == 1
             )
+
+
+class MailReceiptStore(MailReportStore):
+    """New campaigns only. Preserve the SMTP trace and witness each PC transition."""
+
+    _guarded_schema = MailReportStore._guarded_schema.replace(
+        "trace TEXT,", "trace TEXT, retrieval TEXT UNIQUE, receipt TEXT,"
+    )
+    _unresolved = MailReportStore._unresolved.replace(
+        " LIMIT 1", " OR (retrieval IS NOT NULL AND receipt IS NULL) LIMIT 1"
+    )
+
+    @property
+    def identity(self) -> str:
+        """Expose the pinned ledger identity to the private authorization check."""
+        return self._identity
+
+    def _seal(self, conn: sqlite3.Connection) -> bytes:
+        # Separate even empty histories from the original report format.
+        return hashlib.sha256(b"sp3c-receipt-v1:" + super()._seal(conn)).digest()
+
+    def reserve_receipt(
+        self, owner: str, operation: str, binding: str, claim: str
+    ) -> bool:
+        """Hold the campaign before UI entry, exactly once after verified delivery."""
+        _digests(owner, operation, binding, claim)
+        with self._transaction() as conn:
+            if conn.execute(self._unresolved).fetchone() is not None:
+                return False
+            report = self._report(conn, owner, operation)
+            if report is None or report[:4] != (
+                binding,
+                "VERIFIED",
+                "VERIFIED",
+                "VERIFIED",
+            ):
+                return False
+            return (
+                conn.execute(
+                    "UPDATE operations SET retrieval=? WHERE owner=? AND operation=? AND binding=? "
+                    "AND finished=1 AND retrieval IS NULL AND receipt IS NULL",
+                    (claim, owner, operation, binding),
+                ).rowcount
+                == 1
+            )
+
+    def holds_receipt(
+        self, owner: str, operation: str, binding: str, claim: str
+    ) -> bool:
+        """Revalidate the live reservation and independent head before each handoff."""
+        _digests(owner, operation, binding, claim)
+        with self._transaction() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM operations WHERE owner=? AND operation=? AND binding=? "
+                    "AND retrieval=? AND receipt IS NULL",
+                    (owner, operation, binding, claim),
+                ).fetchone()
+                is not None
+            )
+
+    @staticmethod
+    def _receipt_text(facts: A1ReceiptEvidence) -> str:
+        if type(facts) is not A1ReceiptEvidence:
+            raise ValueError("Invalid private mail receipt")
+        facts.assessment()
+        return json.dumps(asdict(facts), sort_keys=True, separators=(",", ":"))
+
+    def finish_receipt(
+        self, owner: str, operation: str, binding: str, facts: A1ReceiptEvidence
+    ) -> bool:
+        """Seal one complete private reading. No second completion or claim reset."""
+        _digests(owner, operation, binding)
+        raw = self._receipt_text(facts)
+        with self._transaction() as conn:
+            return (
+                conn.execute(
+                    "UPDATE operations SET receipt=? WHERE owner=? AND operation=? "
+                    "AND binding=? AND retrieval=? AND receipt IS NULL",
+                    (raw, owner, operation, binding, facts.binding),
+                ).rowcount
+                == 1
+            )
+
+    def lookup(self, owner: str, operation: str) -> ReportRow | ReceiptRow | None:
+        """Recover both observations under the same transaction and witness."""
+        _digests(owner, operation)
+        with self._transaction() as conn:
+            report = self._report(conn, owner, operation)
+            if report is None:
+                return None
+            claim, raw = conn.execute(
+                "SELECT retrieval, receipt FROM operations WHERE owner=? AND operation=?",
+                (owner, operation),
+            ).fetchone()
+        if claim is None and raw is None:
+            return report
+        binding, dispatch, copy, delivery, trace = report
+        if trace is None or report[1:4] != ("VERIFIED",) * 3:
+            raise OSError(_ERROR)
+        _digests(claim)
+        result = ReceiptState.PENDING
+        if raw is not None:
+            try:
+                data = json.loads(raw)
+                facts = A1ReceiptEvidence(
+                    challenges=tuple(data.pop("challenges")),
+                    states=tuple(data.pop("states")),
+                    **data,
+                )
+                if facts.binding != claim or self._receipt_text(facts) != raw:
+                    raise OSError(_ERROR)
+                result = facts.assessment()
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                raise OSError(_ERROR) from None
+        return binding, dispatch, copy, delivery, trace, result

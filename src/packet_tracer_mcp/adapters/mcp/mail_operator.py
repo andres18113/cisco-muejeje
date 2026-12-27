@@ -42,6 +42,7 @@ from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
     MailHeadWitness,
 )
 from packet_tracer_mcp.infrastructure.persistence.mail_operation_store import (
+    MailReceiptStore,
     MailReportStore,
 )
 from packet_tracer_mcp.shared.utils import resolve_within
@@ -77,6 +78,7 @@ class OperatorMail:
     # The deployed host always uses the default catalog. A reviewed lab can
     # specialize this boundary without changing process-wide capability state.
     _admission = staticmethod(mail_capabilities)
+    _store = MailReportStore
 
     def __init__(
         self,
@@ -105,7 +107,7 @@ class OperatorMail:
             or self._authority.resolve(strict=True) != self._authority
         ):
             raise ValueError(_ERROR)
-        self._ledger = MailReportStore.open_guarded(storage, ledger_id, witness)
+        self._ledger = self._store.open_guarded(storage, ledger_id, witness)
         self._grants = MailGrantStore(storage)
         self._stopped = Event()
         self._claim = claim
@@ -290,3 +292,9 @@ class OperatorMail:
         except Exception:
             pass
         return "BLOCKED"
+
+
+class ReceiptOperatorMail(OperatorMail):
+    """Open only a separately provisioned receipt ledger with the default catalog."""
+
+    _store = MailReceiptStore

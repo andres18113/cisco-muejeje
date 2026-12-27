@@ -31,6 +31,7 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     AccountGrant,
     MailRequest,
 )
+from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import ReceiptState
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
 from packet_tracer_mcp.infrastructure.catalog.mail_capabilities import (
     MailCapabilities,
@@ -40,6 +41,7 @@ from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight impor
     ImportIsolationPreflight,
 )
 from packet_tracer_mcp.infrastructure.persistence.mail_operation_store import (
+    MailReceiptStore,
     MailReportStore,
 )
 from packet_tracer_mcp.infrastructure.persistence.service_run_record_store import (
@@ -102,6 +104,15 @@ def _response(result: MailResult, build: str) -> str:
             "dispatch",
             "server_copy",
         )
+    if result.receipt is not None:
+        reason = {
+            ReceiptState.PENDING: "retrieval_unsettled",
+            ReceiptState.EXACT: "exact_pc_mailbox",
+            ReceiptState.INCONCLUSIVE: "receipt_not_confirmed",
+        }[result.receipt]
+        data["client_receipt"] = fact(result.receipt.value, reason, "delivery")
+        if result.receipt is ReceiptState.PENDING:
+            data["cleanup"].update(reader="UNKNOWN", transport_unresolved=True)
     data["evidence_sha256"] = hashlib.sha256(_encode(data).encode()).hexdigest()
     return _encode(data)
 
@@ -207,7 +218,7 @@ def _bind_mail_tools(
     """Share exact handlers between the governed operator and its qualification lab."""
     if (
         type(host) is not MailHost
-        or type(ledger) is not MailReportStore
+        or type(ledger) not in (MailReportStore, MailReceiptStore)
         or not ledger.guarded
     ):
         raise ValueError("Invalid mail host binding")

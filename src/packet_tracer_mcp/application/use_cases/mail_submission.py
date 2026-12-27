@@ -16,6 +16,11 @@ from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import (
     MailRequest as MailRequest,
 )
+from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    ReceiptRow,
+    ReceiptState,
+    ReportRow,
+)
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailTrace
 from packet_tracer_mcp.domain.enterprise.models.service_plan import SendMailMessage
 
@@ -25,7 +30,7 @@ class MailLedger(Protocol):
 
     def lookup(
         self, owner: str, operation: str
-    ) -> tuple[str, str, str, str] | tuple[str, str, str, str, MailTrace | None] | None:
+    ) -> tuple[str, str, str, str] | ReportRow | ReceiptRow | None:
         """Return only the matching principal's stored result."""
         ...
 
@@ -67,6 +72,7 @@ class MailReport(MailResult):
     reference: str
     setup_digest: str
     trace: MailTrace | None
+    receipt: ReceiptState | None = None
 
 
 _DENIED = MailResult("BLOCKED", "UNKNOWN", "UNKNOWN")
@@ -75,6 +81,11 @@ _UNCERTAIN = MailResult("UNKNOWN", "UNKNOWN", "UNKNOWN")
 
 def _hash(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def mail_operation_keys(grant: MailGrant) -> tuple[str, str, str]:
+    """Bind both the SMTP and private retrieval records to the same immutable grant."""
+    return grant.owner, _hash(grant.request.operation_id), _hash(asdict(grant))
 
 
 def reserved_mail_sender(
@@ -116,8 +127,7 @@ class MailSubmission:
         self._setup = current_setup
         self._perform = perform
         self._allow_replay = allow_replay
-        self._operation = _hash(grant.request.operation_id)
-        self._binding = _hash(asdict(grant))
+        _, self._operation, self._binding = mail_operation_keys(grant)
 
     def _authorized(self) -> bool:
         try:
@@ -140,11 +150,28 @@ class MailSubmission:
         row = self._ledger.lookup(self._grant.owner, self._operation)
         if row is None:
             return None
-        binding, dispatch, copy, delivery, *detail = row
+        if type(row) is not tuple or len(row) not in (4, 5, 6):
+            return _DENIED
+        binding, dispatch, copy, delivery = row[:4]
         if binding != self._binding or not self._authorized():
             return _DENIED
-        if detail:
-            (trace,) = detail
+        if len(row) == 5 or len(row) == 6:
+            trace = row[4]
+            receipt: ReceiptState | None = None
+            if len(row) == 6:
+                receipt = row[5]
+                if not (
+                    type(receipt) is ReceiptState
+                    and type(trace) is MailTrace
+                    and self._grant.request.mode == "dispatch_and_observe"
+                    and trace.dispatch
+                    == trace.copy
+                    == dispatch
+                    == copy
+                    == delivery
+                    == "VERIFIED"
+                ):
+                    return _DENIED
             grant = self._grant
             if trace is not None and not trace.valid(grant.request.mode):
                 return _DENIED
@@ -156,6 +183,7 @@ class MailSubmission:
                 _hash(["mail-reference", self._binding]),
                 grant.record,
                 trace,
+                receipt,
             )
         return MailResult(dispatch, copy, delivery)
 
