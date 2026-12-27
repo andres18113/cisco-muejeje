@@ -1,0 +1,86 @@
+# SP-3D offline product and transport regressions
+
+Risk L within SP-3. Base `cdd007d`. Scope includes test composition and
+client-visible contract evidence. Excludes production changes, LIVE execution,
+new grants, evidence edits and extension shutdown experiments.
+
+## Specs
+
+1. Exercise the general MCP registration through an SDK client in memory.
+   Check the service inputs, separation from the mail operator, protocol
+   response and persisted product identity. Use simulated Packet Tracer ports.
+2. Exercise the public mixed DHCP profile with a fresh physical deployment.
+   Confirm the file binding, both relays and all eleven clients. A change
+   of channel must stop before service effects. The projected manifest is
+   insufficient for these checks.
+3. Keep the HTTP mail configuration boundary. Verify the client sees
+   state-only evidence and no credentials or traffic. A file-channel
+   refusal must reach the client without configuration effects.
+4. Provide one offline selection spanning the affected SP-1 through SP-4
+   products, Voice, Printer, CP-SCALE, MCP and transport tests. Record any
+   skips and distinguish replay, simulation and remaining LIVE obligations.
+
+## Tasks
+
+| Task | Specs | Commit |
+| --- | --- | --- |
+| Inventory earlier evidence and select the affected suites | 4 | Pending |
+| Close the SDK client and deployment evidence gaps | 1–3 | Pending |
+| Run the offline selection and delimit its claims | 1–4 | Pending |
+
+## Log
+
+The SP-3 operational handoff requests regression coverage for products that
+share deployment, transport and service boundaries. Existing public product
+tests call registered FastMCP handlers directly. The dedicated mail host
+already exercises a client. The general host needs independent client coverage.
+
+### Repeatable offline selection
+
+Use the locked checkout environment (pytest supports argument files from
+8.2) with Node available for the Script Engine doubles. Keep the quoted
+argument file on Windows and use the checkout's Scripts interpreter there.
+
+```sh
+.venv/bin/python -m pytest -q -rs -n 3 --dist worksteal '@tests/sp3d-regressions.txt'
+```
+
+The selection exercises the SP-1 routed archive, six-client simulation and
+route faults, both public SP-2 profiles and relay controls, SP-3A replay
+and simulated paired configuration, SP-4 web archives and name checks,
+voice registration and fresh calls, addressed printer ports, canonical
+scale and cleanup, and the general and dedicated MCP surfaces. Real socket
+tests and the complete delivery suite remain separate.
+
+The new SDK client uses in-memory streams. The HTTP setup and file refusal
+exercise the general registration. A simulated physical runtime and its
+own port inventory exercise the registered v2 deployment path. A second
+in-memory client invokes the registered services handler over the SP-2
+campus simulator using the resulting reloaded manifest and default grants.
+Removing either required model's evidence blocks deployment. Switching
+from file to HTTP stops the mixed cohort at A7 before E5. These checks
+establish neither native port observations nor delivery of a message.
+
+### LIVE entry points and limits at the base
+
+A public services call needs a verified deployment ID, its intent, the
+exact build and the same channel. The general MCP host has no mail
+dispatch authority. A prospective SP-3 run needs a reviewed supervisor
+on the isolated desktop, fresh ownership and observations, and a terminal
+and cleanup record. A projected fixture manifest cannot supply that ID.
+
+| Family | Existing entry and evidence | Remaining boundary |
+| --- | --- | --- |
+| SP-1 | `sp1_routed_qualification.sp1_routed_product_contract`, W2, six clients. See the e5 archive. | The file operator in `service_qualification` belongs to the earlier foundations branch. |
+| SP-2 | `sp2_public_qualification.sp2_public_contract`, file, 11 or 54 clients. See [E29 and E30](server-pt-sp2-capacity-successor.md). | The old operator also pins sealed E12 and E18 parents. Preserve the real post-setup inventory, relays and lease attribution. |
+| SP-3A | `sp3a_fixtures.sp3a_fixture`, A1–A3. See [state readback](../../reference/server-pt/evidence/sp3a/README.md). | Use authenticated HTTP for paired setup. A sender needs separate authority. |
+| SP-4 | `sp4_fixtures.sp4_fixture`, E1/E2. See [web verification](server-pt-sp4-verification.md). | The old SP-4 branch operator has spent its episodes. Name probes require file. Exclude the unsafe disabled-listener control. |
+| Voice, Printer, CP-SCALE | `adapters.cli.cp_scale_live` and the [canonical repeat](server-pt-sp4-cp-scale.md). | The previous branches and grants cannot commission SP-3. The default checkpoints request input. A fresh unattended run needs an owned HTTP lab and reviewed checkpoint policy. |
+
+The unmodified v2 physical preflight on `9.0.1.0858` refused all eight
+service fixtures above before effects. Server-PT lacks verified port
+inventory. W2, both SP-2 profiles, A3 and SP-4 E2 also require a 2911
+without a module. The catalog measures another module state. The
+[earlier scoped qualifier](server-pt-c31-commissioning.md) explains how
+to observe fresh inventories and prove restoration. Its authority ends
+with that campaign.
