@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
     SendMailMessage,
+    ServicePhase,
+    ServiceType,
     mail_message_text,
 )
 
@@ -96,6 +98,16 @@ def client_script(
         type(pid) is int
         and pid > 0
         and re.fullmatch("[0-9a-f]{32}", binding)
+        and action.phase is ServicePhase.MESSAGE
+        and action.service_type is ServiceType.SMTP
+        and action.id == "sp3b-" + action.nonce
+        and action.message_ref == "msg/" + action.nonce
+        and action.service_id == sender.service_id == recipient.service_id
+        and action.host_device_id == sender.host_device_id != recipient.host_device_id
+        and action.host_model == sender.host_model == recipient.host_model == "PC-PT"
+        and action.secret_ref == sender.secret_ref != recipient.secret_ref
+        and action.site_id == sender.site_id == recipient.site_id
+        and action.required_capability == sender.required_capability
         and sender.host_device_name == action.host_device_name == "HQ-DEFAULT-PC-01"
         and recipient.host_device_name == "HQ-DEFAULT-PC-02"
         and server == "HQ-DEFAULT-SERVER-01"

@@ -40,8 +40,12 @@ SCOPE = "sp3b5-a1-01"
 @pytest.fixture(scope="module")
 def setup_record(tmp_path_factory):
     """Create one completed, silent paired record via the product writer."""
+    return write_setup(tmp_path_factory, sp3a_fixture(1, BUILD, SCOPE), SCOPE)
+
+
+def write_setup(tmp_path_factory, fixture, scope):
+    """Exercise the public writer for a scoped paired fixture."""
     _needs_node()
-    fixture = sp3a_fixture(1, BUILD, SCOPE)
     fingerprint = EnvironmentFingerprint(
         backend_version=BUILD, bridge_transport="http", runtime_mode="logical-workspace"
     )
@@ -71,7 +75,7 @@ def setup_record(tmp_path_factory):
         fixture.intent_json,
         deployment_id=manifest.deployment_id,
         packet_tracer_version=BUILD,
-        run_label=SCOPE.upper(),
+        run_label=scope.upper(),
         runtimes=ServiceStageRuntimes(
             configuration=_StaticLab(targets=list(fixture.inventory)), services=runtime
         ),

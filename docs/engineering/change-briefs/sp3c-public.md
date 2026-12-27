@@ -1,0 +1,77 @@
+# SP-3C public mail and regression qualification
+
+Risk L. Base `cdd007d80fe22d3936a0528316f9f299944f10e7`, branch
+`feature/server-pt-sp3-mail`. Continue the operational handoff through
+SP-3D. Preserve the spent B.6C grant, earlier labs, isolated desktop and
+classic tools. Exclude acceptance, merge, releases, SP-5 and extension
+shutdown experiments. The operator retains custody of uncertain effects.
+
+## Specs
+
+1. Reconstruct run 27 from the pinned deployment, E5 uncertainty, E6
+   actions, mandatory checks and independent observations. Preserve
+   valid partial outcomes, no transmissions and the two credential
+   limitations for every participant. Test A1–A3, empty and mixed checks.
+2. Accept the traditional paired setup and a distinct deterministic
+   private A1 GUI scope. Derive the domain from the scope. Require both
+   partial statuses, a complete consistent foundation, fresh checks,
+   matching accounts, catalog, build, manifest, source and grant. Inject
+   substitutions in the stored record and fixture. Keep eligibility in
+   application code and I/O and fixture composition in adapters.
+3. Bind one protected send to one delivery and one independently authorized
+   retrieval. Require fresh complete server and PC comparisons, exact
+   envelope and multiplicity, inconclusive on missing proof. Use the
+   official MCP client and default catalogs. Demonstrate read-only status
+   recovery, durable reservations and safe refusal before every effect.
+4. Preserve directed private desktop input and the observed A1 sequence.
+   Exercise cancellation, dialog and focus drift, lost replies and release.
+   Require specific review before LIVE, including cleanup. Never repeat
+   uncertain operations. Do not expose raw private records or credentials.
+5. Test planned groups, duplicates, existing mail, restart, network and
+   credential faults, A2/A3, 20/200 offline scale and proportionate native
+   scale. Run SP-3D per the operational matrix. Keep support scoped to
+   actual native observations. Check architecture and delivery separately.
+
+## Tasks
+
+- Characterize PARTIAL and isolate setup eligibility (1–2, open).
+- Exercise the guarded A1 path, then expand from evidence (3–5, open).
+- Recheck delivery gates, architecture, independent review and publication (5, open).
+
+## Log
+
+The owner authorized implementation, corrective work, delegation, publication
+on the feature branch and bounded reviewed LIVE trials on 27 December 2026.
+Native audits cover setup grants, observation and architectural boundaries.
+The starting Linux tree has unrelated untracked `typescript`. Windows was
+clean at `1e9def6`. Both remote branch heads matched their Linux references.
+
+Run 27, deployment `qualification/sp3-discovery-27`, run
+`2026-12-27T20-00-22Z-75b1976e`. Windows product SHA-256
+`b7c6e66a27b4d592fa706e094a662f53e650b9001664505fe2b05d70378c70fc`
+matched both durable and configuration receipts. Completed without refusal,
+E5 effect uncertainty false, E6 failure none. Both required SMTP client
+checks were fresh and verified. The required SMTP and POP3 services had
+verified direct readback and unknown behavior. E6 was partial due solely to
+two account credential and two client password footprints. The aggregate
+correctly returns partial before the all-verified client branch. Both
+independent rounds agreed on domain, listeners, accounts, profiles, empty
+mailboxes and gateways. All three addresses matched. These readings cannot
+establish password values. Preserve both partial checks in setup admission.
+
+The native authority audit reproduced a fixture mismatch and conflicting
+inner records. Recomposition of the original Windows invoke manifest and
+intent matched the record under the measured domain only. Eligibility
+accepts its facts independently of the adapter, which keeps the spent
+scope ineligible for a new grant. Private A1 is an explicit internal
+selection with a dedicated numeric SP-3C scope, fixed server addresses and
+a deterministic 48-bit suffix. No operator-supplied domain is accepted.
+Existing scopes retain their default. Synthetic controls reported 15
+contradictory admissions and six missing profile cases before correction.
+Reuse the product mutation and foundational decisions.
+
+The observation audit identified unbound action fields and UI counts
+outside the native tree. Five receipt tests failed before correcting the
+reader and counter invariants. Tests now require complete A1 identity and
+the native 380-node ceiling. Linux affected checks passed 824 with two
+platform skips. The provisional quality gate passed. No new live effects.

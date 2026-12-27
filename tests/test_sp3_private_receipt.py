@@ -65,6 +65,15 @@ def test_required_observations():
     assert not proof.matches(row | {"raw": "private"}, observations())
 
 
+@pytest.mark.parametrize(
+    "field,value", [("Nodes", 381), ("Skipped", 26), ("Labels", 5), ("Buttons", 32)]
+)
+def test_ui_counters_fit_the_observed_tree(field, value):
+    """Root, buttons, grid and skipped branches occupy different nodes."""
+    assert proof.matches(sample() | {"Nodes": 380}, observations())
+    assert not proof.matches(sample() | {field: value}, observations())
+
+
 def test_each_endpoint_and_grid_check_is_required():
     """Missing, duplicate, stale and cross-account readings cannot establish receipt."""
     for key in ("Empty", "Clicked", "Returned", "Sender", "Subject", "Stable"):
@@ -211,6 +220,22 @@ def test_only_expected_client_fields_leave_the_supervisor():
     )
     with pytest.raises(ValueError):
         client_script(*args, recipient, sender, action)
+    for field in (
+        "id",
+        "message_ref",
+        "host_device_id",
+        "service_id",
+        "host_model",
+        "secret_ref",
+        "site_id",
+        "phase",
+        "service_type",
+        "required_capability",
+    ):
+        with pytest.raises(ValueError):
+            client_script(
+                *args, sender, recipient, action.model_copy(update={field: "foreign"})
+            )
 
 
 def test_observed_receipt_differs_from_the_ui_preview():

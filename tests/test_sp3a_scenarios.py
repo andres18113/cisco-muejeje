@@ -168,6 +168,18 @@ def test_sp3a_public_scenario(tmp_path, episode):
         ] == [("email_client_state", ActionExecutionStatus.VERIFIED)]
     stored = store.load(result.deployment_id, result.run_id)
     assert stored.run_id == result.run_id
+    assert not stored.e5_effect_uncertain
+    assert stored.service_result.status.value == "partial"
+    assert sorted(
+        row.cause for row in stored.service_result.action_results if row.cause
+    ) == sorted(
+        [
+            "footprint_partial:email_account_credential",
+            "footprint_partial:email_client_password",
+        ]
+        * len(fixture.clients)
+    )
+    assert all(o.required for c in stored.clients for o in c.results.values())
     assert stored.transport == "http"
     assert stored.service_semantic_hash == fixture.service_plan.semantic_hash
     assert stored.clients == result.clients

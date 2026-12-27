@@ -1,6 +1,7 @@
 """Plan SP-3A configuration-only mail labs with production enterprise catalogs."""
 
 import json
+import re
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
@@ -40,6 +41,7 @@ class Sp3aFixture(Q3ProductContract):
     mail_host: str
     domain: str
     secret_refs: tuple[str, ...]
+    private_a1: bool = False
 
 
 def _topology_intent(episode: int, run_id: str) -> dict[str, Any]:
@@ -80,12 +82,18 @@ def _topology_intent(episode: int, run_id: str) -> dict[str, Any]:
     return intent
 
 
-def sp3a_fixture(episode: int, build: str, run_id: str) -> Sp3aFixture:
+def sp3a_fixture(
+    episode: int, build: str, run_id: str, *, private_a1: bool = False
+) -> Sp3aFixture:
     """Bind each static PC to its own opaque credential and the server's E5 IP."""
     if type(episode) is not int or episode not in (1, 2, 3):
         raise ValueError("Unknown SP-3A episode.")
     if build != SERVER_PT_BUILD or not run_id.strip():
         raise ValueError("SP-3A requires the target build and a run ID.")
+    if type(private_a1) is not bool or (
+        private_a1 and (episode != 1 or not re.fullmatch(r"sp3c-a1-[0-9]{2,6}", run_id))
+    ):
+        raise ValueError("Private mail setup requires a dedicated SP-3C A1 scope.")
     intent = _topology_intent(episode, run_id)
 
     def compose(**kwargs: Any):
@@ -122,7 +130,13 @@ def sp3a_fixture(episode: int, build: str, run_id: str) -> Sp3aFixture:
     if len(clients) != (2, 6, 9)[episode - 1] or {host, *clients} != addresses.keys():
         raise ValueError("Missing fixed-address SP-3A participants.")
 
-    domain = f"sp3a-a{episode}-{sha256(run_id.encode()).hexdigest()[:12]}.lab.example"
+    suffix = sha256(run_id.encode()).hexdigest()[:12]
+    domain = f"sp3a-a{episode}-{suffix}.lab.example"
+    if private_a1:
+        # Run 27 accepted this two-label spelling. Use only in isolated A1
+        # with direct private server addresses and no external DNS or route.
+        letters = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
+        domain = "x" + suffix.translate(letters) + ".com"
     usernames = [f"user{i:02}" for i in range(1, len(clients) + 1)]
     refs = tuple(f"sp3a.a{episode}.{name}" for name in usernames)
     smtp, pop3 = intent["sites"][0]["services"]
@@ -154,6 +168,7 @@ def sp3a_fixture(episode: int, build: str, run_id: str) -> Sp3aFixture:
     ):
         raise ValueError("SP-3A service composition changed or lost the deployment.")
     return Sp3aFixture(
+        private_a1=private_a1,
         clients=clients,
         mail_host=host,
         domain=domain,

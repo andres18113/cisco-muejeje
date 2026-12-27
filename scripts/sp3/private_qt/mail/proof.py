@@ -50,7 +50,9 @@ def matches(f: dict, checks: dict) -> bool:
         and _observed(checks)
         and min(f[k] for k in COUNTS) >= 0
         and f["ReceiveEnabled"] <= f["Enabled"] <= f["Buttons"] <= f["Nodes"]
-        and f["Buttons"] >= 3
+        and f["Nodes"] <= 380
+        and 1 + f["Buttons"] + f["Grids"] + f["Skipped"] <= f["Nodes"]
+        and f["Labels"] + f["Receive"] + f["Compose"] + f["Configure"] <= f["Buttons"]
         and all(f[k] for k in FLAGS)
         and f["Rows"] == f["Grids"] == f["Selections"] == 1
         and f["Receive"] == f["Compose"] == f["Configure"] == 1
