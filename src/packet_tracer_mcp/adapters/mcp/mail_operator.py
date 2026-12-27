@@ -274,19 +274,30 @@ class OperatorMail:
 
         return access.expires_at, allowed
 
-    def release_after_shutdown(self, confirm_cleanup: Callable[[], bool]) -> str:
-        """After draining the host, retain the original lock unless cleanup is confirmed."""
+    def stop_for_supervised_release(self, confirm_cleanup: Callable[[], bool]) -> bool:
+        """Stop admitting callers while the owning supervisor retains the original lock."""
         self._stopped.set()
         claim = self._claim
         try:
-            if (
+            return (
                 claim is not None
                 and self._held(claim)
-                and not self._ledger.has_unresolved()
+                and self._ledger.has_unresolved() is False
                 and confirm_cleanup() is True
-                and not self._ledger.has_unresolved()
+                and self._ledger.has_unresolved() is False
                 and self._held(claim)
-                and not self._coordinator.release(claim)
+            )
+        except Exception:
+            return False
+
+    def release_after_shutdown(self, confirm_cleanup: Callable[[], bool]) -> str:
+        """After draining the host, retain the original lock unless cleanup is confirmed."""
+        claim = self._claim
+        try:
+            if (
+                self.stop_for_supervised_release(confirm_cleanup)
+                and claim is not None
+                and self._coordinator.release(claim) == ()
             ):
                 return "VERIFIED"
         except Exception:

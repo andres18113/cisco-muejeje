@@ -441,3 +441,72 @@ def test_denied_handoff_discards_payload_and_guard(channel, monkeypatch, decisio
         s.before_handoff is None and s.command is None
         for s in channel._bridge._results.values()
     )
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "ok",
+        "unknown",
+        "refused",
+        "missing",
+        "interrupted",
+        "stale",
+        "pending",
+        "disappeared",
+        "witness",
+    ],
+)
+@pytest.mark.parametrize("parent", [False, True])
+@pytest.mark.anyio
+async def test_operator_shutdown_preserves_original_custody(
+    operator, monkeypatch, fault, parent
+):
+    """Both shutdown paths require definite clearance. Only one releases the claim."""
+    live = operator.open()
+    assert await live.verify_token(operator.token) is not None
+    original = live._ledger.has_unresolved
+    calls = []
+
+    def reading():
+        calls.append("ledger")
+        if fault == "unknown":
+            return None
+        if calls.count("ledger") == 2:
+            if fault == "missing":
+                return 0
+            if fault == "pending":
+                return True
+            if fault == "witness":
+                raise OSError()
+        return original()
+
+    def confirm():
+        calls.append("cleanup")
+        if fault == "interrupted":
+            raise ValueError()
+        if fault == "stale":
+            return 1
+        if fault == "disappeared":
+            operator.claim.attempt_path.unlink()
+        return fault != "refused"
+
+    monkeypatch.setattr(live._ledger, "has_unresolved", reading)
+    if parent:
+        assert live.stop_for_supervised_release(confirm) is (fault == "ok")
+    else:
+        assert (live.release_after_shutdown(confirm) == "VERIFIED") is (fault == "ok")
+    assert await live.verify_token(operator.token) is None
+    assert bool(operator.coordinator.verify(operator.claim)) is (
+        not parent and fault == "ok"
+    )
+    assert (
+        calls
+        == ["ledger", "cleanup", "ledger"][
+            : 1
+            if fault == "unknown"
+            else 2
+            if fault in ("stale", "refused", "interrupted")
+            else 3
+        ]
+    )
