@@ -48,7 +48,7 @@ class DeploymentManifestStore:
         target = resolve_within(target_dir, f"{record_hash}.json")
         temporary = resolve_within(
             target_dir,
-            f".{record_hash}.{uuid4().hex}.tmp",
+            f".{uuid4().hex}.tmp",
         )
         payload = manifest.model_dump_json(indent=2) + "\n"
         try:

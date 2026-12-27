@@ -92,3 +92,20 @@ The integration check also challenged nonempty format specifications.
 All three enum classes failed a width-sensitive rendering control after
 the change to StrEnum. Binding Enum.__format__ alongside Enum.__str__
 preserves the old qualified labels, including the CLI mode.
+
+### Windows integration follow-up
+
+The exact 5a045c5 checkout failed six new deployment cases on Windows.
+A separate native check using the real store reproduced an error opening
+the temporary file with a 92-character base directory. The final record
+would have used 241 characters. The temporary name repeated the full
+record digest and reached 274. Correct the persistence layer so that
+staging never requires more filename space than the destination, retaining
+a random exclusive name, containment, sync, atomic replace, and both
+content hashes. Keep tests using the standard checkout and temp roots.
+
+An additional inspection measured 259–260 characters for final records
+under the local Windows pytest worker roots. Use compact unique fixture
+directories for these two tests. The production temporary file uses only
+the exclusive UUID beside the final record. Its name is now shorter than
+the existing final name. This does not extend Windows final path limits.

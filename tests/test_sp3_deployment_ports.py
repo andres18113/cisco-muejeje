@@ -55,9 +55,10 @@ from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store impo
     ),
 )
 def test_setup_opens_only_the_injected_store_after_retained_e4(
-    tmp_path: Path, fault: str, reason: str, opened: bool
+    tmp_path_factory, fault: str, reason: str, opened: bool
 ):
     """No early open, fallback, credential leak or E5 after a failed handoff."""
+    tmp_path = tmp_path_factory.mktemp("d")
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     events = []
 
@@ -222,8 +223,9 @@ def test_setup_cannot_start_without_a_bound_backend(tmp_path, missing, binding):
     assert not (tmp_path / "blocked").exists()
 
 
-def test_empty_catalog_view_cannot_be_replaced_during_commissioning(tmp_path):
+def test_empty_catalog_view_cannot_be_replaced_during_commissioning(tmp_path_factory):
     """A supplied catalog binding takes precedence even if its cache is empty."""
+    tmp_path = tmp_path_factory.mktemp("c")
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     delegate = _qualified_trunk_catalog()
     requests = []
@@ -337,3 +339,28 @@ def test_public_enum_text_and_width_survive_adapter_extraction(kind):
         label = f"{kind.__name__}.{member.name}"
         assert str(member) == label
         assert f"{member:>60}" == label.rjust(60)
+
+
+def test_manifest_staging_fits_the_content_address(tmp_path, monkeypatch):
+    """An exclusive temporary file must fit wherever the immutable record fits."""
+    from test_e95_deployment_manifest_store import _manifest
+
+    opened = []
+    original = Path.open
+
+    def capture(path, mode="r", *args, **kwargs):
+        if mode == "x":
+            opened.append(path)
+        return original(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", capture)
+    store = DeploymentManifestStore(tmp_path)
+    manifest = _manifest(deployment_id="deploy-c31-01")
+    final = store.save_verified(manifest)
+    (temporary,) = opened
+    assert temporary.parent == final.parent
+    assert len(temporary.name) <= len(final.name)
+    assert temporary.suffix == ".tmp" and not temporary.exists()
+    assert store.latest_by_deployment_id(manifest.deployment_id) == manifest
+    assert store.save_verified(manifest) == final
+    assert len(opened) == 1
