@@ -921,8 +921,9 @@ preview. No preview text, screenshots, OCR, event listeners or Java SDK
 session were needed. The kit passed 144 tests on each OS, including
 faults in each message field, duplicate copies and a missing final copy.
 
-**VERIFIED for run 27.** The public configuration handler returned
-the raw value `public_result="PARTIAL"` for the state-only plan.
+**VERIFIED for run 27.** The public configuration summary returned
+`status="partial"` for the state-only plan. The operator checked the
+response and recorded `public_result="PARTIAL"` locally.
 Independent readback verified the configured services, domain, accounts
 and clients. The diagnostic SMTP request, isolated server delivery and
 exact client receipt each met their own checks. The original tab, desktop windows and lab were
