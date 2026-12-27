@@ -79,6 +79,9 @@ class _Ledger:
     guarded = True
     row = None
 
+    def has_unresolved(self):
+        return self.row is not None and self.row[1] == "UNKNOWN"
+
     def lookup(self, owner, operation):
         return self.row
 

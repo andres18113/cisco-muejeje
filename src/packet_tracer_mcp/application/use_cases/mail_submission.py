@@ -28,6 +28,15 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import SendMailMess
 class MailLedger(Protocol):
     """Protected write-once storage with globally unique operation and sender keys."""
 
+    @property
+    def guarded(self) -> bool:
+        """Whether this ledger enforces witnessed session exclusion."""
+        ...
+
+    def has_unresolved(self) -> bool:
+        """Check for a prior session hold without attempting a reservation."""
+        ...
+
     def lookup(
         self, owner: str, operation: str
     ) -> tuple[str, str, str, str] | ReportRow | ReceiptRow | None:
@@ -231,6 +240,19 @@ class MailSubmission:
             known = self._read()
             if known is not None:
                 return self._replay(known)
+            # Setup may inspect the transport. Respect an existing hold first.
+            # The atomic reservation still excludes a writer racing this read.
+            guarded = self._ledger.guarded
+            if type(guarded) is not bool:
+                return _DENIED
+            if guarded:
+                held = self._ledger.has_unresolved()
+                if type(held) is not bool:
+                    return _DENIED
+                if held:
+                    return self._replay(
+                        self.status(request.deployment_id, request.operation_id)
+                    )
             if not self._current():
                 return _DENIED
             won = self._ledger.reserve(
