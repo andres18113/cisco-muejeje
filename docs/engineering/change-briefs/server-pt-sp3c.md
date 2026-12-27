@@ -96,6 +96,18 @@ credentials, listener, Java session, public capability change or fetch.
     handles, capture and desktop disposal as separate observations.
     Do not open PT, change foreground or use global input.
 
+11. For the unattended Qt operator from `002b1ec`, keep the existing
+    interactive controls intact. Use a separate non-input Windows desktop,
+    an explicit startup desktop for the process and the verified Qt window
+    handle for each action. Never switch desktops, request foreground,
+    simulate global input or use the clipboard. Test wrong desktop,
+    changed ownership, lost response and cancellation before LIVE.
+    Check the authenticated bridge, fixture, one directed activation of
+    SP3B and independent IPC evidence separately. Require observed UI
+    release, lab restoration, normal process exit and desktop disposal.
+    Preserve partial readings on failure. No mail or credentials in the
+    empty device discovery run. No public capability change.
+
 ## Tasks
 
 - T1 (2–3) distinguish menu evidence from permission to act.
@@ -107,6 +119,7 @@ credentials, listener, Java session, public capability change or fetch.
 - T7 (8) place bounded eligibility waiting immediately before observation.
 - T8 (9) observe list identity, PC rows and release without manual input.
 - T9 (10) measure the two negative cases and the exact target on Windows.
+- T10 (11) measure autonomous Qt activation on a disposable V5 lab.
 
 ## Log
 
