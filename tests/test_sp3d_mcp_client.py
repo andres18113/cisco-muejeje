@@ -1,28 +1,39 @@
 """Offline SP-3D regressions at the MCP client and stored deployment boundaries."""
 
 import asyncio
+import hashlib
 import json
 import re
+from collections import Counter
 from functools import partial
 
 import pytest
 import test_public_dhcp_cohort as dhcp
 import test_service_tools_surface as surface
 import test_sp3a_public as mail
+from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import TextContent
+from service_entry_fixture import FINGERPRINT, deployed_topology, intent_json
 from test_stage3a4_offline_adversarial_matrix import (
     _double_port_inventory,
     _GenericPhysicalRuntime,
 )
 
 from packet_tracer_mcp.adapters.cli.sp2_public_qualification import sp2_public_contract
-from packet_tracer_mcp.adapters.mcp import tool_registry
+from packet_tracer_mcp.adapters.mcp import service_tools, tool_registry
+from packet_tracer_mcp.adapters.mcp.public_surface import PublicMcpSurface
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
 )
-from packet_tracer_mcp.domain.enterprise.models.deployment import DeploymentManifest
+from packet_tracer_mcp.domain.enterprise.models.deployment import (
+    DeploymentManifest,
+    build_deployment_manifest,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_entry import ServiceEntryRefusal
+from packet_tracer_mcp.domain.enterprise.models.service_plan import (
+    ServiceVerificationKind,
+)
 from packet_tracer_mcp.infrastructure.execution.runtime_inventory import (
     normalize_runtime_inventory,
 )
@@ -32,6 +43,41 @@ from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store impo
 from packet_tracer_mcp.infrastructure.persistence.service_run_record_store import (
     ServiceRunRecordStore,
 )
+
+
+@pytest.mark.parametrize(
+    "profile,count,expected",
+    [
+        (
+            PublicMcpSurface.ENTERPRISE,
+            64,
+            "53a2eeb014e90786875d07b5ef1aa6bb01a7792876fed55dd376fdc7aec66763",
+        ),
+        (
+            PublicMcpSurface.DEVELOPER_CAPABILITY_INVESTIGATION,
+            65,
+            "3b53440151ff2f1bd53906b018d3bfb4e98b431a9df7d6784fe50c8e2e50d4f9",
+        ),
+    ],
+)
+def test_sdk_descriptor_contract(profile, count, expected):
+    """Preserve the ordered public descriptions and schemas measured on cdd007d."""
+    server = FastMCP("sp3d-descriptors")
+    tool_registry.register_tools(server, public_surface=profile)
+
+    async def read():
+        async with create_connected_server_and_client_session(server) as client:
+            return await client.list_tools()
+
+    page = asyncio.run(read())
+    assert page.nextCursor is None
+    assert len(page.tools) == len({tool.name for tool in page.tools}) == count
+    rows = [
+        (tool.name, tool.description, tool.inputSchema, tool.outputSchema)
+        for tool in page.tools
+    ]
+    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(canonical).hexdigest() == expected
 
 
 async def _call(server, name, arguments):
@@ -88,6 +134,58 @@ def test_general_client_reads_configuration_only(
     for service in ("smtp", "pop3"):
         readback, usability = statuses[service]
         assert readback == "verified" and usability != "verified"
+
+
+@pytest.mark.parametrize("deployed", ["file", "http"])
+@pytest.mark.parametrize("channel", ["file", "http"])
+def test_sdk_compares_the_deployed_channel_before_e5(
+    monkeypatch, tmp_path_factory, deployed, channel
+):
+    """Static DNS and HTTP admit either channel when it matches the stored deployment."""
+    tmp_path = tmp_path_factory.mktemp("a8")
+    server, bridge = surface._registered_product_simulation(
+        monkeypatch, tmp_path, channel=channel
+    )
+    topology, inventory = deployed_topology()
+    observed = FINGERPRINT.model_copy(
+        update={"bridge_transport": channel, "runtime_mode": "logical-workspace"}
+    )
+    manifest = build_deployment_manifest(
+        topology,
+        inventory,
+        deployment_id=surface.DEPLOYMENT_ID,
+        fingerprint=observed.model_copy(update={"bridge_transport": deployed}),
+    )
+    manifests = DeploymentManifestStore(tmp_path / "m")
+    manifests.save_verified(manifest)
+    monkeypatch.setattr(service_tools, "DeploymentManifestStore", lambda: manifests)
+    arguments = {
+        "intent_json": intent_json(),
+        "deployment_id": manifest.deployment_id,
+        "packet_tracer_version": surface.BACKEND_VERSION,
+        "run_label": "offline transport",
+    }
+    result = json.loads(asyncio.run(_call(server, surface.TOOL_NAME, arguments)))
+    record = ServiceRunRecordStore(tmp_path).load(
+        manifest.deployment_id, result["run_id"]
+    )
+    assert record.bound and record.manifest_hash == manifest.semantic_hash
+    assert record.environment_fingerprint_hash == observed.semantic_hash
+    assert result["transport"] == record.transport == channel
+    assert result["refusal_code"] == record.refusal_code.value
+    if channel == deployed:
+        assert result["status"] == record.status.value == "verified"
+        assert record.refusal_code is ServiceEntryRefusal.NONE
+        assert bridge.inventory_requests and bridge.send_payloads
+        return
+    assert result["status"] == record.status.value == "refused"
+    assert record.refusal_code is ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH
+    assert record.admission.refusals[-1].step == "A8"
+    assert not (
+        bridge.inventory_requests or bridge.send_payloads or bridge.dispatch_payloads
+    )
+    assert record.configuration_result is None and record.service_result is None
+    assert not record.e5_effect_scope.mutated and not record.e5_effect_uncertain
 
 
 def _deploy_file(monkeypatch, tmp_path, contract, missing=None):
@@ -203,7 +301,44 @@ def test_mixed_profile_uses_the_observed_deployment(
         return
     assert result["status"] == record.status.value == "verified"
     assert result["transport"] == record.transport == "file"
-    assert len(campus.helpers) == 2
+    assert campus.helpers == {
+        ("BR1-EDGE-RTR-01", "GigabitEthernet0/2"): "10.80.1.10",
+        ("BR2-EDGE-RTR-01", "GigabitEthernet0/1"): "10.80.1.10",
+    }
     assert len(record.clients) == len(clients) == 11
     assert {row.deployed_name for row in record.clients} == set(clients)
     assert record.capability_snapshot.catalog_hash == contract.catalog_hash
+    assert result["clients"] == [
+        client.model_dump(mode="json") for client in record.clients
+    ]
+    assert Counter(clients.values()) == {"serverPool": 5, "BR1_DATA": 3, "BR2_DATA": 3}
+    expected = {
+        item.id: (item.service_id, item.client_device_name)
+        for item in contract.service_plan.verification_expectations
+        if item.kind is ServiceVerificationKind.DHCP_LEASE
+    }
+    assert len(expected) == len(clients)
+    claim = "attributed_to_effective_server_pool"
+    for client in record.clients:
+        [(service, check)] = [
+            (service, check)
+            for service, outcome in client.results.items()
+            for check in outcome.checks
+            if check.kind is ServiceVerificationKind.DHCP_LEASE
+        ]
+        assert expected[check.expectation_id] == (service, client.deployed_name)
+        assert check.claim_level == claim
+        assert (
+            check.required and check.fresh_evidence and check.status.value == "verified"
+        )
+    rows = [
+        item
+        for item in record.service_result.verification_results
+        if item.expectation_id in expected or item.claim_level == claim
+    ]
+    assert sorted(row.expectation_id for row in rows) == sorted(expected)
+    for row in rows:
+        service, name = expected[row.expectation_id]
+        assert row.service_id == service and row.status.value == "verified"
+        assert row.fresh_evidence and row.claim_level == claim
+        assert row.observed["effective_pool_name"] == clients[name]
