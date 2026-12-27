@@ -13,7 +13,7 @@ const b = {...a, name: 'Lab "東京"', x: 120};
 const edge = {device_a: a.name, device_b: b.name, port_a: "Eth0", port_b: "Eth1", cable: 8100};
 const remove = {name: a.name};
 
-function mock() {
+function mock(wrap = value => value) {
     const devices = [], links = [], trace = [];
     const getDevice = name => devices.find(d => d.name === name);
     let serial = 0;
@@ -83,7 +83,7 @@ function mock() {
         api = methods;
         return lab(binding, methods);
     };
-    const ops = scope.cmOperations(ipc);
+    const ops = scope.cmOperations(wrap(ipc));
     scope.cmLab = lab;
     const op = name => ops["lab." + name];
     function run(name, args = {}) {
@@ -286,4 +286,42 @@ for (const timing of ["initial", "during", "after"]) {
     f.run("create", a);
     delete f.logical.removeDevice;
     f.refuse("delete", remove, "LAB_UNAVAILABLE");
+}
+
+// In 9.0.1 successive calls return fresh wrappers for the same IPC object.
+for (const changed of ["none", "different", "nil", "malformed", "throws"]) {
+    const ids = new Map();
+    let substitute;
+    function wrap(value) {
+        if (!value || typeof value !== "object") return value;
+        if (!ids.has(value)) ids.set(value, ids.size + 1);
+        const id = "{12345678-1234-5678-90ab-" + String(ids.get(value)).padStart(12, "0") + "}";
+        return new Proxy(value, {
+            get(obj, field) {
+                if (field === "getObjectUuid") return () => {
+                    if (obj !== substitute) return id;
+                    if (changed === "throws") throw Error("stale");
+                    if (changed === "nil") return "{00000000-0000-0000-0000-000000000000}";
+                    if (changed === "malformed") return "same";
+                    return "{12345678-aaaa-5678-90ab-000000000000}";
+                };
+                const item = obj[field];
+                return typeof item === "function" ? (...args) => wrap(item.apply(obj,args)) : item;
+            }
+        });
+    }
+    const f = mock(wrap);
+    assert.equal(f.run("observe").state, "EMPTY");
+    f.run("create", a);
+    f.run("create", b);
+    f.run("connect", edge);
+    if (changed !== "none") {
+        substitute = f.net;
+        f.refuse("disconnect", edge, "LAB_CHANGED");
+        continue;
+    }
+    f.run("disconnect", edge);
+    f.run("delete", remove);
+    f.run("delete", {name:b.name});
+    assert.equal(f.run("observe").state, "EMPTY");
 }

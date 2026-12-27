@@ -8,6 +8,20 @@ function cmLab(ipc, api) {
     var blocked = false;
     var check = api.requireFact;
 
+    // PT returns a fresh IPC proxy on each lookup. Cache the UUID at
+    // acquisition so a wrapper that later points elsewhere loses authority.
+    function identity(obj) {
+        if (!obj) return null;
+        if (typeof obj.getObjectUuid === "undefined") return obj;
+        var id = String(obj.getObjectUuid());
+        if (!/^\{[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\}$/i.test(id) ||
+                !/[1-9a-f]/i.test(id)) throw new Error("Invalid IPC identity");
+        return id.toLowerCase();
+    }
+    function same(a, b) {
+        return !!a && !!b && identity(a) === identity(b);
+    }
+
     var reason;
     function context() {
         reason = "LAB_CONTEXT_UNAVAILABLE";
@@ -23,12 +37,13 @@ function cmLab(ipc, api) {
         reason = "LAB_FILE_UNSAFE";
         if (file.getSavedFilename() !== "" || file.isActivityFile() !== false) return null;
         reason = "LAB_NETWORK_MISMATCH";
-        if (file.getMainNetwork() !== net) return null;
+        if (!same(file.getMainNetwork(), net)) return null;
         reason = "LAB_WORKSPACE_MISMATCH";
-        if (file.getWorkspace() !== workspace || api.workspace() !== logical ||
-                app.getActiveFile() !== file) return null;
+        if (!same(file.getWorkspace(), workspace) || !same(api.workspace(), logical) ||
+                !same(app.getActiveFile(), file)) return null;
         reason = "LAB_UNAVAILABLE";
-        return {file: file, net: net, workspace: workspace, logical: logical, session: session};
+        return {file: identity(file), network: identity(net), workspace: identity(workspace),
+            canvas: identity(logical), session: session, net: net, logical: logical};
     }
 
     function find(name) {
@@ -40,7 +55,7 @@ function cmLab(ipc, api) {
 
     function sameDevice(item, device) {
         var a = item.spec;
-        return device && device === item.ref && device.getName() === a.name &&
+        return device && identity(device) === item.id && same(item.ref, device) && device.getName() === a.name &&
             device.getModel() === a.model && device.getType() === a.type &&
             device.getXCoordinate() === a.x && device.getYCoordinate() === a.y &&
             api.label(item.serial) && device.getSerialNumber() === item.serial;
@@ -51,24 +66,24 @@ function cmLab(ipc, api) {
         var link = item.ref;
         var p = item.first;
         var q = item.second;
-        return p && q && link && p !== q &&
-            find(a.device_a).ref.getPort(a.port_a) === p &&
-            find(a.device_b).ref.getPort(a.port_b) === q &&
-            p.getOwnerDevice() === find(a.device_a).ref &&
-            q.getOwnerDevice() === find(a.device_b).ref &&
+        return p && q && link && !same(p, q) && identity(p) === item.pId && identity(q) === item.qId &&
+            same(find(a.device_a).ref.getPort(a.port_a), p) &&
+            same(find(a.device_b).ref.getPort(a.port_b), q) &&
+            same(p.getOwnerDevice(), find(a.device_a).ref) &&
+            same(q.getOwnerDevice(), find(a.device_b).ref) &&
             p.getName() === a.port_a && q.getName() === a.port_b &&
-            p.getLink() === link && q.getLink() === link &&
+            same(p.getLink(), link) && same(q.getLink(), link) && identity(link) === item.id &&
             link.getConnectionType() === a.cable &&
-            ((link.getPort1() === p && link.getPort2() === q) ||
-             (link.getPort1() === q && link.getPort2() === p));
+            ((same(link.getPort1(), p) && same(link.getPort2(), q)) ||
+             (same(link.getPort1(), q) && same(link.getPort2(), p)));
     }
 
     // Check the entire inventory, including objects unrelated to this request.
     // Do not follow a stale IPC handle after switching to a different file.
     function intact() {
         var current = context();
-        if (!current || current.file !== owner.file || current.net !== owner.net ||
-                current.workspace !== owner.workspace || current.logical !== owner.logical ||
+        if (!current || current.file !== owner.file || current.network !== owner.network ||
+                current.workspace !== owner.workspace || current.canvas !== owner.canvas ||
                 current.session !== owner.session) return false;
         var net = current.net;
         var total = net.getDeviceCount();
@@ -80,10 +95,10 @@ function cmLab(ipc, api) {
         for (i = 0; i < total; i++) {
             var device = net.getDeviceAt(i);
             var name = device.getName();
-            if (!api.label(name) || seen["#" + name] || net.getDevice(name) !== device) return false;
+            if (!api.label(name) || seen["#" + name] || !same(net.getDevice(name), device)) return false;
             seen["#" + name] = true;
             if (api.managed(device)) {
-                power.push({ref: device, name: name});
+                power.push({ref: device, name: name, id: identity(device)});
                 continue;
             }
             var known = find(name);
@@ -93,13 +108,13 @@ function cmLab(ipc, api) {
         if (ordinary !== devices.length || net.getDeviceCount() !== total) return false;
         for (i = 0; i < backend.length; ++i) {
             var old = backend[i];
-            if (net.getDevice(old.name) !== old.ref || !api.managed(old.ref)) return false;
+            if (identity(net.getDevice(old.name)) !== old.id || !api.managed(old.ref)) return false;
         }
         backend = power;
         for (i = 0; i < links.length; i++) {
             var link = net.getLinkAt(i);
             var j = 0;
-            while (j < remaining.length && remaining[j].ref !== link) j++;
+            while (j < remaining.length && remaining[j].id !== identity(link)) j++;
             if (j === remaining.length || !sameLink(remaining[j])) return false;
             remaining.splice(j, 1);
         }
@@ -164,7 +179,7 @@ function cmLab(ipc, api) {
         spec.x = device.getXCoordinate();
         spec.y = device.getYCoordinate();
         check(api.coordinate(spec.x) && api.coordinate(spec.y), "LAB_CHANGED");
-        devices.push({ref: device, spec: spec, serial: device.getSerialNumber()});
+        devices.push({ref: device, id: identity(device), spec: spec, serial: device.getSerialNumber()});
         return result;
     }
 
@@ -180,7 +195,7 @@ function cmLab(ipc, api) {
         check(api.integer(0, 100000)(total), "LAB_ATTACHED");
         for (var j = 0; j < total; j++) {
             var port = device.getPortAt(j);
-            check(port && port.getOwnerDevice() === device && port.getLink() === null, "LAB_ATTACHED");
+            check(port && same(port.getOwnerDevice(), device) && port.getLink() === null, "LAB_ATTACHED");
         }
         check(device.getPortCount() === total, "LAB_ATTACHED");
         check(typeof owner.logical.removeDevice === "function", "LAB_UNAVAILABLE");
@@ -196,10 +211,12 @@ function cmLab(ipc, api) {
         check(find(args.device_a) && find(args.device_b), "LAB_NOT_OWNED");
         var p = api.portAt(owner.net, args.device_a, args.port_a);
         var q = api.portAt(owner.net, args.device_b, args.port_b);
-        check(p.getOwnerDevice() === find(args.device_a).ref &&
-            q.getOwnerDevice() === find(args.device_b).ref, "LAB_LINK_MISMATCH");
+        check(same(p.getOwnerDevice(), find(args.device_a).ref) &&
+            same(q.getOwnerDevice(), find(args.device_b).ref), "LAB_LINK_MISMATCH");
         var result = api.createLink(args, enter);
-        links.push({ref: p.getLink(), spec: copy(args), first: p, second: q});
+        var link = p.getLink();
+        links.push({ref: link, id: identity(link), spec: copy(args),
+            first: p, second: q, pId: identity(p), qId: identity(q)});
         return result;
     }
 
