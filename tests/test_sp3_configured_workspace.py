@@ -28,7 +28,7 @@ def test_configured_selector_is_pinned_to_the_whole_public_fixture(
     """Compare every name and model including the non-mail devices."""
     lab = sp3a_fixture(episode, "9.0.1.0858", "sp3-discovery-27")
     source = _read(MAIL / "Configured.cs")
-    section = source.split(f'case "A{episode}":', 1)[1].split("});", 1)[0]
+    section = source.split(f'case "A{episode}":', 1)[1].split("case ", 1)[0]
     clients = {
         a.username: a.host_device_name
         for a in lab.service_plan.actions
@@ -40,7 +40,7 @@ def test_configured_selector_is_pinned_to_the_whole_public_fixture(
     )
     rows = re.findall(r'\{"([^"]+)", "([^"]+)"\}', section)
     assert sorted(rows) == sorted((x.device_name, x.model) for x in lab.inventory)
-    assert source.count("case ") == 3
+    assert source.count("case ") == 4
 
 
 def test_compile_check_has_no_operational_route_or_arguments():
@@ -140,3 +140,18 @@ def test_compile_only_with_synthetic_profile_faults():
         check=True,
     )
     assert result.stdout.strip() == b"VERIFIED configured Qt controls"
+
+
+def test_inverse_requires_the_identical_a1_inventory_and_explicit_role():
+    """The inverse must pair user02 with PC01 and keep the full A1 map."""
+    source = _read(MAIL / "Configured.cs")
+    section = source.split('case "A1-reply":', 1)[1].split('case "A2":', 1)[0]
+    assert 'case "A1":' in section
+    assert section.count("new Dictionary<string,string>") == 1
+    for pc, user in (("01", "02"), ("02", "01")):
+        assert (
+            f'WorkspaceScope("HQ-DEFAULT-PC-{pc}", "user{user}", profile, active, a1)'
+            in section
+        )
+    launcher = _read(MAIL / "Configured.ps1")
+    assert r"\A(?:A[123]|A1-reply)\z" in launcher

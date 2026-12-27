@@ -15,7 +15,7 @@ from scripts.sp3.view_observer import _SHELL
 
 ROOT = Path(__file__).resolve().parents[1]
 QT = ROOT / "scripts/sp3/private_qt"
-COUNTS = {"Empty": 2, "A1": 4, "A2": 9, "A3": 16}
+COUNTS = {"Empty": 2, "A1": 4, "A1-reply": 4, "A2": 9, "A3": 16}
 
 
 def _wire(value):
@@ -369,7 +369,7 @@ def _inventory(profile="A2", *, success=True):
     return dict(Inventory=f["List"], Diagnostic=f["Diagnostic"])
 
 
-@pytest.mark.parametrize("profile", ["A1", "A2", "A3"])
+@pytest.mark.parametrize("profile", ["A1", "A1-reply", "A2", "A3"])
 def test_inventory_only_is_exclusive_and_requires_release(profile):
     """Verify the complete fixed inventory before SMTP without a device effect."""
     accepted = _inventory(profile)

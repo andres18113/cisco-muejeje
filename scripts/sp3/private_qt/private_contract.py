@@ -179,7 +179,7 @@ def click_complete(sample: dict) -> bool:
     return all(sample.values())
 
 
-_PROFILES = {"Empty": 2, "A1": 4, "A2": 9, "A3": 16}
+_PROFILES = {"Empty": 2, "A1": 4, "A1-reply": 4, "A2": 9, "A3": 16}
 _PHASES = (
     "profile bind authorize dpi menu list controls grid cell click dialog observe tab "
     "email mail tab_release dialog_release list_release menu_release dpi_release complete"

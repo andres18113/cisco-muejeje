@@ -275,3 +275,52 @@ sys.exit(1 if mode=="nonzero" else 0)
         assert outcome["Protocol"]["complete"] is True
     if fault != "cancelled":
         assert outcome["Protocol"]["exited"] is True
+
+
+@pytest.mark.parametrize("inspect", [True, False])
+@pytest.mark.parametrize("profile,sender", [("A1", "user01"), ("A1-reply", "user02")])
+def test_direction_is_fixed_through_each_worker_boundary(
+    tmp_path, inspect, profile, sender
+):
+    """Neither another role nor the other direction can spend this exchange."""
+    target = replace(_spec(tmp_path), profile=profile, sender=sender + "@host.test")
+    target.validate()
+    other = "A1" if profile == "A1-reply" else "A1-reply"
+    with pytest.raises(ValueError):
+        replace(target, profile=other).validate()
+    request = "inspect" if inspect else "authorize"
+    role = "authorize" if inspect else "inspect"
+    for label in (
+        request + ":" + other,
+        role + ":" + profile,
+        request + ":" + profile + " ",
+    ):
+        trace = w.Trace()
+        sent = []
+        with pytest.raises(ValueError):
+            w.exchange(
+                profile,
+                inspect,
+                lambda label=label: label.encode(),
+                sent.append,
+                lambda _: True,
+                lambda: "recipient",
+                lambda: False,
+                trace,
+            )
+        assert sent == [] and not trace.complete
+    tail = [] if inspect else [b"observe", b"save", b"baseline", b"fetched"]
+    lines = iter([(request + ":" + profile).encode(), *tail, POSITIVE, None])
+    trace = w.Trace()
+    sent = []
+    assert w.exchange(
+        profile,
+        inspect,
+        lambda: next(lines),
+        sent.append,
+        lambda _: True,
+        lambda: "recipient",
+        lambda: False,
+        trace,
+    ) == (POSITIVE, "unrequested" if inspect else "recipient")
+    assert trace.complete and len(sent) == (1 if inspect else 5)

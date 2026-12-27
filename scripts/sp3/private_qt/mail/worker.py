@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-_SENDERS = {"A1": "user01", "A2": "user04", "A3": "user07"}
+_SENDERS = {"A1": "user01", "A1-reply": "user02", "A2": "user04", "A3": "user07"}
 _SHELL = Path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
 _LIMIT = 8192
 

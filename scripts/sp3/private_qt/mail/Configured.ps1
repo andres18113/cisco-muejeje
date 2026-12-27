@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $phase = "bootstrap"
 $status = 2
 try {
-    if ($env:SP3_DESK -cnotmatch '\ASP3D[0-9a-f]{32}\z' -or $Profile -cnotmatch '\AA[123]\z') {
+    if ($env:SP3_DESK -cnotmatch '\ASP3D[0-9a-f]{32}\z' -or $Profile -cnotmatch '\A(?:A[123]|A1-reply)\z') {
         $status = 3
         throw [System.InvalidOperationException]::new()
     }

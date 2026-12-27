@@ -51,7 +51,7 @@ public static class ConfiguredCheck {
         throw new Exception("accepted");
     }
     public static void Check() {
-        foreach(var profile in new string[] {null,"A4","a2","A1 ","A3\n"}) {
+        foreach(var profile in new string[] {null,"A4","A2-reply","a1-reply","A1-Reply","A1-reply ","a2","A1 ","A3\n"}) {
             Refused(()=>WorkspaceScope.Configured(profile,()=>true));
         }
         foreach (var state in new string[] {"recipient","unfocused","other",null}) {
@@ -63,10 +63,20 @@ public static class ConfiguredCheck {
                 opened!=(state=="recipient" ? 1 : 0)) throw new Exception("dialog");
         }
         int n=0;
-        foreach(var profile in new string[] {"A1","A2","A3"}) {
+        foreach(var profile in new string[] {"A1","A1-reply","A2","A3"}) {
             bool active=true;
             var scope=WorkspaceScope.Configured(profile,()=>active);
-            scope.TestInventory(new int[]{4,9,16}[n++]);
+            scope.TestInventory(new int[]{4,4,9,16}[n++]);
+            if (profile=="A1-reply") {
+                if (scope.Sender!="user02" || scope.RecipientName!="HQ-DEFAULT-PC-01")
+                    throw new Exception("wrong direction");
+                var inspect=WorkspaceScope.Configured(profile,()=>active);
+                inspect.Authorize(request=>request=="inspect:A1-reply"?"allow":"stop",true);
+                if (!inspect.Inspection) throw new Exception("role");
+                Refused(()=>inspect.Authorize(request=>"allow"));
+                Refused(()=>WorkspaceScope.Configured(profile,()=>active).Authorize(
+                    request=>request=="authorize:A1"?"allow":"stop"));
+            }
             string sender=scope.Sender+"@example.invalid", marker="MCP-E6-MAIL-"+new string('a',32);
             if (!Configured.Expected(scope,sender,marker) || Configured.Expected(scope,sender,marker+" ") ||
                 Configured.Expected(scope,"other@example.invalid",marker) || Configured.Expected(scope,null,marker) ||

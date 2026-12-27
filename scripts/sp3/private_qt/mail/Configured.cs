@@ -4,13 +4,16 @@ internal sealed partial class WorkspaceScope {
     bool requested;
     internal static WorkspaceScope Configured(string profile,Func<bool> active) {
         switch (profile) {
+        case "A1-reply":
         case "A1":
-            return new WorkspaceScope("HQ-DEFAULT-PC-02", "user01", profile, active,
-                new Dictionary<string,string>(StringComparer.Ordinal) {
+            var a1=new Dictionary<string,string>(StringComparer.Ordinal) {
                     {"HQ-DEFAULT-ACCESS-SW-01", "IE-2000"},
                     {"HQ-DEFAULT-PC-01", "PC-PT"}, {"HQ-DEFAULT-PC-02", "PC-PT"},
                     {"HQ-DEFAULT-SERVER-01", "Server-PT"}
-                });
+                };
+            return profile=="A1" ?
+                new WorkspaceScope("HQ-DEFAULT-PC-02", "user01", profile, active, a1) :
+                new WorkspaceScope("HQ-DEFAULT-PC-01", "user02", profile, active, a1);
         case "A2":
             return new WorkspaceScope("HQ-HQ-A-LAB-PC-01", "user04", profile, active,
                 new Dictionary<string,string>(StringComparer.Ordinal) {
