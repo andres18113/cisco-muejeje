@@ -6,9 +6,18 @@ opens no transport and issues no receive command. No message fields leave PT.
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
+from packet_tracer_mcp.adapters.cli.mail_execution import _plan
+from packet_tracer_mcp.adapters.cli.mail_setup_authority import mail_clients
+from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
+from packet_tracer_mcp.application.use_cases.mail_submission import mail_operation_keys
 from packet_tracer_mcp.domain.enterprise.models.execution import OperationSemantics
+from packet_tracer_mcp.domain.enterprise.models.mail_authorization import AccountGrant
+from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    receipt_challenge,
+    receipt_server_slot,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
     SendMailMessage,
@@ -17,6 +26,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ServiceType,
     mail_message_text,
 )
+from packet_tracer_mcp.infrastructure.execution.mail_census import read_mail_census
 
 CLIENT = """
 var out={binding:c.binding,configured:false,count:null,matched:false};
@@ -92,6 +102,11 @@ _PROFILES = {
         "HQ-DEFAULT-SERVER-01",
         ("user01", "hq", "endpoint/hq/default/user_pc/001", "HQ-DEFAULT-PC-01"),
         ("user02", "hq", "endpoint/hq/default/user_pc/002", "HQ-DEFAULT-PC-02"),
+    ),
+    "A1-reply": (
+        "HQ-DEFAULT-SERVER-01",
+        ("user02", "hq", "endpoint/hq/default/user_pc/002", "HQ-DEFAULT-PC-02"),
+        ("user01", "hq", "endpoint/hq/default/user_pc/001", "HQ-DEFAULT-PC-01"),
     ),
     "A2": (
         "HQ-HQ-A-LAB-SERVER-01",
@@ -178,6 +193,65 @@ def client_script(
         ],
     )
     return "var c=" + json.dumps(cfg) + ";" + CLIENT.replace("\n", " ")
+
+
+def read_a1(
+    grant: AccountGrant,
+    slot: int,
+    seed: str,
+    *,
+    pid: int,
+    send_and_wait: Callable[[str, float], str | None],
+) -> tuple[str, str]:
+    """Read the requested source with a challenge derived from the actual A1 grant."""
+    if not (
+        type(grant) is AccountGrant
+        and grant.valid()
+        and grant.request.mode == "dispatch_and_observe"
+        and type(pid) is int
+        and pid > 0
+    ):
+        raise ValueError("Invalid A1 observation")
+    key = receipt_challenge(seed, mail_operation_keys(grant)[2], slot)
+    if key == grant.message_ref[4:]:
+        raise ValueError("Ambiguous A1 challenge")
+    scope = grant.request.deployment_id.removeprefix("qualification/")
+    fixture = sp3a_fixture(1, "9.0.1.0858", scope, private_a1=True)
+    action, boxes = _plan(fixture, grant)
+    if receipt_server_slot(slot):
+        row = read_mail_census(
+            send_and_wait,
+            action,
+            boxes.server_name,
+            boxes.accounts,
+            sequence=slot,
+            challenge=key,
+        )
+        if not (
+            row.complete
+            and row.challenge == key
+            and row.sequence == slot
+            and row.accounts == boxes.accounts
+            and row.binding == row.operation_binding(action)
+        ):
+            raise ValueError("Unconfirmed A1 server observation")
+        return (
+            row.challenge,
+            "exact" if row.exact else "empty" if row.empty else "other",
+        )
+    sender, recipient = mail_clients(fixture, grant.request)
+    profile = "A1" if sender.username == "user01" else "A1-reply"
+    script = client_script(
+        pid,
+        key,
+        fixture.mail_host,
+        fixture.domain,
+        sender,
+        recipient,
+        action,
+        profile=profile,
+    )
+    return key, decode_copy(send_and_wait(script, 5.0), key)
 
 
 def exact_sequence(samples: Sequence[tuple[str, str]]) -> bool:

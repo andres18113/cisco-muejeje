@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import replace
@@ -130,6 +131,7 @@ def read_mail_census(
     configured_sender: str = "",
     configured_server: str = "",
     timeout: float = 5.0,
+    challenge: str | None = None,
 ) -> MailCensus:
     """Issue one fresh read through the caller's fixed authenticated HTTP port.
 
@@ -140,9 +142,10 @@ def read_mail_census(
     target = action.recipient_username
     user = configured_sender or sender
     ip = configured_server or action.smtp_server
+    key = secrets.token_hex(16) if challenge is None else challenge
     sample = MailCensus(
         sequence,
-        secrets.token_hex(16),
+        key if type(key) is str and re.fullmatch("[0-9a-f]{32}", key) else "",
         "",
         server_name,
         tuple(accounts),
@@ -153,7 +156,9 @@ def read_mail_census(
         ip,
     )
     if not (
-        type(sequence) is int
+        sample.challenge
+        and (challenge is None or sample.challenge != action.nonce)
+        and type(sequence) is int
         and sequence >= 0
         and type(smtp_enabled) is bool
         and type(timeout) in (int, float)

@@ -22,11 +22,13 @@ from pathlib import Path
 from typing import Self
 
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import (
+    PAIRED_CLAIM,
     ReceiptObservation,
     ReceiptRow,
     ReceiptState,
     ReportRow,
     SingleReceiptEvidence,
+    valid_receipt_claim,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_trace import MailSample, MailTrace
 from packet_tracer_mcp.infrastructure.persistence.mail_head_witness import (
@@ -386,12 +388,18 @@ class MailReceiptStore(MailReportStore):
     )
 
     def _pending(self, conn: sqlite3.Connection) -> bool:
+        return self._settled(conn) is None
+
+    def _settled(self, conn: sqlite3.Connection) -> dict[tuple[str, str], bool] | None:
+        """Return the existing receipt profiles only if the whole ledger is settled."""
         if super()._pending(conn):
-            return True
-        return any(
-            facts is None or facts.assessment() is not ReceiptState.EXACT
-            for facts in self._history(conn).values()
-        )
+            return None
+        profiles = {}
+        for key, facts in self._history(conn).items():
+            if facts is None or facts.assessment() is not ReceiptState.EXACT:
+                return None
+            profiles[key] = facts.paired
+        return profiles
 
     def _history(
         self, conn: sqlite3.Connection
@@ -400,13 +408,16 @@ class MailReceiptStore(MailReportStore):
         history: dict[tuple[str, str], SingleReceiptEvidence | None] = {}
         challenges: set[str] = set()
         transcripts: set[str] = set()
-        for owner, operation, claim, raw in conn.execute(
-            "SELECT owner,operation,retrieval,receipt FROM operations "
+        for owner, operation, binding, claim, raw in conn.execute(
+            "SELECT owner,operation,binding,retrieval,receipt FROM operations "
             "WHERE retrieval IS NOT NULL OR receipt IS NOT NULL"
         ):
-            _digests(claim)
+            if not valid_receipt_claim(claim):
+                raise OSError(_ERROR)
             facts = None if raw is None else self._facts(claim, raw)
             if facts is not None:
+                if facts.paired and not facts.correlated(self.identity, binding):
+                    raise OSError(_ERROR)
                 if facts.evidence_sha256 in transcripts or not challenges.isdisjoint(
                     facts.challenges
                 ):
@@ -414,7 +425,28 @@ class MailReceiptStore(MailReportStore):
                 challenges.update(facts.challenges)
                 transcripts.add(facts.evidence_sha256)
             history[owner, operation] = facts
+        profiles = {facts.paired for facts in history.values() if facts is not None}
+        if len(profiles) > 1:
+            raise OSError(_ERROR)
         return history
+
+    def ready_for_pair(self, previous: tuple[str, str, str] | None) -> bool:
+        """Require fresh history or only the witnessed, exactly matched first receipt."""
+        with self._transaction() as conn:
+            count = conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+            if previous is None:
+                return count == 0
+            owner, operation, binding = previous
+            _digests(owner, operation, binding)
+            if count != 1 or self._settled(conn) != {(owner, operation): True}:
+                return False
+            report = self._report(conn, owner, operation)
+            return report is not None and report[:4] == (
+                binding,
+                "VERIFIED",
+                "VERIFIED",
+                "VERIFIED",
+            )
 
     @property
     def identity(self) -> str:
@@ -429,9 +461,20 @@ class MailReceiptStore(MailReportStore):
         self, owner: str, operation: str, binding: str, claim: str
     ) -> bool:
         """Hold the campaign before UI entry, exactly once after verified delivery."""
-        _digests(owner, operation, binding, claim)
+        _digests(owner, operation, binding)
+        if not valid_receipt_claim(claim):
+            raise ValueError("Invalid receipt reservation")
         with self._transaction() as conn:
-            if self._pending(conn):
+            previous = self._settled(conn)
+            paired = claim.startswith(PAIRED_CLAIM)
+            if previous is None or any(value != paired for value in previous.values()):
+                return False
+            if paired and (
+                len(previous) > 1
+                or any(key[0] != owner for key in previous)
+                or conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+                != len(previous) + 1
+            ):
                 return False
             report = self._report(conn, owner, operation)
             if report is None or report[:4] != (
@@ -454,7 +497,9 @@ class MailReceiptStore(MailReportStore):
         self, owner: str, operation: str, binding: str, claim: str
     ) -> bool:
         """Revalidate the live reservation and independent head before each handoff."""
-        _digests(owner, operation, binding, claim)
+        _digests(owner, operation, binding)
+        if not valid_receipt_claim(claim):
+            raise ValueError("Invalid receipt reservation")
         with self._transaction() as conn:
             return (
                 conn.execute(
@@ -478,12 +523,15 @@ class MailReceiptStore(MailReportStore):
         """Seal one complete private reading. No second completion or claim reset."""
         _digests(owner, operation, binding)
         raw = self._receipt_text(facts)
+        if facts.paired and not facts.correlated(self.identity, binding):
+            return False
         with self._transaction() as conn:
             challenges = set(facts.challenges)
             if any(
                 prior is not None
                 and (
-                    prior.evidence_sha256 == facts.evidence_sha256
+                    prior.paired != facts.paired
+                    or prior.evidence_sha256 == facts.evidence_sha256
                     or not challenges.isdisjoint(prior.challenges)
                 )
                 for prior in self._history(conn).values()
