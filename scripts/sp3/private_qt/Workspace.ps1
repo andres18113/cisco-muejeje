@@ -1,0 +1,16 @@
+param(
+    [Parameter(Mandatory=$true)][int]$ProcessId,
+    [Parameter(Mandatory=$true)][long]$StartTicks,
+    [Parameter(Mandatory=$true)][long]$Document,
+    [Parameter(Mandatory=$true)][long]$LogHandle
+)
+$ErrorActionPreference="Stop"
+try {
+    if ($env:SP3_DESK -cnotmatch '\ASP3D[0-9a-f]{32}\z') { exit 3 }
+    $code=""
+    foreach($file in 'OwnedView.cs','Workspace.cs','ViewMenu.cs','DeviceTable.cs','ListProbe.cs','Recipient.cs','DirectedName.cs','DesktopTab.cs') {
+        $code+=[Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $PSScriptRoot $file))
+    }
+    Add-Type -ReferencedAssemblies @("UIAutomationClient","UIAutomationTypes","WindowsBase") -TypeDefinition $code
+    [Recipient]::ClickName($ProcessId,$StartTicks,$Document,$LogHandle) | ConvertTo-Json -Compress -Depth 5
+} catch { exit 2 }

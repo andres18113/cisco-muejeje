@@ -693,3 +693,103 @@ matched in that series. The historical first series predates the
 commit and has file hashes only. The repeat adds UTC start and end
 times. In both series, the evidence retains named fields and SHA-256
 digests, omitting raw handles, desktop names and process identifiers.
+
+### Autonomous V5 entry on a private desktop
+
+T10 used the HWND targeting technique from the operator's Qt module
+export controller. It runs on a fresh non-input Windows desktop. The
+interactive operator still requires an idle interval. The private
+operator never requests foreground, waits for input inactivity, switches
+desktops or uses the clipboard. A private desktop shares a Windows
+session with other applications. It does not establish a separate
+security boundary.
+
+Source `8f52e97` on Windows passed clean delivery validation, 90
+affected tests on Windows and 89 on Linux with one platform skip.
+Each attempt also has a distinct hashed operator inventory, check
+records and Claude review. Both V5.2 reference files matched. The
+loaded module digest remains UNKNOWN. The bridge supplied authenticated
+HTTP polling and IPC process identity. The fixtures contained two
+unconfigured PCs without links. No credentialed mail operation or
+message retrieval was attempted.
+
+The launcher uses CreateProcessW with a named startup desktop and
+retains the process handle. It matches the creation time with a separate
+OS reading, checks the primary thread's windows on the same desktop,
+and verifies the original window pair at each transition. The worker
+checks the menu, two device rows, public name cell and client coordinates
+before sending a bounded down and up pair to the Workspace List HWND.
+A new fourth window must coincide with a fresh nonce response identifying
+SP3B with a desktop and no SP3A dialog. These are independent readings
+of window ownership and device identity.
+
+[Discovery 17](../../reference/server-pt/evidence/sp3c/discovery-17.json)
+opened SP3B, confirmed it by IPC, and closed both new windows. The
+button-up operation did not return a positive acknowledgement within
+the 500 ms budget. The immediate capture check also lacked confirmation.
+The original execution remains FAILED. No click was repeated. The
+[recovery record](../../reference/server-pt/evidence/sp3c/discovery-17.json)
+distinguishes the later checks of free capture, exact original windows,
+absent device dialogs and exact two-PC inventory. Recovery removed only
+those PCs, verified two empty Realtime readings and observed normal
+exit, release of the lock and absence of the private desktop. Eleven
+recovery tests passed on each host.
+
+[Discovery 18](../../reference/server-pt/evidence/sp3c/discovery-18.json)
+used a fresh reservation, a 3500 ms upper bound on the up reply and
+bounded rechecks of capture. Both messages returned, capture was free,
+and the SP3B dialog and restoration were VERIFIED. This comparison does
+not identify the cause of the original missing response. A structural
+walk found five visible tab items, including one named Desktop. One
+element lacked a public reading. Selection was withheld. The Email
+selector remains INCONCLUSIVE in this run. The two kits passed 94 and
+116 tests respectively on each platform.
+
+The desktop remained separate from the input desktop at the recorded
+samples. The foreground handle changed during some observations. The
+records cannot attribute a reason or establish uninterrupted foreground.
+The final installed-path Qt WebEngine process count was zero. Individual
+renderer thread desktops remain UNKNOWN.
+
+[Discovery 19](../../reference/server-pt/evidence/sp3c/discovery-19.json)
+checked a narrower scope. Every direct sibling of the Desktop tab
+had to be public, visible, enabled and in the same five-item group.
+The UI Automation parent and the selection container had to agree.
+Selecting Desktop once produced the expected change. Among 24 public
+buttons, one matched the installed EmailBtn identifier and exposed
+Invoke. Neither the exact name nor help text matched. One branch on
+each pass was excluded without reading its contents. The original tab
+was requested once. Its restoration remains INCONCLUSIVE even though
+the PC dialog and Workspace List closed and the lab retired normally.
+The kit passed 117 tests on each platform.
+
+[Discovery 20](../../reference/server-pt/evidence/sp3c/discovery-20.json)
+retained one restoration action and added bounded readback. Both
+subsequent readings matched the original tab. The visible EmailBtn
+exposed Invoke, and its public sibling EmailLbl matched the installed
+Email text. Their UI Automation parents matched. The scoped match
+is VERIFIED. Coverage of the full tree remains INCONCLUSIVE because
+one element per pass was excluded. The kit passed 118 tests on each
+platform. The first preflight detected a local draft of this brief in
+the comparison. The published brief at the exact Windows commit
+reproduced the probed inventory. All operator files matched byte for
+byte and the corrected inventory received review before launch.
+
+The private worker lives in `scripts/sp3/private_qt/`. It is a diagnostic
+for an already guarded disposable lab. The local operator owns desktop
+creation, the claim, the two-PC fixture, transport, deadlines and final
+retirement. The worker needs the validated launch and document identities
+and the authenticated IPC exchange. Its PowerShell entry must run through
+that supervisor. Direct invocation lacks the reply channel and recovery
+contract. The tracked Python entry adds a precondition check and packages
+the imports. The exact LIVE inventory identifies the local operator
+version. Run the offline controls from the repository root with
+`.venv/bin/python -m pytest -q tests/test_sp3_private_qt.py tests/test_sp3_private_ipc.py`.
+The Windows tests compile the native worker and exercise synthetic message
+faults without launching Packet Tracer.
+
+The empty PC experiments establish access to the visible control.
+They leave invocation, account identity in the browser, the inbox list,
+the returned message and per-message multiplicity unmeasured. Receipt
+by a PC remains UNOBSERVABLE through the qualified path. The catalog
+and public mail operations are unchanged.
