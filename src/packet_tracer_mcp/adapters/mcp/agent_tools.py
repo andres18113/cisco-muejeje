@@ -5,13 +5,13 @@ from typing import Literal
 from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictInt, StrictStr
 
+from ...application.agent_device import create_device
 from ...application.ports.packet_tracer_agent import (
     AgentError,
     AgentRequest,
     DispatchResult,
     PacketTracerAgent,
 )
-from ...application.use_cases.agent_device import create_device
 from ...domain.catalog.cables import infer_cable
 from ...domain.catalog.devices import resolve_model
 from ...shared.constants import PT_CONNECT_TYPE, PT_DEVICE_TYPE
