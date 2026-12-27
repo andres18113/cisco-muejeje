@@ -8,6 +8,10 @@ public sealed class SelectionResult : RecipientFacts {
     public SelectionFacts Selection = new SelectionFacts();
 }
 
+public sealed class ClickResult : RecipientFacts {
+    public ClickFacts Click = new ClickFacts();
+}
+
 public static class Recipient {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
@@ -56,8 +60,20 @@ public static class Recipient {
         return facts;
     }
 
+    public static ClickResult ClickName(int pid, long ticks, long document, long log) {
+        var facts = new ClickResult();
+        var previous = DirectedName.SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous == IntPtr.Zero) throw new InvalidOperationException();
+        try { Observe(pid,ticks,document,log,facts,null,facts.Click); }
+        finally {
+            if (DirectedName.SetThreadDpiAwarenessContext(previous) == IntPtr.Zero)
+                throw new InvalidOperationException();
+        }
+        return facts;
+    }
+
     static RecipientFacts Observe(int pid, long ticks, long document, long log,
-                                  RecipientFacts facts, SelectionFacts selection) {
+                                  RecipientFacts facts, SelectionFacts selection, ClickFacts click = null) {
         var main = new IntPtr(document);
         var logger = new IntPtr(log);
         facts.List = ListProbe.Observe(pid,ticks,document,log,delegate(Action perform,IntPtr list) {
@@ -82,7 +98,7 @@ public static class Recipient {
                     var view = OwnedView.Run(pid,ticks,document,log,"unfocused");
                     return view.Attributed && view.Focused && view.Candidate == list.ToInt64();
                 });
-        }, selection);
+        }, selection, click);
         return facts;
     }
 }

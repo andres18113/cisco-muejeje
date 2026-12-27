@@ -558,6 +558,20 @@ def test_recipient_needs_independent_dialog_and_restoration():
     )
     assert result["Status"] == "INCONCLUSIVE" and not result["Restored"]
 
+    # The IPC and window evidence cannot repair a missing mouse-up or capture read.
+    click = dict(Stage="delivery", Bound=True, Down=True, Up=True, CaptureFree=True)
+    for fault in ({}, {"Down": False}, {"Up": False}, {"CaptureFree": False}):
+        result = workspace.decode_recipient(
+            json.dumps(ok | {"Click": click | fault}).encode(), "recipient"
+        )
+        assert result["Restored"] is (not fault)
+        assert (result["Status"] == "VERIFIED") is (not fault)
+    for fault in ({"Stage": "bad"}, {"Bound": False}, {"Stage": "point"}):
+        with pytest.raises(ValueError):
+            workspace.decode_recipient(
+                json.dumps(ok | {"Click": click | fault}).encode(), "recipient"
+            )
+
     # Selection can affect focus without producing any attributable dialog.
     selected = ok | dict(Shown=False, Confirmed=False, CloseReturned=False)
     for chosen, focus in product((True, False, None), repeat=2):
@@ -599,3 +613,13 @@ def test_workspace_worker_compiles_in_windows_powershell():
         check=True,
     )
     assert b"VERIFIED synthetic metadata" in result.stdout
+
+
+def test_directed_button_pair_is_required_for_entry():
+    """An attempted click needs confirmed delivery, release, capture and identity."""
+    for flags in product((False, True), repeat=4):
+        sample = dict(zip(("Down", "Up", "CaptureFree", "Bound"), flags, strict=True))
+        assert workspace.click_complete(sample) == all(flags)
+    for fault in ({"Down": 1}, {"More": False}, {"Bound": "yes"}):
+        with pytest.raises(ValueError):
+            workspace.click_complete(sample | fault)

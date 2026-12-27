@@ -119,7 +119,7 @@ public static class ListProbe {
     }
 
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
-                      long document, long log, Action<Action,IntPtr> recipient, SelectionFacts selection) {
+                      long document, long log, Action<Action,IntPtr> recipient, SelectionFacts selection, ClickFacts click) {
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
         var target = IntPtr.Zero;
@@ -189,7 +189,10 @@ public static class ListProbe {
                         Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == "SP3B");
                         guard();
                         Action perform;
-                        if (selection == null) {
+                        if (click != null) {
+                            perform = DirectedName.Prepare(click,cell,target,pid,guard);
+                            if (perform == null) return;
+                        } else if (selection == null) {
                             var invoke = (InvokePattern)cell.GetCurrentPattern(InvokePattern.Pattern);
                             perform = invoke.Invoke;
                         } else {
@@ -248,10 +251,10 @@ public static class ListProbe {
     }
 
     internal static ListFacts Observe(int pid, long ticks, long document, long log,
-                                      Action<Action,IntPtr> recipient, SelectionFacts selection = null) {
+                                      Action<Action,IntPtr> recipient, SelectionFacts selection = null, ClickFacts click = null) {
         var f = new ListFacts();
         f.Menu = ViewMenu.Observe(pid,ticks,document,log,
-            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,selection));
+            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,selection,click));
         return f;
     }
 }

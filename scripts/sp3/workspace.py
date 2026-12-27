@@ -254,6 +254,17 @@ def decode_list(raw: bytes) -> dict:
     return dict(f, Restored=restored, Status="VERIFIED" if pair else "INCONCLUSIVE")
 
 
+def click_complete(sample: dict) -> bool:
+    """Require explicit delivery and capture observations for the bound window."""
+    if (
+        type(sample) is not dict
+        or set(sample) != {"Bound", "Down", "Up", "CaptureFree"}
+        or any(type(v) is not bool for v in sample.values())
+    ):
+        raise ValueError("button sample")
+    return all(sample.values())
+
+
 def decode_recipient(raw: bytes, state: str) -> dict:
     """Correlate a named IPC challenge with an independent foreground transition."""
     if len(raw) > 2048 or state not in (
@@ -270,13 +281,33 @@ def decode_recipient(raw: bytes, state: str) -> dict:
     fields = flags | {"List"}
     if (
         type(f) is not dict
-        or set(f) not in (fields, fields | {"Selection"})
+        or set(f) not in (fields, fields | {"Selection"}, fields | {"Click"})
         or any(type(f[k]) is not bool for k in flags)
     ):
         raise ValueError("recipient schema")
     rows = decode_list(json.dumps(f["List"]).encode())
     target = rows.get("RecipientName")
     action = "Invoke"
+    delivery = True
+    if "Click" in f:
+        click = f["Click"]
+        if type(click) is not dict or click.get("Stage") not in (
+            "not_requested",
+            "thread",
+            "point",
+            "recheck",
+            "delivery",
+        ):
+            raise ValueError("button stage")
+        flags_seen = {k: v for k, v in click.items() if k != "Stage"}
+        delivered = click_complete(flags_seen)
+        if (
+            click["Bound"] != (click["Stage"] == "delivery")
+            or (click["Bound"] and not f["Attempted"])
+            or (not click["Bound"] and any(flags_seen.values()))
+        ):
+            raise ValueError("button order")
+        delivery = not f["Attempted"] or delivered
     if "Selection" in f:
         action = "Select"
         reading = f["Selection"]
@@ -315,7 +346,7 @@ def decode_recipient(raw: bytes, state: str) -> dict:
         )
     ):
         raise ValueError("recipient sequence")
-    restored = rows["Restored"] and (not f["Attempted"] or f["Released"])
+    restored = delivery and rows["Restored"] and (not f["Attempted"] or f["Released"])
     verified = restored and f["Confirmed"] and rows.get("CellStatus") == "VERIFIED"
     return dict(
         f,

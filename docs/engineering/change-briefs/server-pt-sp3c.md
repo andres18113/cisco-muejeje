@@ -536,3 +536,31 @@ failure while the Python suite alone missed it. Run that simulation
 inside Windows pytest with the same shell, noninteractive MTA, no input
 and a timeout. Check its exit and success marker. Skip explicitly on
 other systems. This test compiles the worker without launching PT.
+
+### Directed activation of the name cell
+
+Risk L at `7e18211` on feature/server-pt-sp3-mail in cisco-muejeje.
+Discovery 15 asks if the documented click on the device name can
+open the recipient. An advertised Invoke and a selected cell left
+the question unresolved. Treat the Windows message path as an
+experiment. It cannot qualify mailbox access.
+
+Keep the fresh empty pair, V5 checks, single reviewed action and
+release controls. Require an owned idle foreground list, one exact
+pair, the same public enabled SP3B name and its fixed model, and
+no prior selection of that name. Check that the same physical
+interior point twice resolves to the list window and to the exact
+cell by UI Automation. Require DPI awareness, a reversible client
+coordinate conversion and normal GUI thread state. Never read
+device coordinates, persist points, move the pointer, issue global
+input or select an item first.
+
+Address only that window with one bounded left button down and
+one compensating up. Never replay either message. Attempt release
+even after uncertain down delivery only for the original window on
+the original thread. Require capture absent after release. Hold on
+identity loss, unknown delivery or unresolved restoration. Confirm
+any new recipient window with an independent IPC challenge before
+closing it. No action inside the PC. Exercise simulated wrong targets,
+changed geometry, ambiguous delivery, release failure and capture.
+Require the synthetic Windows compiler test and exact delivery gate.

@@ -5,7 +5,7 @@ $refs = @("UIAutomationClient","UIAutomationTypes","WindowsBase")
 $base = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/OwnedView.cs).ProviderPath)
 $probe = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/Workspace.cs).ProviderPath)
 $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path scripts/sp3/ViewMenu.cs).ProviderPath)
-foreach ($file in 'DeviceTable.cs','ListProbe.cs','Recipient.cs') {
+foreach ($file in 'DeviceTable.cs','ListProbe.cs','Recipient.cs','DirectedName.cs') {
     $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path (Join-Path scripts/sp3 $file)).ProviderPath)
 }
 Add-Type -ReferencedAssemblies $refs -TypeDefinition ($base + [Environment]::NewLine + $probe + @'
@@ -96,6 +96,25 @@ public static class MetadataCheck {
         var logHandle = new IntPtr(2);
         var listHandle = new IntPtr(3);
         var deviceHandle = new IntPtr(4);
+        Need(DirectedName.Interior(1,1,2,2) && !DirectedName.Interior(0,1,2,2));
+        Need(!DirectedName.Interior(2,1,2,2) && !DirectedName.Interior(32768,1,40000,2));
+        foreach (string fault in new string[]{"ok","lost","failed","changed","up","capture"}) {
+            var click = new ClickFacts();
+            var sent = new List<bool>();
+            try {
+                DirectedName.Pair(click,()=>fault!="changed" || sent.Count==0,delegate(bool down) {
+                    sent.Add(down);
+                    if (down && fault=="lost") throw new TimeoutException();
+                    return down ? fault!="failed" : fault!="up";
+                },()=>fault!="capture");
+            } catch (TimeoutException) { Need(fault=="lost"); }
+            Need(sent.Count==(fault=="changed"?1:2) && sent[0] && (sent.Count==1 || !sent[1]));
+            Need((click.Down && click.Up && click.CaptureFree)==(fault=="ok"));
+            bool refused=false;
+            try { DirectedName.Pair(click,()=>true,null,null); }
+            catch (InvalidOperationException) { refused=true; }
+            Need(refused);
+        }
         object[] readings = { true, false, 0, null, AutomationElement.NotSupported };
         foreach (object selected in readings) foreach (object focused in readings) {
             var facts = new SelectionFacts();
