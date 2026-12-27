@@ -1,6 +1,11 @@
 // Single autonomous visit to the list. No device row action or application access.
+public sealed class CellFacts {
+    public bool Enabled, Invoke, Select, Focusable;
+}
+
 public sealed class ListFacts {
     public MenuFacts Menu;
+    public CellFacts RecipientName, RecipientModel;
     public string ListStage = "not_requested", ReleaseStage = "not_bound";
     public bool Requested, Bound, Closed;
     public int Counts, Grids, Tables, First, Second, Private;
@@ -11,6 +16,35 @@ public static class ListProbe {
 
     static void Require(bool value) {
         if (!value) throw new InvalidOperationException();
+    }
+
+    internal static CellFacts Properties(Func<AutomationProperty,object> read) {
+        Func<AutomationProperty,bool> flag = delegate(AutomationProperty key) {
+            Require(false.Equals(read(AutomationElement.IsPasswordProperty)));
+            object value = read(key);
+            Require(value is bool);
+            return (bool)value;
+        };
+        return new CellFacts {
+            Enabled = flag(AutomationElement.IsEnabledProperty),
+            Invoke = flag(AutomationElement.IsInvokePatternAvailableProperty),
+            Select = flag(AutomationElement.IsSelectionItemPatternAvailableProperty),
+            Focusable = flag(AutomationElement.IsKeyboardFocusableProperty)
+        };
+    }
+
+    static CellFacts Inspect(AutomationElement node, GridPattern grid, int row, int column,
+                             int pid, Action guard) {
+        var cell = DeviceTable.Cell(node,grid,row,column,pid,guard);
+        string expected = column == 0 ? "SP3B" : "PC-PT";
+        Require(DeviceTable.Label(cell,pid,guard) == expected);
+        var facts = Properties(delegate(AutomationProperty key) {
+            guard();
+            return cell.GetCurrentPropertyValue(key,true);
+        });
+        var current = DeviceTable.Cell(node,grid,row,column,pid,guard);
+        Require(Automation.Compare(current,cell) && DeviceTable.Label(current,pid,guard) == expected);
+        return facts;
     }
 
     internal static void Mark(HashSet<string> marks, string name) {
@@ -122,10 +156,17 @@ public static class ListProbe {
             },
             delegate {
                 var table = new TableFacts();
-                DeviceTable.Scan(root,pid,0,table,guard,true);
+                CellFacts name = null, model = null;
+                DeviceTable.Scan(root,pid,0,table,guard,delegate(AutomationElement node, GridPattern grid, int row) {
+                    name = Inspect(node,grid,row,0,pid,guard);
+                    model = Inspect(node,grid,row,1,pid,guard);
+                });
                 guard();
                 f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
                 f.Second=table.Second; f.Private=table.Private;
+                if (table.Tables == 1 && table.First == 1 && table.Second == 1) {
+                    f.RecipientName=name; f.RecipientModel=model;
+                }
             },
             delegate { closing=true; clock.Restart(); },
             delegate {

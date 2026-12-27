@@ -173,9 +173,11 @@ def decode_list(raw: bytes) -> dict:
     f = json.loads(raw, object_pairs_hook=_unique)
     flags = {"Requested", "Bound", "Closed"}
     counts = {"Counts", "Grids", "Tables", "First", "Second", "Private"}
+    fields = flags | counts | {"Menu", "ListStage", "ReleaseStage"}
+    cells = {"RecipientName", "RecipientModel"}
     if (
         type(f) is not dict
-        or set(f) != flags | counts | {"Menu", "ListStage", "ReleaseStage"}
+        or set(f) not in (fields, fields | cells)
         or any(type(f[k]) is not bool for k in flags)
         or any(type(f[k]) is not int or not 0 <= f[k] <= 192 for k in counts)
     ):
@@ -225,12 +227,28 @@ def decode_list(raw: bytes) -> dict:
         raise ValueError("list sequence")
     # The menu can collapse while the requested window is still unaccounted for.
     restored = menu["Restored"] and (not f["Requested"] or f["Closed"])
-    pair = (
+    exact = f["Tables"] == f["First"] == f["Second"] == 1
+    observed = (
         menu["Status"] == "VERIFIED"
         and stage == "observed"
         and f["Closed"]
         and restored
-        and not f["Private"]
-        and f["Tables"] == f["First"] == f["Second"] == 1
+        and exact
     )
+    if cells <= f.keys():
+        for key in cells:
+            value = f[key]
+            if not exact and value is None:
+                continue
+            if (
+                not exact
+                or type(value) is not dict
+                or set(value) != {"Enabled", "Invoke", "Select", "Focusable"}
+                or any(type(flag) is not bool for flag in value.values())
+            ):
+                raise ValueError("recipient cell")
+        f["CellStatus"] = (
+            "VERIFIED" if observed else ("INCONCLUSIVE" if exact else "UNOBSERVABLE")
+        )
+    pair = observed and not f["Private"]
     return dict(f, Restored=restored, Status="VERIFIED" if pair else "INCONCLUSIVE")

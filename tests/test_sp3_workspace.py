@@ -425,3 +425,67 @@ def test_restored_menu_cannot_clear_a_missing_list_confirmation(bound):
     assert result["ReleaseStage"] == raw["ReleaseStage"]
     assert result["Menu"]["Restored"] and not result["Restored"]
     assert result["Status"] == "INCONCLUSIVE"
+
+
+def test_public_cells_are_independent_of_skipped_nodes_and_never_grant_activation():
+    """Scope the facts to the exact pair, even on a partially observable tree."""
+    menu = dict(
+        Stage="observed",
+        Initial="log",
+        Attempted=True,
+        Expanded=True,
+        Restored=True,
+        Items=8,
+        HelpMatches=0,
+        Labels=1,
+        Invokable=1,
+        Shortcuts=0,
+        Matches=1,
+        Idle=True,
+        Foreground=True,
+    )
+    cell = dict(Enabled=True, Invoke=False, Select=True, Focusable=True)
+    raw = dict(
+        Menu=menu,
+        ListStage="observed",
+        ReleaseStage="closed",
+        Requested=True,
+        Bound=True,
+        Closed=True,
+        Counts=4,
+        Grids=3,
+        Tables=1,
+        First=1,
+        Second=1,
+        Private=1,
+        RecipientName=cell,
+        RecipientModel=cell,
+    )
+
+    def decode(**patch):
+        return workspace.decode_list(json.dumps(raw | patch).encode())
+
+    for bits in product((False, True), repeat=4):
+        observed = dict(zip(cell, bits, strict=True))
+        result = decode(RecipientName=observed)
+        assert result["CellStatus"] == "VERIFIED"
+        assert result["Status"] == "INCONCLUSIVE"
+        assert result["RecipientName"] == observed
+    assert decode(Private=0)["Status"] == "VERIFIED"
+    assert decode(ReleaseStage="close", Closed=False)["CellStatus"] == "INCONCLUSIVE"
+    assert decode(Menu=menu | {"Restored": False})["CellStatus"] == "INCONCLUSIVE"
+    empty = dict(RecipientName=None, RecipientModel=None)
+    assert decode(**empty, Tables=2)["CellStatus"] == "UNOBSERVABLE"
+    for fault in (
+        dict(First=0),
+        dict(Second=2, First=0),
+        dict(Tables=2),
+        empty,
+        dict(RecipientName=None),
+        dict(RecipientModel=None),
+        dict(RecipientModel=cell | {"Extra": True}),
+        dict(RecipientName={}),
+        *(dict(RecipientName=cell | {key: 1}) for key in cell),
+    ):
+        with pytest.raises(ValueError):
+            decode(**fault)

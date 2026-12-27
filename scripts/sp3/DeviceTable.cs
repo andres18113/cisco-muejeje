@@ -1,4 +1,4 @@
-// Compiled with OwnedView.cs for the credential-free, user-opened Workspace List only.
+// Compiled with OwnedView.cs for the credential-free Workspace List only.
 public sealed class TableFacts {
     public int Nodes, Grids, Tables, First, Second, Private;
     public string Reason = "incomplete";
@@ -24,7 +24,7 @@ public static class DeviceTable {
         if (name == "SP3B") ++f.Second;
     }
 
-    static string Cell(AutomationElement grid, GridPattern pattern, int row, int col, int pid, Action guard) {
+    internal static AutomationElement Cell(AutomationElement grid, GridPattern pattern, int row, int col, int pid, Action guard) {
         guard();
         var item = pattern.GetItem(row, col);
         Require(item != null && Public(item,pid,guard), "cell");
@@ -37,10 +37,17 @@ public static class DeviceTable {
         guard();
         Require(false.Equals(item.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true)), "cell");
         guard();
+        return item;
+    }
+
+    internal static string Label(AutomationElement item, int pid, Action guard) {
+        Require(Public(item,pid,guard), "cell");
+        guard();
         return item.GetCurrentPropertyValue(AutomationElement.NameProperty,true) as string;
     }
 
-    internal static void Scan(AutomationElement node, int pid, int depth, TableFacts f, Action guard, bool extended = false) {
+    internal static void Scan(AutomationElement node, int pid, int depth, TableFacts f, Action guard,
+                              Action<AutomationElement,GridPattern,int> recipient = null) {
         Require(++f.Nodes <= 192 && depth <= 9, "limit");
         if (!Public(node,pid,guard)) { ++f.Private; return; }
         guard();
@@ -54,10 +61,17 @@ public static class DeviceTable {
             var grid = (GridPattern)projection;
             guard();
             int width = grid.Current.ColumnCount;
-            if (grid.Current.RowCount == 2 && (width == 5 || extended && width == 7)) {
+            if (grid.Current.RowCount == 2 && (width == 5 || recipient != null && width == 7)) {
                 ++f.Tables;
-                for (int i=0; i<2; ++i)
-                    Count(f,Cell(node,grid,i,0,pid,guard),Cell(node,grid,i,1,pid,guard));
+                int target = -1;
+                for (int i=0; i<2; ++i) {
+                    string name = Label(Cell(node,grid,i,0,pid,guard),pid,guard);
+                    string model = Label(Cell(node,grid,i,1,pid,guard),pid,guard);
+                    Count(f,name,model);
+                    if (name == "SP3B" && model == "PC-PT") target = i;
+                }
+                if (recipient != null && f.Tables == 1 && f.First == 1 && f.Second == 1 && target >= 0)
+                    recipient(node,grid,target);
                 guard();
                 Require(grid.Current.RowCount == 2 && grid.Current.ColumnCount == width,"cell");
             }
@@ -69,7 +83,7 @@ public static class DeviceTable {
         guard();
         var child = walker.GetFirstChild(node);
         while (child != null) {
-            Scan(child,pid,depth+1,f,guard,extended);
+            Scan(child,pid,depth+1,f,guard,recipient);
             guard();
             child = walker.GetNextSibling(child);
         }

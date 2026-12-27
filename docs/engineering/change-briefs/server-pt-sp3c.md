@@ -407,3 +407,33 @@ a missing poll. Allow up to 75 seconds within the existing setup budget.
 If the bridge starts without a fresh poll, retain only whether it saw
 any unauthorized request and whether a poll was ever observed. Test
 both outcomes and ensure no token identifiers, paths or headers escape.
+
+### Public cells in the recipient row
+
+[Discovery 11](../../reference/server-pt/evidence/sp3c/discovery-11.json)
+at `e1b2025a6aefd3883738da2330cd3834add01134` was INCONCLUSIVE.
+The operator waited for a stable exclusive desktop before launch.
+Both local V5.2.pts files matched the historical digest. The loaded
+binary digest remains UNKNOWN. The fresh authenticated poll and
+9.0.1.0858 response were VERIFIED. The menu opened Workspace List.
+Three grids included one matching table with one SP3A and one SP3B
+row. One element lacked a confirmed public reading. The probe skipped
+it and withheld the overall verdict. Its contents and type are UNKNOWN.
+The list closed and the menu collapsed. Both PCs were removed and two
+Realtime reads matched the blank baseline. The supervised process
+exited with code zero and the final census was empty. Launch, setup,
+observation, cleanup and retirement with coordination took 23.07,
+23.17, 17.62, 17.13 and 38.16 seconds respectively. Both hosts passed
+86 affected and 110 probe tests.
+
+Discovery 12 starts from that commit at the same risk under specs
+1–9. Cisco's installed workspacelist.htm lines 22–33 describe opening
+a device from its row and editing coordinates. On the disposable pair,
+measure only enabled, Invoke, selection and keyboard focus availability
+on the public SP3B name and model cells. Recheck cell ownership, grid,
+position, visibility and privacy. No row action or coordinate access.
+Keep the whole scan inconclusive on any skipped node. Report the two
+public cell readings independently only after one exact pair, complete
+observation and confirmed release. Reject duplicate rows, malformed
+metadata, partial reads and missing privacy flags. Preserve legacy
+readings. A pattern does not establish activation or POP3 receipt.

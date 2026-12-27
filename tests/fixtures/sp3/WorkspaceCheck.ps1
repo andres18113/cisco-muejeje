@@ -92,6 +92,32 @@ public static class MetadataCheck {
         Need(ViewMenu.Quiet(1,60001) && ViewMenu.Quiet(1,86400000));
         Need(!ViewMenu.Quiet(1,86400001) && !ViewMenu.Quiet(70000,65000));
         Need(ViewMenu.Quiet(UInt32.MaxValue - 30000,30000));
+        for (int mask=0; mask<16; ++mask) {
+            var cells = ListProbe.Properties(delegate(AutomationProperty p) {
+                if (p == AutomationElement.IsPasswordProperty) return false;
+                if (p == AutomationElement.IsEnabledProperty) return (mask & 1) != 0;
+                if (p == AutomationElement.IsInvokePatternAvailableProperty) return (mask & 2) != 0;
+                if (p == AutomationElement.IsSelectionItemPatternAvailableProperty) return (mask & 4) != 0;
+                if (p == AutomationElement.IsKeyboardFocusableProperty) return (mask & 8) != 0;
+                throw new Exception();
+            });
+            Need(cells.Enabled == ((mask & 1) != 0) && cells.Invoke == ((mask & 2) != 0)
+                && cells.Select == ((mask & 4) != 0) && cells.Focusable == ((mask & 8) != 0));
+        }
+        foreach (object denied in new object[]{true, null, 0, AutomationElement.NotSupported}) {
+            for (int stop=0; stop<4; ++stop) {
+                int reads=0;
+                bool refused=false;
+                try {
+                    ListProbe.Properties(delegate(AutomationProperty p) {
+                        if (p == AutomationElement.IsPasswordProperty) return reads == stop ? denied : (object)false;
+                        ++reads;
+                        return true;
+                    });
+                } catch (InvalidOperationException) { refused=true; }
+                Need(refused && reads == stop);
+            }
+        }
         foreach(long initial in new long[]{0,10,20,30})
             foreach(long current in new long[]{0,10,20,30})
                 foreach(uint tick in new uint[]{0,1,2})
