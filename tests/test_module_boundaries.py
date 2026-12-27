@@ -156,7 +156,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.observation.cp_scale_live": {
         "application.cp_scale_live.contracts",
-        "application.cp_scale_live.forwarding_stage",
         "application.use_cases.compose_cp_scale_canonical",
         "application.use_cases.observe_serial_orientation",
     },

@@ -1,63 +1,24 @@
 """Required CP-SCALE IOS, ping, DHCP, STP and Realtime observations."""
 
 from __future__ import annotations
+
 import collections
 import ipaddress
 import time
+from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime, timezone
-from ...domain.enterprise.models.configuration import (
-    ConfigurationActionType,
-    ConfigurationPhase,
-    ConfigureAccessPort,
-    VerificationKind,
-)
-from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
-from ...infrastructure.execution.command_dispatch import (
-    DispatchClassification,
-    is_command_corrupted,
-)
-from ...infrastructure.execution.ios_terminal import (
-    ControlledIosExecutor,
-    OperationalQueryId,
-    PagerContinuation,
-    classify_show_spanning_tree,
-    ios_rejection_reason,
-    parse_show_ip_dhcp_binding,
-    parse_show_ip_dhcp_server_statistics,
-    parse_show_ip_interface_brief,
-    parse_show_interfaces_trunk,
-    parse_show_spanning_tree,
-)
-from ...infrastructure.execution.typed_ping import (
-    TypedPingExecutor,
-)
-from ...infrastructure.execution.endpoint_address_observer import (
-    PacketTracerEndpointAddressObserver,
-)
-from ...infrastructure.execution.forwarding_probe import ForwardingProbeExecutor
-from ...shared.utils import (
-    same_interface_name,
-    serialize_typed_ping_evidence,
-)
-from ...application.use_cases.observe_serial_orientation import (
-    SerialOrientationObserver, inherit_verified_serial_orientation,
-)
+from datetime import UTC, datetime
+from functools import partial
+from typing import TypeVar
+
 from ...application.cp_scale_live.contracts import (
     CPScaleCoreForwardingObservation,
-    CPScaleSelectedSiteForwardingObservation,
-    CPScaleSiteForwardingObservation,
-    CPScaleUserForwardingObservation,
-)
-from ...application.cp_scale_live.forwarding_stage import core_forwarding_verified, site_forwarding_verified
-from ..execution.serial_orientation_runtime import PacketTracerSerialOrientationRuntime
-from ..execution.simulation_trace_runtime import SimulationTraceRuntime
-from ..execution.live_bridge import PacketTracerHttpTransport
-from ..execution.packet_tracer_physical_runtime import PacketTracerPhysicalTopologyRuntime
-from ...application.cp_scale_live.contracts import (
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
     CPScaleRealtimeState,
+    CPScaleSelectedSiteForwardingObservation,
+    CPScaleSiteForwardingObservation,
+    CPScaleUserForwardingObservation,
 )
 from ...application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalStageProjection,
@@ -65,25 +26,86 @@ from ...application.use_cases.compose_cp_scale_canonical import (
     CPScaleSiteForwardingCheck,
     CPScaleUserCommunicationCheck,
 )
-from ...application.use_cases.observe_serial_orientation import SerialOrientationResult
+from ...application.use_cases.observe_serial_orientation import (
+    SerialOrientationObserver,
+    SerialOrientationResult,
+    inherit_verified_serial_orientation,
+)
+from ...domain.enterprise.models.configuration import (
+    ConfigurationActionType,
+    ConfigureAccessPort,
+    VerificationKind,
+)
+from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
 from ...domain.enterprise.models.deployment import DeploymentManifest
+from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation
+from ...domain.enterprise.services.cp_scale_observation import (
+    core_forwarding_verified,
+    site_forwarding_verified,
+    stp_retry_refusal,
+)
 from ...domain.enterprise.services.forwarding_target import (
     resolve_forwarding_runtime_endpoint,
 )
-from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation
 from ...domain.models.plans import TopologyPlan
+from ...infrastructure.execution.command_dispatch import (
+    DispatchClassification,
+    is_command_corrupted,
+)
+from ...infrastructure.execution.endpoint_address_observer import (
+    PacketTracerEndpointAddressObserver,
+)
+from ...infrastructure.execution.forwarding_probe import (
+    ForwardingProbeExecutor,
+    ForwardingProbeResult,
+)
+from ...infrastructure.execution.ios_terminal import (
+    ControlledIosExecutor,
+    IosCommandResult,
+    OperationalQueryId,
+    PagerContinuation,
+    classify_show_spanning_tree,
+    ios_rejection_reason,
+    parse_show_interfaces_trunk,
+    parse_show_ip_dhcp_binding,
+    parse_show_ip_dhcp_server_statistics,
+    parse_show_ip_interface_brief,
+    parse_show_spanning_tree,
+)
+from ...infrastructure.execution.typed_ping import (
+    TypedPingExecutor,
+)
+from ...shared.utils import (
+    same_interface_name,
+    serialize_typed_ping_evidence,
+)
+from ..execution.live_bridge import PacketTracerHttpTransport
+from ..execution.packet_tracer_physical_runtime import (
+    PacketTracerPhysicalTopologyRuntime,
+)
+from ..execution.serial_orientation_runtime import PacketTracerSerialOrientationRuntime
+from ..execution.simulation_trace_runtime import SimulationTraceRuntime
 
 
 class PacketTracerCPScaleObservations:
     """A session's named observation adapters; never owns physical deployment."""
 
-    def __init__(self, transport: PacketTracerHttpTransport, physical: PacketTracerPhysicalTopologyRuntime) -> None:
+    def __init__(
+        self,
+        transport: PacketTracerHttpTransport,
+        physical: PacketTracerPhysicalTopologyRuntime,
+    ) -> None:
+        """Bind all observations to the existing transport and workspace."""
         self.physical = physical
         self.ios = ControlledIosExecutor(transport.send_and_wait)
-        self.serial = SerialOrientationObserver(PacketTracerSerialOrientationRuntime(transport.send_and_wait))
+        self.serial = SerialOrientationObserver(
+            PacketTracerSerialOrientationRuntime(transport.send_and_wait)
+        )
         self.simulation = SimulationTraceRuntime(transport.send_and_wait)
         self.ping = TypedPingExecutor(
-            transport.send_and_wait, timeout_seconds=30.0, measurement_attempts=3,
+            transport.send_and_wait,
+            timeout_seconds=30.0,
+            measurement_attempts=3,
         )
         self.endpoint_addresses = PacketTracerEndpointAddressObserver(
             transport.send_and_wait,
@@ -93,24 +115,37 @@ class PacketTracerCPScaleObservations:
             self.ping,
         )
 
-    def network_state(self, projection: CPScaleCanonicalStageProjection, *, boundary: str) -> dict[str, object]:
+    def network_state(
+        self, projection: CPScaleCanonicalStageProjection, *, boundary: str
+    ) -> dict[str, object]:
+        """Capture network evidence at one named stage boundary."""
         return _network_state_observation(self.ios, projection, boundary=boundary)
 
     def serial_orientation(
-        self, projection: CPScaleCanonicalStageProjection, manifest: DeploymentManifest,
-        verified_topology: TopologyPlan | None, verified_manifest: DeploymentManifest | None,
+        self,
+        projection: CPScaleCanonicalStageProjection,
+        manifest: DeploymentManifest,
+        verified_topology: TopologyPlan | None,
+        verified_manifest: DeploymentManifest | None,
     ) -> SerialOrientationResult:
+        """Read orientation or inherit it from a verified deployment."""
         if verified_topology is None:
             return self.serial.observe(projection.topology, manifest)
         return inherit_verified_serial_orientation(
-            projection.topology, manifest,
-            verified_topology=verified_topology, verified_manifest=verified_manifest,
+            projection.topology,
+            manifest,
+            verified_topology=verified_topology,
+            verified_manifest=verified_manifest,
         )
 
-    def serial_interfaces(self, projection: CPScaleCanonicalStageProjection) -> tuple[bool, list[dict[str, object]]]:
+    def serial_interfaces(
+        self, projection: CPScaleCanonicalStageProjection
+    ) -> tuple[bool, list[dict[str, object]]]:
+        """Poll the complete set of required serial interfaces."""
         return _wait_for_serial_interfaces(self.ios, _core_serial_addresses(projection))
 
     def voice_window_state(self) -> CPScaleRealtimeState:
+        """Capture the current simulation clock and mode together."""
         state = self.simulation.read_simulation_state()
         return CPScaleRealtimeState(
             observed=state.observed,
@@ -120,28 +155,47 @@ class PacketTracerCPScaleObservations:
             current_index=state.current_index,
             message=state.message,
             present=(
-                "observed", "simulation_mode", "frames", "sim_time",
-                "current_index", "message",
+                "observed",
+                "simulation_mode",
+                "frames",
+                "sim_time",
+                "current_index",
+                "message",
             ),
         )
 
-    def stp(self, projection: CPScaleCanonicalStageProjection, *, edge: str) -> dict[str, object]:
+    def stp(
+        self, projection: CPScaleCanonicalStageProjection, *, edge: str
+    ) -> dict[str, object]:
+        """Observe the phone edge ports at one realtime boundary."""
         return _stp_realtime_evidence(self.ios, projection, edge=edge)
 
-    def bindings(self, projection: CPScaleCanonicalStageProjection) -> list[dict[str, object]]:
-        return _dhcp_server_binding_evidence(self.ios, projection.configuration, projection.voice)
+    def bindings(
+        self, projection: CPScaleCanonicalStageProjection
+    ) -> list[dict[str, object]]:
+        """Read the DHCP bindings on the planned voice servers."""
+        return _dhcp_server_binding_evidence(
+            self.ios, projection.configuration, projection.voice
+        )
 
     def dhcp_exchange(
-        self, bindings: list[dict[str, object]], target: CPScaleDhcpStatisticsTarget,
+        self,
+        bindings: list[dict[str, object]],
+        target: CPScaleDhcpStatisticsTarget,
         baseline: CPScaleObservationRecord,
     ) -> dict[str, object]:
+        """Compare one fresh scoped counter sample with the baseline."""
         target_mapping = asdict(target)
         return _dhcp_server_statistics_delta(
-            baseline.evidence, _dhcp_server_statistics_point(self.ios, target_mapping),
+            baseline.evidence,
+            _dhcp_server_statistics_point(self.ios, target_mapping),
             voice_binding_count=_voice_binding_count(bindings, target_mapping),
         )
 
-    def core_forwarding(self, checks: dict[str, str]) -> tuple[CPScaleCoreForwardingObservation, ...]:
+    def core_forwarding(
+        self, checks: dict[str, str]
+    ) -> tuple[CPScaleCoreForwardingObservation, ...]:
+        """Retain each fixed core path and its ordered ping history."""
         return _observe_core_forwarding(self.ping, checks)
 
     def site_forwarding(
@@ -149,6 +203,7 @@ class PacketTracerCPScaleObservations:
         checks: tuple[CPScaleSiteForwardingCheck, ...],
         manifest: DeploymentManifest | None = None,
     ) -> tuple[CPScaleSiteForwardingObservation, ...]:
+        """Observe each site direction with its declared targeting policy."""
         return _observe_site_forwarding(
             self.ping,
             checks,
@@ -161,6 +216,7 @@ class PacketTracerCPScaleObservations:
         checks: tuple[CPScaleUserCommunicationCheck, ...],
         manifest: DeploymentManifest,
     ) -> tuple[CPScaleUserForwardingObservation, ...]:
+        """Measure each selected pair using the manifest bindings."""
         return _observe_user_forwarding(
             self.forwarding_probe,
             checks,
@@ -168,6 +224,7 @@ class PacketTracerCPScaleObservations:
         )
 
     def workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the current physical workspace without deploying devices."""
         return self.physical.observe_workspace()
 
 
@@ -181,6 +238,42 @@ def _core_serial_addresses(projection) -> dict[str, dict[str, str]]:
     return expected
 
 
+def _serial_snapshot(
+    ios: ControlledIosExecutor, expected: dict[str, dict[str, str]]
+) -> tuple[bool, list[dict[str, object]]]:
+    """Read every device in order, even after a mismatch in the same round."""
+    evidence: list[dict[str, object]] = []
+    ready = True
+    for device_name, interfaces in sorted(expected.items()):
+        result = ios.execute(
+            device_name,
+            OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+        )
+        rows = {
+            item.interface.casefold(): item
+            for item in parse_show_ip_interface_brief(result.output)
+        }
+        matched = all(
+            (row := rows.get(interface.casefold())) is not None
+            and row.ip_address == address
+            and row.status.casefold() == "up"
+            and row.protocol.casefold() == "up"
+            for interface, address in interfaces.items()
+        )
+        ready = ready and result.fresh_output_observed and matched
+        evidence.append(
+            {
+                "device_name": device_name,
+                "fresh_output_observed": result.fresh_output_observed,
+                "output_complete": result.output_complete,
+                "failure_reason": result.failure_reason,
+                "expected_serial_up_up": matched,
+                "output": result.output,
+            }
+        )
+    return ready, evidence
+
+
 def _wait_for_serial_interfaces(
     ios: ControlledIosExecutor,
     expected: dict[str, dict[str, str]],
@@ -188,66 +281,82 @@ def _wait_for_serial_interfaces(
     attempts: int = 10,
     interval_seconds: float = 2.0,
 ) -> tuple[bool, list[dict[str, object]]]:
-    evidence: list[dict[str, object]] = []
     ready = False
+    evidence: list[dict[str, object]] = []
     for attempt in range(attempts):
-        ready = True
-        evidence = []
-        for device_name, interfaces in sorted(expected.items()):
-            result = ios.execute(
-                device_name, OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
-            )
-            rows = {
-                item.interface.casefold(): item
-                for item in parse_show_ip_interface_brief(result.output)
-            }
-            matched = all(
-                (row := rows.get(interface.casefold())) is not None
-                and row.ip_address == address
-                and row.status.casefold() == "up"
-                and row.protocol.casefold() == "up"
-                for interface, address in interfaces.items()
-            )
-            ready = ready and result.fresh_output_observed and matched
-            evidence.append({
-                "device_name": device_name,
-                "fresh_output_observed": result.fresh_output_observed,
-                "output_complete": result.output_complete,
-                "failure_reason": result.failure_reason,
-                "expected_serial_up_up": matched,
-                "output": result.output,
-            })
+        ready, evidence = _serial_snapshot(ios, expected)
         if ready or attempt + 1 == attempts:
             break
         time.sleep(interval_seconds)
     return ready, evidence
 
 
+_Reading = TypeVar("_Reading")
+
+
+def _forwarding_history(
+    read_once: Callable[[], _Reading],
+    *,
+    should_stop: Callable[[_Reading], bool],
+    attempts: int,
+    interval_seconds: float,
+) -> tuple[_Reading, ...]:
+    """Retain the initial reading and each permitted follow-up in order.
+
+    A read exception escapes immediately. Only a returned observation can
+    enter the decision for the next read. Never sleep after the last one.
+    """
+    history = [read_once()]
+    for _ in range(attempts - 1):
+        if should_stop(history[-1]):
+            break
+        time.sleep(interval_seconds)
+        history.append(read_once())
+    return tuple(history)
+
+
+def _stop_selected_probe(probe: ForwardingProbeResult) -> bool:
+    """Permit another selected probe only on an observed mismatch."""
+    return not probe.retryable_reachability_mismatch
+
+
 def _observe_core_forwarding(
-    ping: TypedPingExecutor, checks: dict[str, str], *,
-    attempts: int = 4, interval_seconds: float = 5.0,
+    ping: TypedPingExecutor,
+    checks: dict[str, str],
+    *,
+    attempts: int = 4,
+    interval_seconds: float = 5.0,
 ) -> tuple[CPScaleCoreForwardingObservation, ...]:
-    observations = []
+    observations: list[CPScaleCoreForwardingObservation] = []
     for source, destination in checks.items():
-        results = [ping.ping(source, destination)]
-        for _ in range(attempts - 1):
-            if core_forwarding_verified(results[-1]):
-                break
-            time.sleep(interval_seconds)
-            results.append(ping.ping(source, destination))
+        results = _forwarding_history(
+            partial(ping.ping, source, destination),
+            should_stop=core_forwarding_verified,
+            attempts=attempts,
+            interval_seconds=interval_seconds,
+        )
         result = results[-1]
-        observations.append(CPScaleCoreForwardingObservation(
-            source, destination, tuple(results),
-            core_forwarding_verified(result),
-        ))
+        observations.append(
+            CPScaleCoreForwardingObservation(
+                source,
+                destination,
+                results,
+                core_forwarding_verified(result),
+            )
+        )
     return tuple(observations)
 
 
 def _wait_for_core_forwarding(
-    ping: TypedPingExecutor, checks: dict[str, str], *,
-    attempts: int = 4, interval_seconds: float = 5.0,
+    ping: TypedPingExecutor,
+    checks: dict[str, str],
+    *,
+    attempts: int = 4,
+    interval_seconds: float = 5.0,
 ) -> tuple[bool, dict[str, object]]:
-    observations = _observe_core_forwarding(ping, checks, attempts=attempts, interval_seconds=interval_seconds)
+    observations = _observe_core_forwarding(
+        ping, checks, attempts=attempts, interval_seconds=interval_seconds
+    )
     return all(item.verified for item in observations), {
         item.source_device_name: serialize_typed_ping_evidence(item.attempts[-1])
         for item in observations
@@ -255,25 +364,30 @@ def _wait_for_core_forwarding(
 
 
 def _observe_site_forwarding(
-    ping: TypedPingExecutor, checks, *,
-    attempts: int = 4, interval_seconds: float = 5.0,
+    ping: TypedPingExecutor,
+    checks,
+    *,
+    attempts: int = 4,
+    interval_seconds: float = 5.0,
     forwarding_probe: ForwardingProbeExecutor | None = None,
     manifest: DeploymentManifest | None = None,
 ) -> tuple[CPScaleSiteForwardingObservation, ...]:
-    observations = []
+    observations: list[CPScaleSiteForwardingObservation] = []
     for check in checks:
         if isinstance(check, CPScaleSelectedSiteForwardingCheck):
             if forwarding_probe is None or manifest is None:
-                observations.append(CPScaleSelectedSiteForwardingObservation(
-                    check,
-                    (),
-                    False,
-                    ActionExecutionStatus.UNOBSERVABLE,
-                    error=(
-                        "Selected forwarding requires an endpoint observer and "
-                        "DeploymentManifest."
-                    ),
-                ))
+                observations.append(
+                    CPScaleSelectedSiteForwardingObservation(
+                        check,
+                        (),
+                        False,
+                        ActionExecutionStatus.UNOBSERVABLE,
+                        error=(
+                            "Selected forwarding requires an endpoint observer and "
+                            "DeploymentManifest."
+                        ),
+                    )
+                )
                 continue
             try:
                 destination = resolve_forwarding_runtime_endpoint(
@@ -281,62 +395,77 @@ def _observe_site_forwarding(
                     manifest,
                 )
             except ValueError as exc:
-                observations.append(CPScaleSelectedSiteForwardingObservation(
-                    check,
-                    (),
-                    False,
-                    ActionExecutionStatus.FAILED,
-                    error=str(exc),
-                ))
+                observations.append(
+                    CPScaleSelectedSiteForwardingObservation(
+                        check,
+                        (),
+                        False,
+                        ActionExecutionStatus.FAILED,
+                        error=str(exc),
+                    )
+                )
                 continue
-            probes = [forwarding_probe.probe_once(
-                source_device_name=check.source_device_name,
-                destination_endpoint=destination,
-            )]
-            for _ in range(attempts - 1):
-                if not probes[-1].retryable_reachability_mismatch:
-                    break
-                time.sleep(interval_seconds)
-                probes.append(forwarding_probe.probe_once(
+            probes = _forwarding_history(
+                partial(
+                    forwarding_probe.probe_once,
                     source_device_name=check.source_device_name,
                     destination_endpoint=destination,
-                ))
-            final = probes[-1]
-            observations.append(CPScaleSelectedSiteForwardingObservation(
-                check=check,
-                attempts=tuple(
-                    item.ping for item in probes if item.ping is not None
                 ),
-                verified=final.verified,
-                status=final.status,
-                destination_binding=final.destination_binding,
-                probes=tuple(probes),
-                error=final.message if not final.verified else "",
-            ))
+                should_stop=_stop_selected_probe,
+                attempts=attempts,
+                interval_seconds=interval_seconds,
+            )
+            final = probes[-1]
+            observations.append(
+                CPScaleSelectedSiteForwardingObservation(
+                    check=check,
+                    attempts=tuple(
+                        item.ping for item in probes if item.ping is not None
+                    ),
+                    verified=final.verified,
+                    status=final.status,
+                    destination_binding=final.destination_binding,
+                    probes=probes,
+                    error=final.message if not final.verified else "",
+                )
+            )
             continue
-        results = [ping.ping(check.source_device_name, check.destination_ipv4)]
-        for _ in range(attempts - 1):
-            if core_forwarding_verified(results[-1]):
-                break
-            time.sleep(interval_seconds)
-            results.append(ping.ping(check.source_device_name, check.destination_ipv4))
+        results = _forwarding_history(
+            partial(ping.ping, check.source_device_name, check.destination_ipv4),
+            should_stop=core_forwarding_verified,
+            attempts=attempts,
+            interval_seconds=interval_seconds,
+        )
         result = results[-1]
         verified = site_forwarding_verified(check, result)
-        observations.append(CPScaleSiteForwardingObservation(check, tuple(results), verified))
+        observations.append(CPScaleSiteForwardingObservation(check, results, verified))
     return tuple(observations)
 
 
 def _wait_for_site_forwarding(
-    ping: TypedPingExecutor, checks, *,
-    attempts: int = 4, interval_seconds: float = 5.0,
+    ping: TypedPingExecutor,
+    checks,
+    *,
+    attempts: int = 4,
+    interval_seconds: float = 5.0,
 ) -> tuple[bool, list[dict[str, object]], str]:
     """Legacy presentation preserves the last attempt and exact check identity."""
-    observations = _observe_site_forwarding(ping, checks, attempts=attempts, interval_seconds=interval_seconds)
+    observations = _observe_site_forwarding(
+        ping, checks, attempts=attempts, interval_seconds=interval_seconds
+    )
     failure = next((item.check.id for item in observations if not item.verified), "")
-    return not failure, [
-        {"check": asdict(item.check), "result": serialize_typed_ping_evidence(item.attempts[-1]), "verified": item.verified}
-        for item in observations
-    ], failure
+    return (
+        not failure,
+        [
+            {
+                "check": asdict(item.check),
+                "result": serialize_typed_ping_evidence(item.attempts[-1]),
+                "verified": item.verified,
+            }
+            for item in observations
+        ],
+        failure,
+    )
 
 
 def _observe_user_forwarding(
@@ -348,8 +477,7 @@ def _observe_user_forwarding(
     interval_seconds: float = 5.0,
 ) -> tuple[CPScaleUserForwardingObservation, ...]:
     """Run fixed PC identities; only a fresh negative ping may use the window."""
-
-    observations = []
+    observations: list[CPScaleUserForwardingObservation] = []
     for check in checks:
         try:
             source = resolve_forwarding_runtime_endpoint(
@@ -361,41 +489,40 @@ def _observe_user_forwarding(
                 manifest,
             )
         except ValueError as exc:
-            observations.append(CPScaleUserForwardingObservation(
-                check=check,
-                attempts=(),
-                status=ActionExecutionStatus.FAILED,
-                verified=False,
-                error=str(exc),
-            ))
+            observations.append(
+                CPScaleUserForwardingObservation(
+                    check=check,
+                    attempts=(),
+                    status=ActionExecutionStatus.FAILED,
+                    verified=False,
+                    error=str(exc),
+                )
+            )
             continue
-        probes = [probe.probe_once(
-            source_device_name=source.runtime_device_name,
-            source_endpoint=source,
-            destination_endpoint=destination,
-        )]
-        for _ in range(attempts - 1):
-            if not probes[-1].retryable_reachability_mismatch:
-                break
-            time.sleep(interval_seconds)
-            probes.append(probe.probe_once(
+        probes = _forwarding_history(
+            partial(
+                probe.probe_once,
                 source_device_name=source.runtime_device_name,
                 source_endpoint=source,
                 destination_endpoint=destination,
-            ))
-        final = probes[-1]
-        observations.append(CPScaleUserForwardingObservation(
-            check=check,
-            attempts=tuple(
-                item.ping for item in probes if item.ping is not None
             ),
-            status=final.status,
-            verified=final.verified,
-            source_binding=final.source_binding,
-            destination_binding=final.destination_binding,
-            probes=tuple(probes),
-            error=final.message if not final.verified else "",
-        ))
+            should_stop=_stop_selected_probe,
+            attempts=attempts,
+            interval_seconds=interval_seconds,
+        )
+        final = probes[-1]
+        observations.append(
+            CPScaleUserForwardingObservation(
+                check=check,
+                attempts=tuple(item.ping for item in probes if item.ping is not None),
+                status=final.status,
+                verified=final.verified,
+                source_binding=final.source_binding,
+                destination_binding=final.destination_binding,
+                probes=probes,
+                error=final.message if not final.verified else "",
+            )
+        )
     return tuple(observations)
 
 
@@ -406,12 +533,15 @@ def _dhcp_server_binding_evidence(
 ) -> list[dict[str, object]]:
     """Observe server lease effects without promoting DHCP_POOL read-back."""
     pools = [
-        action for action in configuration_plan.actions
+        action
+        for action in configuration_plan.actions
         if action.action_type is ConfigurationActionType.CONFIGURE_DHCP_POOL
     ]
-    voice_segments = {
-        assignment.voice_segment_id for assignment in voice_plan.phone_assignments
-    } if voice_plan is not None else set()
+    voice_segments = (
+        {assignment.voice_segment_id for assignment in voice_plan.phone_assignments}
+        if voice_plan is not None
+        else set()
+    )
     pools_by_device: dict[str, list[object]] = collections.defaultdict(list)
     for pool in pools:
         pools_by_device[pool.device_name].append(pool)
@@ -419,7 +549,8 @@ def _dhcp_server_binding_evidence(
     evidence: list[dict[str, object]] = []
     for device_name, device_pools in sorted(pools_by_device.items()):
         show = ios.execute(
-            device_name, OperationalQueryId.SHOW_IP_DHCP_BINDING,
+            device_name,
+            OperationalQueryId.SHOW_IP_DHCP_BINDING,
         )
         rows = parse_show_ip_dhcp_binding(show.output) if show.executed else []
         rejection = ios_rejection_reason(show.output)
@@ -445,56 +576,63 @@ def _dhcp_server_binding_evidence(
         pool_evidence: list[dict[str, object]] = []
         for pool in sorted(device_pools, key=lambda item: item.segment_id):
             network = ipaddress.ip_network(
-                f"{pool.network}/{pool.prefix}", strict=True,
+                f"{pool.network}/{pool.prefix}",
+                strict=True,
             )
             matched = [
-                address for address in addresses
+                address
+                for address in addresses
                 if ipaddress.ip_address(address) in network
             ]
-            pool_evidence.append({
-                "segment_id": pool.segment_id,
-                "network": str(network),
-                "voice": pool.segment_id in voice_segments,
-                "binding_count": len(matched) if table_readable else None,
-                "bindings": matched if table_readable else [],
-            })
-        evidence.append({
-            "device_name": device_name,
-            "query_id": OperationalQueryId.SHOW_IP_DHCP_BINDING.value,
-            "executed": show.executed,
-            "fresh_output_observed": show.fresh_output_observed,
-            "output_complete": show.output_complete,
-            "truncated_by_pager": show.truncated_by_pager,
-            "pager_pages_captured": show.pager_pages_captured,
-            "failure_reason": show.failure_reason,
-            "ios_rejection": rejection or "",
-            "observed_device_name": show.observed_device_name,
-            "device_identity_provenance": show.device_identity_provenance,
-            "device_identity_evidence": show.device_identity_evidence,
-            "device_identity_confirmed": identity_confirmed,
-            "table_readable": table_readable,
-            "bindings": addresses if table_readable else [],
-            "pools": pool_evidence,
-            "output": show.output,
-        })
+            pool_evidence.append(
+                {
+                    "segment_id": pool.segment_id,
+                    "network": str(network),
+                    "voice": pool.segment_id in voice_segments,
+                    "binding_count": len(matched) if table_readable else None,
+                    "bindings": matched if table_readable else [],
+                }
+            )
+        evidence.append(
+            {
+                "device_name": device_name,
+                "query_id": OperationalQueryId.SHOW_IP_DHCP_BINDING.value,
+                "executed": show.executed,
+                "fresh_output_observed": show.fresh_output_observed,
+                "output_complete": show.output_complete,
+                "truncated_by_pager": show.truncated_by_pager,
+                "pager_pages_captured": show.pager_pages_captured,
+                "failure_reason": show.failure_reason,
+                "ios_rejection": rejection or "",
+                "observed_device_name": show.observed_device_name,
+                "device_identity_provenance": show.device_identity_provenance,
+                "device_identity_evidence": show.device_identity_evidence,
+                "device_identity_confirmed": identity_confirmed,
+                "table_readable": table_readable,
+                "bindings": addresses if table_readable else [],
+                "pools": pool_evidence,
+                "output": show.output,
+            }
+        )
     return evidence
 
 
 def _scoped_dhcp_subinterface(
-    configuration_plan, device_name: str, segment_id: str,
+    configuration_plan,
+    device_name: str,
+    segment_id: str,
 ) -> str:
     """Render the one subinterface a segment owns on a device, or nothing."""
     subinterfaces = [
-        action for action in configuration_plan.actions
+        action
+        for action in configuration_plan.actions
         if action.action_type is ConfigurationActionType.CONFIGURE_SUBINTERFACE
         and action.device_name == device_name
         and action.segment_id == segment_id
     ]
     if len(subinterfaces) != 1:
         return ""
-    return (
-        f"{subinterfaces[0].parent_interface}.{subinterfaces[0].vlan_id}"
-    )
+    return f"{subinterfaces[0].parent_interface}.{subinterfaces[0].vlan_id}"
 
 
 def _voice_dhcp_statistics_target(
@@ -519,7 +657,8 @@ def _voice_dhcp_statistics_target(
         return None
     segment_id = next(iter(voice_segments))
     pools = [
-        action for action in configuration_plan.actions
+        action
+        for action in configuration_plan.actions
         if action.action_type is ConfigurationActionType.CONFIGURE_DHCP_POOL
         and action.segment_id == segment_id
     ]
@@ -527,13 +666,17 @@ def _voice_dhcp_statistics_target(
         return None
     device_name = pools[0].device_name
     interface = _scoped_dhcp_subinterface(
-        configuration_plan, device_name, segment_id,
+        configuration_plan,
+        device_name,
+        segment_id,
     )
     if not interface:
         return None
     control_segments = sorted(
-        candidate for candidate in {
-            action.segment_id for action in configuration_plan.actions
+        candidate
+        for candidate in {
+            action.segment_id
+            for action in configuration_plan.actions
             if action.action_type is ConfigurationActionType.CONFIGURE_DHCP_POOL
             and action.device_name == device_name
             and action.segment_id != segment_id
@@ -548,7 +691,9 @@ def _voice_dhcp_statistics_target(
         "interface": interface,
         "segment_id": segment_id,
         "control_interface": _scoped_dhcp_subinterface(
-            configuration_plan, device_name, control_segment_id,
+            configuration_plan,
+            device_name,
+            control_segment_id,
         ),
         "control_segment_id": control_segment_id,
     }
@@ -568,8 +713,7 @@ def _dhcp_server_statistics_observation(
     )
     rejection = ios_rejection_reason(show.output)
     statistics = (
-        parse_show_ip_dhcp_server_statistics(show.output)
-        if show.executed else None
+        parse_show_ip_dhcp_server_statistics(show.output) if show.executed else None
     )
     identity_confirmed = bool(
         show.observed_device_name == device_name
@@ -591,14 +735,12 @@ def _dhcp_server_statistics_observation(
             "ack_sent": statistics.ack_sent,
             "nak_sent": statistics.nak_sent,
         }
-        if usable and statistics is not None else None
+        if usable and statistics is not None
+        else None
     )
     return {
         **target,
-        "query_id": (
-            OperationalQueryId
-            .SHOW_IP_DHCP_SERVER_STATISTICS_INTERFACE.value
-        ),
+        "query_id": (OperationalQueryId.SHOW_IP_DHCP_SERVER_STATISTICS_INTERFACE.value),
         "executed": show.executed,
         "fresh_output_observed": show.fresh_output_observed,
         "output_complete": show.output_complete,
@@ -629,11 +771,14 @@ def _dhcp_server_statistics_point(
     """
     return {
         "voice": _dhcp_server_statistics_observation(ios, target),
-        "control": _dhcp_server_statistics_observation(ios, {
-            "device_name": target.get("device_name", ""),
-            "interface": target.get("control_interface", ""),
-            "segment_id": target.get("control_segment_id", ""),
-        }),
+        "control": _dhcp_server_statistics_observation(
+            ios,
+            {
+                "device_name": target.get("device_name", ""),
+                "interface": target.get("control_interface", ""),
+                "segment_id": target.get("control_segment_id", ""),
+            },
+        ),
     }
 
 
@@ -654,7 +799,8 @@ _DHCP_STATISTIC_COUNTERS = (
 
 
 def _dhcp_counter_delta(
-    baseline: dict[str, object], post: dict[str, object],
+    baseline: dict[str, object],
+    post: dict[str, object],
 ) -> tuple[dict[str, int] | None, str]:
     """Subtract two observations of ONE scope, or refuse and say why.
 
@@ -712,7 +858,8 @@ def _dhcp_server_statistics_delta(
         "failure_reason": "",
     }
     delta, reason = _dhcp_counter_delta(
-        _scope_observation(baseline, "voice"), _scope_observation(post, "voice"),
+        _scope_observation(baseline, "voice"),
+        _scope_observation(post, "voice"),
     )
     if delta is None:
         evidence["failure_reason"] = f"Voice-scoped DHCP statistics {reason}."
@@ -773,11 +920,13 @@ def _dhcp_server_statistics_delta(
         fork = "E_ACK_WITHOUT_BINDING"
     else:
         fork = "SERVER_EXCHANGE_AND_BINDING_OBSERVED"
-    evidence.update({
-        "delta_readable": True,
-        "counters": delta,
-        "fork": fork,
-    })
+    evidence.update(
+        {
+            "delta_readable": True,
+            "counters": delta,
+            "fork": fork,
+        }
+    )
     return evidence
 
 
@@ -790,8 +939,7 @@ def _voice_binding_count(
         for device in binding_evidence
         if device.get("device_name") == target.get("device_name")
         for pool in (
-            device.get("pools")
-            if isinstance(device.get("pools"), list) else []
+            device.get("pools") if isinstance(device.get("pools"), list) else []
         )
         if isinstance(pool, dict)
         and pool.get("segment_id") == target.get("segment_id")
@@ -814,6 +962,7 @@ def _voice_binding_count(
 # observation later. The product is the raw capture.
 # ----------------------------------------------------------------------
 
+
 #: Simulation time is the primary diagnostic bound.  The remaining ceilings
 #: are independent fail-safes, not alternate ways to infer a negative result.
 def _simulation_state_dict(state) -> dict[str, object]:
@@ -829,8 +978,11 @@ def _simulation_state_dict(state) -> dict[str, object]:
 
 def _simulation_mode_dict(mode) -> dict[str, object]:
     return {
-        "observed": mode.observed, "before": mode.before, "after": mode.after,
-        "frames": mode.frames, "message": mode.message,
+        "observed": mode.observed,
+        "before": mode.before,
+        "after": mode.after,
+        "frames": mode.frames,
+        "message": mode.message,
     }
 
 
@@ -887,28 +1039,34 @@ def _phone_edge_port_derivation(projection):
             # Recolectar evidencia NUNCA puede ser el motivo por el que una
             # etapa gobernada se cae. Una asignación que no es del tipo del
             # plan no aporta un puerto y se dice, no revienta.
-            excluded.append({
-                "access_configuration_action_id": "",
-                "reason": "NOT_A_TYPED_PHONE_ASSIGNMENT",
-            })
+            excluded.append(
+                {
+                    "access_configuration_action_id": "",
+                    "reason": "NOT_A_TYPED_PHONE_ASSIGNMENT",
+                }
+            )
             continue
         access = access_by_id.get(action_id)
         if access is None:
-            excluded.append({
-                "access_configuration_action_id": action_id,
-                "reason": "NOT_A_TYPED_ACCESS_PORT",
-            })
+            excluded.append(
+                {
+                    "access_configuration_action_id": action_id,
+                    "reason": "NOT_A_TYPED_ACCESS_PORT",
+                }
+            )
             continue
         key = (access.device_name, access.interface)
         if key in seen:
             continue
         seen.add(key)
-        ports.append({
-            "device_name": access.device_name,
-            "interface": access.interface,
-            "vlan_id": assignment.voice_vlan_id,
-            "access_configuration_action_id": action_id,
-        })
+        ports.append(
+            {
+                "device_name": access.device_name,
+                "interface": access.interface,
+                "vlan_id": assignment.voice_vlan_id,
+                "access_configuration_action_id": action_id,
+            }
+        )
     ports.sort(key=lambda item: (item["device_name"], item["interface"]))
     excluded.sort(key=lambda item: item["access_configuration_action_id"])
     return ports, excluded
@@ -962,7 +1120,8 @@ def _stp_port_observation(port, instances, source_error: str) -> dict[str, objec
     if source_error:
         return observation
     instance = next(
-        (item for item in instances if item.vlan_id == port["vlan_id"]), None,
+        (item for item in instances if item.vlan_id == port["vlan_id"]),
+        None,
     )
     if instance is None:
         # Una instancia ausente NO es un puerto bloqueado. Es una tabla que no
@@ -972,7 +1131,8 @@ def _stp_port_observation(port, instances, source_error: str) -> dict[str, objec
     observation["protocol"] = instance.protocol
     row = next(
         (
-            item for item in instance.interfaces
+            item
+            for item in instance.interfaces
             if same_interface_name(item.interface, str(port["interface"]))
         ),
         None,
@@ -981,20 +1141,24 @@ def _stp_port_observation(port, instances, source_error: str) -> dict[str, objec
         observation["failure_reason"] = "INTERFACE_ROW_ABSENT"
         return observation
     state = (row.state or "").strip()
-    observation.update({
-        "role": row.role,
-        "state": state,
-        "cost": row.cost,
-        "priority_number": row.priority_number,
-        "link_type": row.link_type,
-    })
+    observation.update(
+        {
+            "role": row.role,
+            "state": state,
+            "cost": row.cost,
+            "priority_number": row.priority_number,
+            "link_type": row.link_type,
+        }
+    )
     if not state:
         observation["failure_reason"] = "MALFORMED_PORT_STATE"
         return observation
     folded = state.casefold()
     observation["classification"] = (
-        "FORWARDING" if folded == _STP_FORWARDING_STATE
-        else "BLOCKING" if folded == _STP_BLOCKING_STATE
+        "FORWARDING"
+        if folded == _STP_FORWARDING_STATE
+        else "BLOCKING"
+        if folded == _STP_BLOCKING_STATE
         else "OTHER_OBSERVED"
     )
     observation["failure_reason"] = ""
@@ -1029,7 +1193,8 @@ def _stp_attempt(show, device_name: str, index: int) -> dict[str, object]:
         ),
         "ios_rejection": rejection,
         "classification": classify_show_spanning_tree(
-            show.output, executed=show.executed,
+            show.output,
+            executed=show.executed,
         ).value,
         "source_error": _stp_source_error(show, rejection),
         "vlan_instances": sorted(item.vlan_id for item in instances),
@@ -1037,47 +1202,24 @@ def _stp_attempt(show, device_name: str, index: int) -> dict[str, object]:
     }
 
 
-def _stp_retry_refusal(show, device_name: str) -> str:
-    """Vacio solo si ESTE resultado prueba que otra consulta fresca es segura.
-
-    El discriminador es `executed`. Tras una captura cualificada incompleta el
-    ejecutor cancela el pager, y el unico camino que llega a `executed=True` es
-    el de una cancelacion CONFIRMADA: si no pudo confirmarla, pone el device en
-    cuarentena y devuelve `executed=False`. Un resultado ejecutado, con la
-    identidad del comando intacta y el device atribuido de forma unica, es
-    entonces la prueba de que el terminal volvio a un prompt.
-
-    Todo lo demas se niega. No se debilita nada del ejecutor para permitir el
-    reintento: si el terminal sigue mal, su propia guarda atomica rechazara el
-    despacho y el segundo intento sera otro `executed=False`, nunca una lectura
-    mal atribuida.
-    """
-    if not show.executed:
-        return "TERMINAL_NOT_CONFIRMED_SAFE"
+def _stp_retry_refusal(show: IosCommandResult, device_name: str) -> str:
+    """Decode the registered IOS result without issuing a second command."""
     try:
         dispatch = DispatchClassification(show.dispatch_classification)
     except ValueError:
-        # Una clasificacion que no es del enum no prueba que el comando llego
-        # intacto, y no probarlo basta para no reintentar.
-        return "DISPATCH_CORRUPTED"
-    if is_command_corrupted(dispatch):
-        return "DISPATCH_CORRUPTED"
-    if (
-        show.observed_device_name != device_name
-        or show.device_identity_provenance != "confirmed_unique"
-    ):
-        return "DEVICE_IDENTITY_NOT_CONFIRMED"
-    if ios_rejection_reason(show.output):
-        return "IOS_REJECTED"
-    if (
-        show.pager_continuation != PagerContinuation.FAILED.value
-        or not show.truncated_by_pager
-        or show.output_complete
-    ):
-        # `not_qualified` es una politica, no un fallo transitorio: repetir la
-        # consulta daria exactamente la misma primera pagina.
-        return "NOT_A_QUALIFIED_PAGER_FAILURE"
-    return ""
+        dispatch = None
+    return stp_retry_refusal(
+        executed=show.executed,
+        dispatch_accepted=dispatch is not None and not is_command_corrupted(dispatch),
+        identity_confirmed=(
+            show.observed_device_name == device_name
+            and show.device_identity_provenance == "confirmed_unique"
+        ),
+        ios_rejected=bool(ios_rejection_reason(show.output)),
+        continuation_failed=show.pager_continuation == PagerContinuation.FAILED.value,
+        truncated_by_pager=show.truncated_by_pager,
+        output_complete=show.output_complete,
+    )
 
 
 def _stp_logical_observation(ios, device_name: str):
@@ -1108,23 +1250,25 @@ def _stp_logical_observation(ios, device_name: str):
         retry_reason = "QUALIFIED_PAGER_CONTINUATION_FAILED"
 
     selected = next(
-        (item for item in attempts if not item["source_error"]), None,
+        (item for item in attempts if not item["source_error"]),
+        None,
     )
     final = selected if selected is not None else attempts[-1]
     instances = (
-        parse_show_spanning_tree(str(final["output"]))
-        if selected is not None else []
+        parse_show_spanning_tree(str(final["output"])) if selected is not None else []
     )
     device = {key: value for key, value in final.items() if key != "attempt"}
-    device.update({
-        "device_name": device_name,
-        "query_id": OperationalQueryId.SHOW_SPANNING_TREE.value,
-        "max_logical_attempts": _STP_MAX_LOGICAL_ATTEMPTS,
-        "attempts": attempts,
-        "selected_attempt": final["attempt"] if selected is not None else None,
-        "retry_eligible": retry_eligible,
-        "retry_reason": retry_reason,
-    })
+    device.update(
+        {
+            "device_name": device_name,
+            "query_id": OperationalQueryId.SHOW_SPANNING_TREE.value,
+            "max_logical_attempts": _STP_MAX_LOGICAL_ATTEMPTS,
+            "attempts": attempts,
+            "selected_attempt": final["attempt"] if selected is not None else None,
+            "retry_eligible": retry_eligible,
+            "retry_reason": retry_reason,
+        }
+    )
     return device, instances
 
 
@@ -1153,9 +1297,7 @@ def _stp_realtime_evidence(ios, projection, *, edge: str) -> dict[str, object]:
             )
 
     counts = {
-        state: sum(
-            1 for item in observations if item["classification"] == state
-        )
+        state: sum(1 for item in observations if item["classification"] == state)
         for state in ("FORWARDING", "BLOCKING", "OTHER_OBSERVED", "UNOBSERVABLE")
     }
     return {
@@ -1177,7 +1319,8 @@ def _stp_realtime_evidence(ios, projection, *, edge: str) -> dict[str, object]:
 
 def _network_trunk_expectations(projection, device_name: str = "") -> list:
     expectations = [
-        item for item in projection.configuration.verification_expectations
+        item
+        for item in projection.configuration.verification_expectations
         if item.kind is VerificationKind.TRUNK
         and (not device_name or item.device_name == device_name)
     ]
@@ -1197,73 +1340,79 @@ def _stp_network_device_evidence(
     device_name: str,
 ) -> dict[str, object]:
     """Correlate one trunk transition with fresh roots and port states."""
-
     expectations = _network_trunk_expectations(projection, device_name)
     device, instances = _stp_logical_observation(ios, device_name)
     source_error = str(device["source_error"])
-    vlan_ids = sorted({
-        int(vlan)
-        for item in expectations
-        for vlan in item.expected.get("allowed_vlans", [])
-    })
-    interfaces = sorted({
-        str(item.expected.get("interface") or "")
-        for item in expectations
-    })
+    vlan_ids = sorted(
+        {
+            int(vlan)
+            for item in expectations
+            for vlan in item.expected.get("allowed_vlans", [])
+        }
+    )
+    interfaces = sorted(
+        {str(item.expected.get("interface") or "") for item in expectations}
+    )
     by_vlan = {item.vlan_id: item for item in instances}
     observed_instances: list[dict[str, object]] = []
     for vlan_id in vlan_ids:
         instance = by_vlan.get(vlan_id)
         if source_error or instance is None:
-            observed_instances.append({
-                "vlan_id": vlan_id,
-                "authoritative": False,
-                "failure_reason": (
-                    source_error or "VLAN_INSTANCE_ABSENT"
-                ),
-                "root": None,
-                "ports": [],
-            })
+            observed_instances.append(
+                {
+                    "vlan_id": vlan_id,
+                    "authoritative": False,
+                    "failure_reason": (source_error or "VLAN_INSTANCE_ABSENT"),
+                    "root": None,
+                    "ports": [],
+                }
+            )
             continue
         ports = []
         for interface in interfaces:
-            row = next((
-                item for item in instance.interfaces
-                if same_interface_name(item.interface, interface)
-            ), None)
-            ports.append({
-                "interface": interface,
-                "row_present": row is not None,
-                "observed_interface": row.interface if row is not None else "",
-                "role": row.role if row is not None else "",
-                "state": row.state if row is not None else "",
-                "cost": row.cost if row is not None else None,
-                "priority_number": (
-                    row.priority_number if row is not None else ""
+            row = next(
+                (
+                    item
+                    for item in instance.interfaces
+                    if same_interface_name(item.interface, interface)
                 ),
-                "link_type": row.link_type if row is not None else "",
-                "failure_reason": (
-                    "" if row is not None else "INTERFACE_ROW_ABSENT"
-                ),
-            })
-        observed_instances.append({
-            "vlan_id": vlan_id,
-            "authoritative": True,
-            "failure_reason": "",
-            "forward_delay_seconds": instance.forward_delay_seconds,
-            "root": {
-                "protocol": instance.protocol,
-                "priority": instance.root_priority,
-                "address": instance.root_address,
-                "is_local": instance.root_is_local,
-                "cost": instance.root_cost,
-                "port": instance.root_port,
-                "bridge_priority": instance.bridge_priority,
-                "bridge_base_priority": instance.bridge_base_priority,
-                "bridge_address": instance.bridge_address,
-            },
-            "ports": ports,
-        })
+                None,
+            )
+            ports.append(
+                {
+                    "interface": interface,
+                    "row_present": row is not None,
+                    "observed_interface": row.interface if row is not None else "",
+                    "role": row.role if row is not None else "",
+                    "state": row.state if row is not None else "",
+                    "cost": row.cost if row is not None else None,
+                    "priority_number": (row.priority_number if row is not None else ""),
+                    "link_type": row.link_type if row is not None else "",
+                    "failure_reason": (
+                        "" if row is not None else "INTERFACE_ROW_ABSENT"
+                    ),
+                }
+            )
+        observed_instances.append(
+            {
+                "vlan_id": vlan_id,
+                "authoritative": True,
+                "failure_reason": "",
+                "forward_delay_seconds": instance.forward_delay_seconds,
+                "root": {
+                    "protocol": instance.protocol,
+                    "priority": instance.root_priority,
+                    "address": instance.root_address,
+                    "is_local": instance.root_is_local,
+                    "cost": instance.root_cost,
+                    "port": instance.root_port,
+                    "bridge_priority": instance.bridge_priority,
+                    "bridge_base_priority": instance.bridge_base_priority,
+                    "bridge_address": instance.bridge_address,
+                },
+                "ports": ports,
+            }
+        )
     return {
         "device_name": device_name,
         "authoritative": not source_error,
@@ -1280,7 +1429,6 @@ def _network_state_observation(
     boundary: str,
 ) -> dict[str, object]:
     """Read cumulative trunk and PVST state at one causal boundary."""
-
     expectations = _network_trunk_expectations(projection)
     grouped: dict[str, list] = collections.defaultdict(list)
     for expectation in expectations:
@@ -1302,95 +1450,93 @@ def _network_state_observation(
                 and show.device_identity_provenance == "confirmed_unique"
                 and not rejection
             )
-            rows = (
-                parse_show_interfaces_trunk(show.output)
-                if show.executed else []
-            )
+            rows = parse_show_interfaces_trunk(show.output) if show.executed else []
             trunks = []
             for expectation in device_expectations:
-                interface = str(
-                    expectation.expected.get("interface") or ""
+                interface = str(expectation.expected.get("interface") or "")
+                row = next(
+                    (
+                        item
+                        for item in rows
+                        if same_interface_name(item.interface, interface)
+                    ),
+                    None,
                 )
-                row = next((
-                    item for item in rows
-                    if same_interface_name(item.interface, interface)
-                ), None)
-                trunks.append({
-                    "expectation_id": expectation.id,
-                    "interface": interface,
-                    "expected_vlans": sorted({
-                        int(vlan)
-                        for vlan in expectation.expected.get(
-                            "allowed_vlans", []
-                        )
-                    }),
-                    "authoritative": authoritative,
-                    "row_present": row is not None,
-                    "observed_interface": (
-                        row.interface if row is not None else ""
-                    ),
-                    "status": row.status if row is not None else "",
-                    "native_vlan": (
-                        row.native_vlan if row is not None else None
-                    ),
-                    "allowed_vlans": (
-                        list(row.allowed_vlans)
-                        if row is not None
-                        and row.allowed_vlans is not None else None
-                    ),
-                    "active_vlans": (
-                        list(row.active_vlans)
-                        if row is not None
-                        and row.active_vlans is not None else None
-                    ),
-                    "forwarding_vlans": (
-                        list(row.forwarding_vlans)
-                        if row is not None
-                        and row.forwarding_vlans is not None else None
-                    ),
-                    "failure_reason": (
-                        rejection
-                        or show.failure_reason
-                        or (
-                            "" if row is not None
-                            else "NO_MATCHING_ROW"
-                        )
-                    ),
-                })
+                trunks.append(
+                    {
+                        "expectation_id": expectation.id,
+                        "interface": interface,
+                        "expected_vlans": sorted(
+                            {
+                                int(vlan)
+                                for vlan in expectation.expected.get(
+                                    "allowed_vlans", []
+                                )
+                            }
+                        ),
+                        "authoritative": authoritative,
+                        "row_present": row is not None,
+                        "observed_interface": (
+                            row.interface if row is not None else ""
+                        ),
+                        "status": row.status if row is not None else "",
+                        "native_vlan": (row.native_vlan if row is not None else None),
+                        "allowed_vlans": (
+                            list(row.allowed_vlans)
+                            if row is not None and row.allowed_vlans is not None
+                            else None
+                        ),
+                        "active_vlans": (
+                            list(row.active_vlans)
+                            if row is not None and row.active_vlans is not None
+                            else None
+                        ),
+                        "forwarding_vlans": (
+                            list(row.forwarding_vlans)
+                            if row is not None and row.forwarding_vlans is not None
+                            else None
+                        ),
+                        "failure_reason": (
+                            rejection
+                            or show.failure_reason
+                            or ("" if row is not None else "NO_MATCHING_ROW")
+                        ),
+                    }
+                )
             stp = _stp_network_device_evidence(
                 ios,
                 projection,
                 device_name,
             )
-            devices.append({
-                "device_name": device_name,
-                "trunk_query": {
-                    "executed": show.executed,
-                    "fresh_output_observed": (
-                        show.fresh_output_observed
-                    ),
-                    "output_complete": show.output_complete,
-                    "observed_device_name": show.observed_device_name,
-                    "device_identity_provenance": (
-                        show.device_identity_provenance
-                    ),
-                    "ios_rejection": rejection,
-                    "failure_reason": show.failure_reason,
-                    "output": show.output,
-                },
-                "trunks": trunks,
-                "stp": stp,
-            })
+            devices.append(
+                {
+                    "device_name": device_name,
+                    "trunk_query": {
+                        "executed": show.executed,
+                        "fresh_output_observed": (show.fresh_output_observed),
+                        "output_complete": show.output_complete,
+                        "observed_device_name": show.observed_device_name,
+                        "device_identity_provenance": (show.device_identity_provenance),
+                        "ios_rejection": rejection,
+                        "failure_reason": show.failure_reason,
+                        "output": show.output,
+                    },
+                    "trunks": trunks,
+                    "stp": stp,
+                }
+            )
         except Exception as exc:
-            devices.append({
-                "device_name": device_name,
-                "trunks": [],
-                "stp": None,
-                "failure_reason": f"{type(exc).__name__}: {exc}",
-            })
+            devices.append(
+                {
+                    "device_name": device_name,
+                    "trunks": [],
+                    "stp": None,
+                    "failure_reason": f"{type(exc).__name__}: {exc}",
+                }
+            )
     return {
         "boundary": boundary,
-        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "recorded_at": datetime.now(UTC).isoformat(),
         "monotonic_ns": time.monotonic_ns(),
         "trunk_expectation_count": len(expectations),
         "device_count": len(grouped),
