@@ -135,3 +135,14 @@ ownership observation of the same CM-LAB target. Reject outstanding inputs,
 malformed evidence, substitutions, other labs and unconfirmed disposal.
 This assertion about disposal cannot prove an effect absent or repair a
 production topology. Test tampering and omissions before recording a decision.
+
+### Native sequence regression and independent port checks
+
+Start bc20c4a, risk L. The first successful four-device trial exposed a stale
+IPC prompt after setHostName. Reproduce it in the existing Node harness.
+Use typed hostname input with the documented global command path and end.
+Require current ownership, empty input, matching new hostname and exact modes
+at both transitions. A failure after entry stays uncertain. Test another IOS
+action on the same device immediately after rename. Add automatic same-session
+readback for router address and administrative switch access/trunk settings.
+Leave operational state and forwarding to separate queries.

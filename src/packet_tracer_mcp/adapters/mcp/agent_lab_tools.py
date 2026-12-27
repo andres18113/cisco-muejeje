@@ -5,6 +5,7 @@ import re
 from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
 
+from ...application.agent_ios import verify_ios_port
 from ...application.agent_lab import lab_change, lab_reconcile
 from ...application.agent_scale import observe_endpoints
 from ...application.ports.packet_tracer_agent import (
@@ -28,7 +29,7 @@ _COMMAND_COUNTS = {
 
 
 def _ios(agent: PacketTracerAgent, operation: str, **args: object) -> dict:
-    """Return only the bound acceptance count. No independent readback is assumed."""
+    """Preserve admission and verify supported port settings by a separate read."""
     if not validate_ios(operation, args):
         return _refused("INVALID_REQUEST")
     try:
@@ -79,7 +80,7 @@ def _ios(agent: PacketTracerAgent, operation: str, **args: object) -> dict:
             op=reply.key.op,
             build=identity.build,
         )
-    return _result(reply)
+    return {**_result(reply), **verify_ios_port(agent, operation, args, reply)}
 
 
 def register_lab_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
@@ -168,7 +169,7 @@ def register_lab_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
     def pt_agent_ios_address(
         name: StrictStr, port: StrictStr, address: StrictStr, mask: StrictStr
     ) -> dict:
-        """Set a router interface IPv4 address and mask. Reports acceptance only."""
+        """Set router IPv4 and verify the address and mask when observable."""
         return _ios(
             agent, "ios.address", name=name, port=port, address=address, mask=mask
         )
@@ -180,12 +181,12 @@ def register_lab_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
 
     @server.tool()
     def pt_agent_ios_access(name: StrictStr, port: StrictStr, vlan: StrictInt) -> dict:
-        """Configure an owned switch access port and VLAN. Reports acceptance only."""
+        """Set and check administrative access mode and VLAN when observable."""
         return _ios(agent, "ios.access", name=name, port=port, vlan=vlan)
 
     @server.tool()
     def pt_agent_ios_trunk(name: StrictStr, port: StrictStr) -> dict:
-        """Set an owned switch port to trunk mode. Reports acceptance only."""
+        """Set and check administrative trunk mode, without inferring link state."""
         return _ios(agent, "ios.trunk", name=name, port=port)
 
     @server.tool()

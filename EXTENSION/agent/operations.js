@@ -428,10 +428,20 @@ function cmRegistry(ipc, primitivesOnly) {
 
     function setHostname(args, enter) {
         var d = idleRouter(args.name);
-        // Cisco exposes a typed hostname setter. Avoid a CLI mode change.
+        // The native setter can leave the old IPC prompt. Keep both changes
+        // on the owned IPC line and check the renamed prompt before continuing.
         enter();
-        d.setHostName(args.hostname);
-        requireFact(d.getHostName() === args.hostname, "HOSTNAME_UNCONFIRMED");
+        var output = submit(d, "hostname " + args.hostname, "global", 1);
+        var state = terminalState(d, d.getIpcTerminalLine());
+        requireFact(output.length <= 4096 && !/%/.test(output) &&
+            d.getHostName() === args.hostname && state.owned && state.empty &&
+            !state.blocked && state.suffix === "(config)#" &&
+            (state.mode === "global" || state.mode === "config"), "HOSTNAME_UNCONFIRMED");
+        output = submit(d, "end", "", 2);
+        state = terminalState(d, d.getIpcTerminalLine());
+        requireFact(output.length <= 4096 && !/%/.test(output) &&
+            d.getHostName() === args.hostname && state.ready && state.mode === "enable",
+            "HOSTNAME_UNCONFIRMED");
         return {hostname: args.hostname};
     }
 

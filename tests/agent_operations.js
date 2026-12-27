@@ -232,8 +232,43 @@ router.enterCommand = () => [0, "partial\n--More--"];
 assert.throws(() => show.run(query));
 router.enterCommand = () => null;
 assert.throws(() => show.run(query));
-assert.equal(rename.run({name: "other", hostname: "Edge-2"}).hostname, "Edge-2");
-assert.equal(cli[1], "Edge-2");
+// Cisco's direct hostname setter leaves the old IPC prompt on active lines.
+function renameScenario(fault) {
+    hostname = "R1";
+    prompt = output = "R1#";
+    mode = "enable";
+    router.enterCommand = (cmd, commandMode) => {
+        cli.push([cmd, commandMode]);
+        if (cmd === "hostname Edge-2") {
+            hostname = "Edge-2";
+            mode = fault === "wrong-mode" ? "user" : "global";
+            prompt = output = fault === "stale" ? "R1(config)#" : "Edge-2(config)#";
+            if (fault === "rejected") return [2, "invalid"];
+        } else if (cmd === "end") {
+            mode = "enable";
+            prompt = output = fault === "old-end" ? "R1#" : "Edge-2#";
+            if (fault === "pager") return [0, "--More--"];
+        } else return [0, "Interface IP-Address OK?"];
+        return [0, ""];
+    };
+}
+const renamed = {name: "other", hostname: "Edge-2"};
+renameScenario("");
+assert.equal(rename.run(renamed).hostname, "Edge-2");
+assert.equal(show.run(query).status, 0);
+assert.deepEqual(cli.slice(1), [["hostname Edge-2", "global"], ["end", ""],
+    ["show ip interface brief", "enable"]]);
+for (const fault of ["wrong-mode", "stale", "rejected", "old-end", "pager"]) {
+    renameScenario(fault);
+    let entered = 0;
+    const before = cli.length;
+    assert.throws(() => rename.run(renamed, () => { entered++; }));
+    assert.equal(entered, 1);
+    assert.equal(cli.length - before, ["old-end", "pager"].includes(fault) ? 2 : 1);
+}
+renameScenario("");
+// Explicitly recreate the stale setter state for the pre-effect guards below.
+hostname = "Edge-2";
 
 // A handler may report a refusal only before crossing the effect boundary.
 // Include faults with the same text as a known guard to exercise provenance.
@@ -304,7 +339,7 @@ boundary(ops["endpoint.dhcp"], endpoint, 1, null);
 hostname = "R1";
 router.enterCommand = () => null;
 boundary(show, query, 1, null);
-router.setHostName = () => { throw new Error("CONSOLE_BUSY"); };
+router.enterCommand = () => { throw new Error("CONSOLE_BUSY"); };
 boundary(rename, {name: "other", hostname: "Edge-3"}, 1, null);
 router.getPower = () => { throw new Error("CONSOLE_BUSY"); };
 boundary(show, query, 0, null);
