@@ -142,6 +142,12 @@ from ...domain.enterprise.services.service_compiler import (
     ServiceCompiler,
     bind_dhcp_process_start,
 )
+from ...domain.enterprise.services.service_outcome_status import (
+    aggregate_required as _aggregate_required,
+)
+from ...domain.enterprise.services.service_outcome_status import (
+    overall_status as _overall_status,
+)
 from ...domain.enterprise.services.service_path_closure import (
     PathKind,
     PathTopology,
@@ -1203,29 +1209,6 @@ def _fresh_retained_results(
     ]
 
 
-def _aggregate_required(checks: Sequence[ClientCheckRow]) -> ActionExecutionStatus:
-    """Aggregate one set of client rows over the REQUIRED ones only.
-
-    An optional row is reported and never counted. It cannot drag a verified
-    service down, and it cannot lift an unverified one either: a reader with no
-    evidence contributes no evidence in either direction.
-    """
-    required = [item for item in checks if item.required]
-    if not required:
-        return ActionExecutionStatus.UNKNOWN
-    if any(item.status is ActionExecutionStatus.FAILED for item in required):
-        return ActionExecutionStatus.FAILED
-    if all(item.status is ActionExecutionStatus.VERIFIED for item in required):
-        return ActionExecutionStatus.VERIFIED
-    if any(
-        item.status is ActionExecutionStatus.DEPENDENCY_BLOCKED for item in required
-    ):
-        return ActionExecutionStatus.PARTIAL
-    if all(item.status is ActionExecutionStatus.UNKNOWN for item in required):
-        return ActionExecutionStatus.UNKNOWN
-    return ActionExecutionStatus.PARTIAL
-
-
 #: Refusals that stop a run after its first effect. Their checks were planned and
 #: admitted, so they stay `not_executed`.
 _REFUSED_AFTER_EFFECTS = (
@@ -1427,48 +1410,6 @@ def _service_outcomes(
             )
         )
     return outcomes
-
-
-def _overall_status(
-    clients: Sequence[ClientServiceOutcome],
-    service_result: ServiceApplicationResult | None,
-    *,
-    e5_effect_uncertain: bool,
-) -> ServiceRunStatus:
-    """One word for the run, never stronger than its weakest fact supports."""
-    if e5_effect_uncertain:
-        return ServiceRunStatus.UNKNOWN
-    if service_result is None:
-        return ServiceRunStatus.FAILED
-    if (
-        service_result.status is ConfigurationApplicationStatus.FAILED
-        or service_result.failure_code
-        is ConfigurationFailureCode.POSTCONDITION_UNSATISFIED
-    ):
-        return ServiceRunStatus.FAILED
-    if service_result.failure_code in {
-        ConfigurationFailureCode.OUTCOME_UNKNOWN,
-        ConfigurationFailureCode.SESSION_FAILED,
-    }:
-        return ServiceRunStatus.UNKNOWN
-    statuses = [
-        outcome.status
-        for client in clients
-        for outcome in client.results.values()
-        if outcome.required
-    ]
-    if any(item is ActionExecutionStatus.FAILED for item in statuses):
-        return ServiceRunStatus.FAILED
-    if service_result.status in {
-        ConfigurationApplicationStatus.PARTIAL,
-        ConfigurationApplicationStatus.SKIPPED,
-    }:
-        return ServiceRunStatus.PARTIAL
-    if statuses and all(item is ActionExecutionStatus.VERIFIED for item in statuses):
-        return ServiceRunStatus.VERIFIED
-    if statuses and all(item is ActionExecutionStatus.UNKNOWN for item in statuses):
-        return ServiceRunStatus.UNKNOWN
-    return ServiceRunStatus.PARTIAL
 
 
 def apply_enterprise_services(
@@ -2792,14 +2733,11 @@ def _finish(
         withheld=run.withheld_clients,
     )
     services = _service_outcomes(service_plan, service_result, eligible, ineligible)
-    status = (
-        ServiceRunStatus.UNKNOWN
-        if refusal_code is ServiceEntryRefusal.E5_EFFECT_UNCERTAIN
-        else _overall_status(
-            clients,
-            service_result,
-            e5_effect_uncertain=run.record.e5_effect_uncertain,
-        )
+    status = _overall_status(
+        clients,
+        service_result,
+        e5_effect_uncertain=run.record.e5_effect_uncertain,
+        refusal_code=refusal_code,
     )
     limitations = sorted(set(run.limitations))
     if run.record.capability_snapshot.provenance_by_key:
