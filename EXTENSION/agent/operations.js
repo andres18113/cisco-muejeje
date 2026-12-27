@@ -303,6 +303,8 @@ function cmRegistry(ipc, primitivesOnly) {
     }
 
     var commands = {
+        show_ip_route: "show ip route",
+        show_vlan_brief: "show vlan brief",
         show_ip_interface_brief: "show ip interface brief",
         show_interfaces_trunk: "show interfaces trunk",
         show_etherchannel_summary: "show etherchannel summary"
@@ -312,37 +314,84 @@ function cmRegistry(ipc, primitivesOnly) {
         return typeof value === "string" && /^[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(value);
     }
 
-    // Neither elevate privileges nor advance a pager. Only use an already
-    // idle privileged terminal. Refuse any ambiguous rendering of the prompt.
+    // Never return terminal history, input, authentication material or arbitrary
+    // prompt text. The visible console and the Cisco IPC line are independent.
+    function terminalState(d, line) {
+        var host = d.getHostName();
+        var mode = line.getMode(), prompt = line.getPrompt(), history = line.getOutput();
+        var suffix = prompt === host + "#" ? "#" : prompt === host + ">" ? ">" :
+            prompt === "" ? "empty" : prompt === host + "(config)#" ? "(config)#" :
+            prompt === host + "(config-if)#" ? "(config-if)#" :
+            prompt === host + "(config-vlan)#" ? "(config-vlan)#" : "other";
+        var owned = line.getOwnerDevice().getName() === d.getName();
+        var empty = line.getCommandInput() === "";
+        var lines = typeof history === "string" ? history.split(/[\r\n]/) : [];
+        var tail = null;
+        while (lines.length) {
+            var candidate = lines.pop().replace(/^\s+|\s+$/g, "");
+            if (!candidate || /^%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:/.test(candidate)) continue;
+            tail = candidate;
+            break;
+        }
+        if (tail === null && typeof history === "string") tail = "";
+        var blocked = tail === null || (tail !== "" && tail !== prompt);
+        return {
+            owned: owned, empty: empty, suffix: suffix, blocked: blocked,
+            mode: /^(user|enable|global|interface|vlan|config-if|config-vlan|config|)$/.test(mode) ? mode : "other",
+            ready: owned && empty && !blocked && validHostname(host) &&
+                ((mode === "enable" && suffix === "#") || (mode === "user" && suffix === ">"))
+        };
+    }
+
+    function available(d) {
+        return d.getPower() === true && validHostname(d.getHostName()) &&
+            d.isBooting() === false && d.getEnablePassword() === "" && d.getEnableSecret() === "";
+    }
+
+    var lastCommand = null;
+    function iosState(args) {
+        api.assertOwned(args.name);
+        var d = exactDevice(args.name);
+        return {
+            hostname: d.getHostName(), available: available(d),
+            ipc: terminalState(d, d.getIpcTerminalLine()),
+            console: terminalState(d, d.getConsoleLine()),
+            last: lastCommand && lastCommand.name === args.name ? lastCommand : null
+        };
+    }
+
     function idleRouter(name) {
         var d = exactDevice(name);
-        var hostname = d.getHostName();
-        requireFact(d.getPower() === true && validHostname(hostname), "IOS_UNAVAILABLE");
-        var line = d.getConsoleLine();
-        requireFact(line.getOwnerDevice().getName() === name && line.getCommandInput() === "" &&
-            line.getMode() === "enable" && line.getPrompt() === hostname + "#", "CONSOLE_BUSY");
-        var text = line.getOutput();
-        requireFact(typeof text === "string" &&
-            text.replace(/[ \t\r\n]+$/, "").split(/[\r\n]/).pop() === line.getPrompt(),
-            "PROMPT_NOT_READY");
+        requireFact(available(d), "IOS_UNAVAILABLE");
+        var consoleLine = d.getConsoleLine();
+        requireFact(consoleLine.getOwnerDevice().getName() === name &&
+            consoleLine.getCommandInput() === "", "CONSOLE_BUSY");
+        var line = d.getIpcTerminalLine();
+        requireFact(terminalState(d, line).ready, "IPC_LINE_BUSY");
         return d;
+    }
+
+    function submit(d, command, mode, step) {
+        lastCommand = {name: d.getName(), step: step, shape: "exception"};
+        var result = d.enterCommand(command, mode);
+        var tuple = Array.isArray(result);
+        var status = tuple ? result[0] : result && result.first;
+        var text = tuple ? result[1] : result && result.second;
+        lastCommand.shape = tuple ? "array" : typeof result;
+        lastCommand.status = integer(0, 4)(status) ? status : null;
+        lastCommand.output = typeof text;
+        requireFact((!tuple || result.length === 2) && status === 0 &&
+            typeof text === "string" && !/--More--|password:|username:|\[confirm\]|\[yes\/no\]|[\x00\x08\x1b]/i.test(text), "IOS_INCOMPLETE");
+        return text;
     }
 
     function queryIos(args, enter) {
         var d = idleRouter(args.name);
-        var line = d.getIpcTerminalLine();
-        requireFact(line.getOwnerDevice().getName() === args.name &&
-            line.getCommandInput() === "" && line.getMode() === "enable" &&
-            line.getPrompt() === d.getHostName() + "#", "IPC_LINE_BUSY");
         enter();
-        var result = d.enterCommand(commands[args.query], "enable");
-        // Cisco specifies a pair. Fail closed on other JS representations.
-        var tuple = Array.isArray(result) && result.length === 2;
-        var status = tuple ? result[0] : result && result.first;
-        var text = tuple ? result[1] : result && result.second;
-        requireFact(status === 0 && typeof text === "string" && /\S/.test(text) &&
-            text.length <= 65536 && !/--More--|[\x00\x08\x1b]/.test(text), "IOS_INCOMPLETE");
-        return {query: args.query, status: status, output: text};
+        var text = submit(d, commands[args.query], "enable", 1);
+        requireFact(/\S/.test(text) && text.length <= 65536 && !/^\s*%/m.test(text) &&
+            terminalState(d, d.getIpcTerminalLine()).ready, "IOS_INCOMPLETE");
+        return {query: args.query, status: 0, output: text};
     }
 
     function setHostname(args, enter) {
@@ -364,6 +413,7 @@ function cmRegistry(ipc, primitivesOnly) {
             },
             power_cycle: function (v) { return v === true; }
         }, installModule),
+        "ios.state": operation(false, {name: label}, iosState),
         "ios.query": operation(true, {
             name: label,
             query: function (v) {
@@ -389,7 +439,7 @@ function cmRegistry(ipc, primitivesOnly) {
     if (primitivesOnly) return registry;
     var api = {operation: operation, label: label, coordinate: coordinate, integer: integer,
         requireFact: requireFact, workspace: workspace, portAt: portAt, createDevice: createDevice, managed: managed, ordinaryCount: ordinaryCount,
-        createLink: createLink, observe: observe, exactDevice: exactDevice, idleRouter: idleRouter,
+        createLink: createLink, observe: observe, exactDevice: exactDevice, idleRouter: idleRouter, submit: submit, terminalState: terminalState,
         ipv4: ipv4, mask: mask, configurePort: configurePort};
     function add(group) {
         Object.keys(group).forEach(function (name) {

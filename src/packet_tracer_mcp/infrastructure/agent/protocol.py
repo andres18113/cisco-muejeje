@@ -22,7 +22,14 @@ BUILD = re.compile("[a-f0-9]{64}")
 _MAX_MESSAGE = 1 << 20
 READS = (
     frozenset(
-        {"hello", "topology.observe", "module.observe", "lab.observe", "endpoint.batch"}
+        {
+            "hello",
+            "ios.state",
+            "topology.observe",
+            "module.observe",
+            "lab.observe",
+            "endpoint.batch",
+        }
     )
     | SERVICE_READS
 )
@@ -34,6 +41,7 @@ _FIELDS = {
     "lab.delete": {"name"},
     "module.observe": {"name"},
     "module.install": {"name", "slot", "model", "power_cycle"},
+    "ios.state": {"name"},
     "ios.query": {"name", "query"},
     "ios.hostname": {"name", "hostname"},
     "topology.observe": set(),
@@ -69,6 +77,8 @@ def _valid_argument(key: str, value: object) -> bool:
         if key == "query":
             return value in {
                 "show_ip_interface_brief",
+                "show_ip_route",
+                "show_vlan_brief",
                 "show_interfaces_trunk",
                 "show_etherchannel_summary",
             }
@@ -194,6 +204,7 @@ _ENDPOINT_REFUSALS = {"DEVICE_MISSING", "PORT_MISSING", "UNSUPPORTED_HOST_PORT"}
 _IOS_REFUSALS = {
     "DEVICE_MISSING",
     "IOS_UNAVAILABLE",
+    "IPC_LINE_BUSY",
     "CONSOLE_BUSY",
     "PROMPT_NOT_READY",
 }

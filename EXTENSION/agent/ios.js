@@ -52,25 +52,24 @@ function cmIos(ipc, api) {
                 check(port && port.getName() === args.port &&
                     port.getOwnerDevice().getName() === args.name, "PORT_MISSING");
             }
-            var line = target.getIpcTerminalLine();
             var hostname = target.getHostName();
             function ready(suffix) {
-                return line.getOwnerDevice().getName() === args.name &&
-                    line.getCommandInput() === "" && line.getPrompt() === hostname + suffix &&
-                    (suffix !== "#" || line.getMode() === "enable");
+                var line = target.getIpcTerminalLine();
+                var state = api.terminalState(target, line);
+                if (state.blocked || !state.owned || !state.empty ||
+                        line.getPrompt() !== hostname + suffix) return false;
+                if (suffix === "#") return state.mode === "enable";
+                if (state.mode === "global" || state.mode === "config") return true;
+                if (suffix === "(config-if)#") return /^(interface|config-if)$/.test(state.mode);
+                if (suffix === "(config-vlan)#") return /^(vlan|config-vlan)$/.test(state.mode);
+                return false;
             }
-            check(ready("#"), "IPC_LINE_BUSY");
             var commands = steps(args);
             commands.push(["end", "#"]);
             enter();
             for (var i = 0; i < commands.length; ++i) {
-                var result = target.enterCommand(commands[i][0], i === 0 ? "global" : "");
-                var tuple = Array.isArray(result);
-                var status = tuple ? result[0] : result && result.first;
-                var output = tuple ? result[1] : result && result.second;
-                check((!tuple || result.length === 2) && status === 0 &&
-                    typeof output === "string" && output.length <= 4096 &&
-                    !/--More--|[%\x00\x08\x1b]/.test(output) &&
+                var output = api.submit(target, commands[i][0], i === 0 ? "global" : "", i + 1);
+                check(output.length <= 4096 && !/%/.test(output) &&
                     ready(commands[i][1]), "IOS_INCOMPLETE");
             }
             return {accepted: commands.length};

@@ -14,11 +14,12 @@ const line = {
 };
 let type, prompt, fail, calls, entries;
 const device = {
+    isBooting: () => false, getEnableSecret: () => "", getEnablePassword: () => "",
     getName: () => "Edge", getPower: () => true, getHostName: () => "Edge",
     getType: () => type, getConsoleLine: () => line,
     getPort: id => id === port ? {getName: () => port, getOwnerDevice: () => device} : null,
     getIpcTerminalLine: () => ({
-        ...line, getPrompt: () => prompt, getMode: () => prompt === "Edge#" ? "enable" : "global"
+        ...line, getOutput: () => prompt, getPrompt: () => prompt, getMode: () => prompt === "Edge#" ? "enable" : "global"
     }),
     enterCommand(command, mode) {
         assert.equal(entries, 1);
@@ -83,7 +84,7 @@ for (const [name, role, fields, expected] of examples) {
     }
     for (let i = 1; i <= expected.length + 1; ++i) {
         for (const fault of [[1, ""], [2, ""], [3, ""], [4, ""], [0, "% Invalid"], null,
-            [false, ""], [0, "--More--"], [0, 124], [0, "", 1]]) {
+            [false, ""], [0, "--More--"], [0, "Username:"], [0, "[confirm]"], [0, "Password:"], [0, "[yes/no]"], [0, 124], [0, "", 1]]) {
             reset(role);
             fail = step => step === i ? fault : undefined;
             assert.throws(run, err => op.refusalCode(err) === null);
@@ -105,3 +106,51 @@ for (const [name, args, expected] of JSON.parse(fs.readFileSync(0, "utf8"))) {
     assert.equal(ops[name].validate(args), expected, JSON.stringify([name, args]));
 }
 console.log("Agent IOS command, validation, mode drift and failure checks passed");
+
+// Fresh devices have a console independent of the internal IPC line.
+// Never supply console input, even for setup, and refuse ambiguous IPC states.
+reset(0);
+const address = ops["ios.address"];
+const args = {name: "Edge", port, address: "192.0.2.1", mask: "255.255.255.0"};
+const idle = device.getIpcTerminalLine;
+device.getConsoleLine = () => ({...line, getMode: () => "user",
+    getPrompt: () => "Edge>", getOutput: () => "Press RETURN to get started!"});
+device.getIpcTerminalLine = () => ({...idle(), getOutput: () => prompt, getMode: () => prompt === "Edge>" ? "user" : idle().getMode()});
+prompt = "Edge>";
+assert.equal(address.run(args, () => entries++).accepted, 3);
+assert.equal(calls[0][1], "global");
+for (const fault of [
+    {getCommandInput: () => "secret-test"}, {getPrompt: () => "Other>"},
+    {getOutput: () => "Password:"}, {getOutput: () => "--More--"},
+    {getOutput: () => "Edge#\n--More--\n%LINK-3-UPDOWN: link up"},
+    {getMode: () => "global"}, {getOwnerDevice: () => ({getName: () => "Elsewhere"})}
+]) {
+    reset(0);
+    device.getIpcTerminalLine = () => ({...idle(), ...fault});
+    assert.throws(() => address.run(args, () => entries++));
+    assert.equal(entries, 0);
+    const state = ops["ios.state"].run({name: "Edge"});
+    assert.equal(state.ipc.ready, false);
+    assert(!JSON.stringify(state).includes("secret-test"));
+}
+for (const breakLine of [{getMode: () => "user"}, {getMode: () => "unknown"},
+        {getOutput: () => "Password:\n%SYS-1-NOTICE: log"}]) {
+    reset(0);
+    device.getIpcTerminalLine = () => ({...idle(), getOutput: () => prompt,
+        ...(calls.length ? breakLine : {})});
+    assert.throws(() => address.run(args, () => entries++));
+    assert.equal(calls.length, 1);
+}
+reset(0);
+device.getIpcTerminalLine = () => ({...idle(), getOutput: () => prompt});
+fail = () => { prompt = "Edge(config-if)#"; return [0, "Password:"]; };
+assert.throws(() => address.run(args, () => entries++));
+assert.equal(calls.length, 1);
+for (const method of ["isBooting", "getEnablePassword", "getEnableSecret"]) {
+    reset(0);
+    const original = device[method];
+    device[method] = () => method === "isBooting" ? true : "secret-test";
+    assert.throws(() => address.run(args, () => entries++));
+    assert.equal(entries, 0);
+    device[method] = original;
+}

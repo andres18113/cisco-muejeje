@@ -70,12 +70,12 @@ const install = {name: "other", slot: "0", model: "HWIC-2T", power_cycle: true};
 const query = {name: "other", query: "show_ip_interface_brief"};
 const samples = {"topology.observe": {}, "device.create": create, "link.create": pair,
     "module.observe": {name: "other"}, "module.install": install,
-    "ios.query": query, "ios.hostname": {name: "other", hostname: "Edge-2"},
+    "ios.state": {name: "other"}, "ios.query": query, "ios.hostname": {name: "other", hostname: "Edge-2"},
     "endpoint.dhcp": endpoint, "endpoint.static": address};
 
 assert.deepEqual(Object.keys(ops).sort(), Object.keys(samples).sort());
 for (const [key, args] of Object.entries(samples)) {
-    assert.equal(ops[key].mutates, !key.endsWith(".observe"));
+    assert.equal(ops[key].mutates, !key.endsWith(".observe") && key !== "ios.state");
     assert.equal(ops[key].validate(args), true);
     for (const malformed of [null, [], true, "", {...args, source: "text"},
         JSON.parse(JSON.stringify(args).replace(/^\{/, '{"__proto__":null' + (Object.keys(args).length ? ',' : '')))]) {
@@ -185,6 +185,8 @@ const observed = ops["module.observe"].run({name: "other"});
 assert.equal(observed.modules[0].model, "HWIC-2T");
 assert.equal(observed.power, true);
 
+router.isBooting = () => false;
+router.getEnableSecret = router.getEnablePassword = () => "";
 const cli = [];
 let hostname = "R1";
 let prompt = "R1#";
@@ -253,7 +255,10 @@ boundary(linker, {...pair, port_a: "bad"}, 0, "PORT_MISSING");
 boundary(linker, pair, 0, "PORT_NOT_FREE");
 boundary(fixed, {...address, port: "bad"}, 0, "PORT_MISSING");
 boundary(addCard, install, 0, "SLOT_OCCUPIED");
+input = "pending";
 boundary(show, query, 0, "CONSOLE_BUSY");
+input = "";
+boundary(show, query, 0, "IPC_LINE_BUSY");
 boundary(rename, {name: "missing", hostname: "A"}, 0, "DEVICE_MISSING");
 assert.deepEqual([effects.length, changes.length, cli.length], noEffect);
 assert.equal(maker.refusalCode({code: "DUPLICATE_NAME"}), null);
