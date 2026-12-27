@@ -84,3 +84,12 @@ without a module. The catalog measures another module state. The
 [earlier scoped qualifier](server-pt-c31-commissioning.md) explains how
 to observe fresh inventories and prove restoration. Its authority ends
 with that campaign.
+
+### Local Windows worker paths
+
+On 59660df the two deployment-to-service SDK cases refused with WinError 3.
+Both final content addresses would have been 276 characters on this host.
+The refusal before E5 was correct. Allocate a compact independent pytest
+root for this pair and shorten the simulated deployment folder. Preserve
+the real manifest writer, reload and semantic comparison. The historical
+operator and the deployed folder layout are unchanged.

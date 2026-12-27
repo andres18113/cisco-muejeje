@@ -131,7 +131,7 @@ def _deploy_file(monkeypatch, tmp_path, contract, missing=None):
         "EnterprisePhysicalTopologyDeployer",
         partial(EnterprisePhysicalTopologyDeployer, port_inventory=inventory_for),
     )
-    store = DeploymentManifestStore(tmp_path / "deployments")
+    store = DeploymentManifestStore(tmp_path / "m")
     physical = Physical().bind(contract.topology)
     monkeypatch.setattr(bridge, "send_and_wait", health)
     monkeypatch.setattr(
@@ -169,8 +169,11 @@ def test_incomplete_inventory_blocks_physical_deployment(monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("channel", ["file", "http"])
-def test_mixed_profile_uses_the_observed_deployment(monkeypatch, tmp_path, channel):
+def test_mixed_profile_uses_the_observed_deployment(
+    monkeypatch, tmp_path_factory, channel
+):
     """A public file deployment admits its eleven clients only on the bound channel."""
+    tmp_path = tmp_path_factory.mktemp("sdk")
     contract = sp2_public_contract(dhcp.BUILD, "sp3d-offline", capacity=False)
     assert contract is not None
     manifest = _deploy_file(monkeypatch, tmp_path, contract)
