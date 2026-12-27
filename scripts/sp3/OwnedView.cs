@@ -22,7 +22,7 @@ public static class OwnedView {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint mode);
+    [DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr hwnd, uint mode);
 
     internal static bool SameProcess(IntPtr hwnd, int expected) {
         int actual;
@@ -30,7 +30,7 @@ public static class OwnedView {
             && actual == expected;
     }
 
-    static bool Owned(int pid, long ticks, IntPtr main) {
+    internal static bool Owned(int pid, long ticks, IntPtr main) {
         using (var p = Process.GetProcessById(pid)) {
             return p.StartTime.ToUniversalTime().Ticks == ticks
                 && String.Equals(p.MainModule.FileName, Image, StringComparison.OrdinalIgnoreCase)
@@ -39,7 +39,7 @@ public static class OwnedView {
     }
 
     // Only windows on threads belonging to the process under the launch lock.
-    static HashSet<IntPtr> Visible(int pid) {
+    internal static HashSet<IntPtr> Visible(int pid) {
         var result = new HashSet<IntPtr>();
         using (var p = Process.GetProcessById(pid)) {
             foreach (ProcessThread thread in p.Threads) using (thread) {

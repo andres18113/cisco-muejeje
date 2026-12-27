@@ -5,7 +5,7 @@ $refs = @("UIAutomationClient","UIAutomationTypes","WindowsBase")
 $base = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/OwnedView.cs).ProviderPath)
 $probe = [IO.File]::ReadAllText((Resolve-Path scripts/sp3/Workspace.cs).ProviderPath)
 $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path scripts/sp3/ViewMenu.cs).ProviderPath)
-foreach ($file in 'DeviceTable.cs','ListProbe.cs') {
+foreach ($file in 'DeviceTable.cs','ListProbe.cs','Recipient.cs') {
     $probe += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path (Join-Path scripts/sp3 $file)).ProviderPath)
 }
 Add-Type -ReferencedAssemblies $refs -TypeDefinition ($base + [Environment]::NewLine + $probe + @'
@@ -92,6 +92,41 @@ public static class MetadataCheck {
         Need(ViewMenu.Quiet(1,60001) && ViewMenu.Quiet(1,86400000));
         Need(!ViewMenu.Quiet(1,86400001) && !ViewMenu.Quiet(70000,65000));
         Need(ViewMenu.Quiet(UInt32.MaxValue - 30000,30000));
+        var mainHandle = new IntPtr(1);
+        var logHandle = new IntPtr(2);
+        var listHandle = new IntPtr(3);
+        var deviceHandle = new IntPtr(4);
+        for (int mask=0; mask<32; ++mask) {
+            var windows = new HashSet<IntPtr>();
+            for (int i=0; i<5; ++i) if ((mask & (1<<i))!=0) windows.Add(new IntPtr(i+1));
+            Need((Recipient.Extra(windows,mainHandle,logHandle,listHandle,deviceHandle)==deviceHandle) == (mask==15));
+            Need(Recipient.Extra(windows,mainHandle,logHandle,listHandle,listHandle)==IntPtr.Zero);
+        }
+        foreach (string fault in new string[]{"ok","absent","lost","other","changed","close","restore"}) {
+            int calls=0, reads=0, closes=0, checks=0;
+            var probe = new RecipientFacts();
+            try {
+                Recipient.Visit(probe,delegate { ++calls; if (fault=="lost") throw new TimeoutException(); },
+                    delegate {
+                        ++reads;
+                        if (fault=="absent") return IntPtr.Zero;
+                        return (fault=="changed" && reads>1) ? new IntPtr(5) : deviceHandle;
+                    },
+                    () => (fault=="absent" || fault=="other") ? fault : "recipient",
+                    delegate(IntPtr h) {
+                        Need(h==deviceHandle);
+                        ++closes;
+                        if (fault=="close") throw new TimeoutException();
+                    },
+                    delegate { ++checks; return fault!="restore" || checks==1; });
+            } catch (TimeoutException) { Need(fault=="lost" || fault=="close"); }
+            Need(calls==1 && (probe.Released==(fault=="ok" || fault=="absent")));
+            Need(closes==((fault=="ok" || fault=="close" || fault=="restore") ? 1 : 0));
+            bool stopped=false;
+            try { Recipient.Visit(probe,delegate { ++calls; },null,null,null,null); }
+            catch (InvalidOperationException) { stopped=true; }
+            Need(stopped && calls==1);
+        }
         for (int mask=0; mask<16; ++mask) {
             var cells = ListProbe.Properties(delegate(AutomationProperty p) {
                 if (p == AutomationElement.IsPasswordProperty) return false;

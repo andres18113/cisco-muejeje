@@ -252,3 +252,58 @@ def decode_list(raw: bytes) -> dict:
         )
     pair = observed and not f["Private"]
     return dict(f, Restored=restored, Status="VERIFIED" if pair else "INCONCLUSIVE")
+
+
+def decode_recipient(raw: bytes, state: str) -> dict:
+    """Correlate a named IPC challenge with an independent foreground transition."""
+    if len(raw) > 2048 or state not in (
+        "absent",
+        "unrequested",
+        "recipient",
+        "unfocused",
+        "unknown",
+        "other",
+    ):
+        raise ValueError("recipient reply")
+    f = json.loads(raw, object_pairs_hook=_unique)
+    flags = {"Attempted", "Returned", "Shown", "Confirmed", "CloseReturned", "Released"}
+    if (
+        type(f) is not dict
+        or set(f) != flags | {"List"}
+        or any(type(f[k]) is not bool for k in flags)
+    ):
+        raise ValueError("recipient schema")
+    rows = decode_list(json.dumps(f["List"]).encode())
+    target = rows.get("RecipientName")
+    if not (
+        f["CloseReturned"]
+        <= f["Confirmed"]
+        <= f["Shown"]
+        <= f["Returned"]
+        <= f["Attempted"]
+        and (f["Returned"] == (state != "unrequested"))
+        and (not f["Attempted"] or rows["Bound"])
+        and (not f["Confirmed"] or state == "recipient")
+        and (
+            not f["Released"]
+            or (
+                f["Returned"]
+                and (f["CloseReturned"] or (not f["Shown"] and state == "absent"))
+            )
+        )
+        and (
+            not f["Attempted"]
+            or rows["ListStage"] != "observed"
+            or (target and target["Enabled"] and target["Invoke"])
+        )
+    ):
+        raise ValueError("recipient sequence")
+    restored = rows["Restored"] and (not f["Attempted"] or f["Released"])
+    verified = restored and f["Confirmed"] and rows.get("CellStatus") == "VERIFIED"
+    return dict(
+        f,
+        List=rows,
+        Dialog=state,
+        Restored=restored,
+        Status="VERIFIED" if verified else "INCONCLUSIVE",
+    )

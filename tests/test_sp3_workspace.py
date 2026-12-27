@@ -489,3 +489,67 @@ def test_public_cells_are_independent_of_skipped_nodes_and_never_grant_activatio
     ):
         with pytest.raises(ValueError):
             decode(**fault)
+
+
+def test_recipient_needs_independent_dialog_and_restoration():
+    """Reject partial delivery, ambiguous focus and missing release independently."""
+    menu = dict(
+        Stage="observed",
+        Initial="log",
+        Attempted=True,
+        Expanded=True,
+        Restored=True,
+        Items=8,
+        HelpMatches=0,
+        Labels=1,
+        Invokable=1,
+        Shortcuts=0,
+        Matches=1,
+        Idle=True,
+        Foreground=True,
+    )
+    cell = dict(Enabled=True, Invoke=True, Select=True, Focusable=True)
+    rows = dict(
+        Menu=menu,
+        ListStage="observed",
+        ReleaseStage="closed",
+        Requested=True,
+        Bound=True,
+        Closed=True,
+        Counts=4,
+        Grids=3,
+        Tables=1,
+        First=1,
+        Second=1,
+        Private=1,
+        RecipientName=cell,
+        RecipientModel=cell,
+    )
+    keys = "Attempted Returned Shown Confirmed CloseReturned Released".split()
+    for flags in product((False, True), repeat=6):
+        raw = dict(zip(keys, flags, strict=True), List=rows)
+        for state in ("absent", "recipient", "other", "unknown", "unrequested"):
+            try:
+                result = workspace.decode_recipient(json.dumps(raw).encode(), state)
+            except ValueError:
+                assert not (all(flags) and state == "recipient")
+                continue
+            assert (result["Status"] == "VERIFIED") == (
+                all(flags) and state == "recipient"
+            )
+            assert result["List"]["Status"] == "INCONCLUSIVE"
+            if raw["Attempted"] and not raw["Released"]:
+                assert not result["Restored"]
+    ok = dict.fromkeys(keys, True) | {"List": rows}
+    for fault in (
+        {"Extra": "x"},
+        {"Returned": 1},
+        {"List": rows | {"RecipientName": cell | {"Invoke": False}}},
+    ):
+        with pytest.raises(ValueError):
+            workspace.decode_recipient(json.dumps(ok | fault).encode(), "recipient")
+    lost = rows | dict(Closed=False, ReleaseStage="close")
+    result = workspace.decode_recipient(
+        json.dumps(ok | {"List": lost}).encode(), "recipient"
+    )
+    assert result["Status"] == "INCONCLUSIVE" and not result["Restored"]

@@ -1,4 +1,4 @@
-// Single autonomous visit to the list. No device row action or application access.
+// Passive by default. Only the separate recipient experiment supplies a row action.
 public sealed class CellFacts {
     public bool Enabled, Invoke, Select, Focusable;
 }
@@ -109,7 +109,7 @@ public static class ListProbe {
     }
 
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
-                      long document, long log) {
+                      long document, long log, Action<InvokePattern,IntPtr> recipient) {
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
         var target = IntPtr.Zero;
@@ -157,14 +157,40 @@ public static class ListProbe {
             delegate {
                 var table = new TableFacts();
                 CellFacts name = null, model = null;
+                Action activate = null;
                 DeviceTable.Scan(root,pid,0,table,guard,delegate(AutomationElement node, GridPattern grid, int row) {
                     name = Inspect(node,grid,row,0,pid,guard);
                     model = Inspect(node,grid,row,1,pid,guard);
+                    if (recipient == null || !name.Enabled || !name.Invoke) return;
+                    var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
+                    activate = delegate {
+                        guard();
+                        var view = OwnedView.Run(pid,ticks,document,log,"unfocused");
+                        Require(view.Attributed && view.Focused && view.Candidate == target.ToInt64());
+                        guard();
+                        Require(grid.Current.RowCount == 2 && (grid.Current.ColumnCount == 5 || grid.Current.ColumnCount == 7));
+                        for (int i=0; i<2; ++i) {
+                            var pc = DeviceTable.Cell(node,grid,i,0,pid,guard);
+                            Require(DeviceTable.Label(pc,pid,guard) == (i == row ? "SP3B" : "SP3A"));
+                            var kind = DeviceTable.Cell(node,grid,i,1,pid,guard);
+                            Require(DeviceTable.Label(kind,pid,guard) == "PC-PT");
+                        }
+                        var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
+                        Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == "SP3B");
+                        guard();
+                        var invoke = (InvokePattern)cell.GetCurrentPattern(InvokePattern.Pattern);
+                        guard();
+                        Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == "SP3B");
+                        guard();
+                        recipient(invoke,target);
+                    };
                 });
                 guard();
+                bool pair = table.Tables == 1 && table.First == 1 && table.Second == 1;
+                if (pair && activate != null) activate();
                 f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
                 f.Second=table.Second; f.Private=table.Private;
-                if (table.Tables == 1 && table.First == 1 && table.Second == 1) {
+                if (pair) {
                     f.RecipientName=name; f.RecipientModel=model;
                 }
             },
@@ -186,9 +212,14 @@ public static class ListProbe {
     }
 
     public static ListFacts Run(int pid, long ticks, long document, long log) {
+        return Observe(pid,ticks,document,log,null);
+    }
+
+    internal static ListFacts Observe(int pid, long ticks, long document, long log,
+                                      Action<InvokePattern,IntPtr> recipient) {
         var f = new ListFacts();
         f.Menu = ViewMenu.Observe(pid,ticks,document,log,
-            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log));
+            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient));
         return f;
     }
 }

@@ -437,3 +437,32 @@ public cell readings independently only after one exact pair, complete
 observation and confirmed release. Reject duplicate rows, malformed
 metadata, partial reads and missing privacy flags. Preserve legacy
 readings. A pattern does not establish activation or POP3 receipt.
+
+### First recipient action
+
+[Discovery 12](../../reference/server-pt/evidence/sp3c/discovery-12.json)
+at `fff0b6cb801f813ce92ad79fe5aca3120d675a47` reproduced the exact
+pair and the skipped node. The complete list remains INCONCLUSIVE.
+Enabled, focusable, Invoke and selection availability were all VERIFIED
+on both public SP3B cells. List and menu restoration, empty Realtime
+inventory twice, process exit code zero and release were VERIFIED.
+Launch, setup, observation, cleanup and retirement with coordination
+took 23.49, 20.48, 16.47, 17.61 and 41.12 seconds. Both hosts passed
+87 affected and 111 probe tests.
+
+Discovery 13 starts from that commit at risk L. Retain the isolated
+fixture and privacy rules. Extend spec 9 for this test only. Use one
+Invoke on the public SP3B name cell after a complete walk, exact
+unique device table and pair, and fresh ownership, input and row
+checks. Never act on the model, coordinates or a skipped control.
+Require both named dialogs absent beforehand. During the visit check
+for a single new owned foreground window, SP3B as the focused IPC
+dialog with a Desktop and SP3A still absent. Bind the IPC response to
+a fresh challenge. Only close that confirmed window once. Require
+the original list before closing it, then verify the original pair
+and perform normal cleanup. Preserve the separate list verdict.
+No additional row action, global input, Desktop selection, credential
+access, account configuration or message operation. Test missing and
+duplicate candidates, changed ownership, interruption, timeout, late
+or unrelated replies and failed restoration. Hold on unresolved
+ownership or release. A confirmed dialog proves only device entry.
