@@ -125,3 +125,54 @@ change 53 compiler tests passed. Across 511 three-PC graphs all 2,304
 message references remained distinct within their plans. Both missing
 delivery counts fell to zero. The affected suite passed 843 with two
 platform skips. This does not establish runtime reuse of a pending PC.
+
+### Public receipt projection and independent status recovery
+
+The one-shot [A1-29 evidence](../../reference/server-pt/evidence/sp3c/a1-29.json)
+pins a second clean cohort. Windows and Linux both tested 04f72a8. The
+official SDK reached the public state-only setup in memory and the two
+operator tools over authenticated loopback HTTPS. The PT channel stayed
+authenticated HTTP throughout. The request and first status reported
+server delivery and no observed client copy. A separate authorized Save
+and Receive produced one exact message on PC-02, still present after
+closing the dialog. The server copy disappeared. A new status-only
+server returned the observed client result and evidence digest twice
+without changing the SMTP trace or witness. There was no second send.
+The independent head matched the final local seal after retirement.
+
+The process returned zero and the terminal record said VERIFIED after
+194.57 seconds. The workspace matched twice, the lock was absent, and
+the worker, helpers and desktop exited. The supervisor checked all 39
+indexed record digests against the private evidence. Authentication is
+still unknown. A status showing client receipt is not an invitation to
+fetch. The only fetch was performed privately by the isolated supervisor.
+The ordinary configuration response remains PARTIAL.
+
+Review 52272c53 covered the new operator. Two Windows SDK test paths
+required shortening after that review. The exact decision 510c2a11 was
+issued for 04f72a8 with unchanged production and operator bytes. Both
+reviews were static. Linux passed 997 affected tests with two platform
+skips, Windows 998 with one, and each system passed 174 operator controls.
+The default issuer from SP-3B.6C remains spent.
+
+### Scope after A1
+
+Risk L. Bind each new trial to a distinct OS approval, source, inventory
+and four witnessed transitions. Keep the grant and effect caps identical.
+Allow only the preselected A2 or A3 pair from the
+[routed brief](sp3c-routed-pair.md) using an explicit approval for that
+pair. Preserve the A1 recorder, reject grant substitutions even if the
+issuer copies the wrong pair, and share the empty-inbox sequence. Check
+the intended PC, configuration, IP, gateway, both routed directions,
+access VLAN and forwarding, live reachability and listeners. Preserve
+uncertainty through expiry or cancellation. Reconfirm the actual
+recipient after closure. Each episode requires a separate review.
+Do not credit name-based operation or DHCP to these static IP trials.
+
+The 04f72a8 synthetic workload ran five comparisons per topology.
+Median comparison times for a ring of 20 and 200 were 1.67 and 18.1 ms
+respectively. The 199-to-one mailbox exceeded the 100-message bound.
+These are offline measurements, excluding setup, GUI and network time.
+The next native cases have six and nine clients, one message each.
+They distinguish a routed access VLAN from a branch path without
+exceeding the tested single-message reader or spending an all-pairs budget.
