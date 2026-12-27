@@ -1,5 +1,5 @@
 // Compiled with discovery20's private OwnedView. The caller owns dialog closure.
-public sealed class TabFacts {
+public sealed partial class TabFacts {
     public string Stage="root";
     public int Labels;
     public string Release="none";
@@ -9,7 +9,7 @@ public sealed class TabFacts {
     public bool Prior, Attempted, Selected, RestoreAttempted, Restored;
 }
 
-public sealed class DesktopTab {
+public sealed partial class DesktopTab {
     readonly TabFacts facts = new TabFacts();
     readonly Stopwatch timer = Stopwatch.StartNew();
     readonly int pid;
@@ -18,7 +18,15 @@ public sealed class DesktopTab {
     AutomationElement target, group, prior;
     bool cleanup;
     AutomationElement buttonParent, labelParent;
-    DesktopTab(int p,IntPtr h,Func<IntPtr> check) { pid=p; handle=h; dialog=check; }
+    readonly WorkspaceScope scope;
+    // Empty launchers omit all three partial methods at compile time.
+    partial void MarkButton(AutomationElement item);
+    partial void MarkLabel(AutomationElement item);
+    partial void ObserveMailbox();
+
+    DesktopTab(int p,IntPtr h,Func<IntPtr> check,WorkspaceScope selected) {
+        pid=p; handle=h; dialog=check; scope=selected;
+    }
 
     static void Require(bool ok) {
         if (!ok) throw new InvalidOperationException();
@@ -52,7 +60,7 @@ public sealed class DesktopTab {
         bool help="Open the Email application.".Equals(Read(item,AutomationElement.HelpTextProperty));
         if (!key && !name && !help) return;
         ++facts.Matches;
-        if (key) { ++facts.Ids; buttonParent=TreeWalker.RawViewWalker.GetParent(item); }
+        if (key) { ++facts.Ids; MarkButton(item); buttonParent=TreeWalker.RawViewWalker.GetParent(item); }
         if (name) ++facts.Names;
         if (help) ++facts.Help;
         if (true.Equals(Read(item,AutomationElement.IsInvokePatternAvailableProperty))) ++facts.Invokable;
@@ -65,7 +73,7 @@ public sealed class DesktopTab {
             string id=Read(node,AutomationElement.AutomationIdProperty) as string;
             if (id!=null && (id=="EmailLbl" || id.EndsWith(".EmailLbl",StringComparison.Ordinal)) &&
                 Visible(node) && "Email".Equals(Read(node,AutomationElement.NameProperty))) {
-                ++facts.Labels;
+                ++facts.Labels; MarkLabel(node);
                 labelParent=TreeWalker.RawViewWalker.GetParent(node);
             }
             return;
@@ -150,6 +158,7 @@ public sealed class DesktopTab {
         Exact();
         Require(!pattern.Current.IsSelected);
         Exact();
+        if (!restoring) scope.RequirePermission();
         if (restoring) facts.RestoreAttempted=true;
         else facts.Attempted=true;
         pattern.Select();
@@ -184,6 +193,7 @@ public sealed class DesktopTab {
             facts.Paired=facts.Ids==1 && facts.Labels==1 && buttonParent!=null && labelParent!=null &&
                 Public(buttonParent) && Public(labelParent) && Automation.Compare(buttonParent,labelParent);
             facts.Stage="observed";
+            ObserveMailbox();
         } catch (TimeoutException) { facts.Stage="timeout"; }
           catch (Exception) { /* Fixed stage only. Never export provider text. */ }
         finally {
@@ -217,8 +227,8 @@ public sealed class DesktopTab {
             }
         }
     }
-    internal static TabFacts Probe(int pid,IntPtr h,Func<IntPtr> check) {
-        var probe=new DesktopTab(pid,h,check);
+    internal static TabFacts Probe(int pid,IntPtr h,Func<IntPtr> check,WorkspaceScope scope) {
+        var probe=new DesktopTab(pid,h,check,scope);
         probe.Observe();
         return probe.facts;
     }

@@ -1,7 +1,54 @@
-// Compiled with OwnedView.cs for the credential-free Workspace List only.
+// Read only the public name and model columns of the owned Workspace List.
 public sealed class TableFacts {
     public int Nodes, Grids, Tables, First, Second, Private;
     public string Reason = "incomplete";
+}
+
+// The empty launcher compiles only this closed two-PC scope. Configured
+// inventory constructors and the mail continuation live in a separate unit.
+internal sealed partial class WorkspaceScope {
+    readonly Dictionary<string,string> inventory;
+    readonly Func<bool> active;
+    internal readonly string RecipientName, Sender, Profile;
+    bool allowed;
+    internal static readonly WorkspaceScope Empty = new WorkspaceScope("SP3B",null,null,()=>true,
+        new Dictionary<string,string> {{"SP3A","PC-PT"},{"SP3B","PC-PT"}});
+
+    WorkspaceScope(string recipient, string sender, string profile, Func<bool> proceed,
+                   Dictionary<string,string> expected) {
+        RecipientName=recipient; Sender=sender; Profile=profile;
+        active=proceed; inventory=expected; allowed=profile==null;
+    }
+    internal bool CanProceed() { return allowed && active(); }
+    internal void RequirePermission() {
+        if (!CanProceed()) throw new InvalidOperationException();
+    }
+
+    internal bool Shape(int rows, int width) {
+        return rows==inventory.Count && (width==5 || width==7);
+    }
+    internal int Match(int rows, int width, Func<int,string> name, Func<int,string> model, TableFacts facts) {
+        if (!Shape(rows,width)) return -1;
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        int target=-1;
+        for (int i=0; i<rows; ++i) {
+            string key=name(i), kind=model(i), expected;
+            // Keep even the partial counts of the original two-PC observation.
+            if (this==Empty) DeviceTable.Count(facts,key,kind);
+            if (key==null || !inventory.TryGetValue(key,out expected) || expected!=kind || !seen.Add(key)) {
+                if (this==Empty) continue;
+                return -1;
+            }
+            if (key==RecipientName && kind=="PC-PT") target=i;
+        }
+        if (seen.Count!=rows || target<0) return -1;
+        if (this!=Empty) { ++facts.First; ++facts.Second; }
+        return target;
+    }
+    internal bool Actionable(TableFacts facts) {
+        return facts.Tables==1 && facts.First==1 && facts.Second==1 &&
+            (this==Empty || (facts.Grids==1 && facts.Private==0));
+    }
 }
 
 public static class DeviceTable {
@@ -44,8 +91,20 @@ public static class DeviceTable {
         return item.GetCurrentPropertyValue(AutomationElement.NameProperty,true) as string;
     }
 
+    internal static int Match(AutomationElement node, GridPattern grid, int pid, Action guard,
+                              WorkspaceScope scope, TableFacts facts) {
+        guard();
+        int width=grid.Current.ColumnCount, rows=grid.Current.RowCount;
+        int target=scope.Match(rows,width,
+            i=>Label(Cell(node,grid,i,0,pid,guard),pid,guard),
+            i=>Label(Cell(node,grid,i,1,pid,guard),pid,guard),facts);
+        guard();
+        Require(grid.Current.RowCount==rows && grid.Current.ColumnCount==width,"cell");
+        return target;
+    }
+
     internal static void Scan(AutomationElement node, int pid, int depth, TableFacts f, Action guard,
-                              Action<AutomationElement,GridPattern,int> recipient = null) {
+                              WorkspaceScope scope, Action<AutomationElement,GridPattern,int> recipient) {
         Require(++f.Nodes <= 192 && depth <= 9, "limit");
         if (!Public(node,pid,guard)) { ++f.Private; return; }
         guard();
@@ -59,19 +118,12 @@ public static class DeviceTable {
             var grid = (GridPattern)projection;
             guard();
             int width = grid.Current.ColumnCount;
-            if (grid.Current.RowCount == 2 && (width == 5 || recipient != null && width == 7)) {
+            if (scope.Shape(grid.Current.RowCount,width)) {
                 ++f.Tables;
-                int target = -1;
-                for (int i=0; i<2; ++i) {
-                    string name = Label(Cell(node,grid,i,0,pid,guard),pid,guard);
-                    string model = Label(Cell(node,grid,i,1,pid,guard),pid,guard);
-                    Count(f,name,model);
-                    if (name == "SP3B" && model == "PC-PT") target = i;
-                }
-                if (recipient != null && f.Tables == 1 && f.First == 1 && f.Second == 1 && target >= 0)
-                    recipient(node,grid,target);
+                int target=Match(node,grid,pid,guard,scope,f);
+                if (target>=0 && f.Tables==1) recipient(node,grid,target);
                 guard();
-                Require(grid.Current.RowCount == 2 && grid.Current.ColumnCount == width,"cell");
+                Require(scope.Shape(grid.Current.RowCount,width) && grid.Current.ColumnCount==width,"cell");
             }
             return;
         }
@@ -81,7 +133,7 @@ public static class DeviceTable {
         guard();
         var child = walker.GetFirstChild(node);
         while (child != null) {
-            Scan(child,pid,depth+1,f,guard,recipient);
+            Scan(child,pid,depth+1,f,guard,scope,recipient);
             guard();
             child = walker.GetNextSibling(child);
         }

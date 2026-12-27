@@ -32,9 +32,9 @@ public static class ListProbe {
     }
 
     static CellFacts Inspect(AutomationElement node, GridPattern grid, int row, int column,
-                             int pid, Action guard) {
+                             int pid, Action guard, WorkspaceScope scope) {
         var cell = DeviceTable.Cell(node,grid,row,column,pid,guard);
-        string expected = column == 0 ? "SP3B" : "PC-PT";
+        string expected = column == 0 ? scope.RecipientName : "PC-PT";
         Require(DeviceTable.Label(cell,pid,guard) == expected);
         var facts = Properties(delegate(AutomationProperty key) {
             guard();
@@ -107,7 +107,7 @@ public static class ListProbe {
     }
 
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
-                      long document, long log, Action<Action,IntPtr> recipient, ClickFacts click) {
+                      long document, long log, Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope) {
         before();
         var action = (InvokePattern)item.GetCurrentPattern(InvokePattern.Pattern);
         var target = IntPtr.Zero;
@@ -128,7 +128,7 @@ public static class ListProbe {
                 && OwnedView.SameProcess(new IntPtr(log),pid));
         };
         before();
-        Measure(f, delegate { action.Invoke(); },
+        Measure(f, delegate { scope.RequirePermission(); action.Invoke(); },
             delegate {
                 Thread.Sleep(500);
                 var added = OwnedView.Run(pid,ticks,document,log,"list");
@@ -156,9 +156,9 @@ public static class ListProbe {
                 var table = new TableFacts();
                 CellFacts name = null, model = null;
                 Action activate = null;
-                DeviceTable.Scan(root,pid,0,table,guard,delegate(AutomationElement node, GridPattern grid, int row) {
-                    name = Inspect(node,grid,row,0,pid,guard);
-                    model = Inspect(node,grid,row,1,pid,guard);
+                DeviceTable.Scan(root,pid,0,table,guard,scope,delegate(AutomationElement node, GridPattern grid, int row) {
+                    name = Inspect(node,grid,row,0,pid,guard,scope);
+                    model = Inspect(node,grid,row,1,pid,guard,scope);
                     if (recipient == null || !name.Enabled || !name.Invoke) return;
                     var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
                     activate = delegate {
@@ -166,27 +166,21 @@ public static class ListProbe {
                         var view = OwnedView.Run(pid,ticks,document,log,"list");
                         Require(view.Attributed && view.Candidate == target.ToInt64());
                         guard();
-                        Require(grid.Current.RowCount == 2 && (grid.Current.ColumnCount == 5 || grid.Current.ColumnCount == 7));
-                        for (int i=0; i<2; ++i) {
-                            var pc = DeviceTable.Cell(node,grid,i,0,pid,guard);
-                            Require(DeviceTable.Label(pc,pid,guard) == (i == row ? "SP3B" : "SP3A"));
-                            var kind = DeviceTable.Cell(node,grid,i,1,pid,guard);
-                            Require(DeviceTable.Label(kind,pid,guard) == "PC-PT");
-                        }
+                        Require(DeviceTable.Match(node,grid,pid,guard,scope,new TableFacts())==row);
                         var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
-                        Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == "SP3B");
+                        Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
                         guard();
-                        var perform = DirectedName.Prepare(click,cell,target,pid,guard);
+                        var perform = DirectedName.Prepare(click,cell,target,pid,guard,scope);
                         if (perform == null) return;
                         guard();
-                        Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == "SP3B");
+                        Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
                         guard();
                         recipient(perform,target);
                     };
                 });
                 guard();
                 bool pair = table.Tables == 1 && table.First == 1 && table.Second == 1;
-                if (pair && activate != null) activate();
+                if (scope.Actionable(table) && activate != null) activate();
                 f.Grids=table.Grids; f.Tables=table.Tables; f.First=table.First;
                 f.Second=table.Second; f.Private=table.Private;
                 if (pair) {
@@ -211,10 +205,10 @@ public static class ListProbe {
     }
 
     internal static ListFacts Observe(int pid, long ticks, long document, long log,
-                                      Action<Action,IntPtr> recipient, ClickFacts click) {
+                                      Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope) {
         var f = new ListFacts();
-        f.Menu = ViewMenu.Observe(pid,ticks,document,log,
-            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,click));
+        f.Menu = ViewMenu.Observe(pid,ticks,document,log,scope,
+            (item,guard,quiet) => Visit(f,item,guard,quiet,pid,ticks,document,log,recipient,click,scope));
         return f;
     }
 }

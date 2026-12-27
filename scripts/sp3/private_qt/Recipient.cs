@@ -1,4 +1,4 @@
-// Private, empty fixture only. The parent performs the independent IPC read.
+// Private fixture only. The parent performs the independent IPC read.
 public class RecipientFacts {
     public ListFacts List;
     public TabFacts Tab;
@@ -25,7 +25,7 @@ public static class Recipient {
     }
 
     internal static void Visit(RecipientFacts facts, Action invoke, Func<IntPtr> dialog,
-                               Func<string> sample, Action<IntPtr> close, Func<bool> restored) {
+                               Func<string> sample, Action<IntPtr,bool> close, Func<bool> restored) {
         if (facts.Attempted) throw new InvalidOperationException();
         facts.Attempted = true;
         invoke();
@@ -36,7 +36,7 @@ public static class Recipient {
         if (facts.Shown) {
             if ((state != "recipient" && state != "unfocused") || first != dialog()) return;
             facts.Confirmed = true;
-            close(first);
+            close(first,state=="recipient");
             facts.CloseReturned = true;
         } else if (state != "absent" || dialog() != IntPtr.Zero) return;
         facts.Released = restored() && restored();
@@ -44,10 +44,15 @@ public static class Recipient {
 
     public static ClickResult ClickName(int pid, long ticks, long document, long log) {
         OwnedView.Bind(pid,ticks,new IntPtr(document),new IntPtr(log));
+        return Click(pid,ticks,document,log,WorkspaceScope.Empty);
+    }
+
+    internal static ClickResult Click(int pid, long ticks, long document, long log, WorkspaceScope scope) {
+        scope.RequirePermission();
         var facts = new ClickResult();
         var previous = DirectedName.SetThreadDpiAwarenessContext(new IntPtr(-4));
         if (previous == IntPtr.Zero) throw new InvalidOperationException();
-        try { Observe(pid,ticks,document,log,facts,facts.Click); }
+        try { Observe(pid,ticks,document,log,facts,facts.Click,scope); }
         finally {
             if (DirectedName.SetThreadDpiAwarenessContext(previous) == IntPtr.Zero)
                 throw new InvalidOperationException();
@@ -56,7 +61,7 @@ public static class Recipient {
     }
 
     static RecipientFacts Observe(int pid, long ticks, long document, long log,
-                                  RecipientFacts facts, ClickFacts click) {
+                                  RecipientFacts facts, ClickFacts click, WorkspaceScope scope) {
         var main = new IntPtr(document);
         var logger = new IntPtr(log);
         facts.List = ListProbe.Observe(pid,ticks,document,log,delegate(Action perform,IntPtr list) {
@@ -67,10 +72,11 @@ public static class Recipient {
                     Console.Out.Flush();
                     return Console.In.ReadLine();
                 },
-                delegate(IntPtr h) {
+                delegate(IntPtr h,bool focused) {
                     if (check() != h) throw new InvalidOperationException();
-                    if (click.Bound && click.Down && click.Up && click.CaptureFree)
-                        facts.Tab=DesktopTab.Probe(pid,h,check);
+                    if (click.Bound && click.Down && click.Up && click.CaptureFree &&
+                        (scope == WorkspaceScope.Empty || focused) && scope.CanProceed())
+                        facts.Tab=DesktopTab.Probe(pid,h,check,scope);
                     if (check()!=h) throw new InvalidOperationException();
                     var root = AutomationElement.FromHandle(h);
                     if (root.Current.NativeWindowHandle != h.ToInt32() || root.Current.ProcessId != pid ||
@@ -85,7 +91,7 @@ public static class Recipient {
                     var view = OwnedView.Run(pid,ticks,document,log,"list");
                     return view.Attributed && view.Candidate == list.ToInt64();
                 });
-        }, click);
+        }, click, scope);
         return facts;
     }
 }

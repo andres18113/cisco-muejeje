@@ -1,4 +1,4 @@
-"""Read one synthetic A1 mailbox via the already guarded HTTP lab supervisor.
+"""Read one synthetic mailbox via the already guarded HTTP lab supervisor.
 
 The supervisor supplies the authorized fixture and fresh challenge. This module
 opens no transport and issues no receive command. No message fields leave PT.
@@ -86,6 +86,35 @@ def decode_copy(raw: object, binding: str) -> str:
     return "empty" if not v["count"] else "exact" if v["matched"] else "other"
 
 
+# A caller may select a reviewed pair, never supply additional endpoints.
+_PROFILES = {
+    "A1": (
+        "HQ-DEFAULT-SERVER-01",
+        ("user01", "hq", "endpoint/hq/default/user_pc/001", "HQ-DEFAULT-PC-01"),
+        ("user02", "hq", "endpoint/hq/default/user_pc/002", "HQ-DEFAULT-PC-02"),
+    ),
+    "A2": (
+        "HQ-HQ-A-LAB-SERVER-01",
+        ("user04", "hq", "endpoint/hq/hq/a/lab/user_pc/004", "HQ-HQ-A-LAB-PC-04"),
+        ("user01", "hq", "endpoint/hq/hq/a/lab/user_pc/001", "HQ-HQ-A-LAB-PC-01"),
+    ),
+    "A3": (
+        "HQ-DEFAULT-SERVER-01",
+        ("user07", "hq", "endpoint/hq/default/user_pc/001", "HQ-DEFAULT-PC-01"),
+        ("user01", "br1", "endpoint/br1/default/user_pc/001", "BR1-DEFAULT-PC-01"),
+    ),
+}
+
+
+def _identity(client: ConfigureEmailClient) -> tuple[str, str, str, str]:
+    return (
+        client.username,
+        client.site_id,
+        client.host_device_id,
+        client.host_device_name,
+    )
+
+
 def client_script(
     pid: int,
     binding: str,
@@ -94,11 +123,16 @@ def client_script(
     sender: ConfigureEmailClient,
     recipient: ConfigureEmailClient,
     action: SendMailMessage,
+    *,
+    profile: str = "A1",
 ) -> str:
     """Bind a read to the same deployment, account pair and approved message."""
     if not (
-        type(pid) is int
+        type(profile) is str
+        and _PROFILES.get(profile) == (server, _identity(sender), _identity(recipient))
+        and type(pid) is int
         and pid > 0
+        and type(binding) is str
         and re.fullmatch("[0-9a-f]{32}", binding)
         and action.action_type is ServiceActionType.SEND_MAIL_MESSAGE
         and action.operation is OperationSemantics.EXECUTE_ONCE
@@ -110,15 +144,14 @@ def client_script(
         and action.host_device_id == sender.host_device_id != recipient.host_device_id
         and action.host_model == sender.host_model == recipient.host_model == "PC-PT"
         and action.secret_ref == sender.secret_ref != recipient.secret_ref
-        and action.site_id == sender.site_id == recipient.site_id
+        and action.site_id == sender.site_id
         and action.required_capability == sender.required_capability
-        and sender.host_device_name == action.host_device_name == "HQ-DEFAULT-PC-01"
-        and recipient.host_device_name == "HQ-DEFAULT-PC-02"
-        and server == "HQ-DEFAULT-SERVER-01"
-        and action.sender_mail_id == sender.mail_id == "user01@" + domain
-        and action.recipient_mail_id == recipient.mail_id == "user02@" + domain
-        and sender.username == "user01"
-        and recipient.username == action.recipient_username == "user02"
+        and sender.host_device_name == action.host_device_name
+        and action.sender_mail_id == sender.mail_id == sender.username + "@" + domain
+        and action.recipient_mail_id
+        == recipient.mail_id
+        == recipient.username + "@" + domain
+        and recipient.username == action.recipient_username
         and action.smtp_server
         == sender.smtp_server
         == sender.pop3_server
@@ -126,7 +159,7 @@ def client_script(
         == recipient.pop3_server
         and re.fullmatch("[0-9a-f]{32}", action.nonce)
     ):
-        raise ValueError("Inconsistent A1 mail observation")
+        raise ValueError("Inconsistent private mail observation")
     cfg = dict(
         pid=pid,
         binding=binding,

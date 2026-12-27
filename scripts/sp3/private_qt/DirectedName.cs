@@ -1,4 +1,4 @@
-// Private empty lab only. Never move the cursor or enqueue global input.
+// Private lab only. Never move the cursor or enqueue global input.
 public sealed class ClickFacts {
     public string Stage = "not_requested";
     public bool Bound, Down, Up, CaptureFree;
@@ -39,11 +39,11 @@ public static class DirectedName {
     }
 
     static bool PointOnName(AutomationElement cell, IntPtr h,int pid,Action guard,
-                            out Point screen,out IntPtr packed) {
+                            WorkspaceScope scope,out Point screen,out IntPtr packed) {
         packed=IntPtr.Zero;
         screen=new Point();
         guard();
-        if (!cell.Current.IsEnabled || DeviceTable.Label(cell,pid,guard)!="SP3B") return false;
+        if (!cell.Current.IsEnabled || DeviceTable.Label(cell,pid,guard)!=scope.RecipientName) return false;
         guard();
         if (!false.Equals(cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true))) return false;
         guard();
@@ -73,7 +73,7 @@ public static class DirectedName {
         f.CaptureFree=same() && free();
     }
 
-    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard) {
+    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard,WorkspaceScope scope) {
         f.Stage="thread";
         int owner;
         uint thread=GetWindowThreadProcessId(list,out owner);
@@ -81,14 +81,15 @@ public static class DirectedName {
         Point a,b;
         IntPtr first,last;
         f.Stage="point";
-        if (!PointOnName(cell,list,pid,guard,out a,out first)) return null;
+        if (!PointOnName(cell,list,pid,guard,scope,out a,out first)) return null;
         f.Stage="recheck";
-        if (!PointOnName(cell,list,pid,guard,out b,out last) || a.X!=b.X || a.Y!=b.Y || first!=last) return null;
+        if (!PointOnName(cell,list,pid,guard,scope,out b,out last) || a.X!=b.X || a.Y!=b.Y || first!=last) return null;
         return delegate {
             guard();
             if (!Free(thread,list) || !OwnedView.Ready(list,pid))
                 throw new InvalidOperationException();
             f.Stage="delivery";
+            scope.RequirePermission();
             Pair(f,()=>SameThread(list,pid,thread),delegate(bool down) {
                 UIntPtr ignored;
                 // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, without a queued retry.

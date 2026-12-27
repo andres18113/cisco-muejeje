@@ -105,11 +105,11 @@ public static class ViewMenu {
     }
 
     public static MenuFacts Run(int pid, long ticks, long document, long log) {
-        return Observe(pid,ticks,document,log,null);
+        return Observe(pid,ticks,document,log,WorkspaceScope.Empty,null);
     }
 
     internal static MenuFacts Observe(int pid, long ticks, long document, long log,
-                                      Action<AutomationElement,Action,Func<bool>> visit) {
+                                      WorkspaceScope scope, Action<AutomationElement,Action,Func<bool>> visit) {
         var f = new MenuFacts();
         var clock = Stopwatch.StartNew();
         var main = new IntPtr(document);
@@ -150,7 +150,7 @@ public static class ViewMenu {
             Require(state() == ExpandCollapseState.Collapsed && original());
             guard();
             var rows = new WorkspaceFacts();
-            Measure(f, delegate { guard(); pattern.Expand(); Thread.Sleep(200); },
+            Measure(f, delegate { guard(); scope.RequirePermission(); pattern.Expand(); Thread.Sleep(200); },
                 () => state() == ExpandCollapseState.Expanded,
                 delegate {
                     AutomationElement candidate = null;
