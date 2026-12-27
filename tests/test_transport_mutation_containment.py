@@ -51,6 +51,7 @@ _MUTATION_PRIMITIVES = {
 #: apoyaba sólo en las primitivas Python y dejó una familia entera sin
 #: clasificar. Buscar el nombre de la API cierra ese hueco.
 _MUTATING_PT_APIS = {
+    "setPower(",
     "lwAddDevice",
     "lwAddLink",
     "removeDevice",
@@ -190,6 +191,11 @@ CONTAINED_MUTATION_FAMILIES = {
             "caller must read the device back to claim anything"
         ),
     },
+    "classic_module_tools": {
+        "owner": "adapters/mcp/module_tools.py",
+        "containment": "One validated inventory and one channel for all target modules.",
+        "ceiling": "No retry after dispatch. Power restoration needs separate readback.",
+    },
     "acl_object_tools": {
         "owner": "adapters/mcp/acl_tools.py",
         "containment": "The ACL adapter uses the existing bridge session.",
@@ -275,6 +281,9 @@ PAYLOAD_BUILDERS_AND_PROSE = {
         "decisions reach no transport or native mutation API"
     ),
     "shared/ios_config.py": "returns the configureIosDevice call as text",
+    "infrastructure/execution/factory_module_runtime.py": (
+        "Builds the guarded module script. The physical runtime submits it."
+    ),
     "infrastructure/generator/ptbuilder_generator.py": "generates a PTBuilder script",
     "domain/enterprise/mutation_replay.py": (
         "names dhcpRun only as replay-policy evidence; dispatch lives in the "
@@ -498,6 +507,7 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     assert "application/use_cases/apply_acl.py" in dispatching
     assert "application/use_cases/apply_interface_tuning.py" in dispatching
     assert "adapters/mcp/acl_tools.py" in dispatching
+    assert "adapters/mcp/module_tools.py" in dispatching
 
 
 # ===================== y los orquestadores, que no despachan ==============

@@ -33,6 +33,13 @@ effects, public contract changes, acceptance, merge and release publication.
 5. Require native Codex delegation and Claude via Agents Muejeje in the
    continuing mission. Review changed boundaries before LIVE and the final
    corrected candidate. Keep evidence and open work in the handoff.
+6. Select one channel for each classic operation, including both VLAN
+   submissions, ACL object calls, removals and module installations. Simulate
+   the other channel becoming available and the selected one failing. Require
+   zero substitutions or retries. A missing, ambiguous or unreadable module
+   target and an unconfirmed required model must prevent the whole installation.
+   Preserve uncertainty and sanitize malformed installation replies. Keep
+   disconnected previews, tool descriptors and valid generated commands.
 
 ## Tasks
 
@@ -41,6 +48,7 @@ effects, public contract changes, acceptance, merge and release publication.
 - Publish the updated mission and reviewed checkpoint (5, `e12bf50`).
 - Isolate main push checks and cover twelve ACL object variants (1, 3, `3d9fc3c`).
 - Close the remaining topology exception paths (2, `32debb0`).
+- Pin the remaining classic operations and validate module targets (1, 6, pending).
 
 ## Log
 
@@ -163,3 +171,30 @@ function from 5,358 to 4,916 lines before the supplied inventory.
    and rollback in one coordinator. Characterize the 877-line public service
    application function before changing its outcome aggregation. Keep
    `tests/test_module_boundaries.py` strict and shrink the exception lists.
+
+### Classic transport and module installation
+
+Risk L from `cdd007d`. The registry selects a channel separately at each
+callback. On a change of availability this can send a mutation to another
+channel after validating the original one. Module installation also skips
+its checks on an empty inventory, which includes an unreadable response.
+Bind callbacks to the existing bridge per invocation, check all requested
+module targets before the first power cycle, extract module registration
+and exercise these faults with synthetic transports. Preserve existing
+removal policy and optional port checks. This work excludes new native
+effects and Enterprise transport changes.
+
+Offline at the base, 70 of 101 cases failed. Fourteen module submissions
+escaped validation and four bad readings raised unsanitized exceptions.
+Five malformed reply controls exposed raw responses or incorrect outcome
+classification. The correction binds one channel across 13 tools, preserves
+static previews and checks model restrictions across the entire batch.
+Module registration now shares the ACL and registry bridge callbacks.
+JSON serialization can change source escapes for non-ASCII input.
+
+The two ordered MCP surfaces matched all 64 and 65 descriptors. For each of
+the 13 actions the connected preview and successful submission matched the
+base, including all generated commands and both VLAN submissions. On Linux
+653 affected checks passed with loopback. Fifteen further controls covered
+preview reads, model evidence and escaping. The final focused run passed 471
+checks. No Packet Tracer behavior is inferred.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 
 from mcp.server.fastmcp import FastMCP
 
@@ -15,16 +14,10 @@ from ...application.use_cases.apply_acl import (
 from ...domain.models.acls import ACLBinding
 from ...infrastructure.generator.acl_cli_generator import generate_acl_cli
 from ...infrastructure.generator.classic_ios import render_acl, render_removal
+from .classic_transport import ClassicBridge
 
 
-def register_acl_tools(
-    mcp: FastMCP,
-    *,
-    _pick_channel: Callable[[], str],
-    _query_pt_devices: Callable[[], list[dict]],
-    _bridge_send_payload: Callable[[str], bool],
-    _bridge_send_and_wait: Callable[..., str | None],
-) -> None:
+def register_acl_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
     """Share the host's inventory and dispatch callbacks without opening a bridge."""
 
     @mcp.tool()
@@ -101,16 +94,14 @@ def register_acl_tools(
             )
 
         # Solo consulta PT si el bridge está conectado (validación dinámica)
-        bridge_ok = _pick_channel() != ""
-        query_fn = _query_pt_devices if bridge_ok else None
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
+        operation = classic.bind(dry_run=dry_run)
 
         result = apply_acl_uc(
             render=render_acl,
             plan=plan,
             binding=binding,
-            query_pt_topology=query_fn,
-            bridge_send=send_fn,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
 
@@ -135,7 +126,7 @@ def register_acl_tools(
                 summary_lines.append(
                     f"   Binding: {binding.interface} {binding.direction}"
                 )
-        elif result["valid"] and not bridge_ok:
+        elif result["valid"] and not operation.connected:
             summary_lines.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
@@ -195,15 +186,14 @@ def register_acl_tools(
                 }
             )
 
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
 
         # Validación estática + topológica
-        query_fn = _query_pt_devices if bridge_ok else None
         result = apply_acl_uc(
             render=render_acl,
             plan=plan,
             binding=binding,
-            query_pt_topology=query_fn,
+            query_pt_topology=operation.query,
             bridge_send=None,  # no enviamos por CLI — armamos JS propio
             dry_run=True,  # validar sin enviar
         )
@@ -290,13 +280,13 @@ def register_acl_tools(
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        if not bridge_ok:
+        if operation.wait is None:
             payload["summary"] = (
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        response = _bridge_send_and_wait(js, timeout=10.0)
+        response = operation.wait(js, 10.0)
         if response is None:
             payload["summary"] = "Sin respuesta de PT."
             return json.dumps(payload, indent=2, ensure_ascii=False)
@@ -339,7 +329,7 @@ def register_acl_tools(
         - binding_direction: "in" o "out" (solo si binding_interface)
         - dry_run: si True, devuelve payload sin enviarlo
         """
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
 
         name_js = json.dumps(str(name_or_number))
         router_js = json.dumps(router)
@@ -390,13 +380,13 @@ def register_acl_tools(
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        if not bridge_ok:
+        if operation.wait is None:
             payload["summary"] = (
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        response = _bridge_send_and_wait(js, timeout=10.0)
+        response = operation.wait(js, 10.0)
         if response is None:
             payload["summary"] = "Sin respuesta de PT."
             return json.dumps(payload, indent=2, ensure_ascii=False)
@@ -439,8 +429,7 @@ def register_acl_tools(
         - binding_direction: "in" o "out" (solo si binding_interface)
         - dry_run: si True, devuelve payload sin enviarlo
         """
-        bridge_ok = _pick_channel() != ""
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
+        operation = classic.bind(dry_run=dry_run)
 
         result = remove_acl_uc(
             render=render_removal,
@@ -448,7 +437,7 @@ def register_acl_tools(
             name_or_number=name_or_number,
             binding_interface=binding_interface,
             direction=binding_direction,
-            bridge_send=send_fn,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
 
@@ -461,7 +450,7 @@ def register_acl_tools(
             summary.append(
                 f"[OK] ACL '{name_or_number}' eliminada en '{router}' vía bridge."
             )
-        elif not bridge_ok:
+        elif not operation.connected:
             summary.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )

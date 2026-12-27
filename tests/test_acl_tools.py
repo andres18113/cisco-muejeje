@@ -10,6 +10,7 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 
 from packet_tracer_mcp.adapters.mcp.acl_tools import register_acl_tools
+from packet_tracer_mcp.adapters.mcp.classic_transport import ClassicBridge
 
 
 @pytest.mark.parametrize(
@@ -23,10 +24,12 @@ def test_acl_object_preview_is_valid_script(action, replace, direction, interfac
     dispatch = Mock(side_effect=AssertionError("dry run dispatched"))
     register_acl_tools(
         mcp,
-        _pick_channel=lambda: "",
-        _query_pt_devices=lambda: [],
-        _bridge_send_payload=dispatch,
-        _bridge_send_and_wait=dispatch,
+        ClassicBridge(
+            pick_channel=lambda: "",
+            query_inventory=lambda **kwargs: [],
+            send_payload=dispatch,
+            send_and_wait=dispatch,
+        ),
     )
     inputs = dict(
         router="R1",
