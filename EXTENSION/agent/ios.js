@@ -60,8 +60,13 @@ function cmIos(ipc, api) {
                         line.getPrompt() !== hostname + suffix) return false;
                 if (suffix === "#") return state.mode === "enable";
                 if (state.mode === "global" || state.mode === "config") return true;
-                if (suffix === "(config-if)#") return /^(interface|config-if)$/.test(state.mode);
-                if (suffix === "(config-vlan)#") return /^(vlan|config-vlan)$/.test(state.mode);
+                if (suffix === "(config-if)#") {
+                    // A 2911 reports intG for GigabitEthernet. Never accept a
+                    // different family merely because its prompt looks right.
+                    return /^(interface|config-if)$/.test(state.mode) ||
+                        state.mode === "int" + args.port.charAt(0);
+                }
+                if (suffix === "(config-vlan)#") return /^(vlan|config-vlan)$/i.test(state.mode);
                 return false;
             }
             var commands = steps(args);

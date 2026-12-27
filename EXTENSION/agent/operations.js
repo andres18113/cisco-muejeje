@@ -341,7 +341,7 @@ function cmRegistry(ipc, primitivesOnly) {
         var blocked = typeof history !== "string" || tail === null || (tail !== "" && tail !== prompt);
         return {
             owned: owned, empty: empty, suffix: suffix, blocked: blocked, history: hasHistory,
-            mode: /^(logout|user|enable|global|interface|vlan|config-if|config-vlan|config|)$/.test(mode) ? mode : "other",
+            mode: typeof mode === "string" && /^[A-Za-z0-9_-]{0,32}$/.test(mode) ? mode : "other",
             ready: owned && empty && !blocked && validHostname(host) &&
                 ((mode === "enable" && suffix === "#") || (mode === "user" && suffix === ">") ||
                 (mode === "logout" && suffix === "empty" && !hasHistory))
@@ -354,11 +354,33 @@ function cmRegistry(ipc, primitivesOnly) {
     }
 
     var lastCommand = null;
+    function iosPorts(d) {
+        var rows = [];
+        if (typeof d.getPortCount !== "function") return rows;
+        var total = d.getPortCount();
+        requireFact(integer(0, 512)(total), "INVALID_COUNT");
+        for (var i = 0; i < total; ++i) {
+            var port = d.getPortAt(i);
+            requireFact(port && port.getOwnerDevice().getName() === d.getName(), "PORT_MISSING");
+            var row = {name: port.getName()};
+            if (typeof port.getAdminOpMode === "function" && typeof port.getAccessVlan === "function") {
+                row.admin = port.getAdminOpMode();
+                row.vlan = port.getAccessVlan();
+            }
+            if (typeof port.getIpAddress === "function") {
+                row.address = port.getIpAddress();
+                row.mask = port.getSubnetMask();
+            }
+            rows.push(row);
+        }
+        return rows;
+    }
+
     function iosState(args) {
         api.assertOwned(args.name);
         var d = exactDevice(args.name);
         return {
-            hostname: d.getHostName(), available: available(d),
+            hostname: d.getHostName(), available: available(d), ports: iosPorts(d),
             ipc: terminalState(d, d.getIpcTerminalLine()),
             console: terminalState(d, d.getConsoleLine()),
             last: lastCommand && lastCommand.name === args.name ? lastCommand : null

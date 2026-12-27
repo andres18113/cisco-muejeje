@@ -115,3 +115,12 @@ local dump reports an execute access violation outside the loaded module
 ranges. A previous dump for 40696 has the same broad classification. The
 metadata does not establish a common fault or an agent cause. No dumps or
 application logs are included in the release kit.
+
+On 4b61759, a clean 2911 and 2960-24TT reported the expected idle IPC
+state. The first command returned an object with first equal to zero and a
+string second. The 2911 entered (config-if)#, with native mode intG. The
+operation remains UNKNOWN. A separate read-only inspector after controlled
+shutdown observed 0.0.0.0. No replay. Discarded the unsaved workspace after
+removing both test registrations. The process raised an exit crash again.
+The second local dump also shows an execute access violation outside listed
+modules. Test the matching port family and refuse mismatches.

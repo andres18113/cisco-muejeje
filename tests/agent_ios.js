@@ -178,3 +178,18 @@ reset(0);
 device.getIpcTerminalLine = nativeLine("logout", "");
 assert.equal(ops["ios.state"].run({name: "Edge"}).ipc.mode, "logout");
 assert.equal(address.run(args, () => entries++).accepted, 3);
+
+// A 2911 returned {first:0, second:string} and intG with (config-if)#.
+for (const [mode, ok] of [["intG", true], ["intF", false], ["int", false], ["intGX", false]]) {
+    reset(0);
+    device.getIpcTerminalLine = () => {
+        const ipc = nativeLine("logout", "")();
+        if (prompt.endsWith("(config-if)#")) ipc.getMode = () => mode;
+        return ipc;
+    };
+    if (ok) assert.equal(address.run(args, () => entries++).accepted, 3);
+    else {
+        assert.throws(() => address.run(args, () => entries++));
+        assert.equal(calls.length, 1);
+    }
+}
