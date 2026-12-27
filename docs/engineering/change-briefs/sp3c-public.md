@@ -86,3 +86,42 @@ skipped out-of-scope hostname, partial address readings and listener
 reassertions. The corrected decision accepted the original run 27 facts
 against the independently recomposed plan and actual invoke manifest.
 This does not admit that historical scope or authorize a new operation.
+
+### First public A1 and private client observation
+
+At `37acec7` the clean locked Linux and Windows gates passed. Affected
+checks passed 842 and 843 with two and one platform skips respectively.
+The isolated operator passed 158 checks per system. Windows could not bind
+the fixed HTTPS port during overlapping cross-platform tests. They passed
+separately without changing the code. C# accepted the complete shape truth
+table. Native control verified pipe placement and desktop disposal.
+Opus 5.6 High static review `400ea9c3-96e7-4349-ad01-8291ceeace9a`
+passed the corrected candidate and operator inventory subject to the
+supervisor's independent checks. All 60 Windows entries matched the
+reviewed inputs after accounting for CRLF in the charter and desktop broker.
+
+[SP3C-A1-28](../../reference/server-pt/evidence/sp3c/a1-28.json) exercised the
+official SDK in memory for state-only setup, then HTTPS for one authorized
+request and status-only recovery with the default catalog. The identical
+public reports said client receipt was unobservable. The worker separately
+obtained a grant-bound permit after settlement, reserved Save and Receive
+before each handoff and confirmed one exact PC copy before and after UI
+release. This is evidence for the isolated A1 path. Neither public mode
+initiates retrieval. All prior grants and reservations remain spent.
+
+### Planned dependency correction
+
+Extend spec 5 to require both send and exact delivery for the same planned
+pair before retrieval or composite success. The 511-plan inventory in
+[SP-3 observability](../../architecture/sp3-observability.md) exposed the
+missing prerequisite. Generate directed subsets and verify both dependency
+representations and the absence of foreign edges. Preserve state-only,
+SMTP-only, optional event readers and delivery as the required observation.
+The additional dependencies change the semantic hashes of newly compiled
+paired message plans. They cannot upgrade or replace stored evidence.
+
+The directed graph regression failed before the correction. After the
+change 53 compiler tests passed. Across 511 three-PC graphs all 2,304
+message references remained distinct within their plans. Both missing
+delivery counts fell to zero. The affected suite passed 843 with two
+platform skips. This does not establish runtime reuse of a pending PC.

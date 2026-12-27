@@ -187,6 +187,11 @@ self-pairs. This enumerates plans only. It creates no all-pairs traffic.
 | Retrieval rows depending only on the corresponding SMTP send check | 2,304 |
 | Composite rows missing an explicit server delivery dependency | 2,304 |
 
+The SP-3C compiler correction below the first A1 trial adds the missing
+delivery edges. Repeating this enumeration with the correction gives
+zero in both final rows. The other five counts are unchanged. These
+counts describe the graph and do not authorize a client action.
+
 A future coordinator must serialize operations per PC and settle each send
 independently. Require both the send observation and exact delivery to the
 intended server mailbox before retrieval. Group the expected references
@@ -214,8 +219,8 @@ existing direct server address avoids a mandatory native lookup.
 ### Reproduce the workload inventory
 
 Run at the checkout root with the test dependencies installed. Keep this
-inventory separate from an acceptance test. A future fix should change
-the dependency counts.
+inventory separate from an acceptance test. Compare the dependency
+counts against the dated inventory above.
 
 ```sh
 cd tests && ../.venv/bin/python -B - <<'PY'

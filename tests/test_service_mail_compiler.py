@@ -614,3 +614,49 @@ def test_state_only_is_independent_of_input_order():
             assert plan.actions == reference.actions
             assert plan.verification_expectations == reference.verification_expectations
             assert not _sends(plan)
+
+
+def test_only_the_same_pairs_send_and_delivery_can_found_receipt():
+    """Cover all directed two-PC subsets and overlapping three-PC flows."""
+    from itertools import product
+
+    from packet_tracer_mcp.domain.enterprise.models.verification import PrerequisiteKind
+
+    kind = ServiceVerificationKind
+    edges = list(product(range(1, 3), repeat=2))
+    cases = [
+        [pair for i, pair in enumerate(edges) if mask & (1 << i)]
+        for mask in range(1, 1 << len(edges))
+    ]
+    cases.extend(
+        [
+            [(1, 2), (3, 2), (2, 3)],
+            [(1, 3), (1, 2), (2, 1)],
+            list(product(range(1, 4), repeat=2)),
+        ]
+    )
+    for pairs in cases:
+        plan = _plan(_payload(3, pairs=pairs))
+        assert len(_sends(plan)) == len(pairs)
+        for send in _sends(plan):
+            group = {
+                v.kind: v
+                for v in plan.verification_expectations
+                if v.action_id == send.id
+            }
+            ack = group[kind.SMTP_SEND]
+            delivery = group[kind.SMTP_DELIVERED]
+            retrieval = group[kind.POP3_RETRIEVE]
+            composite = group[kind.EMAIL_END_TO_END]
+            assert delivery.required and not any(
+                v.required for v in (ack, retrieval, composite)
+            )
+            expected = {ack.id, delivery.id}
+            for row in (retrieval, composite):
+                assert row.depends_on == sorted(expected)
+                assert {
+                    p.reference_id
+                    for p in row.verification_prerequisites
+                    if p.kind == PrerequisiteKind.VERIFICATION_VERIFIED
+                } == expected
+                expected.add(row.id)

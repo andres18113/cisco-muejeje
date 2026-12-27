@@ -2826,18 +2826,17 @@ class ServiceCompiler:
                 **common,
             )
             rows.append(smtp_send)
-            rows.append(
-                ServiceVerificationExpectation(
-                    id=_stable_id("verify-smtp-delivered", service.id, send.id),
-                    action_id=send.id,
-                    kind=ServiceVerificationKind.SMTP_DELIVERED,
-                    evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
-                    client_device_id=recipient,
-                    client_device_name=devices[recipient].name,
-                    expected={**pair, "recipient_username": send.recipient_username},
-                    **common,
-                )
+            delivery = ServiceVerificationExpectation(
+                id=_stable_id("verify-smtp-delivered", service.id, send.id),
+                action_id=send.id,
+                kind=ServiceVerificationKind.SMTP_DELIVERED,
+                evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
+                client_device_id=recipient,
+                client_device_name=devices[recipient].name,
+                expected={**pair, "recipient_username": send.recipient_username},
+                **common,
             )
+            rows.append(delivery)
             if not pop3_on_host:
                 continue
             retrieve = ServiceVerificationExpectation(
@@ -2847,7 +2846,7 @@ class ServiceCompiler:
                 evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
                 client_device_id=recipient,
                 client_device_name=devices[recipient].name,
-                depends_on=[smtp_send.id],
+                depends_on=sorted([smtp_send.id, delivery.id]),
                 required=False,
                 expected=dict(pair),
                 **common,
@@ -2861,7 +2860,7 @@ class ServiceCompiler:
                     evidence_kind=ServiceEvidenceKind.COMPOSED_BEHAVIORAL,
                     client_device_id=recipient,
                     client_device_name=devices[recipient].name,
-                    depends_on=sorted([smtp_send.id, retrieve.id]),
+                    depends_on=sorted([smtp_send.id, delivery.id, retrieve.id]),
                     required=False,
                     expected=dict(pair),
                     **common,
