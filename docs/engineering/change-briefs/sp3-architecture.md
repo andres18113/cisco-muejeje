@@ -38,7 +38,9 @@ effects, public contract changes, acceptance, merge and release publication.
 
 - Extract the adapter and scanner, verify parity and failure semantics (1–2, `cd8e1db`).
 - Check locked CI, packaging and the release boundary (3–4, `3c4f03b`, owner release pending).
-- Publish the updated mission and reviewed checkpoint (5, this documentation commit).
+- Publish the updated mission and reviewed checkpoint (5, `e12bf50`).
+- Isolate main push checks and cover twelve ACL object variants (1, 3, `3d9fc3c`).
+- Close the remaining topology exception paths (2, `32debb0`).
 
 ## Log
 
@@ -86,3 +88,78 @@ The first mypy scope is the five files in pyproject.toml. Branch coverage is
 reported on Linux with no percentage gate. The independent extension still
 requires export, redistribution clearance, shutdown qualification and a
 separate owner release. This work confers no new Packet Tracer support.
+
+### Follow-up to the independent inventory
+
+At `3d9fc3c`, extend spec 2 to the same exception in the remaining classic
+query-backed operations. A failing query must prevent NAT, VLAN, hardening,
+STP, port security and both NetFlow mutations. A late connection cannot
+replace NetFlow validation. Keep disconnected previews and require NetFlow
+to use the same transport for inventory and submission. Test each family
+against synthetic callbacks. Existing per-family rules for missing optional
+port data, removal tools without topology queries and other transports are
+outside this change. Never infer native execution from these checks.
+
+### Independent review of the supplied layer report
+
+The operator supplied a Markdown report for `e12bf50` (SHA-256 of the report
+`c802feef259b4dae750986d751f38866395cf95e956d1cb5736835b25793a110`).
+I parsed the Python sources from Git archives independently. For both that
+revision and `3d9fc3c`, the 280 listed imports matched by source, line,
+target and execution context. The 46 file entries and all 144 symbol ranges
+also matched. Scope was 497 Python files under src, including its guard.
+Use physical lines, and inclusive AST ranges starting at the definition,
+excluding decorators. Nested definitions overlap. Their sizes cannot be added
+to measure total debt. These are selected import directions, not all imports.
+
+| Direction | Statements | Distinct module pairs | Source files | Interpretation |
+| --- | ---: | ---: | ---: | --- |
+| Application to infrastructure | 50 | 50 | 30 | 19 catalog, 13 execution, 10 persistence and 8 generator dependencies. All cross the application boundary. |
+| Infrastructure to application | 55 | 53 | 30 | 12 port statements, 21 CP-SCALE and 22 use-case statements. Two are type-only. Separate contracts from invocations. |
+| Adapters to infrastructure | 175 | 175 | 27 | 121 CLI, 46 MCP and 8 service session imports. Composition is expected here. Inspect embedded policy and direct I/O. |
+
+The repeated pairs are in `infrastructure/observation/cp_scale_live.py`
+with `application.cp_scale_live.contracts` and
+`application.use_cases.observe_serial_orientation`. Across the selected
+directions 278 statements are at module scope and two under TYPE_CHECKING.
+This AST check cannot detect arbitrary runtime wiring.
+
+At `32debb0` the new application helper brings the count to 498. Three import
+line numbers moved. The module pair counts are unchanged. The 46 large files
+now total 97,464 lines, up from 97,462. There are still 72 functions and
+72 classes spanning at least 200 lines. The registry gained two lines with
+the NetFlow correction. Its 4,918-line registration function includes 86
+direct nested functions, 59 of them tool handlers. By contrast the 650-line
+native DHCP group verifier has no nested functions. They need different
+refactors. The previous ACL extraction had already reduced the registration
+function from 5,358 to 4,916 lines before the supplied inventory.
+
+### Next boundaries in priority order
+
+1. **Effect safety.** Five additional synthetic sends occurred after failed
+   topology queries. Eight NetFlow cases exposed missing channel binding or
+   unsafe dispatch. They now pass. The application helper owns exception
+   handling across six modules. NetFlow rejects late availability and binds
+   reads and writes to one channel. Test cross-channel changes on the other
+   classic tools separately. Their injected callbacks can still select
+   transport independently.
+2. **Mail eligibility.** In SP-3C.1, trace and characterize the partial status
+   before moving the pure decisions in `adapters/cli/mail_setup_authority.py`
+   behind an application contract. Preserve replay, account binding, both
+   status checks and the independent witness. Retain construction of stores
+   and bridge sessions at the composition boundary.
+3. **Deployment and CP-SCALE.** Start with the five concrete imports in
+   `compose_cp_scale_canonical.py` and the four in
+   `setup_server_pt_commissioning.py`. The latter creates a manifest store
+   from another store's root. Inject it. In `cp_scale_live_backend.py`,
+   separate Git reads from application composition and discovery. Preserve
+   deferred store creation. In `infrastructure/persistence/cp_scale_live.py`
+   move archive I/O behind a store port. In the observation module separate
+   retry decisions from individual reads. Exercise history, refusal, failure
+   and cleanup parity before removing each allowlist entry.
+4. **Cohesive extractions.** Continue the MCP family registrations with
+   descriptor and generated-command comparisons. For DHCP, first separate
+   pure evidence decisions from the timed acquisition loop. Keep ownership
+   and rollback in one coordinator. Characterize the 877-line public service
+   application function before changing its outcome aggregation. Keep
+   `tests/test_module_boundaries.py` strict and shrink the exception lists.
