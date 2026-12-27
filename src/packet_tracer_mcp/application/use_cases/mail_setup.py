@@ -6,6 +6,13 @@ from packet_tracer_mcp.application.server_service_qualification.contracts import
 from packet_tracer_mcp.application.use_cases.foundational_evidence import (
     derive_service_foundational_statuses,
 )
+from packet_tracer_mcp.domain.enterprise.models.configuration import (
+    ConfigurationPlan,
+    SetEndpointStaticAddress,
+)
+from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    ConfigurationApplicationResult,
+)
 from packet_tracer_mcp.domain.enterprise.models.deployment import DeploymentManifest
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
@@ -16,6 +23,9 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
 from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
     ServiceRunRecord,
 )
+from packet_tracer_mcp.domain.enterprise.models.service_runtime import (
+    ServiceApplicationResult,
+)
 from packet_tracer_mcp.domain.enterprise.services.qualification_product_evidence import (
     e5_foundation_cause,
     service_result_cause,
@@ -23,6 +33,82 @@ from packet_tracer_mcp.domain.enterprise.services.qualification_product_evidence
 from packet_tracer_mcp.domain.enterprise.services.service_capability_resolution import (
     provenance_by_key,
 )
+
+
+def _journal_matches(
+    result: ConfigurationApplicationResult | ServiceApplicationResult, plan_id: str
+) -> bool:
+    journal = result.execution_journal
+    if (
+        journal is None
+        or journal.plan_id != plan_id
+        or journal.deployment_id != result.deployment_id
+        or journal.preflight_errors
+        or journal.transport_unknown
+        or journal.cleanup_undid_mutations
+        or journal.cleanup_status.value != "not_attempted"
+        or journal.dirty_state != result.dirty_state
+    ):
+        return False
+    effects = [a for a in result.action_results if a.status.value != "skipped"]
+    return len(effects) == len(journal.entries) and all(
+        entry.ordinal == ordinal
+        and entry.action_id == row.action_id
+        and entry.operation == row.operation
+        and entry.disposition == row.disposition
+        and entry.dispatch == row.dispatch
+        and entry.result == row.result
+        and entry.residual_change is row.residual_change
+        and entry.cause == row.cause
+        and entry.batch_id == row.batch_id
+        for ordinal, (entry, row) in enumerate(
+            zip(journal.entries, effects, strict=True), 1
+        )
+    )
+
+
+def _addresses_match(
+    result: ConfigurationApplicationResult, plan: ConfigurationPlan
+) -> bool:
+    """Bind fresh foundational observations to the planned addresses."""
+    addresses = {
+        a.id: a for a in plan.actions if isinstance(a, SetEndpointStaticAddress)
+    }
+    if any(
+        not (
+            (row.status.value == "applied" and row.failure_code.value == "none")
+            or (
+                row.action_id not in addresses
+                and row.status.value == "skipped"
+                and row.failure_code.value == "out_of_scope"
+            )
+        )
+        for row in result.action_results
+    ):
+        return False
+    expected = sorted((e.id, e.action_id) for e in plan.verification_expectations)
+    if (
+        sorted((v.expectation_id, v.action_id) for v in result.verification_results)
+        != expected
+    ):
+        return False
+    for row in result.verification_results:
+        action = addresses.get(row.action_id)
+        if action is None:
+            continue
+        if row.convergence is None:
+            return False
+        details = row.convergence.details
+        observed = details.get("last_observation")
+        if not (
+            details.get("device_name") == action.device_name
+            and details.get("interface") == action.interface
+            and isinstance(observed, dict)
+            and observed.get("ipv4") == action.ipv4
+            and observed.get("netmask") == action.netmask
+        ):
+            return False
+    return True
 
 
 def _actions_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bool:
@@ -39,6 +125,8 @@ def _actions_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bool
         action = actions[row.action_id]
         cause = ""
         if isinstance(action, EnsureEmailAccount):
+            if row.transition.value != "changed":
+                return False
             cause = "footprint_partial:email_account_credential"
         elif isinstance(action, ConfigureEmailClient):
             cause = "footprint_partial:email_client_password"
@@ -75,7 +163,9 @@ def _actions_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bool
             and row.cause == cause
         ):
             return False
-    return sorted(result.limitations) == sorted(limits)
+    return sorted(result.limitations) == sorted(limits) and set(limits) <= set(
+        record.limitations
+    )
 
 
 def _readbacks_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bool:
@@ -91,6 +181,9 @@ def _readbacks_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bo
         (e.id, e.service_id) for e in fixture.service_plan.verification_expectations
     )
     service_ids = sorted({sid for _, sid in checks})
+    smtp = next(
+        s.id for s in fixture.service_plan.services if s.service_type.value == "smtp"
+    )
     direct = {
         e.id
         for e in fixture.service_plan.verification_expectations
@@ -109,10 +202,20 @@ def _readbacks_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bo
         == checks
         and all(
             (
-                x.observed.get("enabled") is True
+                set(x.observed) == {"enabled"}
+                and x.observed["enabled"] is True
+                and x.claim_level == "direct_service_state"
+                and x.evidence_method == "structured_service_getters"
+                and x.limitations
+                == (["credential_claim:unverified"] if x.service_id == smtp else [])
                 if x.expectation_id in direct
                 else not x.observed
+                and x.claim_level == "direct_client_state"
+                and x.evidence_method == "structured_email_client_getters"
+                and x.limitations == ["password_not_read"]
             )
+            and x.evidence_kind.value == "direct_state"
+            and not x.cause
             and x.fresh_evidence is True
             and x.observation.value == "observed"
             and x.status.value == "verified"
@@ -163,6 +266,9 @@ def _readbacks_match(record: ServiceRunRecord, fixture: Q3ProductContract) -> bo
             and r.checks[0].required is True
             and r.checks[0].observation.value == "observed"
             and r.checks[0].failure_code.value == "none"
+            and r.checks[0].claim_level == "direct_client_state"
+            and r.limitations == r.checks[0].limitations == ["password_not_read"]
+            and not r.checks[0].cause
             and r.checks[0].fresh_evidence is True
             and r.checks[0].status.value == "verified"
             for key, r in x.results.items()
@@ -232,8 +338,6 @@ def paired_mail_setup(
         and all(
             x.failure_code.value == "none"
             and not x.preflight_errors
-            and x.execution_journal is not None
-            and x.execution_journal.transport_unknown is False
             and x.deployment_id == record.deployment_id
             and x.source_topology_hash == record.physical_topology_hash
             and x.runtime_context.backend_version == version
@@ -243,6 +347,9 @@ def paired_mail_setup(
             and x.runtime_context.capability_snapshot_hash == catalog_hash
             for x in (cfg, srv)
         )
+        and _journal_matches(cfg, fixture.configuration_plan.id)
+        and _journal_matches(srv, fixture.service_plan.id)
+        and _addresses_match(cfg, fixture.configuration_plan)
         and _actions_match(record, fixture)
         and _readbacks_match(record, fixture)
     )

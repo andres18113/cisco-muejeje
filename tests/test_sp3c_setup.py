@@ -228,3 +228,92 @@ def test_restrict_private_fixture(episode, scope):
     """Keep previous experiments and routed fixtures outside this profile."""
     with pytest.raises(ValueError):
         sp3a_fixture(episode, BUILD, scope, private_a1=True)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "failed_action",
+        "ip",
+        "mask",
+        "device",
+        "interface",
+        "expectation",
+        "account_transition",
+        "credential_limits",
+        "run_limits",
+        "foreign_field",
+        "claim",
+        "method",
+        "extra_effect",
+        "journal_deployment",
+        "journal_plan",
+        "missing_effect",
+        "client_limits",
+        "wrong_action",
+    ],
+)
+def test_setup_matches_the_plan_and_the_journals(setup_record, monkeypatch, fault):
+    """Contradict the plan, the retained observations or the ordered actions."""
+    store, fixture, manifest, pins = setup_record
+    r, path, digest = store.load_evidence(manifest.deployment_id, pins["run_id"])
+    cfg, srv = r.configuration_result, r.service_result
+    read = next(
+        v for v in cfg.verification_results if v.action_id in r.foundational_statuses
+    )
+    details = read.convergence.details
+    row = next(a for a in cfg.action_results if a.action_id == read.action_id)
+    account = next(
+        a for a in srv.action_results if a.cause.endswith("account_credential")
+    )
+    journal = srv.execution_journal
+    first = srv.verification_results[0]
+    if fault == "failed_action":
+        row.status, row.failure_code = Action.FAILED, Failure.APPLICATION_FAILED
+    elif fault == "ip":
+        details["last_observation"]["ipv4"] = "203.0.113.9"
+    elif fault == "mask":
+        details["last_observation"]["netmask"] = "255.0.255.0"
+    elif fault == "device":
+        details["device_name"] = "other"
+    elif fault == "interface":
+        details["interface"] = details["last_observation"]["interface"] = "other"
+    elif fault == "expectation":
+        read.expectation_id = "foreign"
+    elif fault == "account_transition":
+        account.transition = account.received_mutation.transition = type(
+            account.transition
+        ).UNCHANGED
+    elif fault == "credential_limits":
+        for v in srv.verification_results:
+            v.limitations.clear()
+    elif fault == "run_limits":
+        r.limitations.clear()
+    elif fault == "foreign_field":
+        first.observed["domain"] = "other.com"
+    elif fault == "claim":
+        first.claim_level = "authenticated"
+    elif fault == "method":
+        first.evidence_method = "foreign"
+    elif fault == "extra_effect":
+        journal.entries.append(
+            journal.entries[-1].model_copy(
+                update={"ordinal": len(journal.entries) + 1, "action_id": "send"}
+            )
+        )
+    elif fault == "journal_deployment":
+        cfg.execution_journal.deployment_id = "foreign"
+    elif fault == "journal_plan":
+        journal.plan_id = "foreign"
+    elif fault == "missing_effect":
+        journal.entries.pop()
+    elif fault == "wrong_action":
+        journal.entries[0].action_id = "other"
+    elif fault == "client_limits":
+        (client,) = r.clients[0].results.values()
+        client.checks[0].limitations.clear()
+    else:
+        pytest.fail(fault)
+    parsed = type(r).model_validate_json(r.model_dump_json())
+    monkeypatch.setattr(store, "load_evidence", lambda *_: (parsed, path, digest))
+    assert not verify_mail_setup(store, fixture, manifest, **pins)

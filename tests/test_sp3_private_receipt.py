@@ -231,6 +231,8 @@ def test_only_expected_client_fields_leave_the_supervisor():
         "phase",
         "service_type",
         "required_capability",
+        "action_type",
+        "operation",
     ):
         with pytest.raises(ValueError):
             client_script(

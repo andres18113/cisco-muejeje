@@ -8,9 +8,11 @@ import json
 import re
 from collections.abc import Sequence
 
+from packet_tracer_mcp.domain.enterprise.models.execution import OperationSemantics
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,
     SendMailMessage,
+    ServiceActionType,
     ServicePhase,
     ServiceType,
     mail_message_text,
@@ -98,6 +100,8 @@ def client_script(
         type(pid) is int
         and pid > 0
         and re.fullmatch("[0-9a-f]{32}", binding)
+        and action.action_type is ServiceActionType.SEND_MAIL_MESSAGE
+        and action.operation is OperationSemantics.EXECUTE_ONCE
         and action.phase is ServicePhase.MESSAGE
         and action.service_type is ServiceType.SMTP
         and action.id == "sp3b-" + action.nonce

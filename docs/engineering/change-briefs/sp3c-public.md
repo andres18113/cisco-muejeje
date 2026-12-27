@@ -75,3 +75,14 @@ outside the native tree. Five receipt tests failed before correcting the
 reader and counter invariants. Tests now require complete A1 identity and
 the native 380-node ceiling. Linux affected checks passed 824 with two
 platform skips. The provisional quality gate passed. No new live effects.
+
+At `2970df8` the exact locked gates passed on both systems. Linux passed
+824 with two skips and Windows 825 with one skip. Static Opus 5.6 High
+review `8b645212-3ff8-444c-bf4d-65af852f3b51` found four classes of
+conflicting receipts. All 18 new record faults and the private action
+type fault reproduced. Verify planned E5 addresses and action outcomes,
+account creation, journal entries and credential evidence. Preserve the
+skipped out-of-scope hostname, partial address readings and listener
+reassertions. The corrected decision accepted the original run 27 facts
+against the independently recomposed plan and actual invoke manifest.
+This does not admit that historical scope or authorize a new operation.
