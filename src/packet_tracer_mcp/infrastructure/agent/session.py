@@ -1,6 +1,7 @@
 """Bind one controller to a new session without recycling its request identities."""
 
 import os
+import stat
 import time
 from pathlib import Path
 
@@ -32,27 +33,67 @@ def mailbox_root(root: Path | None) -> Path:
     return root.resolve()
 
 
-def discover(root: Path, build: str, *, mutation: bool) -> tuple[AgentIdentity, int]:
-    """Require exactly one fresh agent. Older uncertain mutations quarantine writes."""
-    live = []
-    try:
-        for folder in root.iterdir():
-            if not ID.fullmatch(folder.name):
-                continue
-            session = checked(root, folder.name)
-            if mutation and any(
-                child.name.startswith("mutation-") and child.name.endswith(".pending")
-                for child in session.iterdir()
+def _require_plain(metadata: os.stat_result, mode: int) -> None:
+    """Refuse junctions and symbolic links before scanning or reading an entry."""
+    if stat.S_IFMT(metadata.st_mode) != mode or (
+        getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise AgentError("INVALID_PATH")
+
+
+def _session_document(folder: os.DirEntry[str], mutation: bool) -> dict:
+    """Only inspect direct entries. A stale engine can still block a mutation."""
+    _require_plain(folder.stat(follow_symlinks=False), stat.S_IFDIR)
+    engine = None
+    with os.scandir(folder.path) as entries:
+        for entry in entries:
+            name = entry.name
+            if (
+                mutation
+                and name.lower().startswith("mutation-")
+                and name.lower().endswith(".pending")
             ):
                 raise AgentError("PRIOR_MUTATION_UNRESOLVED")
-            doc = read_object(checked(session, "engine.json"))
-            heartbeat = doc.get("heartbeat_ms")
-            if doc.get("state") == "stopped" or (
-                type(heartbeat) is int and int(time.time() * 1000) - heartbeat > 10000
-            ):
-                continue
-            identity = identity_for(doc, folder.name, build)
-            live.append((identity, doc["last_seq"]))
+            if name == "engine.json":
+                engine = entry
+                if not mutation:
+                    break
+    if engine is None:
+        raise AgentError("SESSION_UNREADABLE")
+    _require_plain(engine.stat(follow_symlinks=False), stat.S_IFREG)
+    return read_object(Path(engine.path))
+
+
+def discover(root: Path, build: str, *, mutation: bool) -> tuple[AgentIdentity, int]:
+    """Require exactly one fresh agent. Older uncertain mutations quarantine writes."""
+    try:
+        return _scan(root, build, mutation)
+    except AgentError as exc:
+        if exc.code not in ("SESSION_UNREADABLE", "MALFORMED_DOCUMENT"):
+            raise
+    # Cisco updates engine.json in place. Reinspect all sessions before
+    # publication. Never repeat a submitted request or a mutation.
+    time.sleep(0.02)
+    return _scan(root, build, mutation)
+
+
+def _scan(root: Path, build: str, mutation: bool) -> tuple[AgentIdentity, int]:
+    live = []
+    try:
+        with os.scandir(checked(root)) as folders:
+            for folder in folders:
+                if not ID.fullmatch(folder.name):
+                    continue
+                doc = _session_document(folder, mutation)
+                heartbeat = doc.get("heartbeat_ms")
+                if doc.get("state") == "stopped" or (
+                    type(heartbeat) is int
+                    and int(time.time() * 1000) - heartbeat > 10000
+                ):
+                    continue
+                checked(root, folder.name, "engine.json")
+                identity = identity_for(doc, folder.name, build)
+                live.append((identity, doc["last_seq"]))
     except OSError as exc:
         raise AgentError("SESSION_UNREADABLE") from exc
     if not live:

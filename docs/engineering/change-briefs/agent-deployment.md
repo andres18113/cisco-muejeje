@@ -136,11 +136,11 @@ still require an explicit migration or retirement decision before cutover.
 | Work | Acceptance | Commit |
 | --- | --- | --- |
 | Read-only qualification and integrity decision | 1, 2 | 69c4a23 |
-| W1 device ownership and W2 lifecycle of links | 3, 4 | pending |
-| W3 names and interfaces, W4 addressing | 3, 4 | pending |
-| W5 router and switch CLI, W6 VLANs, trunks and routes | 3, 5 | pending |
-| W7 endpoints and peripherals, W8 Server-PT | 3, 5 | pending |
-| W9 recovery, reconciliation and cleanup | 3, 6 | pending |
+| W1 device ownership and W2 lifecycle of links | 3, 4 | d83025c, bb412fc, 9548a3f, 1bf680f |
+| W3 names and interfaces, W4 addressing | 3, 4 | d83025c, partial |
+| W5 router and switch CLI, W6 VLANs, trunks and routes | 3, 5 | d83025c, native refusals |
+| W7 endpoints and peripherals, W8 Server-PT | 3, 5 | d83025c, partial |
+| W9 recovery, reconciliation and cleanup | 3, 6 | d83025c, 9548a3f, 1bf680f |
 | W10 workflow parity, measurement and release | 7, 8 | pending |
 
 ## Log
@@ -160,3 +160,72 @@ still require an explicit migration or retirement decision before cutover.
   registration remained intact. This establishes operation while stopped,
   not a legacy-free launch or a clean profile. The independent review of
   the read-only path reported no blockers. Focused tests passed 45 checks.
+
+### 1.1.0 controlled write trial
+
+Target Windows PT 9.0.1.0858. The operator authorized the W1–W9 trial
+and matching confirmation dialogs only for owned objects in the unsaved
+CM-LAB workspace. V5 started automatically. It was stopped in the owned
+instance before authoring or using the agent. Its registration was preserved.
+No Debug or Run File was used in a session that submitted a mutation.
+
+The bounded review of d83025c identified backend-created devices, transformed
+coordinates and heartbeat loss. Replicated in the harness and corrected in
+bb412fc. The first native build then refused before writing. A separate
+diagnostic session showed distinct JavaScript proxies yet matching native
+UUIDs across four lookups. The captured UUID and refreshed handles are checked
+at each effect in 9548a3f. A 2911 creation exposed type 45 in native readback.
+Its original verification result remains unobservable. Host correction 1bf680f
+accepts type 45 solely as observed zero-port Power Distribution Device data.
+Re-evaluating the original evidence matched the result. The new trial began
+with a fresh empty lab.
+
+Cisco exported the 9548a3f build from one main.js with On Demand startup,
+Application, File Operations, Get Network Info and Change Network Info.
+A separate reinstall on 1bf680f used the same artifact. Both editor exports
+matched the assembled source after CRLF normalization. No publisher signing
+or running code attestation was established.
+
+| Item | Value |
+| --- | --- |
+| .pts SHA-256 | `429e17c9ac669a33a80e68b92c0421095b3aa9a6a60045af84d1e1175b35ff2a` |
+| Build | `c73cc5229e5044ab297f6f4ae653cb374ba99cd03137e13247ef4614413b2cd5` |
+| Normalized source | `d46903c8c5100b8076199c2634cefc4debc18e30dfa9b64f467db8de42dc117c` |
+| Controller | `1bf680fffa6abad8fdf56cb4488ad02340ec89b0` |
+| Session | `1a2b5f069d5bc1ba6aa741981b20dae4` |
+| Native result | 81 bound receipts, 77 completed and four typed refusals. Zero pending files, inputs and markers after stop. |
+
+| Scope | Evidence and limit |
+| --- | --- |
+| W1–W2 | Created and removed PC-PT, 2960-24TT, Server-PT and 2911. One copper link completed. The initial host follow-up hit SESSION_UNREADABLE. A separate reconciliation verified both ports and cable 8100 with no replay. Disconnect passed. |
+| W3–W4 | Router hostname confirmed by the new visible prompt. Static IPv4, subnet, gateway, DNS and DHCP flag read back on the PC and server. Router interface addressing refused. |
+| W5–W6 | VLAN and trunk refused with CONSOLE_BUSY and PROMPT_NOT_READY. Link status messages followed the switch prompt. Fresh enable prompts on the router and switch still produced IPC_LINE_BUSY on address and access commands. Keep both guards. No route, forwarding or IOS parity claim. |
+| W7–W8 | Wired PC and server observations succeeded. DNS changed from off to on and a fresh read confirmed it. HTTP, HTTPS, SMTP and POP3 flags were on. No application traffic, credentials, DHCP leases, printers, IoT or voice qualified. |
+| W9 | Final reconciliation returned EMPTY. The only remaining item in raw inventory was the simulator's own zero-port power device. Stopped and removed the test module and discarded the disposable workspace. Crash recovery remains offline only. |
+| W10 | Three default and 29 opt-in MCP tools. Only one name and schema match across 64 enterprise tools. Integration and cutover are pending. |
+
+### Performance and recovery follow-up
+
+The reader issues typed endpoint requests. No V5 execution loop or raw
+JavaScript channel is involved. With synthetic addresses and a 100 ms tick
+the 113 direct CP-SCALE endpoints gave matching results across five paired
+sweeps. Median time was 11450.588 ms for individual calls and 103.366 ms
+for one page. The three native paired PC and server reads over WSL gave
+4421.48 ms versus 3661.46 ms. One pair was slower when paged. These are
+observation timings only. No deployment or forwarding speedup is established.
+
+Session discovery accounted for 1744 ms median in four live WSL scans.
+To keep authorization independent of history length, avoid repeated ancestor
+resolution for each inactive session. Scan only direct directory entries,
+reject redirects and inspect every mutation journal. Recheck active paths,
+ambiguity and identity. A transient metadata failure allows one new complete
+scan before publication. Never retry a submitted operation. Five alternating
+paired scans of stopped Windows sessions reduced median scan time from
+1237.979 to 159.323 ms for reads and 1408.585 to 153.253 ms with mutation
+checks. The optimization changes the host only and needs separate native
+qualification. The controlled trial results belong to 1bf680f.
+
+Keep the product server unchanged. An automated IOS solution needs a
+separate supported way to drive the IPC terminal within the approved
+privilege boundary. A visible prompt alone is insufficient. Defer 1.2.0
+integration and 2.0.0 replacement until the gates above are demonstrated.
