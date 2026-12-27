@@ -5,6 +5,10 @@ $code = ""
 foreach ($file in "OwnedView.cs","Workspace.cs","ViewMenu.cs","DeviceTable.cs","ListProbe.cs","Recipient.cs","DirectedName.cs","DesktopTab.cs") {
     $code += [Environment]::NewLine + [IO.File]::ReadAllText((Join-Path $dir $file))
 }
+foreach ($file in "mail/MailSetup.cs","mail/MailProbe.cs") {
+    $code += [Environment]::NewLine + [IO.File]::ReadAllText((Join-Path $dir $file))
+}
+$code += [Environment]::NewLine + [IO.File]::ReadAllText((Resolve-Path "tests/fixtures/sp3/SetupCheck.cs").ProviderPath)
 $code += @'
 
 public static class CheckPrivate {
@@ -37,4 +41,5 @@ public static class CheckPrivate {
 '@
 Add-Type -ReferencedAssemblies @("UIAutomationClient","UIAutomationTypes","WindowsBase") -TypeDefinition $code
 [CheckPrivate]::Check()
+[SetupCheck]::Check()
 "VERIFIED private Qt controls"

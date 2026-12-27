@@ -114,10 +114,14 @@ credentials, listener, Java session, public capability change or fetch.
     with fresh identity and exact server copy. Use authenticated HTTP
     throughout. Require an independently bound PC-02 dialog and Desktop
     selection on the isolated Qt desktop. Compare the public button and
-    label within their verified parent. Invoke only that Email control.
-    Require an empty client baseline and one Receive action. Compare
-    sender, subject and independent body against the same message on
-    the client. Bind the recipient through the exact account on the
+    label within their verified parent. Open only that Email control.
+    The reviewed amendment for 24 permits a single Save of the untouched
+    configuration after matching the form and both account profiles.
+    Require an empty client baseline and one Receive action. For 27,
+    require four empty PC mailbox samples and two subsequent exact
+    copies on PC-02, one after closing the UI. Compare the shared marker
+    independently in subject and content along with both addresses.
+    Bind the recipient through the exact account on the
     destination PC and its server entry. Require stable observations,
     isolate the decoy and withhold verification on incomplete, stale or
     duplicate evidence. No automatic retries of sends or retrievals.
@@ -816,3 +820,128 @@ They leave invocation, account identity in the browser, the inbox list,
 the returned message and per-message multiplicity unmeasured. Receipt
 by a PC remains UNOBSERVABLE through the qualified path. The catalog
 and public mail operations are unchanged.
+
+### Configured A1 recipient and native Mail Browser
+
+T11 used the published work order at `f61bab4` with one independent
+reservation, generated domain, fresh account pair and random 128-bit
+message identifier per attempt. The four-device lab had two PCs, an
+IE-2000 and a Server-PT on VLAN 50. It used Packet Tracer 9.0.1.0858,
+the private Windows desktop and the authenticated HTTP bridge. Both
+V5.2 reference files matched. The loaded module digest remains UNKNOWN.
+
+Each attempt configured the lab through the registered
+`pt_apply_enterprise_services` handler in `state_only` mode without
+message pairs. A separate diagnostic called the protected production
+SMTP runtime once. The diagnostic required a reserved sender and message,
+one correlated request, empty initial mailboxes, two exact destination
+readings and an empty sender mailbox. No response loss triggered a
+resend. Each native attempt had a separate Claude review. The checks
+below count operator tests on **each** of Linux and Windows.
+
+| Run | Tests | Client observation |
+| --- | ---: | --- |
+| [21](../../reference/server-pt/evidence/sp3c/discovery-21.json) | 134 | The Receive stage ended before Invoke. |
+| [22](../../reference/server-pt/evidence/sp3c/discovery-22.json) | 135 | The enabled check ended before the directed click. |
+| [23](../../reference/server-pt/evidence/sp3c/discovery-23.json) | 157 | The IPC fetch returned. Both client readings remained empty. |
+| [24](../../reference/server-pt/evidence/sp3c/discovery-24.json) | 135 | The configuration selector withheld Save. |
+| [25](../../reference/server-pt/evidence/sp3c/discovery-25.json) | 136 | Save returned and the address validation dialog blocked the client. |
+
+In 23, the installed `class_pop3_client.html` documents that
+`getMailIpc()` always returns true. The request had a single-use permit
+and a separately correlated response. The exact server copy disappeared.
+The zero-row browser and empty client mailbox leave client receipt
+INCONCLUSIVE. There was no second trigger. The original WSL caller
+terminated during shutdown. Windows recorded a normal exit and released
+the claim. A later independent census found no matching desktop, worker
+or Packet Tracer process. The missing continuous supervisor record
+remains UNKNOWN. From 24 onward Windows retains a local record before
+returning its result to WSL.
+
+Run 23 also established a disabled Receive button under an active
+configuration form. The reviewed amendment to item 12 from run 24
+permits one Save of that untouched form on the disposable recipient.
+The operator never reads its fields, enters credentials, or invokes
+Remove, Clear or Reset. A stable disappearance of the form and a fresh
+profile check must precede Receive. IPC confirms account, address,
+device owners, servers and domain. It does not establish password equality.
+
+Run 25 remains FAILED. A separate recovery matched the original process,
+desktop, lock, reservation, windows and the installed Cisco validation
+message. It closed only the error, PC and list in order. After confirming
+the original pair and IPC identity, it checked the residual topology at
+every removal. Two Realtime readings found zero semantic devices, zero
+links and one portless power distribution device managed by Packet Tracer.
+Normal exit, desktop absence and lock release were VERIFIED. Fifteen
+recovery tests passed on each OS. The existing SMTP operation was never
+repeated.
+
+[Run 26](../../reference/server-pt/evidence/sp3c/discovery-26.json)
+recomposed the same public service plan using a shorter two-label domain
+with alphabetic characters. Both clients still used the private server
+IP directly. The synthetic name is for this isolated topology only.
+The form closed and Receive became enabled. This does not identify the
+validator's grammar. The UI row matched but the Qt preview did not
+equal the expected body. The cause is UNKNOWN. The original combined
+result remains INCONCLUSIVE. The kit passed 137 tests per OS.
+
+The important finding was that the recipient's own mailbox was now
+readable. The IPC reader found exactly one matching message twice,
+including after window closure. The earlier IPC-only request had
+left this collection empty. These observations motivate a separate
+client reader. They do not establish that any single setup step is
+necessary or sufficient.
+
+### Direct client receipt
+
+[Run 27](../../reference/server-pt/evidence/sp3c/discovery-27.json)
+used a new lab and a new message. Its reviewed operator specification
+required the following observations before execution.
+
+1. Verify the PID, private desktop, original window pair, focused
+   PC-02 dialog, both client profiles and the enabled server services.
+   The two PC accounts must have the expected distinct addresses,
+   owners and server IPs. The destination PC mailbox must be empty
+   before SMTP, after server delivery, before Save and before Receive.
+2. Invoke Receive once. Require a single new row with exact sender
+   and subject across four UI Automation reads of the same grid cells.
+   Select it once through the recipient window handle.
+3. Read `EmailClient.getEmailUser().getMailBox().getMails()` on PC-02
+   while the browser is open and again after the windows are closed.
+   Each fresh challenge must yield exactly one message. Compare
+   `from`, `rcpt`, `subject` and `content` independently in Packet Tracer.
+   The production subject and body use the same unpredictable marker.
+   Only fixed facts and message digests leave the observation boundary.
+4. Require two empty server mailboxes after retrieval and an unchanged
+   account binding. Verify release, fixture removal and normal shutdown
+   separately. The operator must withhold the result on missing data.
+
+The new reader uses the client's account independently of the rendered
+preview. No preview text, screenshots, OCR, event listeners or Java SDK
+session were needed. The kit passed 144 tests on each OS, including
+faults in each message field, duplicate copies and a missing final copy.
+
+**VERIFIED for run 27.** The public configuration handler returned
+the raw value `public_result="PARTIAL"` for the state-only plan.
+Independent readback verified the configured services, domain, accounts
+and clients. The diagnostic SMTP request, isolated server delivery and
+exact client receipt each met their own checks. The original tab, desktop windows and lab were
+restored. The process exited normally and both the claim and private
+desktop were released. There were 544 isolation samples. The sampling
+cannot establish uninterrupted foreground behavior. Uniqueness applies
+to the observed snapshots only.
+
+The reusable diagnostic components are in `scripts/sp3/private_qt/mail/`.
+The C# worker requires the existing private owner checks, a cancellation
+callback, and the trusted supervisor's ordered Save, baseline and fetched
+replies. The supervisor owns deadlines, authenticated HTTP exchanges,
+challenge generation, reservation and cleanup. It must validate both the
+UI proof and the complete client sequence. The packaged code takes an
+explicit continuation callback and adds a typed script builder. The
+evidence identifies the exact local operator used in the run. The
+empty-PC entry point cannot invoke this worker.
+
+This result is scoped to one A1 message and the native PC-PT client.
+Body rendering remains UNOBSERVABLE through the qualified path. The
+catalog is unchanged. No public POP3 operation or public end-to-end
+support claim follows from the private diagnostic.

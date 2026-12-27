@@ -1,0 +1,143 @@
+"""Read one synthetic A1 mailbox via the already guarded HTTP lab supervisor.
+
+The supervisor supplies the authorized fixture and fresh challenge. This module
+opens no transport and issues no receive command. No message fields leave PT.
+"""
+
+import json
+import re
+from collections.abc import Sequence
+
+from packet_tracer_mcp.domain.enterprise.models.service_plan import (
+    ConfigureEmailClient,
+    SendMailMessage,
+    mail_message_text,
+)
+
+CLIENT = """
+var out={binding:c.binding,configured:false,count:null,matched:false};
+try{(function(){
+if(ipc.appWindow().getProcessId()!==c.pid)return;
+var net=ipc.network(),sv=net.getDevice(c.server),es=sv.getProcess("EmailServer");
+var smtp=sv.getProcess("SmtpServer"),pop=sv.getProcess("Pop3Server");
+if(String(sv.getName())!==c.server||smtp.isEnabled()!==true||pop.isEnabled()!==true||String(smtp.getServerDomainName())!==c.domain)return;
+var recipient=null;
+for(var i=0;i<2;i++){
+ var r=c.rows[i],pc=net.getDevice(r.pc),client=pc.getProcess("EmailClient"),u=client.getEmailUser();
+ if(String(pc.getName())!==r.pc||String(client.getPop3Client().getOwnerDevice().getName())!==r.pc||
+    String(client.getSmtpClient().getOwnerDevice().getName())!==r.pc||
+    String(es.getEmailUser(r.user).getUser())!==r.user||String(u.getUser())!==r.user||
+    String(u.getName())!==r.display||String(u.getMailId())!==r.mail||
+    String(u.getPop3Server())!==r.ip||String(u.getSmtpServer())!==r.ip)return;
+ if(i===1)recipient=u;
+}
+out.configured=true;
+var ms=recipient.getMailBox().getMails();
+if(!ms||typeof ms.length!=="number")return;
+var n=ms.length;
+if(n===1){
+ var m=ms[0];
+ if(!m||typeof m.from!=="string"||typeof m.rcpt!=="string"||
+    typeof m.subject!=="string"||typeof m.content!=="string")return;
+ out.matched=m.from===c.rows[0].mail&&m.rcpt===c.rows[1].mail&&m.subject===c.text&&m.content===c.text;
+}
+if(ms.length===n)out.count=n;
+})();}catch(ignored){}
+reportResult(JSON.stringify(out));
+"""
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict:
+    """Never accept duplicate IPC fields."""
+    out = dict(pairs)
+    if len(pairs) != len(out):
+        raise ValueError("duplicate fields")
+    return out
+
+
+def decode_copy(raw: object, binding: str) -> str:
+    """Return a fixed state only for a freshly matched PC and complete result."""
+    if (
+        type(raw) is not str
+        or len(raw) > 1024
+        or type(binding) is not str
+        or not re.fullmatch("[0-9a-f]{32}", binding)
+    ):
+        return "unknown"
+    try:
+        v = json.loads(raw, object_pairs_hook=_unique)
+    except ValueError:
+        return "unknown"
+    if (
+        type(v) is not dict
+        or set(v) != {"binding", "configured", "count", "matched"}
+        or v["binding"] != binding
+        or v["configured"] is not True
+        or type(v["count"]) is not int
+        or not 0 <= v["count"] <= 64
+        or type(v["matched"]) is not bool
+        or (v["matched"] and v["count"] != 1)
+    ):
+        return "unknown"
+    return "empty" if not v["count"] else "exact" if v["matched"] else "other"
+
+
+def client_script(
+    pid: int,
+    binding: str,
+    server: str,
+    domain: str,
+    sender: ConfigureEmailClient,
+    recipient: ConfigureEmailClient,
+    action: SendMailMessage,
+) -> str:
+    """Bind a read to the same deployment, account pair and approved message."""
+    if not (
+        type(pid) is int
+        and pid > 0
+        and re.fullmatch("[0-9a-f]{32}", binding)
+        and sender.host_device_name == action.host_device_name == "HQ-DEFAULT-PC-01"
+        and recipient.host_device_name == "HQ-DEFAULT-PC-02"
+        and server == "HQ-DEFAULT-SERVER-01"
+        and action.sender_mail_id == sender.mail_id == "user01@" + domain
+        and action.recipient_mail_id == recipient.mail_id == "user02@" + domain
+        and sender.username == "user01"
+        and recipient.username == action.recipient_username == "user02"
+        and action.smtp_server
+        == sender.smtp_server
+        == sender.pop3_server
+        == recipient.smtp_server
+        == recipient.pop3_server
+        and re.fullmatch("[0-9a-f]{32}", action.nonce)
+    ):
+        raise ValueError("Inconsistent A1 mail observation")
+    cfg = dict(
+        pid=pid,
+        binding=binding,
+        server=server,
+        domain=domain,
+        text=mail_message_text(action.nonce),
+        rows=[
+            dict(
+                pc=a.host_device_name,
+                mail=a.mail_id,
+                user=a.username,
+                display=a.display_name,
+                ip=a.smtp_server,
+            )
+            for a in (sender, recipient)
+        ],
+    )
+    return "var c=" + json.dumps(cfg) + ";" + CLIENT.replace("\n", " ")
+
+
+def exact_sequence(samples: Sequence[tuple[str, str]]) -> bool:
+    """Check four empty baselines followed by two exact copies with distinct challenges."""
+    return (
+        len(samples) == 6
+        and all(
+            type(key) is str and re.fullmatch("[0-9a-f]{32}", key) for key, _ in samples
+        )
+        and len({key for key, _ in samples}) == 6
+        and [state for _, state in samples] == ["empty"] * 4 + ["exact"] * 2
+    )
