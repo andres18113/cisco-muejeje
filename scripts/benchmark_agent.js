@@ -18,9 +18,15 @@ function generator(start) {
     };
 }
 
+let nextId = 0;
+function uuid() {
+    const id = "{12345678-1234-5678-90ab-" + String(++nextId).padStart(12, "0") + "}";
+    return () => id;
+}
+
 function device(name, index) {
     return {
-        getName: () => name, setName: n => { name = n; },
+        getObjectUuid: uuid(), getName: () => name, setName: n => { name = n; },
         getModel: () => "2911", getType: () => 0,
         getSerialNumber: () => "lab-" + index, getXCoordinate: () => 100 + index * 40, getYCoordinate: () => 80,
         getPortCount: () => 2,
@@ -70,6 +76,7 @@ const workspace = {
 const active = {getLogicalWorkspace: () => workspace};
 const file = {getWorkspace: () => active, isActivityFile: () => false,
     getSavedFilename: () => "", getMainNetwork: () => net};
+for (const item of [file, net, active, workspace]) item.getObjectUuid = uuid();
 const app = {
     getActiveFile: () => file, getSessionId: () => "bench",
     getVersion: () => "9.0.1.0858",

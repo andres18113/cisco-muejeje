@@ -6,14 +6,42 @@ const path = require("node:path");
 const vm = require("node:vm");
 const scope = vm.createContext({}, {codeGeneration: {strings: false, wasm: false}});
 const files = process.argv.length > 2 ? process.argv.slice(2) :
-    ["lab.js", "operations.js"].map(name => path.join(__dirname, "../EXTENSION/agent", name));
+    ["lab.js", "operations.js", "ios.js", "services.js", "scale.js"].map(name => path.join(__dirname, "../EXTENSION/agent", name));
 for (const file of files) vm.runInContext(fs.readFileSync(file, "utf8"), scope);
 const a = {name: "__proto__", type: 8, model: "PC-PT", x: 0, y: 25};
 const b = {...a, name: 'Lab "東京"', x: 120};
 const edge = {device_a: a.name, device_b: b.name, port_a: "Eth0", port_b: "Eth1", cable: 8100};
 const remove = {name: a.name};
 
-function mock(wrap = value => value) {
+// Underlying objects have stable UUIDs. Every accessor produces a new view.
+// An operation may lose its views even when all objects still exist.
+function lifetime() {
+    let epoch = 0, endpoints = 0, stale = 0, next = 0;
+    const ids = new WeakMap();
+    const uuid = value => {
+        if (!ids.has(value)) ids.set(value, "{c1000000-0000-0000-0000-" + String(++next).padStart(12, "0") + "}");
+        return ids.get(value);
+    };
+    function wrap(value) {
+        if (!value || typeof value !== "object") return value;
+        const issued = epoch, ports = endpoints;
+        const root = !!value.hardwareFactory;
+        return new Proxy(value, {
+            get(obj, field) {
+                if (!root && (issued !== epoch || (obj.getOwnerDevice && ports !== endpoints))) {
+                    stale++;
+                    throw Error("revoked wrapper");
+                }
+                if (field === "getObjectUuid" && !(field in obj)) return () => uuid(obj);
+                const item = obj[field];
+                return typeof item === "function" ? (...args) => wrap(item.apply(obj, args)) : item;
+            }
+        });
+    }
+    return {wrap, uuid, next: () => ++epoch, revokePorts: () => ++endpoints, stale: () => stale};
+}
+
+function mock(wrap = lifetime().wrap) {
     const devices = [], links = [], trace = [];
     const getDevice = name => devices.find(d => d.name === name);
     let serial = 0;
@@ -252,7 +280,7 @@ for (const [method, name, args] of [
     assert.equal(typeof f.api.assertOwned, "function");
     assert.throws(() => f.api.assertOwned(a.name));
     f.run("create", a);
-    assert.equal(f.api.assertOwned(a.name), f.devices[0]);
+    assert.equal(f.api.assertOwned(a.name).getName(), a.name);
     assert.throws(() => f.api.assertOwned(b.name));
     f.devices[0] = {...f.devices[0]};
     assert.throws(() => f.api.assertOwned(a.name));
@@ -324,4 +352,128 @@ for (const changed of ["none", "different", "nil", "malformed", "throws"]) {
     f.run("delete", remove);
     f.run("delete", {name:b.name});
     assert.equal(f.run("observe").state, "EMPTY");
+}
+
+for (const invalidate of ["between", "createLink", "deleteLink"]) {
+    const clock = lifetime();
+    const f = mock(clock.wrap);
+    const managed = f.device("Power0", 0);
+    managed.getModel = () => "Power Distribution Device";
+    managed.ports = [];
+    f.devices.push(managed);
+    if (invalidate !== "between") {
+        const action = f.logical[invalidate];
+        f.logical[invalidate] = (...args) => {
+            const result = action(...args);
+            clock.revokePorts();
+            return result;
+        };
+    }
+    const actions = [["observe"], ["create", a], ["create", b], ["connect", edge],
+        ["observe"], ["disconnect", edge], ["delete", remove], ["delete", {name:b.name}]];
+    for (const [name, args] of actions) {
+        if (invalidate === "between") clock.next();
+        const result = f.run(name, args);
+        assert.notEqual(result.state, "REFUSED");
+    }
+    assert.equal(clock.stale(), 0);
+    assert.deepEqual(f.devices, [managed]);
+}
+
+for (const kind of ["file", "workspace", "net", "logical", "device", "power", "port", "link"]) {
+    for (const fault of ["missing", "zero", "object", "different", "throw"]) {
+        const clock = lifetime();
+        const f = mock(clock.wrap);
+        const power = f.device("Power0", 0);
+        power.getModel = () => "Power Distribution Device";
+        power.ports = [];
+        f.devices.push(power);
+        f.run("create", a);
+        f.run("create", b);
+        f.run("connect", edge);
+        const target = {device:f.devices[1], power, port:f.devices[2].ports[1], link:f.links[0]}[kind] || f[kind];
+        const original = clock.uuid(target);
+        target.getObjectUuid = fault === "missing" ? undefined : () => {
+            if (fault === "throw") throw Error("revoked");
+            if (fault === "zero") return "{00000000-0000-0000-0000-000000000000}";
+            if (fault === "object") return {toString: () => original};
+            return clock.uuid({});
+        };
+        f.refuse("disconnect", edge, "LAB_CHANGED");
+        f.refuse("disconnect", edge, "LAB_QUARANTINED");
+    }
+}
+
+for (const field of ["net", "file", "logical", "workspace"]) {
+    const f = mock();
+    f[field].getObjectUuid = undefined;
+    assert.equal(f.run("observe").state, "REFUSED");
+    assert.deepEqual(f.trace, []);
+}
+for (const replace of ["createLink", "deleteLink"]) {
+    const f = mock();
+    f.run("create", a);
+    f.run("create", b);
+    if (replace === "deleteLink") f.run("connect", edge);
+    const action = f.logical[replace];
+    f.logical[replace] = (...args) => {
+        const result = action(...args);
+        const ports = f.devices[0].ports;
+        ports[0] = {...ports[0]};
+        return result;
+    };
+    assert.throws(() => f.run(replace === "createLink" ? "connect" : "disconnect", edge));
+    f.refuse("delete", remove, "LAB_QUARANTINED");
+}
+
+// A managed device cannot borrow the identity of a lab device even when
+// both name lookups agree with the inventory.
+{
+    const clock = lifetime();
+    const f = mock(clock.wrap);
+    f.run("create", a);
+    const power = f.device("Power0", 0);
+    power.getModel = () => "Power Distribution Device";
+    power.ports = [];
+    power.getObjectUuid = () => clock.uuid(f.devices[0]);
+    f.devices.push(power);
+    f.refuse("delete", remove, "LAB_CHANGED");
+    f.refuse("delete", remove, "LAB_QUARANTINED");
+}
+{
+    const clock = lifetime();
+    const f = mock(clock.wrap);
+    f.run("create", a);
+    const id = clock.uuid(f.devices[0]);
+    clock.next();
+    assert.equal(f.api.assertOwned(a.name).getObjectUuid(), id);
+    f.run("delete", remove);
+    clock.next();
+    f.run("create", a);
+    assert.notEqual(f.api.assertOwned(a.name).getObjectUuid(), id);
+    assert.equal(clock.stale(), 0);
+}
+console.log("Fresh lookup, revoked endpoints, identity faults and name reuse passed");
+
+for (const side of [0, 1]) {
+    const f = mock();
+    f.run("create", a);
+    f.run("create", b);
+    const ports = f.devices[side].ports;
+    const other = f.devices[1 - side].ports[1 - side];
+    other.getLink = () => {
+        ports[side] = {...ports[side]};
+        return null;
+    };
+    f.refuse("connect", edge, "LAB_CHANGED");
+}
+for (const side of [0, 1]) {
+    const clock = lifetime();
+    const f = mock(clock.wrap);
+    f.run("create", a);
+    f.run("create", b);
+    f.run("connect", edge);
+    const ports = f.devices[side].ports;
+    ports[1 - side].getObjectUuid = () => clock.uuid(ports[side]);
+    f.refuse("connect", {...edge, port_a:"Eth1", port_b:"Eth0"}, "LAB_LINK_MISMATCH");
 }

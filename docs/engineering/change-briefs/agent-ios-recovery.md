@@ -21,6 +21,17 @@ permissions and sealed records untouched. No publication.
    Retain the deployment brief's version gates. Require measured parity,
    recovery and independent installation before default replacement.
 
+5. Scope the lab ledger to one engine and active file, network, workspace and
+   canvas. Keep validated scalar identities, specs and device serials only.
+   Reacquire live objects per operation. Revoke every test wrapper between
+   calls and invalidate endpoints at link changes. Require zero stale reads.
+6. Reject unavailable, nil, malformed, duplicate or changed object identities.
+   Preserve session, model, placement, owner, endpoint, cable and authorization
+   checks. Generate substitutions for each class. Failure before dispatch
+   must produce zero effects. Uncertain changes quarantine the ledger without
+   replay. Preserve the full successful create, connect, disconnect, delete
+   and managed power lifecycle with new wrappers.
+
 ## Tasks
 
 | Task | Specs | Commit |
@@ -28,6 +39,7 @@ permissions and sealed records untouched. No publication.
 | 1.1.0 terminal recovery, qualification and cleanup | 1, 2 | Pending |
 | 1.2.0 opt-in integration and workload regressions | 3, 4 | Pending |
 | 2.0.0 replacement decision | 1–4 | Pending |
+| Diagnose wrapper lifetime and replace the lab ledger | 5, 6 | Pending |
 
 ## Log
 
@@ -284,3 +296,44 @@ startup. Preserve crash records, require repeated clean process exits and
 rerun the end-to-end workload. A full production release additionally needs
 the missing W10 capabilities, reviewed permissions, distribution clearance
 and trusted release provenance.
+
+#### Identity-only lab investigation
+
+Risk L, cisco-muejeje-pts, feature/first-party-pts, clean a3930a8,
+base cisco/main 3656667. The operator approved replacing native references
+with validated identities and fresh queries. Limit this increment to lab
+ownership and the corresponding offline fixtures. Preserve the native
+confirmation, hardware preflight, operation schemas and evidence contract.
+No new permission, profile, V5 registration or production changes.
+
+A prior typed PC creation in disposable process 35168 reproduced the 24-frame
+heap failure after stop and discard. Native PC placement plus one topology
+read in 47536 closed normally. Neither result proves a dangling reference.
+The old ledger retains IPC wrappers and consults saved ports after unlink.
+Revocation and replacement faults test that design directly. The registry
+is instantiated per agent start. Do not invent a Cisco generation property.
+
+The [V5.2 helper](https://github.com/Mats2208/MCP-Packet-Tracer/blob/5bb63bcfdbcd2b27c17228f4dab4d2a0dd75bba8/EXTENSION/script-engine/main.js#L249-L264),
+[later core](https://github.com/Mats2208/MCP-Packet-Tracer/blob/9c4c00c97fa284bc105a73044d51060eb914f881/EXTENSION/script-engine/core.js#L29-L40)
+and [psampir bridge](https://github.com/psampir/packet-tracer-mcp/blob/855640f632a264fbb2cc0d551b835924542cf4c0/bridge/bridge.js#L825-L852)
+use local device lookups during creation. These paths omit the descriptor
+preflight and persistent ownership checks used here. The historical V5.2
+artifact hash matched the local file. The public source does not establish
+binary equivalence or a clean exit under the same conditions. Preserve
+descriptor validation for this comparison. Do not repeat a creation on a
+missing readback.
+
+[Cisco's Script Engine guide](https://tutorials.ptnetacad.net/help/default/scriptModules_scriptEngine.htm)
+distinguishes IPC interfaces from detached data. Installed help documents
+AppWindow.getSessionId, Network.getDevice and Device.getSerialNumber.
+The UUID getter remains a runtime dependency. Accept only nonzero braced hex
+strings and refuse unavailable identities. No serial or name alone is authority.
+
+The original ledger failed on revoked wrappers. Fresh lookup passed the
+offline creation, managed backend, deletion, reuse and link cases. Bounded
+review reproduced replacement during availability checking and cross-link
+reuse of a port UUID. Added regression cases on both ends and revalidated
+bound ports after the inventory check, before dispatch. Both now pass.
+The live comparison requires an independently exported candidate, stopped
+V5, a new unsaved instance and the same single PC operation and readbacks
+as 35168. Verify process exit separately from operation success.
