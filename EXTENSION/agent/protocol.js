@@ -20,8 +20,12 @@ function cmId(value) {
 function cmEnvelope(raw, id, agent) {
     var request;
     try { request = JSON.parse(raw); } catch (invalid) { return null; }
-    if (!cmRecord(request) ||
-        Object.keys(request).sort().join(",") !== "args,deadline_ms,name,op,seq,session,v" ||
+    if (!cmRecord(request)) return null;
+    var pinned = cmOwn(request, "install");
+    var keys = pinned ? "args,deadline_ms,install,name,op,seq,session,v" :
+        "args,deadline_ms,name,op,seq,session,v";
+    if (Object.keys(request).sort().join(",") !== keys ||
+        (pinned && (typeof request.install !== "string" || !/^[0-9a-f]{64}$/.test(request.install))) ||
         request.v !== 1 || request.session !== agent.session ||
         request.op !== id || typeof request.name !== "string" ||
         !/^[a-z][a-z0-9_.]{0,63}$/.test(request.name) ||
@@ -59,8 +63,14 @@ function cmReceipt(agent, request, raw, started, outcome, code, value) {
 
 /* Detect missing or changed readback. The host independently compares the
  * loaded bytes to the trusted build manifest. This is not authentication. */
-function cmSourceMatches(agent) {
-    try { return !!agent.source && cmRead(agent.files, agent.readback) === agent.source; }
+function cmSourceMatches(agent, request) {
+    // Only the controller can verify independently exported files.
+    // The digest in the dialog is for the operator to compare.
+    if (!request.install) return false;
+    try {
+        if (agent.source === null) return agent.files.fileExists(agent.readback) === false;
+        return !!agent.source && cmRead(agent.files, agent.readback) === agent.source;
+    }
     catch (unavailable) { return false; }
 }
 
@@ -72,7 +82,8 @@ function cmConfirm(agent, request) {
     var no = 0x00010000;
     return agent.app.showMessageBox(
         "Cisco-Muejeje", "Allow one " + request.name + " operation?",
-        detail + "\nOperation " + request.op,
+        detail + "\nOperation " + request.op + (request.install ?
+            "\nCompare with trusted .pts SHA-256 before accepting\n" + request.install : ""),
         4, yes | no, no, no
     ) === yes;
 }
@@ -93,7 +104,7 @@ function cmExecute(agent, request, raw, paths, marker) {
         try {
             if (typeof operation.mutates !== "boolean" ||
                 operation.validate(request.args) !== true) return refuse("INVALID_ARGUMENTS");
-            if (operation.mutates && !cmSourceMatches(agent)) return refuse("SOURCE_UNVERIFIED");
+            if (operation.mutates && !cmSourceMatches(agent, request)) return refuse("SOURCE_UNVERIFIED");
             if (operation.mutates && (agent.uncertain || !cmConfirm(agent, request))) {
                 return refuse("NOT_AUTHORIZED");
             }
@@ -104,7 +115,7 @@ function cmExecute(agent, request, raw, paths, marker) {
 
     /* An event loop can run during the native confirmation dialog. */
     if (agent.state !== "ready") return refuse("SESSION_CLOSED");
-    if (operation && operation.mutates && !cmSourceMatches(agent)) return refuse("SOURCE_UNVERIFIED");
+    if (operation && operation.mutates && !cmSourceMatches(agent, request)) return refuse("SOURCE_UNVERIFIED");
     if (cmRead(agent.files, paths.input) !== raw ||
         cmRead(agent.files, paths.marker) !== marker) {
         agent.state = "blocked";

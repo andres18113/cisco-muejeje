@@ -22,6 +22,10 @@ def test_import_set_is_deterministic_and_independent(tmp_path):
     assert json.loads((tmp_path / "one" / "manifest.json").read_bytes()) == first
     assert [row["file"] for row in first["inputs"]] == [
         "operations.js",
+        "lab.js",
+        "ios.js",
+        "services.js",
+        "scale.js",
         "protocol.js",
         "main.js",
     ]
@@ -53,7 +57,8 @@ def test_missing_or_undeclared_build_input_fails(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "suite", ["agent_operations.js", "agent_engine.js", "agent_bundle.js"]
+    "suite",
+    ["agent_operations.js", "agent_engine.js", "agent_bundle.js", "agent_lab.js"],
 )
 def test_native_sources_under_node(suite, tmp_path):
     """Run the production engine, operation handlers and assembled script."""

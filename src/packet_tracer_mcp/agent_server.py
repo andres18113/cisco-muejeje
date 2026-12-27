@@ -8,6 +8,8 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from .adapters.mcp.agent_lab_tools import register_lab_tools
+from .adapters.mcp.agent_service_tools import register_service_tools
 from .adapters.mcp.agent_tools import register_agent_tools
 from .application.ports.packet_tracer_agent import (
     AgentError,
@@ -15,6 +17,7 @@ from .application.ports.packet_tracer_agent import (
     DispatchResult,
 )
 from .infrastructure.agent import MailboxAgent
+from .infrastructure.agent.installation import ControlledInstall
 from .infrastructure.agent.protocol import read_object
 
 
@@ -131,6 +134,8 @@ def create_server(agent: MailboxAgent, *, operations: bool = False) -> FastMCP:
 
     if operations:
         register_agent_tools(server, agent)
+        register_lab_tools(server, agent)
+        register_service_tools(server, agent)
     return server
 
 
@@ -139,10 +144,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--operations", action="store_true")
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--artifact-sha256")
+    parser.add_argument("--registered-source", type=Path)
+    parser.add_argument("--session")
     args = parser.parse_args()
     manifest = read_object(args.manifest)
+    installation = None
+    if args.operations:
+        if manifest.get("version") != "1.1.0" or not all(
+            (args.artifact, args.artifact_sha256, args.registered_source, args.session)
+        ):
+            parser.error(
+                "Writes require 1.1.0, --artifact, --artifact-sha256, --registered-source and --session"
+            )
+        installation = ControlledInstall(
+            args.artifact,
+            args.artifact_sha256,
+            args.registered_source,
+            args.session,
+            manifest["build"],
+        )
     agent = MailboxAgent(
-        manifest["build"],
+        installation=installation,
+        expected_build=manifest["build"],
         source_sha256=manifest["source_sha256"] if args.operations else None,
         timeout=60 if args.operations else 10,
     )

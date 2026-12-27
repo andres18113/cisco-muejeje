@@ -35,13 +35,15 @@ the preflight, stop conditions and cleanup procedure in README.md.
 1. Extract into a new folder. Compare the hash of the root main.js with the
    trusted build manifest. The source directory is for review only.
 2. Select **Extensions → Scripting → New PT Script Module**. Enter the module
-   ID and version above. Select On Startup and only the approved privileges.
+   ID and version above. Select On Demand and only the approved privileges.
 3. In the Script Engine tab, import only the root main.js. Keep its ID
    `main.js`. Ensure there are no additional scripts, templates or web assets.
 4. Use **Info → 6. Saving → Export** in the Scripting Interface to create a new .pts. Record its
    SHA-256 separately from the source digest. Avoid overwriting installed modules.
 5. Follow README.md to verify the loaded source, session identity and read-only
-   inventory, then stop and remove the temporary module.
+   inventory, then stop and remove the temporary module. For controlled lab writes,
+   compare the external artifact digest and the registered editor source
+   against separate trusted pins. See the controlled installation procedure.
 
 Cisco installed help references for this procedure are
 `scriptModules_scriptingInterface.htm` and `scriptModules_tips.htm`.

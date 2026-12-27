@@ -39,7 +39,7 @@ function cmSession(files, root) {
 
 function cmIdentity(agent) {
     return {
-        v: 1, module: "org.ciscomuejeje.agent", version: "1.0.0",
+        v: 1, module: "org.ciscomuejeje.agent", version: "1.1.0",
         build: CM_BUILD, pt: agent.version, session: agent.session,
         heartbeat_ms: Date.now(), state: agent.state, last_seq: agent.last,
         capabilities: Object.keys(agent.operations).sort()
@@ -60,6 +60,7 @@ function cmReadback(agent) {
     try {
         if (typeof _ScriptModule === "undefined" || !_ScriptModule ||
             typeof _ScriptModule.getScriptCode !== "function") return;
+        agent.source = false; // A reachable but invalid readback must refuse writes.
         var text = String(_ScriptModule.getScriptCode("main.js"));
         if (text.indexOf(CM_BUILD) < 0 || text.indexOf("org.ciscomuejeje.agent") < 0) return;
         if (cmWrite(agent.files, agent.readback, text)) agent.source = text;

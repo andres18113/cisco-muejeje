@@ -520,3 +520,15 @@ def test_only_operation_specific_pre_effect_refusals_clear_the_journal(peer, tmp
         "device.create",
         "topology.observe",
     ]
+
+
+def test_controlled_build_refuses_self_reported_source(peer, tmp_path, fake_preflight):
+    """A matching self-assertion is insufficient on a 1.1 installation."""
+    file = peer.folder / "engine.json"
+    identity = json.loads(file.read_bytes())
+    identity["version"] = "1.1.0"
+    file.write_text(json.dumps(identity))
+    client = MailboxAgent(BUILD, tmp_path, source_sha256=SOURCE_SHA)
+    with pytest.raises(AgentError, match="INSTALL_REQUIRED"):
+        client.dispatch(CREATE)
+    assert all(item["name"] == "hello" for item in peer.requests)

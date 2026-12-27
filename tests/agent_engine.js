@@ -105,7 +105,7 @@ function fixture(withReadback = true) {
     f.put = (name, attrs = {}) => {
         const seq = ++f.seq;
         const msg = Object.assign({v:1,session:f.session,seq,op:seq.toString(16).padStart(32,"0"),
-            name,args:name === "device.create" ? {name:"R1"} : {},deadline_ms:f.now+10000},attrs);
+            name,install:name === "device.create" ? "4".repeat(64) : undefined,args:name === "device.create" ? {name:"R1"} : {},deadline_ms:f.now+10000},attrs);
         f.input = path.posix.join(f.root, "in", msg.op + ".json");
         f.marker = f.input.replace("/in/", "/mark/");
         f.out = f.input.replace("/in/", "/out/");
@@ -210,7 +210,7 @@ for (const fail of ["/out/", "/mark/"]) {
     const f = fixture(false);
     f.answer = 0x4000;
     assert.equal(f.send("topology.observe").outcome, "COMPLETED");
-    assert.equal(f.send("device.create").code, "SOURCE_UNVERIFIED");
+    assert.equal(f.send("device.create", {install:undefined}).code, "SOURCE_UNVERIFIED");
     assert.equal(f.effects, 0);
 }
 {
@@ -268,4 +268,29 @@ console.log("Agent lifecycle, admission, replay, expiry and failure tests passed
     context.main();
     assert.equal(context.cmAgent, null);
     assert.deepEqual(messages, ["Agent startup failed at VERSION."]);
+}
+
+{
+    const f = fixture(false);
+    const pin = "4".repeat(64);
+    f.answer = 0x10000;
+    assert.equal(f.send("device.create", {install:pin}).code, "NOT_AUTHORIZED");
+    assert.equal(f.effects, 0);
+    f.answer = 0x4000;
+    assert.equal(f.send("device.create", {install:pin}).outcome, "COMPLETED");
+    assert.equal(f.effects, 1);
+}
+{
+    const f = fixture();
+    f.answer = 0x4000;
+    f.disk.set(path.posix.join(f.root, "loaded.txt"), "changed");
+    assert.equal(f.send("device.create", {install:"4".repeat(64)}).code, "SOURCE_UNVERIFIED");
+    assert.equal(f.effects, 0);
+}
+
+{
+    const f = fixture();
+    f.answer = 0x4000;
+    assert.equal(f.send("device.create", {install:undefined}).code, "SOURCE_UNVERIFIED");
+    assert.equal(f.effects, 0);
 }

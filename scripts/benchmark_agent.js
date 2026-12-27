@@ -22,7 +22,7 @@ function device(name, index) {
     return {
         getName: () => name, setName: n => { name = n; },
         getModel: () => "2911", getType: () => 0,
-        getXCoordinate: () => index * 40, getYCoordinate: () => 80,
+        getSerialNumber: () => "lab-" + index, getXCoordinate: () => 100 + index * 40, getYCoordinate: () => 80,
         getPortCount: () => 2,
         getPortAt: n => ({getName: () => "GigabitEthernet0/" + n})
     };
@@ -67,10 +67,14 @@ const workspace = {
         return "Router0";
     }
 };
+const active = {getLogicalWorkspace: () => workspace};
+const file = {getWorkspace: () => active, isActivityFile: () => false,
+    getSavedFilename: () => "", getMainNetwork: () => net};
 const app = {
+    getActiveFile: () => file, getSessionId: () => "bench",
     getVersion: () => "9.0.1.0858",
     getUserFolder: () => "C:/Users/Offline/Cisco Packet Tracer 9.0.1",
-    getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace}),
+    getActiveWorkspace: () => active,
     showMessageBox: () => reject ? 0x10000 : 0x4000
 };
 const engine = vm.createContext({
@@ -102,6 +106,7 @@ function publish(name, args, expired = false) {
     reply = [root, "out", op + ".json"].join("/");
     files.set(current, JSON.stringify({
         v: 1, session, op, seq: ++sequence, name, args,
+        install: name === "device.create" ? "4".repeat(64) : undefined,
         deadline_ms: expired ? now - 1 : now + 5000
     }));
 }
@@ -191,6 +196,9 @@ for (let n = 0; n < sequences; n++) {
     assert.equal(effects - prior, allowed ? 1 : 0, "Effect mismatch on " + kind + " at " + n);
     files.delete(input);
     retire();
+    // The test removes the device outside the engine to expose any replay.
+    // Discard that lab only after the retained-input check completes.
+    if (allowed) reset();
 }
 engine.cleanUp();
 assert.equal(callback, null);

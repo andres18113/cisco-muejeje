@@ -1,4 +1,4 @@
-# Cisco-Muejeje Agent 1.0.0
+# Cisco-Muejeje Agent 1.1.0
 
 This is an experimental standalone PT Script Module for **Windows Packet Tracer
 9.0.1.0858**. It has a fixed operation registry and runs without a webview.
@@ -12,11 +12,11 @@ In PowerShell at the repository root, run the following.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests/test_agent_build.py tests/test_agent_query.py
-.\.venv\Scripts\python.exe -m scripts.build_agent
-.\.venv\Scripts\python.exe -m scripts.package_agent
+.\.venv\Scripts\python.exe -m scripts.build_agent --output dist/lab
+.\.venv\Scripts\python.exe -m scripts.package_agent --output dist/lab
 ```
 
-The generated `dist/agent/main.js` is the **only** import into Packet Tracer.
+The generated `dist/lab/main.js` is the **only** import into Packet Tracer.
 The script of the same name under `EXTENSION/agent/` is just one component.
 The offline build concatenates original reviewed sources in a fixed order.
 The build ID identifies those inputs. The manifest also hashes the assembled
@@ -30,7 +30,7 @@ server with the absolute checkout-local Python executable, repository root
 as working directory, and these arguments.
 
 ```text
--m packet_tracer_mcp.agent_server --manifest dist/agent/manifest.json
+-m packet_tracer_mcp.agent_server --manifest dist/lab/manifest.json
 ```
 
 Start one controller per new module session. Use `pt_agent_status` to handshake
@@ -38,13 +38,44 @@ and `pt_query_topology` to read inventory. One operator, one controller and
 one active simulator are assumed. Stop if the target or active workspace is
 uncertain. No automatic channel fallback is attempted.
 
-The default interface only reads. The separate `--operations` switch is for
-authorized testing after native qualification. It exposes typed tools for
-device and link creation, module inventory and installation, static and DHCP
-addressing, three fixed IOS observations and hostname changes. It cannot
-execute arbitrary programs. A module installation may power cycle the device
-and lose unsaved changes. Review the exact operation, device and arguments
-before accepting any native prompt. Never approve a request you did not make.
+### Controlled installation for 1.1.0
+
+The default interface is read-only. The candidate adds lab-scoped device
+and link creation and deletion, endpoint addressing, module installation,
+fixed IOS changes and a subset of Server-PT settings. Use only a new empty
+unsaved lab under exclusive control. A power cycle can lose unsaved changes.
+The module refuses writes to pre-existing devices. No general CLI, mail
+credentials or automatic recovery of partially applied changes are supported.
+
+1. Protect the source manifest and independently recorded .pts SHA-256
+   outside the mailbox. Inspect the registered On Demand module with all
+   other third-party modules stopped. Ensure there is exactly one script.
+   Export its source from Cisco's Script Engine editor to a separate file.
+   Never substitute the original build input for that export. Never use
+   Debug, Run File or edits in the session selected for controlled writes.
+2. Compare the exported script against the assembly, allowing only CRLF to
+   LF normalization. Start the registered agent in a fresh session. Record
+   its session directory, build and version. An identity reply alone gives
+   no integrity guarantee. The controller checks the external files before
+   each write. A local process with the same privileges can defeat these
+   checks. See ADR 001 in the agent deployment change brief.
+3. Append the following arguments to the stdio command above, substituting
+   trusted values and absolute paths. Recheck the selected target and
+   operation ID, arguments and digest at every Cisco confirmation dialog.
+
+```text
+--operations --artifact <absolute-pts-path> --artifact-sha256 <trusted-sha256> --registered-source <absolute-editor-export> --session <fresh-32-hex-session>
+```
+
+4. Use `pt_lab_reconcile` before making changes. Confirm ownership, receipt
+   and independent inventory after each change. For cleanup disconnect
+   owned links first, then delete owned devices in reverse creation order.
+   Treat accepted IOS lines separately from network convergence. A pending
+   mutation blocks further writes. Never clear a journal to enable retries.
+
+The separate-process benchmark `python -m scripts.benchmark_agent_scale`
+uses the CP-SCALE inventory and compares individual observations to
+`pt_agent_endpoints`. Its timings measure the simulator harness only.
 
 ## Trust and recovery
 
@@ -84,7 +115,7 @@ authorized for the current attempt after local checks and independent review.
    Do not close an operator's lab or change ACLs to proceed.
 2. **Authoring, 10 minutes.** Open the scripting interface under
    **Extensions → Scripting → New PT Script Module**. Use a blank template. Set the ID to `org.ciscomuejeje.agent` and the version to
-   `1.0.0`. Select **On Startup** in this isolated profile.
+   `1.1.0`. Select **On Demand** in this isolated profile.
    Import only the assembled `main.js` in the Script Engine tab. Keep that
    exact script ID. Record the actual privilege labels selected on General.
    Select the minimum for the window/version and user folder, local file I/O,
@@ -95,9 +126,9 @@ authorized for the current attempt after local checks and independent review.
    under `%LOCALAPPDATA%\packet-tracer-mcp\agent\v1\<session>`. Require the
    manifest's ID, build, protocol, version and simulator version. Check the
    readback using the checkout-local interpreter with
-   `scripts/build_agent.py --output dist/agent --verify-loaded <session-path>/loaded.txt`.
+   `scripts/build_agent.py --output dist/lab --verify-loaded <session-path>/loaded.txt`.
    Distinguish a missing readback from a byte mismatch. Read-only diagnostics
-   can run without readback. Neither condition qualifies mutations. Run the
+   can run without readback. A mismatch blocks mutations. For absent readback, require the controlled installation above. Run the
    normal MCP topology query through the pinned agent with no webview open.
    Expect a successful hello and an inventory of zero devices and zero links.
    Record the session and exact receipts. A reply alone does not demonstrate
@@ -117,15 +148,14 @@ authorized for the current attempt after local checks and independent review.
 T2 does not grant this permission. Estimate 20 minutes for a stand-alone T5
 attempt on the same qualified build, including cleanup. Before any mutation,
 prove the checkout-local executable and package origin in the exact process,
-with neither the retired namespace nor pytest loaded. Require successful
-readback, fresh identity, an empty disposable lab, one operator and permission
-for both the chosen device and its manual removal.
+with neither the retired namespace nor pytest loaded. Require verified external files, fresh identity, an empty disposable lab, one operator and permission
+for both the chosen device and its typed removal.
 
 1. Validate that the public path for typed creation and readback exists in
    the candidate. Stop if it is unavailable. Record the expected device name,
    model, type and coordinates before dispatch. Never substitute raw code.
 2. Dispatch the single reviewed request. Confirm only the exact matching
-   `device.create` operation, arguments and ID in the simulator. **No** is the
+   `lab.create` operation, arguments and ID in the simulator. **No** is the
    default and escape action. Approval expires at the original deadline.
    A missing prompt, a second prompt for that operation or a different
    target ends the attempt.
@@ -162,9 +192,8 @@ The following are documented interfaces, not observations of a running agent.
 
 ### T7 — Mail transport decision
 
-Keep the two deployments separate. The agent advertises no mail capability.
-Its Python adapter rejects mail names, credential fields, executable payloads
-and nested values before the first mailbox write. The mailbox is for ordinary
+Keep the two deployments separate. The agent can observe mail service flags only.
+Its Python adapter rejects mail mutations, credential fields and executable payloads before the first mailbox write. The mailbox is for ordinary
 topology data. A typed string field cannot recognize a password deliberately
 supplied as a device label. Callers must keep credentials in the secret resolver.
 

@@ -13,12 +13,25 @@ from ...application.ports.packet_tracer_agent import (
     DispatchResult,
     RequestKey,
 )
+from .ios import IOS_FIELDS, validate_ios
+from .scale import SCALE_FIELDS, validate_scale
+from .services import SERVICE_FIELDS, SERVICE_READS, SERVICE_REFUSALS, validate_service
 
 ID = re.compile("[a-f0-9]{32}")
 BUILD = re.compile("[a-f0-9]{64}")
 _MAX_MESSAGE = 1 << 20
-READS = frozenset({"hello", "topology.observe", "module.observe"})
+READS = (
+    frozenset(
+        {"hello", "topology.observe", "module.observe", "lab.observe", "endpoint.batch"}
+    )
+    | SERVICE_READS
+)
 _FIELDS = {
+    **IOS_FIELDS,
+    **SERVICE_FIELDS,
+    **SCALE_FIELDS,
+    "lab.observe": set(),
+    "lab.delete": {"name"},
     "module.observe": {"name"},
     "module.install": {"name", "slot", "model", "power_cycle"},
     "ios.query": {"name", "query"},
@@ -29,6 +42,10 @@ _FIELDS = {
     "endpoint.dhcp": {"name", "port"},
     "endpoint.static": {"name", "port", "address", "mask", "gateway", "dns"},
 }
+
+
+_FIELDS["lab.create"] = _FIELDS["device.create"]
+_FIELDS["lab.connect"] = _FIELDS["lab.disconnect"] = _FIELDS["link.create"]
 
 
 def _valid_argument(key: str, value: object) -> bool:
@@ -71,6 +88,20 @@ def arguments(request: AgentRequest) -> dict[str, object]:
     if not isinstance(request.name, str) or type(request.args) is not dict:
         raise AgentError("INVALID_REQUEST")
     args = request.args.copy()
+    for fields, validator in (
+        (IOS_FIELDS, validate_ios),
+        (SERVICE_FIELDS, validate_service),
+        (SCALE_FIELDS, validate_scale),
+    ):
+        if request.name in fields:
+            if not validator(request.name, args):
+                raise AgentError("INVALID_REQUEST")
+            return args
+    if request.name in {"lab.connect", "lab.disconnect"} and (
+        args.get("cable") in (8107, 8109, 8112)
+        or args.get("device_a") == args.get("device_b")
+    ):
+        raise AgentError("INVALID_REQUEST")
     if _FIELDS.get(request.name) != args.keys() or not all(
         _valid_argument(key, value) for key, value in args.items()
     ):
@@ -120,7 +151,7 @@ def identity_for(doc: dict, session: str, build: str) -> AgentIdentity:
     caps = doc["capabilities"]
     if (
         doc["module"] != "org.ciscomuejeje.agent"
-        or doc["version"] != "1.0.0"
+        or doc["version"] not in ("1.0.0", "1.1.0")
         or doc["pt"] != "9.0.1.0858"
         or doc["session"] != session
         or doc["build"] != build
@@ -191,6 +222,33 @@ _BEFORE_EFFECT = {
     "ios.hostname": _IOS_REFUSALS,
     "ios.query": _IOS_REFUSALS | {"IPC_LINE_BUSY"},
 }
+
+
+_LAB_GUARDS = {
+    "LAB_UNAVAILABLE",
+    "LAB_SESSION_INVALID",
+    "LAB_FILE_UNSAFE",
+    "LAB_NETWORK_MISMATCH",
+    "LAB_WORKSPACE_MISMATCH",
+    "LAB_CONTEXT_UNAVAILABLE",
+    "LAB_NOT_EMPTY",
+    "LAB_CHANGED",
+    "LAB_QUARANTINED",
+    "LAB_NOT_OWNED",
+}
+_BEFORE_EFFECT.update(SERVICE_REFUSALS)
+for _op in IOS_FIELDS:
+    _BEFORE_EFFECT[_op] = _IOS_REFUSALS | {
+        "IPC_LINE_BUSY",
+        "PORT_MISSING",
+        "IOS_WRONG_ROLE",
+    }
+_BEFORE_EFFECT["lab.create"] = _BEFORE_EFFECT["device.create"]
+_BEFORE_EFFECT["lab.delete"] = {"LAB_ATTACHED"}
+_BEFORE_EFFECT["lab.connect"] = _BEFORE_EFFECT["link.create"] | {"LAB_LINK_MISMATCH"}
+_BEFORE_EFFECT["lab.disconnect"] = {"LAB_LINK_MISMATCH"}
+for _op, _reasons in _BEFORE_EFFECT.items():
+    _BEFORE_EFFECT[_op] = _reasons | _LAB_GUARDS
 
 
 def receipt(

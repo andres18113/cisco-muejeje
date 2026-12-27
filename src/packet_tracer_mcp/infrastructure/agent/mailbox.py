@@ -17,6 +17,7 @@ from ...application.ports.packet_tracer_agent import (
     RequestKey,
 )
 from ..execution.import_isolation_preflight import ImportIsolationPreflight
+from .installation import ControlledInstall
 from .protocol import BUILD, READS, arguments, read_object, receipt
 from .session import checked, discover, mailbox_root, persist
 
@@ -39,6 +40,7 @@ class MailboxAgent:
         root: Path | None = None,
         *,
         source_sha256: str | None = None,
+        installation: ControlledInstall | None = None,
         timeout: float = 5.0,
         poll: float = 0.02,
     ):
@@ -51,6 +53,7 @@ class MailboxAgent:
             not isinstance(source_sha256, str) or not BUILD.fullmatch(source_sha256)
         ):
             raise AgentError("INVALID_SOURCE_PIN")
+        self._installation = installation
         self._source = source_sha256
         self._build = expected_build
         self._root = mailbox_root(root)
@@ -124,13 +127,23 @@ class MailboxAgent:
             raise AgentError(gate.state.value)
 
     def _require_loaded_source(self, identity: AgentIdentity) -> None:
+        controlled = identity.version == "1.1.0"
+        if controlled and self._installation is None:
+            raise AgentError("INSTALL_REQUIRED")
+        if self._installation is not None and not controlled:
+            raise AgentError("INSTALL_IDENTITY_MISMATCH")
         if not self._source:
             raise AgentError("SOURCE_PIN_REQUIRED")
+        if self._installation is not None:
+            self._installation.verify(identity, self._source)
         try:
-            with checked(self._root, identity.session, "loaded.txt").open(
-                "rb"
-            ) as stream:
+            path = checked(self._root, identity.session, "loaded.txt")
+            with path.open("rb") as stream:
                 data = stream.read((1 << 20) + 1)
+        except FileNotFoundError as exc:
+            if controlled and self._installation is not None:
+                return
+            raise AgentError("LOADED_SOURCE_UNAVAILABLE") from exc
         except OSError as exc:
             raise AgentError("LOADED_SOURCE_UNAVAILABLE") from exc
         if (
@@ -152,6 +165,11 @@ class MailboxAgent:
                 op=key.op,
                 name=name,
                 args=args,
+                **(
+                    {"install": self._installation.artifact_sha256}
+                    if self._installation is not None and name not in READS
+                    else {}
+                ),
                 deadline_ms=int((time.time() + self._timeout) * 1000),
             ),
             ensure_ascii=True,

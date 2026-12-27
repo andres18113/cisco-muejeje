@@ -1,6 +1,8 @@
 // The registry is built without touching IPC. Only the kernel calls run(),
 // after validating arguments, binding the session and checking authorization.
-function cmOperations(ipc) {
+function cmOperations(ipc) { return cmRegistry(ipc, false); }
+
+function cmRegistry(ipc, primitivesOnly) {
     // Only explicit guards throw these private, fixed-code objects. Never
     // interpret an IPC exception's message as a successful refusal.
     function GuardFailure(code) { this.code = code; }
@@ -340,7 +342,7 @@ function cmOperations(ipc) {
         return {hostname: args.hostname};
     }
 
-    return {
+    var registry = {
         "module.observe": operation(false, {name: label},
             function (args) { return moduleInventory(exactDevice(args.name)); }),
         "module.install": operation(true, {
@@ -370,4 +372,44 @@ function cmOperations(ipc) {
         "endpoint.dhcp": operation(true, {name: label, port: label},
             function (args, enter) { return configurePort(args, true, enter); })
     };
+    // The standalone operation unit harness tests the primitive handlers.
+    // Every packaged build supplies all four registries.
+    if (primitivesOnly) return registry;
+    var api = {operation: operation, label: label, coordinate: coordinate, integer: integer,
+        requireFact: requireFact, workspace: workspace, portAt: portAt, createDevice: createDevice,
+        createLink: createLink, observe: observe, exactDevice: exactDevice, idleRouter: idleRouter,
+        ipv4: ipv4, mask: mask, configurePort: configurePort};
+    function add(group) {
+        Object.keys(group).forEach(function (name) {
+            requireFact(!Object.prototype.hasOwnProperty.call(registry, name), "DUPLICATE_OPERATION");
+            registry[name] = group[name];
+        });
+    }
+    var lab = cmLab(ipc, api);
+    add(lab);
+    add(cmIos(ipc, api));
+    var services = cmServices(ipc, api);
+    add(services);
+    add(cmScale(ipc, api, services));
+    registry["device.create"] = lab["lab.create"];
+    registry["link.create"] = lab["lab.connect"];
+    Object.keys(registry).forEach(function (name) {
+        var op = registry[name];
+        if (!op || !op.mutates || name.indexOf("lab.") === 0 ||
+                name === "device.create" || name === "link.create") return;
+        var run = op.run;
+        var guard = operation(true, {}, function (args, enter) {
+            api.assertOwned(args.name);
+            return run(args, function () {
+                api.assertOwned(args.name);
+                enter();
+            });
+        });
+        var original = op.refusalCode;
+        op.run = guard.run;
+        op.refusalCode = function (failure) {
+            return guard.refusalCode(failure) || original(failure);
+        };
+    });
+    return registry;
 }

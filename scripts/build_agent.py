@@ -8,7 +8,15 @@ from pathlib import Path
 from packet_tracer_mcp.shared.utils import resolve_within
 
 SOURCE = Path(__file__).resolve().parents[1] / "EXTENSION" / "agent"
-FILES = ("operations.js", "protocol.js", "main.js")
+FILES = (
+    "operations.js",
+    "lab.js",
+    "ios.js",
+    "services.js",
+    "scale.js",
+    "protocol.js",
+    "main.js",
+)
 
 
 def _digest(content: bytes) -> str:
@@ -37,7 +45,7 @@ def assemble(output: Path, source: Path = SOURCE) -> dict:
     bundle = b"var CM_BUILD = " + json.dumps(build).encode("ascii") + b";\n" + body
     manifest = {
         "module": "org.ciscomuejeje.agent",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "protocol": 1,
         "pt": "9.0.1.0858",
         "build": build,

@@ -55,11 +55,12 @@ const workspace = {
 };
 const descriptor = {getType: () => 8, getModel: () => "PC-PT"};
 const moduleFactory = {getDescriptor: () => ({getType: () => 2, getModel: () => "HWIC-2T"})};
-const ops = scope.cmOperations({
+assert.throws(() => scope.cmOperations({}), /cmLab/);
+const ops = scope.cmRegistry({
     network: () => network,
     appWindow: () => ({getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace})}),
     hardwareFactory: () => ({modules: () => moduleFactory, devices: () => ({getDescriptor: () => descriptor})})
-});
+}, true);
 const create = {type: 8, model: "PC-PT", x: -1.25, y: 0, name: 'Lab "東京"'};
 const pair = {device_a: create.name, port_a: "Eth1", device_b: "other", port_b: "Eth0", cable: 8100};
 const endpoint = {name: create.name, port: "Eth1"};
