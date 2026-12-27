@@ -193,9 +193,9 @@ public static class ListProbe {
                             var invoke = (InvokePattern)cell.GetCurrentPattern(InvokePattern.Pattern);
                             perform = invoke.Invoke;
                         } else {
-                            var item = (SelectionItemPattern)cell.GetCurrentPattern(SelectionItemPattern.Pattern);
+                            var nameSelection = (SelectionItemPattern)cell.GetCurrentPattern(SelectionItemPattern.Pattern);
                             perform = delegate {
-                                item.Select();
+                                nameSelection.Select();
                                 // Never chase a focus change or reactivate an uncertain item.
                                 try {
                                     Thread.Sleep(120);
