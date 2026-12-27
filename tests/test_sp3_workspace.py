@@ -1,11 +1,15 @@
 """Exact menu metadata, origin and privacy rules for a private empty PT lab."""
 
 import json
+import subprocess
+import sys
 from itertools import product
+from pathlib import Path
 
 import pytest
 
 from scripts.sp3 import workspace
+from scripts.sp3.view_observer import _SHELL
 
 
 def reading(**changes):
@@ -579,3 +583,19 @@ def test_recipient_needs_independent_dialog_and_restoration():
             workspace.decode_recipient(
                 json.dumps(selected | {"Selection": flags} | fault).encode(), "absent"
             )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation assemblies")
+def test_workspace_worker_compiles_in_windows_powershell():
+    """Compile the real worker and exercise synthetic faults without Packet Tracer."""
+    root = Path(__file__).resolve().parents[1]
+    check = root / "tests" / "fixtures" / "sp3" / "WorkspaceCheck.ps1"
+    result = subprocess.run(
+        [str(_SHELL), "-NoProfile", "-NonInteractive", "-Mta", "-File", str(check)],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=45,
+        check=True,
+    )
+    assert b"VERIFIED synthetic metadata" in result.stdout

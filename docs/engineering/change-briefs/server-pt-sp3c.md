@@ -491,3 +491,48 @@ for Enter. No keys, pointer, focus request on the cell, second action,
 mail or account access. Test mixed replies, missing and changed focus,
 ineligible selection, malformed flags and backward compatibility.
 Selection or focus alone cannot qualify device entry.
+
+### What V5 exposed
+
+[Discovery 14](../../reference/server-pt/evidence/sp3c/discovery-14.json)
+at `8abccafc9bd56eedc9137dc17a0bccc029b186ea` was INCONCLUSIVE for
+device entry. One Select on SP3B returned. The public cell then reported
+selected and keyboard focus false. Its prior selection is UNKNOWN.
+No fourth foreground window was attributed and neither PC had an IPC
+dialog at the sample. The documented Enter path requires the Name
+cell. Selection alone cannot establish that destination. The worker
+sent no keystrokes. Two checks confirmed the list, then the list closed
+and the original windows returned. Both PCs were removed, two empty
+Realtime readings matched, the native exit code was zero and release
+was VERIFIED. Launch, setup, observation, cleanup and retirement with
+coordination took 19.18, 22.76, 24.89, 17.27 and 39.62 seconds. Both
+hosts passed 88 affected and 121 probe tests before launch.
+
+Across 11–14, the two V5.2.pts references matched the same historical
+digest before each launch. The operator observed a fresh file heartbeat,
+the MCP BUILDER log window and authenticated HTTP polling. There was no
+independent measurement of the loaded module's bytes. Each native exit
+witness checked PID, creation ticks and executable before waiting. The
+event counts cover Windows Application events 1000, 1001 and 1002
+mentioning PacketTracer.exe from startup through the post-exit check.
+
+The public cell metadata and post-selection state are VERIFIED at
+their sample points. Exact POP3 receipt is UNOBSERVABLE here. The
+recipient browser remains BLOCKED for public qualification. No test
+opened a confirmed Desktop or inbox, installed a listener, used mail
+credentials or sent a message. The independently observed server
+mailbox and the [Java release limits](server-pt-sp3-partial.md#java-termination)
+remain separate. Neither proves client receipt. Further work needs a
+device-scoped activation or an exact client reader with demonstrable
+in-session release. No public catalog change follows from these tests.
+
+### Windows compiler regression
+
+Risk S at `8abccaf`. The Windows compiler rejected a shadowed variable
+at `666aa63` before launch. Claude independently reported the same
+issue in job `3277e8d1-d818-4baf-9438-87531fff74c1`. Renaming the local
+resolved it. The existing offline PowerShell simulation caught the
+failure while the Python suite alone missed it. Run that simulation
+inside Windows pytest with the same shell, noninteractive MTA, no input
+and a timeout. Check its exit and success marker. Skip explicitly on
+other systems. This test compiles the worker without launching PT.
