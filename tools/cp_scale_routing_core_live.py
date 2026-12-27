@@ -19,11 +19,13 @@ import json
 import subprocess
 import sys
 import time
-from enum import Enum
+from enum import Enum, StrEnum
 from pathlib import Path
 
 import packet_tracer_mcp
-
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
+    compose_cp_scale_canonical,
+)
 from packet_tracer_mcp.application.use_cases.apply_configuration import (
     ConfigurationApplicator,
 )
@@ -31,7 +33,6 @@ from packet_tracer_mcp.application.use_cases.apply_control_plane import (
     ControlPlaneApplicator,
 )
 from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
-    compose_cp_scale_canonical,
     project_cp_scale_routing_core,
 )
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
@@ -75,13 +76,13 @@ from packet_tracer_mcp.infrastructure.execution.enterprise_control_plane_runtime
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
-from packet_tracer_mcp.infrastructure.execution.live_bridge import (
-    PacketTracerHttpTransport,
-)
 from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
     ControlledIosExecutor,
     OperationalQueryId,
     parse_show_ip_interface_brief,
+)
+from packet_tracer_mcp.infrastructure.execution.live_bridge import (
+    PacketTracerHttpTransport,
 )
 from packet_tracer_mcp.infrastructure.execution.live_environment_preflight import (
     packet_tracer_process_error,
@@ -101,14 +102,17 @@ from packet_tracer_mcp.shared.utils import (
     typed_ping_behavior_transition_verified,
 )
 
-
 GOVERNED_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_BRANCH = "feature/runtime-ripv2"
 EXPECTED_UPSTREAM = "personal/feature/runtime-ripv2"
 EVIDENCE_PATH = GOVERNED_ROOT / "data" / "cp-scale" / "live-canonical-core.json"
 
 
-class QualificationMode(str, Enum):
+class QualificationMode(StrEnum):
+    """Choose discovery or the measured control plane policy."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
     QUALIFY_UNKNOWN = "qualify-unknown"
     GOVERNED = "governed"
 
@@ -164,7 +168,8 @@ def _wait_for_serial_interfaces(
         ready = True
         for device_name, interfaces in sorted(expected.items()):
             result = ios.execute(
-                device_name, OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+                device_name,
+                OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
             )
             rows = {
                 item.interface.casefold(): item
@@ -178,15 +183,17 @@ def _wait_for_serial_interfaces(
                 for interface, address in interfaces.items()
             )
             ready = ready and result.fresh_output_observed and matched
-            evidence.append({
-                "device_name": device_name,
-                "executed": result.executed,
-                "fresh_output_observed": result.fresh_output_observed,
-                "output_complete": result.output_complete,
-                "failure_reason": result.failure_reason,
-                "expected_serial_up_up": matched,
-                "output": result.output,
-            })
+            evidence.append(
+                {
+                    "device_name": device_name,
+                    "executed": result.executed,
+                    "fresh_output_observed": result.fresh_output_observed,
+                    "output_complete": result.output_complete,
+                    "failure_reason": result.failure_reason,
+                    "expected_serial_up_up": matched,
+                    "output": result.output,
+                }
+            )
         if ready or attempt + 1 == attempts:
             break
         time.sleep(interval_seconds)
@@ -203,7 +210,7 @@ def _wait_for_ping(
     interval_seconds: float,
 ) -> TypedPingResult:
     result = executor.ping(source, destination)
-    for attempt in range(attempts - 1):
+    for _attempt in range(attempts - 1):
         if result.fresh_output_observed and result.reachable is reachable:
             break
         time.sleep(interval_seconds)
@@ -227,13 +234,15 @@ def run(
     mode: QualificationMode,
     expected_head: str,
 ) -> tuple[dict[str, object], int]:
+    """Run the bounded routing-core qualification on the selected build."""
     evidence: dict[str, object] = {
         "packet_tracer_version": packet_tracer_version,
         "mode": mode.value,
         "python_executable": sys.executable,
         "package_file": packet_tracer_mcp.__file__,
         "loaded_namespaces": [
-            name for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
+            name
+            for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
             if name in sys.modules
         ],
     }
@@ -271,7 +280,8 @@ def run(
     processes = _packet_tracer_processes()
     evidence["packet_tracer_processes"] = processes
     process_error = packet_tracer_process_error(
-        processes, packet_tracer_version,
+        processes,
+        packet_tracer_version,
     )
     if process_error:
         evidence["hard_stop"] = process_error
@@ -319,9 +329,7 @@ def run(
         "links": len(core.topology.links),
         "configuration_actions": len(core.configuration.actions),
         "control_plane_actions": len(core.control_plane.actions),
-        "verification_expectations": len(
-            core.control_plane.verification_expectations
-        ),
+        "verification_expectations": len(core.control_plane.verification_expectations),
     }
 
     fingerprint = EnvironmentFingerprint(
@@ -418,7 +426,8 @@ def run(
 
         ios = ControlledIosExecutor(transport.send_and_wait)
         interfaces_ready, interface_evidence = _wait_for_serial_interfaces(
-            ios, _core_serial_addresses(core),
+            ios,
+            _core_serial_addresses(core),
         )
         evidence["serial_interfaces"] = interface_evidence
         if not interfaces_ready:
@@ -433,14 +442,17 @@ def run(
         )
         negative = {
             source: _wait_for_ping(
-                ping, source, destination,
-                reachable=False, attempts=2, interval_seconds=2.0,
+                ping,
+                source,
+                destination,
+                reachable=False,
+                attempts=2,
+                interval_seconds=2.0,
             )
             for source, destination in core.forwarding_checks.items()
         }
         evidence["pre_rip_negative_controls"] = {
-            key: serialize_typed_ping_evidence(value)
-            for key, value in negative.items()
+            key: serialize_typed_ping_evidence(value) for key, value in negative.items()
         }
         if not all(
             item.fresh_output_observed and not item.reachable
@@ -508,18 +520,22 @@ def run(
 
         positive = {
             source: _wait_for_ping(
-                ping, source, destination,
-                reachable=True, attempts=4, interval_seconds=5.0,
+                ping,
+                source,
+                destination,
+                reachable=True,
+                attempts=4,
+                interval_seconds=5.0,
             )
             for source, destination in core.forwarding_checks.items()
         }
         evidence["post_rip_forwarding"] = {
-            key: serialize_typed_ping_evidence(value)
-            for key, value in positive.items()
+            key: serialize_typed_ping_evidence(value) for key, value in positive.items()
         }
         evidence["forwarding_transition_verified"] = (
             typed_ping_behavior_transition_verified(
-                negative.values(), positive.values(),
+                negative.values(),
+                positive.values(),
             )
         )
         if not evidence["forwarding_transition_verified"]:
@@ -541,10 +557,9 @@ def run(
         evidence["cleanup"] = cleanup
         evidence["final_inventory_first"] = final_first.compact_summary()
         evidence["final_inventory_second"] = final_second.compact_summary()
-        evidence["cleanup_verified"] = (
-            physical_workspace_restoration_matches(baseline, final_first)
-            and physical_workspace_restoration_matches(baseline, final_second)
-        )
+        evidence["cleanup_verified"] = physical_workspace_restoration_matches(
+            baseline, final_first
+        ) and physical_workspace_restoration_matches(baseline, final_second)
         if not evidence["cleanup_verified"]:
             exit_code = 1
         transport.stop()
@@ -554,6 +569,7 @@ def run(
 
 
 def main() -> int:
+    """Parse local operator options and report the recorded outcome."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--execute",
@@ -577,9 +593,13 @@ def main() -> int:
     )
     args = parser.parse_args()
     if not args.execute:
-        print(json.dumps({
-            "hard_stop": "--execute is required; no Packet Tracer mutation occurred.",
-        }))
+        print(
+            json.dumps(
+                {
+                    "hard_stop": "--execute is required; no Packet Tracer mutation occurred.",
+                }
+            )
+        )
         return 2
     evidence, exit_code = run(
         args.packet_tracer_version,
@@ -591,15 +611,20 @@ def main() -> int:
         json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(json.dumps({
-        "evidence_path": str(EVIDENCE_PATH),
-        "mode": evidence.get("mode", ""),
-        "hard_stop": evidence.get("hard_stop", ""),
-        "qualification_error": evidence.get("qualification_error", ""),
-        "core_verified": evidence.get("core_verified", False),
-        "cleanup_verified": evidence.get("cleanup_verified", False),
-        "exit_code": exit_code,
-    }, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "evidence_path": str(EVIDENCE_PATH),
+                "mode": evidence.get("mode", ""),
+                "hard_stop": evidence.get("hard_stop", ""),
+                "qualification_error": evidence.get("qualification_error", ""),
+                "core_verified": evidence.get("core_verified", False),
+                "cleanup_verified": evidence.get("cleanup_verified", False),
+                "exit_code": exit_code,
+            },
+            ensure_ascii=False,
+        )
+    )
     return exit_code
 
 

@@ -25,12 +25,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ...domain.enterprise.models.capabilities import DeviceCapabilities
 from ...domain.enterprise.models.enterprise_plan import EnterprisePlan
 from ...domain.enterprise.models.hardware import HardwareCandidate, HardwarePlan
 from ...domain.enterprise.services.hardware_planner import (
     HardwarePlanner,
     HardwarePlanningPolicy,
 )
+from ...domain.models.plans import TopologyPlan
 from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
     packet_tracer_enterprise_capability_adapter,
@@ -38,6 +40,7 @@ from ...infrastructure.catalog.enterprise_capabilities import (
 from ...infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
 )
+from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,24 @@ class EnterpriseHardwareComposition:
     packet_tracer_version: str | None = None
 
 
+def resolve_topology_capabilities(
+    topology: TopologyPlan,
+    catalog: EnterpriseHardwareCatalog,
+    packet_tracer_version: str | None,
+) -> tuple[dict[str, DeviceCapabilities], list[str]]:
+    """Read each model once. Retain an unknown row on missing or conflicting identity."""
+    categories = {device.model: device.category for device in topology.devices}
+    profiles: dict[str, DeviceCapabilities] = {}
+    issues: list[str] = []
+    for model, category in sorted(categories.items()):
+        profile = catalog.capabilities_for(model, packet_tracer_version)
+        if profile is None or profile.model != model or profile.category != category:
+            issues.append(f"Capability catalog identity unavailable for {model}.")
+            profile = DeviceCapabilities(model=model, category=category)
+        profiles[model] = profile
+    return profiles, issues
+
+
 def capability_catalog_for(
     packet_tracer_version: str | None = None,
     *,
@@ -65,7 +86,8 @@ def capability_catalog_for(
     if packet_tracer_version is None:
         return EnterpriseCapabilityAdapter()
     return packet_tracer_enterprise_capability_adapter(
-        packet_tracer_version, store=capability_store,
+        packet_tracer_version,
+        store=capability_store,
     )
 
 
@@ -75,12 +97,15 @@ def plan_enterprise_hardware(
     packet_tracer_version: str | None = None,
     policy: HardwarePlanningPolicy | None = None,
     capability_store: CapabilitySnapshotStore | None = None,
-    capability_catalog: EnterpriseCapabilityAdapter | None = None,
+    capability_catalog: EnterpriseHardwareCatalog | None = None,
 ) -> EnterpriseHardwareComposition:
     """Compone evidencia de capacidad y planificacion fisica en un HardwarePlan."""
-    catalog = capability_catalog or capability_catalog_for(
-        packet_tracer_version, capability_store=capability_store,
-    )
+    catalog = capability_catalog
+    if catalog is None:
+        catalog = capability_catalog_for(
+            packet_tracer_version,
+            capability_store=capability_store,
+        )
     switch_candidates = catalog.hardware_candidates("switch", packet_tracer_version)
     router_candidates = catalog.hardware_candidates("router", packet_tracer_version)
     plan = HardwarePlanner().plan(

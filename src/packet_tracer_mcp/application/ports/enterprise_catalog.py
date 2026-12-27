@@ -1,0 +1,31 @@
+"""Catalog inputs for compiling the selected enterprise workload."""
+
+from typing import Protocol
+
+from ...domain.enterprise.models.capabilities import DeviceCapabilities
+from ...domain.enterprise.models.compilation import PhysicalCompilationProfile
+from ...domain.enterprise.models.hardware import HardwareCandidate
+
+
+class EnterpriseHardwareCatalog(Protocol):
+    """Resolve candidates and device evidence for the caller's selected build."""
+
+    def hardware_candidates(
+        self, category: str, packet_tracer_version: str | None = None
+    ) -> list[HardwareCandidate]:
+        """List the hardware eligible for planning in this category."""
+
+    def capabilities_for(
+        self, model_name: str, packet_tracer_version: str | None = None
+    ) -> DeviceCapabilities | None:
+        """Return the catalog reading or None for an unrecognized model."""
+
+
+class PhysicalTopologyCatalog(Protocol):
+    """Supply one consistent physical compilation profile and cable policy."""
+
+    def compilation_profile(self) -> PhysicalCompilationProfile:
+        """Resolve the exact device profile for E4."""
+
+    def cable_for(self, category_a: str, category_b: str) -> str:
+        """Choose the cable type for a pair of device categories."""

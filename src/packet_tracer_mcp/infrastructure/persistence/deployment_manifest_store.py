@@ -9,12 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from ...application.ports.service_run_record import ManifestPersistenceError
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...shared.utils import resolve_within, safe_name_component
-
-
-class ManifestPersistenceError(RuntimeError):
-    """Raised when a verified manifest cannot be stored without data loss."""
 
 
 class DeploymentManifestStore:

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from packet_tracer_mcp.adapters.cli.cp_scale_poe_history import restore_cp_scale_poe
-from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
     CPScaleCapabilityAdapters,
 )
+from packet_tracer_mcp.adapters.cli.cp_scale_poe_history import restore_cp_scale_poe
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = "9.0.1.0858"

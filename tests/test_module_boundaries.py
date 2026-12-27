@@ -42,15 +42,7 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.compile_configuration": {
         "infrastructure.catalog.link_mode_capabilities",
     },
-    "application.use_cases.compose_cp_scale_canonical": {
-        "infrastructure.catalog.control_plane_capabilities",
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.catalog.enterprise_topology",
-        "infrastructure.catalog.voice_capabilities",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
     "application.use_cases.compose_enterprise_reference": {
-        "infrastructure.catalog.enterprise_capabilities",
         "infrastructure.catalog.enterprise_topology",
         "infrastructure.persistence.capability_snapshot_store",
     },
@@ -116,12 +108,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
         "infrastructure.persistence.deployment_manifest_store",
         "infrastructure.persistence.server_pt_commissioning_store",
     },
-    "application.use_cases.setup_server_pt_commissioning": {
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.catalog.measured_port_inventories",
-        "infrastructure.persistence.deployment_manifest_store",
-        "infrastructure.persistence.server_pt_commissioning_store",
-    },
     "application.use_cases.sp2_public_acceptance": {
         "infrastructure.execution.dhcp_lease_reader",
     },
@@ -148,8 +134,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.execution.cp_scale_live_backend": {
         "application.cp_scale_live.checkpoint",
         "application.cp_scale_live.errors",
-        "application.use_cases.capability_discovery",
-        "application.use_cases.compose_cp_scale_canonical",
         "application.use_cases.qualify_cp_scale_live",
     },
     "infrastructure.execution.cp_scale_live_preflight": {

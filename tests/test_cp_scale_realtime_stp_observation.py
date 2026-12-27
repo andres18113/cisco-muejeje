@@ -58,9 +58,11 @@ from packet_tracer_mcp.domain.enterprise.services.poe_claims import (
 from packet_tracer_mcp.infrastructure.execution.ios_terminal import (
     OperationalQueryId,
 )
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
+    compose_cp_scale_canonical,
+)
 from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalStage,
-    compose_cp_scale_canonical,
     project_cp_scale_canonical_stage,
 )
 from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (

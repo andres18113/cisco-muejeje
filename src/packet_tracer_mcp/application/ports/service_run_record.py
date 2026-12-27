@@ -8,6 +8,7 @@ concrete store lives in infrastructure, and neither imports the other.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Protocol
 
 from ...domain.enterprise.models.deployment import DeploymentManifest
@@ -38,6 +39,17 @@ class DeploymentManifestPort(Protocol):
         deployment_id: str,
     ) -> DeploymentManifest | None:
         """Return the newest manifest for that exact id, or None."""
+
+
+class ManifestPersistenceError(RuntimeError):
+    """A verified deployment manifest could not be stored without data loss."""
+
+
+class DeploymentManifestWriter(DeploymentManifestPort, Protocol):
+    """Append a verified E4 record and read back the same deployment."""
+
+    def save_verified(self, manifest: DeploymentManifest) -> Path:
+        """Persist once and return its path, raising on a persistence conflict."""
 
 
 class ServiceRunRecordPort(Protocol):

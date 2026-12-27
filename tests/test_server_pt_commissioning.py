@@ -13,6 +13,9 @@ from test_e95_physical_deployment_manifest import _double_port_inventory
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
 )
+from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
+    capability_catalog_for,
+)
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
@@ -33,6 +36,12 @@ from packet_tracer_mcp.domain.enterprise.scenarios.server_pt_campus import (
     server_pt_campus_intent,
 )
 from packet_tracer_mcp.domain.models.plans import TopologyPlan
+from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
+    backend_verified_port_inventory,
+)
+from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
+    DeploymentManifestStore,
+)
 
 
 def _qualified_trunk_catalog():
@@ -382,6 +391,9 @@ def test_setup_from_empty_workspace_persists_full_e4_e5_and_manifest(tmp_path: P
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=EnvironmentFingerprint(
@@ -428,6 +440,9 @@ def test_setup_refuses_foreign_workspace_before_effect(tmp_path: Path):
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=_BlockedRedundantTrunkConfiguration(topology),
         environment_fingerprint=EnvironmentFingerprint(
@@ -480,6 +495,11 @@ def test_real_catalog_refuses_the_unmeasured_server_port_before_effect(tmp_path:
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
+        port_inventory=backend_verified_port_inventory,
+        capability_catalog=capability_catalog_for(BUILD),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -509,6 +529,9 @@ def test_setup_refuses_unsafe_deployment_identity_before_effect(
         "attempt-01",
         deployment_id=deployment_id,
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -539,6 +562,9 @@ def test_receiver_loss_after_e4_blocks_e5_and_keeps_e4(tmp_path: Path):
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -568,6 +594,9 @@ def test_lost_e4_persistence_blocks_e5(tmp_path: Path, monkeypatch: pytest.Monke
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -599,6 +628,9 @@ def test_baseline_persistence_loss_blocks_all_physical_effects(
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -634,6 +666,9 @@ def test_typed_manifest_persistence_error_has_a_named_exit(
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -670,6 +705,9 @@ def test_contradicted_l2_field_blocks_setup(tmp_path: Path):
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -704,6 +742,9 @@ def test_unknown_l2_mutation_outcome_blocks_setup(tmp_path: Path):
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,
@@ -737,6 +778,9 @@ def test_resealed_out_of_scope_action_is_refused_before_e4(tmp_path: Path):
         "attempt-01",
         deployment_id="deploy-c31-01",
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            tmp_path / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=fingerprint,

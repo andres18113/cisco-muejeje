@@ -32,6 +32,7 @@ from ...domain.enterprise.models.configuration import (
     ConfigurationPolicy,
 )
 from ...domain.enterprise.models.control_plane import (
+    ControlPlaneCapabilityProfile,
     ControlPlaneIntent,
     ControlPlanePlan,
 )
@@ -59,15 +60,13 @@ from ...domain.enterprise.services.traffic_attribution import (
     attribute_enterprise_traffic,
 )
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_capabilities import (
-    EnterpriseCapabilityAdapter,
-)
 from ...infrastructure.catalog.enterprise_topology import (
     PacketTracerTopologyCatalogAdapter,
 )
 from ...infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
 )
+from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 from .compile_configuration import compile_enterprise_configuration
 from .compile_control_plane import compile_enterprise_control_plane
 from .compile_enterprise import compile_enterprise_topology
@@ -77,6 +76,7 @@ from .plan_enterprise_hardware import (
     EnterpriseHardwareComposition,
     capability_catalog_for,
     plan_enterprise_hardware,
+    resolve_topology_capabilities,
 )
 
 
@@ -111,6 +111,10 @@ class EnterpriseReferenceComposition:
     #: Typed policy issues are retained so the product entry preserves their code.
     service_policy_issues: list[ConfigurationIssue] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
+    # CP-SCALE stage projections reuse the profiles bound to their parent.
+    control_plane_capabilities: dict[str, ControlPlaneCapabilityProfile] = field(
+        default_factory=dict
+    )
 
     @property
     def valid(self) -> bool:
@@ -154,7 +158,7 @@ def compose_enterprise_reference(
     *,
     packet_tracer_version: str | None = None,
     capability_store: CapabilitySnapshotStore | None = None,
-    capability_catalog: EnterpriseCapabilityAdapter | None = None,
+    capability_catalog: EnterpriseHardwareCatalog | None = None,
     deployment_manifest: DeploymentManifest | None = None,
     control_plane_intent: ControlPlaneIntent | None = None,
     voice_intent: VoiceIntent | None = None,
@@ -179,10 +183,11 @@ def compose_enterprise_reference(
     # autorizacion de E5 tienen que leer la MISMA evidencia, de la misma
     # version exacta. Construir uno por consumidor abre la puerta a que
     # discrepen sin que nadie lo note.
-    capability_catalog = capability_catalog or capability_catalog_for(
-        packet_tracer_version,
-        capability_store=capability_store,
-    )
+    if capability_catalog is None:
+        capability_catalog = capability_catalog_for(
+            packet_tracer_version,
+            capability_store=capability_store,
+        )
     hardware = plan_enterprise_hardware(
         enterprise,
         packet_tracer_version=packet_tracer_version,
@@ -208,6 +213,7 @@ def compose_enterprise_reference(
             issues=[f"E5 compile: {issue.message}" for issue in compiled.issues]
             or ["E5 compilation produced no topology."],
         )
+    topology = compiled.plan
     # A persisted physical identity can select the previous planning profile.
     # Both profiles use the same planner and compiler. Only an exact complete
     # physical hash match permits reconstruction; explicit policies never fall
@@ -242,19 +248,20 @@ def compose_enterprise_reference(
             and previous.plan.physical_identity_hash
             == deployment_manifest.physical_topology_hash
         ):
-            hardware, compiled = previous_hardware, previous
+            hardware, compiled, topology = previous_hardware, previous, previous.plan
             selected_trunk_profile = TrunkRequirementProfile.SEGMENT_COUNT_V1
-    topology = compiled.plan
-    # Resuelto sobre los modelos realmente desplegados. Un modelo sin
-    # evidencia no queda fuera del mapa: entra con todo en UNKNOWN, que es
-    # rechazo explicito y no una ausencia que alguien pueda leer como permiso.
-    capabilities = {
-        model: (
-            capability_catalog.capabilities_for(model, packet_tracer_version)
-            or DeviceCapabilities(model=model)
+    capabilities, catalog_issues = resolve_topology_capabilities(
+        topology, capability_catalog, packet_tracer_version
+    )
+    if catalog_issues:
+        return EnterpriseReferenceComposition(
+            enterprise=enterprise,
+            hardware=hardware,
+            topology=topology,
+            topology_summary=compiled.summary,
+            capabilities=capabilities,
+            issues=catalog_issues,
         )
-        for model in sorted({device.model for device in topology.devices})
-    }
 
     traffic = attribute_enterprise_traffic(enterprise, topology)
     if not traffic.is_valid:

@@ -79,6 +79,9 @@ from packet_tracer_mcp.infrastructure.execution.server_pt_campaign_authority imp
 from packet_tracer_mcp.infrastructure.execution.server_pt_process_control import (
     window_identity_digest,
 )
+from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
+    DeploymentManifestStore,
+)
 from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
@@ -1050,6 +1053,9 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
         attempt,
         deployment_id=deployment,
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            root / "data" / "deployments"
+        ),
         physical_runtime=_EmptyCampusPhysical(topology),
         configuration_runtime=_BlockedRedundantTrunkConfiguration(topology),
         environment_fingerprint=EnvironmentFingerprint(

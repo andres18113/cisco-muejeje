@@ -7,7 +7,7 @@ productive fail-closed baseline.
 
 from __future__ import annotations
 
-from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
     compose_cp_scale_canonical as _compose_cp_scale_canonical,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
@@ -16,11 +16,11 @@ from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     EvidenceSource,
     PoEAuthorizedBinding,
 )
-from packet_tracer_mcp.domain.enterprise.scenarios.cp_scale_physical import (
-    cp_scale_physical_design,
-)
 from packet_tracer_mcp.domain.enterprise.models.hardware import (
     EndpointPortBinding,
+)
+from packet_tracer_mcp.domain.enterprise.scenarios.cp_scale_physical import (
+    cp_scale_physical_design,
 )
 from packet_tracer_mcp.domain.enterprise.services.poe_claims import (
     PoEDeliveryClaimScope,
@@ -45,7 +45,6 @@ def synthetic_poe_authorized_bindings(
     ports: list[str] | tuple[str, ...],
 ) -> list[PoEAuthorizedBinding]:
     """Return an explicit test-only premise for generic compiler fixtures."""
-
     endpoint_profiles = (
         ("7960", "Switch"),
         ("AccessPoint-PT", "Port 0"),
@@ -70,12 +69,9 @@ class _DeliveryEvidenceProvider:
 
 def _synthetic_delivery_evidence() -> dict[str, list[CapabilityEvidence]]:
     """Describe the exact CP-SCALE premise; never enter production providers."""
-
     design = cp_scale_physical_design()
     model_by_device = {
-        device.id: device.model
-        for site in design.sites
-        for device in site.devices
+        device.id: device.model for site in design.sites for device in site.devices
     }
     bindings_by_scope: dict[tuple[str, str], list[EndpointPortBinding]] = {}
     for site in design.sites:
@@ -90,9 +86,7 @@ def _synthetic_delivery_evidence() -> dict[str, list[CapabilityEvidence]]:
         "3560-24PS": [],
         "3650-24PS": [],
     }
-    for (model, fixture_id), bindings in sorted(
-        bindings_by_scope.items()
-    ):
+    for (model, fixture_id), bindings in sorted(bindings_by_scope.items()):
         tested_bindings = tuple(
             PoEDeliveryTestedBinding(
                 switch_port=binding.device_port,
@@ -107,47 +101,49 @@ def _synthetic_delivery_evidence() -> dict[str, list[CapabilityEvidence]]:
                 comparison_ready=True,
             )
             for binding in sorted(
-                bindings, key=lambda item: item.device_port,
+                bindings,
+                key=lambda item: item.device_port,
             )
         )
-        dimensions = encode_poe_delivery_dimensions(PoEDeliveryClaimScope(
-            candidate_model=model,
-            packet_tracer_build=MEASURED_BACKEND_VERSION,
-            access_ports=tuple(
-                binding.switch_port for binding in tested_bindings
-            ),
-            tested_bindings=tested_bindings,
-            active_bindings=tuple(
-                binding.authorized_binding for binding in tested_bindings
-            ),
-            simultaneous_active_ports=len(tested_bindings),
-            comparison_model="2960-24TT",
-            observation_method="manual_visible_power_state",
-            observer_id="downstream-test-fixture",
-            observed_at="2026-09-04T15:00:00Z",
-            cleanup_status="clean",
-            inventory_restoration="restored",
-        ))
-        evidence[model].append(CapabilityEvidence(
-            capability="supports_poe",
-            status=CapabilityStatus.SUPPORTED,
-            source=EvidenceSource.STATIC_OVERRIDE,
-            source_detail=(
-                "synthetic downstream-test exact delivery prerequisite: "
-                f"{fixture_id}"
-            ),
-            packet_tracer_version=MEASURED_BACKEND_VERSION,
-            verified=True,
-            observed_value=len(tested_bindings),
-            notes="Test-only assumption; not a governed PT observation.",
-            dimensions=dimensions,
-        ))
+        dimensions = encode_poe_delivery_dimensions(
+            PoEDeliveryClaimScope(
+                candidate_model=model,
+                packet_tracer_build=MEASURED_BACKEND_VERSION,
+                access_ports=tuple(binding.switch_port for binding in tested_bindings),
+                tested_bindings=tested_bindings,
+                active_bindings=tuple(
+                    binding.authorized_binding for binding in tested_bindings
+                ),
+                simultaneous_active_ports=len(tested_bindings),
+                comparison_model="2960-24TT",
+                observation_method="manual_visible_power_state",
+                observer_id="downstream-test-fixture",
+                observed_at="2026-09-04T15:00:00Z",
+                cleanup_status="clean",
+                inventory_restoration="restored",
+            )
+        )
+        evidence[model].append(
+            CapabilityEvidence(
+                capability="supports_poe",
+                status=CapabilityStatus.SUPPORTED,
+                source=EvidenceSource.STATIC_OVERRIDE,
+                source_detail=(
+                    "synthetic downstream-test exact delivery prerequisite: "
+                    f"{fixture_id}"
+                ),
+                packet_tracer_version=MEASURED_BACKEND_VERSION,
+                verified=True,
+                observed_value=len(tested_bindings),
+                notes="Test-only assumption; not a governed PT observation.",
+                dimensions=dimensions,
+            )
+        )
     return evidence
 
 
 def delivery_qualified_capability_catalog() -> EnterpriseCapabilityAdapter:
     """Return governed non-PoE facts plus an explicit test-only PoE premise."""
-
     return EnterpriseCapabilityAdapter(
         providers=[
             StaticVerifiedCapabilityProvider(measured_capability_evidence()),
@@ -159,6 +155,5 @@ def delivery_qualified_capability_catalog() -> EnterpriseCapabilityAdapter:
 
 def compose_delivery_qualified_cp_scale_canonical(**kwargs):
     """Compose downstream fixtures without claiming the premise was measured."""
-
     kwargs["capability_catalog"] = delivery_qualified_capability_catalog()
     return _compose_cp_scale_canonical(**kwargs)
