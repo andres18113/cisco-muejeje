@@ -72,6 +72,10 @@ from ...domain.enterprise.services.dhcp_lease_evidence import (
     is_dhcp_fallback_address,
     normalized_mac,
 )
+from ...domain.enterprise.services.native_dhcp_observation import (
+    REQUIRED_STABLE_LEASE_READS,
+    native_lease_observation,
+)
 from ...domain.enterprise.services.native_dhcp_policy import native_policy_network
 from ...domain.enterprise.services.nslookup import HOSTNAME as _HOSTNAME
 from ...domain.enterprise.services.nslookup import assess_answer, invalid_lookup
@@ -3578,7 +3582,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 consecutive + 1 if _same_client_identity(prior, identity) else 1
             )
             prior = identity
-            if consecutive >= 2:
+            if consecutive >= REQUIRED_STABLE_LEASE_READS:
                 return self._observed(
                     expectation,
                     observation=ObservationFact.OBSERVED,
@@ -3609,19 +3613,17 @@ class PacketTracerEnterpriseServiceRuntime:
                         "positive_row_does_not_establish_table_end",
                     ),
                 )
+        fact, cause = native_lease_observation(
+            stable_samples=consecutive,
+            pending_attribution=bool(
+                assigned_unattributed or saw_incomplete or consecutive
+            ),
+        )
         return self._observed(
             expectation,
-            observation=(
-                ObservationFact.INCONCLUSIVE
-                if assigned_unattributed or saw_incomplete or consecutive
-                else ObservationFact.CONTRADICTED
-            ),
+            observation=fact,
             method="native_dhcp_usable_state",
-            cause=(
-                "native_lease_attribution_incomplete"
-                if assigned_unattributed or saw_incomplete or consecutive
-                else "native_client_unassigned_in_window"
-            ),
+            cause=cause,
             observed=sample_observed(),
         )
 
@@ -4335,7 +4337,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 )
                 break
             if all(
-                identifier in failures or count >= 2
+                identifier in failures or count >= REQUIRED_STABLE_LEASE_READS
                 for identifier, count in stable.items()
             ):
                 break
@@ -4349,21 +4351,12 @@ class PacketTracerEnterpriseServiceRuntime:
         for item in selected:
             identifier = item["expectation_id"]
             local = failures.get(identifier)
-            failure = global_failure or (local[:2] if local else None)
-            if failure:
-                fact, cause = failure
-            elif stable[identifier] >= 2:
-                fact, cause = ObservationFact.OBSERVED, ""
-            elif not saw_address[identifier]:
-                fact, cause = (
-                    ObservationFact.CONTRADICTED,
-                    "native_client_unassigned_in_window",
-                )
-            else:
-                fact, cause = (
-                    ObservationFact.INCONCLUSIVE,
-                    "native_lease_attribution_incomplete",
-                )
+            fact, cause = native_lease_observation(
+                stable_samples=stable[identifier],
+                pending_attribution=saw_address[identifier],
+                group_failure=global_failure,
+                local_failure=local,
+            )
             identity = identities.get(identifier, ("", "", ""))
             results[identifier] = self._observed(
                 expectations[identifier],
