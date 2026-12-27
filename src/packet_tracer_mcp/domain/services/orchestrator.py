@@ -44,9 +44,10 @@ def plan_from_request(
 
     try:
         spec = get_template(request.template)
-        request.routers = max(spec.min_routers, min(request.routers, spec.max_routers))
-    except Exception:
-        pass
+    except KeyError as exc:
+        raise ValueError("Topology template unavailable") from exc
+    routers = max(spec.min_routers, min(request.routers, spec.max_routers))
+    request = request.model_copy(update={"routers": routers})
 
     pcs_list = _normalize_pcs(request)
     laptops_list = _normalize_laptops(request)

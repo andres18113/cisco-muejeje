@@ -18,12 +18,6 @@ from collections.abc import Callable
 from ...domain.models.acls import ACLBinding, ACLEntry, ACLPlan
 from ...domain.models.errors import ErrorCode, PlanError, ValidationResult
 from ...domain.rules.acl_rules import validate_acl_binding, validate_acl_plan
-from ...infrastructure.generator.acl_cli_generator import (
-    build_configure_payload,
-    build_remove_payload,
-    generate_acl_binding_cli,
-    generate_acl_cli,
-)
 
 
 def build_acl_plan(
@@ -34,11 +28,13 @@ def build_acl_plan(
 ) -> ACLPlan:
     """Construye un ACLPlan desde dicts (típicamente del LLM)."""
     entries = [ACLEntry(**e) for e in entries_dicts]
-    return ACLPlan(
-        router=router,
-        name_or_number=str(name_or_number),
-        acl_type=acl_type,
-        entries=entries,
+    return ACLPlan.model_validate(
+        {
+            "router": router,
+            "name_or_number": str(name_or_number),
+            "acl_type": acl_type,
+            "entries": entries,
+        }
     )
 
 
@@ -100,10 +96,13 @@ def apply_acl_uc(
     query_pt_topology: Callable[[], list[dict]] | None = None,
     bridge_send: Callable[[str], bool] | None = None,
     dry_run: bool = False,
+    *,
+    render: Callable[[ACLPlan, ACLBinding | None], tuple[list[str], str]],
 ) -> dict:
     """Pipeline completo: validar + (opcionalmente) aplicar.
 
     Args:
+        render: Render the preview and the serialized bridge command.
         plan: ACLPlan ya construido.
         binding: opcional, aplica la ACL a una interfaz.
         query_pt_topology: callable que devuelve devices_in_pt (lista dicts).
@@ -133,22 +132,16 @@ def apply_acl_uc(
             topo_result = validate_against_topology(plan, binding, devices_in_pt)
             errors.extend(topo_result.errors)
             warnings.extend(topo_result.warnings)
-        except Exception as exc:
-            warnings.append(
+        except Exception:
+            errors.append(
                 PlanError(
                     code=ErrorCode.VALIDATION_ERROR,
                     device=plan.router,
-                    message=f"No se pudo consultar topología activa: {exc}. Validación estática aplicada.",
+                    message="Topology validation unavailable.",
                 )
             )
 
-    # 4. Generar CLI siempre (útil incluso si hay errores, para inspección)
-    cli_lines = generate_acl_cli(plan)
-    if binding is not None:
-        cli_lines.extend(generate_acl_binding_cli(binding))
-
-    full_payload = build_configure_payload(plan, binding)
-    js_call = _build_js_call(plan.router, full_payload)
+    cli_lines, js_call = render(plan, binding)
 
     sent = False
     if not errors and not dry_run and bridge_send is not None:
@@ -172,12 +165,11 @@ def remove_acl_uc(
     direction: str = "in",
     bridge_send: Callable[[str], bool] | None = None,
     dry_run: bool = False,
+    *,
+    render: Callable[[str, str, str, str], str],
 ) -> dict:
     """Construye y envía comandos para eliminar una ACL aplicada."""
-    payload = build_remove_payload(
-        router, str(name_or_number), binding_interface, direction
-    )
-    js_call = _build_js_call(router, payload)
+    js_call = render(router, str(name_or_number), binding_interface, direction)
 
     sent = False
     if not dry_run and bridge_send is not None:
@@ -190,18 +182,3 @@ def remove_acl_uc(
         "sent": sent,
         "dry_run": dry_run,
     }
-
-
-def _build_js_call(router: str, ios_payload: str) -> str:
-    r"""Envuelve el payload IOS en una llamada configureIosDevice como una sola línea JS.
-
-    Importante: el string completo debe ir en una línea de código JS (sin
-    saltos reales en el código), pero los \n DENTRO del string sí viajan
-    porque son escapes de string literal — no son saltos de línea de
-    código fuente que executeCode() strippearía.
-    """
-    safe_router = router.replace("\\", "\\\\").replace('"', '\\"')
-    safe_payload = (
-        ios_payload.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    )
-    return f'configureIosDevice("{safe_router}", "{safe_payload}");'

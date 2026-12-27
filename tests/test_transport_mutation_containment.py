@@ -190,6 +190,25 @@ CONTAINED_MUTATION_FAMILIES = {
             "caller must read the device back to claim anything"
         ),
     },
+    "acl_object_tools": {
+        "owner": "adapters/mcp/acl_tools.py",
+        "containment": "The ACL adapter uses the existing bridge session.",
+        "ceiling": "Object calls are mutations. An uncertain response does not authorize replay.",
+    },
+    **{
+        f"legacy_{family}": {
+            "owner": f"application/use_cases/apply_{family}.py",
+            "containment": "Classic commands depend on a caller-supplied bridge_send.",
+            "ceiling": "Submission alone cannot prove application or authorize replay.",
+        }
+        for family in (
+            "vlan",
+            "switch_security",
+            "nat",
+            "interface_tuning",
+            "hardening",
+        )
+    },
     "legacy_raw_acl": {
         "owner": "application/use_cases/apply_acl.py",
         "containment": (
@@ -372,6 +391,12 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
         }
         for node in ast.walk(tree):
             if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "bridge_send"
+            ):
+                used.add("bridge_send")
+            if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and id(node) not in skip
@@ -471,6 +496,8 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
 
     assert any(not item.startswith("infrastructure/execution/") for item in dispatching)
     assert "application/use_cases/apply_acl.py" in dispatching
+    assert "application/use_cases/apply_interface_tuning.py" in dispatching
+    assert "adapters/mcp/acl_tools.py" in dispatching
 
 
 # ===================== y los orquestadores, que no despachan ==============

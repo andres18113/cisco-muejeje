@@ -18,9 +18,6 @@ _ORDER = ("shared", "domain", "application", "infrastructure", "adapters")
 
 #: Use cases that name a concrete backend instead of a port.
 _APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.apply_acl": {
-        "infrastructure.generator.acl_cli_generator",
-    },
     "application.use_cases.apply_control_plane": {
         "infrastructure.catalog.control_plane_capabilities",
     },
@@ -29,9 +26,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.apply_hardening": {
         "infrastructure.generator.hardening_cli_generator",
-    },
-    "application.use_cases.apply_interface_tuning": {
-        "infrastructure.generator.interface_tuning_cli_generator",
     },
     "application.use_cases.apply_nat": {
         "infrastructure.generator.nat_cli_generator",

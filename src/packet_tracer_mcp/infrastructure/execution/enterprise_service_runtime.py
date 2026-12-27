@@ -77,6 +77,8 @@ from ...domain.enterprise.services.nslookup import HOSTNAME as _HOSTNAME
 from ...domain.enterprise.services.nslookup import assess_answer, invalid_lookup
 from .command_dispatch import PAGER_GUARD_JS
 from .dhcp_lease_reader import LEASE_SCAN_SCRIPT, LeaseReaderContext, decode_scan
+from .mailbox_scan import MAILBOX_SCAN_LIMIT as MAILBOX_SCAN_LIMIT
+from .mailbox_scan import mailbox_payload, mailbox_scan_incoherence, mailbox_scan_script
 from .runtime_inventory import normalize_runtime_inventory
 from .secret_resolver import EvidenceSanitizer
 from .sp4_probe import capture_product_lookup, lookup_refusal, sanitized_transcript
@@ -504,10 +506,6 @@ def _selected_identity_conflict(
     return None
 
 
-#: The bound on one mailbox scan, newest first. A mailbox holding more mail
-#: than this can prove presence but never absence.
-MAILBOX_SCAN_LIMIT = 100
-
 #: Why a mail row reports that no setter ran, beyond the two shared reasons.
 #:
 #: The last two exist because two different readings used to collapse into
@@ -906,45 +904,6 @@ def _dns_window_reading(window: str) -> DnsWindowReading:
         DnsWindowKind.AMBIGUOUS,
         reason=reason or "no_terminal_line",
     )
-
-
-def mailbox_scan_incoherence(payload: dict) -> str:
-    """Name the first relation one mailbox scan breaks, or "" when coherent.
-
-    `payload` must already carry every counter of the scan's typed shape;
-    the caller establishes that first, and this rule raises `KeyError` rather
-    than reading a missing key as a zero, which is the mistake it exists to
-    prevent.
-
-    The relations are the bounded scanner's own, read off the script
-    `_verify_smtp_delivered` generates: it reads `count` once, walks the
-    mailbox newest first while `scanned < MAILBOX_SCAN_LIMIT`, increments
-    exactly one of `matches`/`mismatched` per subject hit, sets `truncated`
-    from what it did not reach, and touches nothing at all when the recipient
-    account is absent. Nothing here is an assumption about how a `Mail` field
-    is spelled or typed; that stays unqualified until Q2 measures it.
-
-    A payload that breaks one of them is not a mailbox that held nothing. It
-    is an answer this reader cannot use, so it establishes neither presence
-    nor absence and the caller reports MALFORMED.
-    """
-    counters = ("count", "scanned", "matches", "mismatched")
-    if any(payload[name] < 0 for name in counters):
-        return "negative_counter"
-    if not payload["found_user"]:
-        # The script never enters the scan, so every counter is its default.
-        if any(payload[name] for name in counters) or payload["truncated"]:
-            return "absent_subject_carries_counters"
-        return ""
-    if payload["scanned"] > MAILBOX_SCAN_LIMIT:
-        return "scan_exceeds_bound"
-    if payload["scanned"] != min(payload["count"], MAILBOX_SCAN_LIMIT):
-        return "scan_not_the_bounded_walk"
-    if payload["matches"] + payload["mismatched"] > payload["scanned"]:
-        return "match_total_exceeds_scanned"
-    if payload["truncated"] is not (payload["count"] > payload["scanned"]):
-        return "truncation_contradicts_counts"
-    return ""
 
 
 def _no_client_contradiction(payload: dict) -> str:
@@ -5098,49 +5057,18 @@ class PacketTracerEnterpriseServiceRuntime:
                 cause="message_nonce_unbound",
                 message="The row carries no bound message nonce.",
             )
-        host = json.dumps(expectation.host_device_name)
-        user = json.dumps(str(expectation.expected.get("recipient_username") or ""))
-        text = json.dumps(mail_message_text(nonce))
-        sender = json.dumps(str(expectation.expected.get("sender_mail_id") or ""))
-        recipient = json.dumps(str(expectation.expected.get("recipient_mail_id") or ""))
-        script = (
-            f"var d=ipc.network().getDevice({host});"
-            'var es=d?d.getProcess("EmailServer"):null;'
-            "var out={found_user:false,count:0,scanned:0,truncated:false,"
-            "matches:0,mismatched:0};"
-            f"if(es){{var u=es.getEmailUser({user});"
-            f"if(u&&String(u.getUser())==={user}){{out.found_user=true;"
-            "var ms=u.getMailBox().getMails();var n=ms?ms.length:0;out.count=n;"
-            f"for(var i=n-1;i>=0&&out.scanned<{MAILBOX_SCAN_LIMIT};i--){{"
-            f"var m=ms[i];out.scanned++;if(String(m.subject)==={text}){{"
-            f"if(String(m.from)==={sender}&&String(m.rcpt)==={recipient}"
-            f"&&String(m.content)==={text}){{out.matches++;}}"
-            "else{out.mismatched++;}}}out.truncated=n>out.scanned;}}"
-            "reportResult(JSON.stringify(out));"
+        script = mailbox_scan_script(
+            expectation.host_device_name,
+            str(expectation.expected.get("recipient_username") or ""),
+            mail_message_text(nonce),
+            str(expectation.expected.get("sender_mail_id") or ""),
+            str(expectation.expected.get("recipient_mail_id") or ""),
         )
-        spec = {
-            "found_user": bool,
-            "truncated": bool,
-            "count": int,
-            "scanned": int,
-            "matches": int,
-            "mismatched": int,
-        }
-
-        def admissible(item: BridgeObservation) -> dict | None:
-            if item.kind is not BridgeObservationKind.PAYLOAD:
-                return None
-            payload = item.payload or {}
-            for name, kind in spec.items():
-                value = payload.get(name)
-                if isinstance(value, bool) is not (kind is bool) or not isinstance(
-                    value, kind
-                ):
-                    return None
-            return payload
 
         def settled(item: BridgeObservation) -> bool:
-            payload = admissible(item)
+            if item.kind is not BridgeObservationKind.PAYLOAD:
+                return False
+            payload = mailbox_payload(item.payload)
             if payload is None or mailbox_scan_incoherence(payload):
                 # An answer whose counters contradict the scan is not an
                 # answer. Ending the wait on one would let an unusable
@@ -5162,7 +5090,7 @@ class PacketTracerEnterpriseServiceRuntime:
                 cause=observation.outcome.detail,
                 message="The mailbox scan did not deliver a correlated answer.",
             )
-        payload = admissible(observation)
+        payload = mailbox_payload(observation.payload)
         if payload is None:
             return self._observed(
                 expectation,
