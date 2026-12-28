@@ -7,7 +7,7 @@ eso -- una refactorización que conserve el comportamiento rompería el test, y
 una que lo pierda podría no romperlo.
 """
 
-from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from mcp.server.fastmcp import FastMCP
@@ -42,12 +42,17 @@ class _StubCatalog:
 class _SpyDiscoveryService:
     """Registra cada construcción y cada `run` sin tocar Packet Tracer."""
 
-    constructions: list[dict] = []
-    runs: list[object] = []
+    constructions: ClassVar[list[dict]] = []
+    runs: ClassVar[list[object]] = []
 
     def __init__(
-        self, runtime=None, snapshots=None, identity_for=None,
-        registry=None, *, access_ports_for=None,
+        self,
+        runtime=None,
+        snapshots=None,
+        identity_for=None,
+        registry=None,
+        *,
+        access_ports_for=None,
     ):
         type(self).constructions.append({"runtime": runtime})
 
@@ -74,27 +79,26 @@ def _selection(selected: TransportName | None) -> TransportSelection:
 
 
 @pytest.fixture
-def probe_tool(monkeypatch):
+def probe_tool(monkeypatch, offline_registry_http):
     """Devuelve (fn, spy) con el transporte y el token bajo control del test."""
     _SpyDiscoveryService.reset()
 
-    # Mismo gate, reloj corto: el test comprueba la decisión, no la espera real.
-    real_preflight = tool_registry.BridgeReadinessPreflight
-
-    def _fast_preflight(**kwargs):
-        kwargs.setdefault("timeout_s", 0.05)
-        kwargs.setdefault("sleep", lambda _s: None)
-        return real_preflight(**kwargs)
-
-    monkeypatch.setattr(tool_registry, "BridgeReadinessPreflight", _fast_preflight)
-    monkeypatch.setattr(tool_registry, "CapabilityDiscoveryService", _SpyDiscoveryService)
-    monkeypatch.setattr(tool_registry, "PacketTracerBridgeProbeRuntime", lambda *a, **k: object())
-    monkeypatch.setattr(tool_registry, "CapabilitySnapshotStore", lambda *a, **k: object())
+    monkeypatch.setattr(
+        tool_registry, "CapabilityDiscoveryService", _SpyDiscoveryService
+    )
+    monkeypatch.setattr(
+        tool_registry, "PacketTracerBridgeProbeRuntime", lambda *a, **k: object()
+    )
+    monkeypatch.setattr(
+        tool_registry, "CapabilitySnapshotStore", lambda *a, **k: object()
+    )
     monkeypatch.setattr(tool_registry, "EnterpriseCapabilityAdapter", _StubCatalog)
 
     def _register(*, transport: TransportName | None, token: bool):
         monkeypatch.setattr(
-            tool_registry, "select_transport", lambda *a, **k: _selection(transport),
+            tool_registry,
+            "select_transport",
+            lambda *a, **k: _selection(transport),
         )
         monkeypatch.setattr(tool_registry, "has_persisted_bridge_token", lambda: token)
         server = FastMCP("test")
@@ -105,6 +109,8 @@ def probe_tool(monkeypatch):
 
 
 class TestCapabilityProbeGate:
+    """Comprueba el preflight de la herramienta con transportes simulados."""
+
     def test_probe_does_not_run_when_the_token_is_missing(self, probe_tool):
         """Bridge disponible pero sin token: el preflight no está READY."""
         fn = probe_tool(transport=TransportName.HTTP, token=False)
@@ -121,7 +127,7 @@ class TestCapabilityProbeGate:
         out = fn(models=["2911"])
 
         assert _SpyDiscoveryService.runs == []
-        assert "READY:" not in out
+        assert "BRIDGE_START_FAILED" in out
 
     def test_probe_runs_once_the_gate_is_ready(self, probe_tool):
         """Con bridge y token el gate deja pasar exactamente una ejecución."""
@@ -158,6 +164,8 @@ class TestCapabilityProbeGate:
 
 
 class TestCapabilityToolSurface:
+    """Comprueba la interfaz pública que registra el MCP."""
+
     def test_probe_tool_exposes_no_raw_javascript_or_ios_parameter(self, probe_tool):
         """La superficie tipada no acepta scripts del usuario."""
         fn = probe_tool(transport=TransportName.HTTP, token=True)
@@ -168,11 +176,17 @@ class TestCapabilityToolSurface:
         assert "js_code" not in params
         assert "ios_commands" not in params
         assert params == {
-            "models", "categories", "capabilities", "probe_level",
-            "detail_level", "force", "packet_tracer_version",
+            "models",
+            "categories",
+            "capabilities",
+            "probe_level",
+            "detail_level",
+            "force",
+            "packet_tracer_version",
         }
 
     def test_both_e35_tools_are_registered(self, probe_tool):
+        """Registra las dos herramientas de capacidades en un mismo servidor."""
         probe_tool(transport=TransportName.HTTP, token=True)
         server = FastMCP("test")
         tool_registry.register_tools(server)

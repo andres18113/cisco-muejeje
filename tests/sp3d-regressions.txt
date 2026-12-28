@@ -1,4 +1,9 @@
 tests/test_sp3d_mcp_client.py
+tests/test_cp_live_data_integrity.py
+tests/test_capability_discovery_tools.py
+tests/test_pt_ping_contract.py
+tests/test_bridge_security.py
+tests/test_bridge_preflight.py
 tests/test_service_tools_surface.py
 tests/test_service_outcome_status.py
 tests/test_sp3_fixed_transport.py

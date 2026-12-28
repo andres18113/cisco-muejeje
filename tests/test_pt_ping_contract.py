@@ -26,12 +26,14 @@ from packet_tracer_mcp.infrastructure.execution.typed_ping import (
 
 def _selection() -> TransportSelection:
     return TransportSelection(
-        selected=TransportName.FILE, fallback=None, reason="test fixture",
+        selected=TransportName.FILE,
+        fallback=None,
+        reason="test fixture",
     )
 
 
 @pytest.fixture
-def ping_tool(monkeypatch):
+def ping_tool(monkeypatch, offline_registry_http):
     """Devuelve una fabrica: `ping_tool(executor_factory)` -> fn de la tool."""
     monkeypatch.setattr(tool_registry, "select_transport", lambda *a, **k: _selection())
 
@@ -73,11 +75,18 @@ def _driven_by(terminal_output: str, *, before: str = "C:\\>"):
 
 # -- forma de la respuesta ------------------------------------------------
 
+
 def test_a_reachable_ping_reports_connectivity_with_its_full_statistic(ping_tool):
-    fn = ping_tool(_fixed(TypedPingResult(
-        reachable=True, fresh_output_observed=True,
-        statistics="Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)",
-    )))
+    """Conserva la estadística completa de la respuesta recibida."""
+    fn = ping_tool(
+        _fixed(
+            TypedPingResult(
+                reachable=True,
+                fresh_output_observed=True,
+                statistics="Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)",
+            )
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 
@@ -88,10 +97,16 @@ def test_a_reachable_ping_reports_connectivity_with_its_full_statistic(ping_tool
 
 
 def test_an_unreachable_ping_reports_no_connectivity_not_an_error(ping_tool):
-    fn = ping_tool(_fixed(TypedPingResult(
-        reachable=False, fresh_output_observed=True,
-        statistics="Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)",
-    )))
+    """Distingue la pérdida total de un error de ejecución."""
+    fn = ping_tool(
+        _fixed(
+            TypedPingResult(
+                reachable=False,
+                fresh_output_observed=True,
+                statistics="Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)",
+            )
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 
@@ -101,10 +116,15 @@ def test_an_unreachable_ping_reports_no_connectivity_not_an_error(ping_tool):
 
 def test_a_corrupted_dispatch_is_never_reported_as_connectivity(ping_tool):
     """`ping` que llego como `ing` no es un resultado de conectividad."""
-    fn = ping_tool(_fixed(TypedPingResult(
-        reachable=False, fresh_output_observed=False,
-        failure_reason="command_dispatch_mismatch:prefix_loss:ing 10.0.0.1",
-    )))
+    fn = ping_tool(
+        _fixed(
+            TypedPingResult(
+                reachable=False,
+                fresh_output_observed=False,
+                failure_reason="command_dispatch_mismatch:prefix_loss:ing 10.0.0.1",
+            )
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 
@@ -114,10 +134,16 @@ def test_a_corrupted_dispatch_is_never_reported_as_connectivity(ping_tool):
 
 
 def test_an_unobservable_echo_is_reported_as_not_attributable(ping_tool):
-    fn = ping_tool(_fixed(TypedPingResult(
-        reachable=False, fresh_output_observed=False,
-        failure_reason="current_ping_echo_not_observed",
-    )))
+    """Rechaza una salida sin eco atribuible al comando actual."""
+    fn = ping_tool(
+        _fixed(
+            TypedPingResult(
+                reachable=False,
+                fresh_output_observed=False,
+                failure_reason="current_ping_echo_not_observed",
+            )
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 
@@ -127,10 +153,16 @@ def test_an_unobservable_echo_is_reported_as_not_attributable(ping_tool):
 
 
 def test_a_pager_blocked_dispatch_is_reported_not_swallowed(ping_tool):
-    fn = ping_tool(_fixed(TypedPingResult(
-        reachable=False, fresh_output_observed=False,
-        failure_reason="prompt_not_ready_pager_active",
-    )))
+    """Conserva la causa de un bloqueo por paginación."""
+    fn = ping_tool(
+        _fixed(
+            TypedPingResult(
+                reachable=False,
+                fresh_output_observed=False,
+                failure_reason="prompt_not_ready_pager_active",
+            )
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 
@@ -139,6 +171,7 @@ def test_a_pager_blocked_dispatch_is_reported_not_swallowed(ping_tool):
 
 
 def test_an_invalid_destination_never_reaches_the_bridge(ping_tool):
+    """Rechaza el destino antes de llamar al ejecutor."""
     reached = []
 
     class _Executor:
@@ -157,6 +190,7 @@ def test_an_invalid_destination_never_reaches_the_bridge(ping_tool):
 
 # -- la propiedad de fondo, con el ejecutor real --------------------------
 
+
 def test_an_old_successful_ping_in_the_buffer_is_not_a_new_success(ping_tool):
     """Sin ventana atribuible no hay conectividad, por mas exito que haya arriba.
 
@@ -165,8 +199,7 @@ def test_an_old_successful_ping_in_the_buffer_is_not_a_new_success(ping_tool):
     imprimio nada podia leerse como exito.
     """
     stale_success = (
-        "C:\\>ping 10.0.0.1\n"
-        "Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\nC:\\>"
+        "C:\\>ping 10.0.0.1\nPackets: Sent = 4, Received = 4, Lost = 0 (0% loss)\nC:\\>"
     )
     # `before` ya contiene el exito viejo, asi que la ventana fresca es vacia.
     fn = ping_tool(_driven_by(stale_success, before=stale_success))
@@ -179,10 +212,12 @@ def test_an_old_successful_ping_in_the_buffer_is_not_a_new_success(ping_tool):
 
 def test_a_freshly_attributed_success_still_reports_connectivity(ping_tool):
     """El control positivo del test anterior: con ventana fresca, si mide."""
-    fn = ping_tool(_driven_by(
-        "C:\\>ping 10.0.0.1\n"
-        "Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\nC:\\>",
-    ))
+    fn = ping_tool(
+        _driven_by(
+            "C:\\>ping 10.0.0.1\n"
+            "Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\nC:\\>",
+        )
+    )
 
     out = fn(from_device="PC0", to_ip="10.0.0.1")
 

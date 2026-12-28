@@ -1,11 +1,12 @@
 """Test-state isolation is proved independently from Git's tracked status."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -17,11 +18,11 @@ from tests.cp_live_data_integrity import (
 )
 from tests.subprocess_harness import run_isolated_python, subprocess_failure
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_pytest_session_uses_isolated_machine_state() -> None:
+    """Check the worker's profile and root before relying on its fixtures."""
     isolated = Path(os.environ["PT_MCP_TEST_STATE_ROOT"])
     assert os.environ["PT_MCP_BRIDGE_TOKEN"] == ISOLATED_TEST_TOKEN
     for name in ("LOCALAPPDATA", "APPDATA", "XDG_STATE_HOME", "TEMP", "TMP", "TMPDIR"):
@@ -31,8 +32,13 @@ def test_pytest_session_uses_isolated_machine_state() -> None:
         assert os.path.samefile(Path(os.environ[name]).parent, isolated)
 
 
-@pytest.mark.parametrize("change", ["create", "replace", "rewrite_same_bytes", "delete"])
-def test_protected_snapshot_detects_ignored_file_changes(tmp_path: Path, change: str) -> None:
+@pytest.mark.parametrize(
+    "change", ["create", "replace", "rewrite_same_bytes", "delete"]
+)
+def test_protected_snapshot_detects_ignored_file_changes(
+    tmp_path: Path, change: str
+) -> None:
+    """Detect changes even when the evidence path is ignored by Git."""
     protected = tmp_path / "data" / "cp-scale"
     evidence = protected / "live-canonical-progress.json"
     if change != "create":
@@ -52,11 +58,14 @@ def test_protected_snapshot_detects_ignored_file_changes(tmp_path: Path, change:
     else:
         evidence.unlink()
 
-    with pytest.raises(AssertionError, match="live-canonical-progress.json"):
+    with pytest.raises(AssertionError, match=r"live-canonical-progress\.json"):
         assert_protected_paths_unchanged(before)
 
 
-def test_isolation_and_sentinel_start_before_test_module_collection(tmp_path: Path) -> None:
+def test_isolation_and_sentinel_start_before_test_module_collection(
+    tmp_path: Path,
+) -> None:
+    """Catch modifications made during import before the first test runs."""
     protected = tmp_path / "ignored-progress.json"
     protected.write_bytes(b"ORIGINAL")
     observed = tmp_path / "collection-environment.txt"
@@ -92,6 +101,7 @@ def test_isolation_and_sentinel_start_before_test_module_collection(tmp_path: Pa
 
 
 def test_protected_snapshot_detects_symlink_retargeting(tmp_path: Path) -> None:
+    """Detect a link that moves between two targets."""
     first = tmp_path / "first"
     second = tmp_path / "second"
     link = tmp_path / "protected-link"
@@ -109,7 +119,10 @@ def test_protected_snapshot_detects_symlink_retargeting(tmp_path: Path) -> None:
         assert_protected_paths_unchanged(before)
 
 
-def test_isolated_environment_replaces_every_machine_state_surface(tmp_path: Path) -> None:
+def test_isolated_environment_replaces_every_machine_state_surface(
+    tmp_path: Path,
+) -> None:
+    """Replace the inherited machine profile and remove Python overrides."""
     inherited = {
         "PYTHONPATH": "FOREIGN_PATH",
         "PYTHONHOME": "FOREIGN_HOME",
@@ -130,7 +143,10 @@ def test_isolated_environment_replaces_every_machine_state_surface(tmp_path: Pat
         inherited=inherited,
     )
 
-    assert all(name not in environment for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"))
+    assert all(
+        name not in environment
+        for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")
+    )
     assert environment["PT_MCP_GOVERNED_ROOT"] == str(ROOT.resolve())
     assert environment["PT_MCP_BRIDGE_TOKEN"] != inherited["PT_MCP_BRIDGE_TOKEN"]
     for name in ("LOCALAPPDATA", "APPDATA", "XDG_STATE_HOME", "TEMP", "TMP", "TMPDIR"):
@@ -138,13 +154,14 @@ def test_isolated_environment_replaces_every_machine_state_surface(tmp_path: Pat
 
 
 def test_python_harness_child_observes_only_isolated_machine_state() -> None:
-    source = r'''
+    """Observe the projected test environment from the child interpreter."""
+    source = r"""
 import json, os
 print(json.dumps({name: os.environ.get(name) for name in (
     "LOCALAPPDATA", "APPDATA", "XDG_STATE_HOME", "TEMP", "TMP", "TMPDIR",
     "PT_MCP_BRIDGE_TOKEN", "PT_MCP_GOVERNED_ROOT", "PYTHONPATH",
 )}))
-'''
+"""
     completed = run_isolated_python(source, cwd=ROOT, governed_root=ROOT)
 
     assert completed.returncode == 0, subprocess_failure(completed)
@@ -152,7 +169,55 @@ print(json.dumps({name: os.environ.get(name) for name in (
     assert observed["PT_MCP_GOVERNED_ROOT"] == str(ROOT.resolve())
     assert observed["PYTHONPATH"] is None
     assert observed["PT_MCP_BRIDGE_TOKEN"] == ISOLATED_TEST_TOKEN
-    roots = {Path(observed[name]).parent for name in (
-        "LOCALAPPDATA", "APPDATA", "XDG_STATE_HOME", "TEMP", "TMP", "TMPDIR",
-    )}
+    roots = {
+        Path(observed[name]).parent
+        for name in (
+            "LOCALAPPDATA",
+            "APPDATA",
+            "XDG_STATE_HOME",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+        )
+    }
     assert len(roots) == 1
+
+
+def test_integrity_checks_use_only_the_redirected_token(tmp_path: Path) -> None:
+    """Check both reads and writes with a synthetic inherited profile."""
+    probe = tmp_path / "test_token_probe.py"
+    probe.write_text(
+        "from packet_tracer_mcp.infrastructure.execution.bridge_token import token_path\n"
+        "def test_change_redirected_token():\n"
+        "    path = token_path()\n"
+        "    path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    path.write_bytes(b'CHANGED')\n",
+        encoding="utf-8",
+    )
+    program = """
+import os
+import sys
+import pytest
+from packet_tracer_mcp.infrastructure.execution.bridge_token import token_path
+inherited = token_path()
+inherited.parent.mkdir(parents=True, exist_ok=True)
+inherited.write_bytes(b'SYNTHETIC')
+def reject_inherited_access(event, args):
+    if event == 'open' and isinstance(args[0], str) and os.path.normcase(args[0]) == os.path.normcase(inherited):
+        raise AssertionError('inherited profile token opened')
+sys.addaudithook(reject_inherited_access)
+sys.exit(pytest.main(['-q', '-p', 'tests.conftest', sys.argv[1]]))
+"""
+    child = subprocess.run(
+        [sys.executable, "-c", program, str(probe)],
+        cwd=ROOT,
+        env=isolated_subprocess_environment(tmp_path / "child"),
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    transcript = child.stdout + child.stderr
+    assert "inherited profile token opened" not in transcript, subprocess_failure(child)
+    assert child.returncode != 0
+    assert "Protected paths changed" in transcript and "bridge_token" in transcript

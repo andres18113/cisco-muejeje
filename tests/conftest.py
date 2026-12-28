@@ -47,10 +47,6 @@ def pytest_configure(config) -> None:
     if hasattr(config, _ISOLATION_ATTRIBUTE):
         return
     extra = os.environ.get("PT_MCP_TEST_EXTRA_PROTECTED_PATH", "").strip()
-    protected_paths = [*cp_live_workspace_protected_paths(ROOT), token_path()]
-    if extra:
-        protected_paths.append(Path(extra))
-    protected = capture_protected_paths(tuple(protected_paths))
     temporary = TemporaryDirectory(prefix="cp-live-pytest-")
     isolated = Path(temporary.name)
     environment = isolated_subprocess_environment(isolated)
@@ -73,6 +69,11 @@ def pytest_configure(config) -> None:
         "DEFAULT_BASE_DIR",
         isolated / "capability-store",
     )
+    # Resolve the token only inside the disposable profile, even for hashing.
+    protected_paths = [*cp_live_workspace_protected_paths(ROOT), token_path()]
+    if extra:
+        protected_paths.append(Path(extra))
+    protected = capture_protected_paths(tuple(protected_paths))
     setattr(config, _ISOLATION_ATTRIBUTE, (protected, patcher, temporary))
 
 
@@ -89,3 +90,23 @@ def pytest_unconfigure(config) -> None:
             patcher.undo()
         finally:
             temporary.cleanup()
+
+
+@pytest.fixture
+def offline_registry_http(monkeypatch):
+    """Keep simulated transport selection independent of the operator's bridge."""
+    import socket
+
+    from packet_tracer_mcp.adapters.mcp import tool_registry
+
+    def unexpected_socket(*args, **kwargs):
+        pytest.fail("scripted registry selection attempted real socket I/O")
+
+    for method in ("connect", "connect_ex", "bind"):
+        monkeypatch.setattr(socket.socket, method, unexpected_socket)
+
+    def offline(*args, **kwargs):
+        raise ConnectionRefusedError("simulated offline bridge")
+
+    monkeypatch.setattr(tool_registry, "bridge_urlopen", offline)
+    monkeypatch.setattr(tool_registry, "PTCommandBridge", offline)
