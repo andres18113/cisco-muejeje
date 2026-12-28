@@ -38,6 +38,7 @@ tests/test_sp3c_receipt_native.py
 tests/test_sp3c_receipt_store.py
 tests/test_sp3c_recovery.py
 tests/test_sp3c_routed_pair.py
+tests/test_sp3c_routed_sdk_receipt.py
 tests/test_sp3c_runtime_multiplicity.py
 tests/test_sp3_bridge_privacy.py::test_bridge_batches_never_reach_logs_or_editor_history
 tests/test_mutation_transport_ambiguity.py

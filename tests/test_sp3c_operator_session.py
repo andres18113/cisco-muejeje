@@ -119,25 +119,28 @@ class _Authority:
             self.file.unlink(missing_ok=True)
 
 
+def _install_client_mailbox(monkeypatch):
+    """Add client owner and PC mailbox observers to the current SMTP simulator."""
+    library = simulator._STUB_JS.replace(
+        "getPop3Client: () => ({",
+        "getPop3Client: () => ({getOwnerDevice: () => deviceApi(dev.name),",
+    ).replace(
+        "getName: () => { guard('client.getName');",
+        "getMailBox:()=>({getMails:()=>e.copies||[]}),getName: () => { guard('client.getName');",
+    )
+    monkeypatch.setattr(simulator, "_STUB_JS", library)
+
+
 def _simulate_lab(monkeypatch, case):
     install_owner_getter(monkeypatch)
-    library = (
-        simulator._STUB_JS.replace(
-            "getPop3Client: () => ({",
-            "getPop3Client: () => ({getOwnerDevice: () => deviceApi(dev.name),",
-        )
-        .replace(
-            "getName: () => { guard('client.getName');",
-            "getMailBox:()=>({getMails:()=>e.copies||[]}),getName: () => { guard('client.getName');",
-        )
-        .replace(
-            "global.ipc = {network:",
-            """
+    _install_client_mailbox(monkeypatch)
+    library = simulator._STUB_JS.replace(
+        "global.ipc = {network:",
+        """
 global.ipc = {appWindow:()=>({getProcessId:()=>44,getDialogManager:()=>({
   getDialog:n=>S.dialog&&n==='HQ-DEFAULT-PC-02'?{hasDesktop:()=>true}:null,
   getFocusedDialogName:()=>S.dialog?'HQ-DEFAULT-PC-02':''
 })}), network:""",
-        )
     )
     monkeypatch.setattr(simulator, "_STUB_JS", library)
 

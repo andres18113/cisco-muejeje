@@ -68,3 +68,20 @@ All 238 affected tests passed on Linux, including six routed SDK cases
 and module boundaries. Ruff lint, format, namespace inventory and
 whitespace checks passed. No independent review or native result is
 implied.
+
+### Integrated evidence checks
+
+Risk L for test coverage only. Use the same synthetic PC mailbox
+reader across the two operator fixtures. Require all ten distinct
+challenges in the accepted transcript and include all ten in its
+local digest. Keep unrelated mail intact and preserve the exact
+public fields outside the client observation and report digest. Add
+a crossed-session reading and require an unresolved outcome. Run both
+profile suites and include the cases in the SP-3D selection. No
+production or authority change.
+
+The integrated run passed 91 checks across both host fixtures. The
+ten routed cases include a stale PC challenge and a syntactically valid
+reading with a foreign binding. Neither can settle a receipt. Both
+profiles preserve the unrelated mailbox. The routed suite is now
+part of `tests/sp3d-regressions.txt`.

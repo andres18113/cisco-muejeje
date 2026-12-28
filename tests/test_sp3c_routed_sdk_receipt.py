@@ -19,7 +19,7 @@ from test_sp3b6_identity import ISSUER, RESOURCE
 from test_sp3b6b_tools import REQUEST, STATUS
 from test_sp3b6b_tools import anyio_backend as anyio_backend
 from test_sp3b6b_tools import synthetic_process as synthetic_process
-from test_sp3c_operator_session import _Authority
+from test_sp3c_operator_session import _Authority, _install_client_mailbox
 from test_sp3c_routed_pair import _observation
 from test_sp3c_routed_pair import routed as routed
 from test_sp3c_routed_pair import routed_operation as routed_operation
@@ -88,18 +88,11 @@ async def _call(sdk, tool, args):
 
 def _receipt_port(monkeypatch, lab, grant, profile):
     """Run both production observation scripts on the configured synthetic PCs."""
+    _install_client_mailbox(monkeypatch)
     monkeypatch.setattr(
         simulator,
         "_STUB_JS",
         simulator._STUB_JS.replace(
-            "getPop3Client: () => ({",
-            "getPop3Client: () => ({getOwnerDevice: () => deviceApi(dev.name),",
-        )
-        .replace(
-            "getName: () => { guard('client.getName');",
-            "getMailBox:()=>({getMails:()=>e.copies||[]}),getName: () => { guard('client.getName');",
-        )
-        .replace(
             "global.ipc = {network:",
             "global.ipc = {appWindow:()=>({getProcessId:()=>44}),network:",
         ),
@@ -108,7 +101,7 @@ def _receipt_port(monkeypatch, lab, grant, profile):
     action, boxes = _plan(fixture, grant)
     sender, recipient = (lab.clients[user] for user in boxes.accounts)
 
-    def pc():
+    def pc(*, foreign=False):
         key = secrets.token_hex(16)
         script = client_script(
             44,
@@ -120,9 +113,15 @@ def _receipt_port(monkeypatch, lab, grant, profile):
             action,
             profile=profile,
         )
-        return key, decode_copy(lab.wire.send_and_wait(script, 5), key)
+        answer = lab.wire.send_and_wait(script, 5)
+        if foreign:
+            wrong = json.loads(answer)
+            assert wrong["binding"] == key
+            wrong["binding"] = secrets.token_hex(16)
+            answer = json.dumps(wrong)
+        return key, decode_copy(answer, key)
 
-    def pair(slot):
+    def pair(slot, *, foreign=False):
         key = secrets.token_hex(16)
         row = read_mail_census(
             lab.wire.send_and_wait,
@@ -137,7 +136,7 @@ def _receipt_port(monkeypatch, lab, grant, profile):
             action
         )
         assert row.exact or row.empty
-        return (key, "exact" if row.exact else "empty"), pc()
+        return (key, "exact" if row.exact else "empty"), pc(foreign=foreign)
 
     def receive():
         devices = lab.engine.state["devices"]
@@ -151,7 +150,7 @@ def _receipt_port(monkeypatch, lab, grant, profile):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("fault", ["", "permission", "reading"])
+@pytest.mark.parametrize("fault", ["", "permission", "reading", "foreign", "reused"])
 async def test_routed_sdk_receipt_after_revocation_and_restart(
     tmp_path,
     monkeypatch,
@@ -220,14 +219,19 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
     writer = ReceiptOperatorMail(
         **options, witness=witness, session=setup, execution=execution, claim=claim
     )
-    assert recorder.current() and recorder.baseline(pc())
+    assert recorder.current()
+    baseline = pc()
+    assert recorder.baseline(baseline)
     request = asdict(grant.request)
     async with _sdk(writer, authority, "request") as sdk:
         delivered = await _call(sdk, REQUEST, request)
         assert delivered == canonical_report(store, grant)
         assert json.loads(delivered)["client_receipt"]["status"] == "UNOBSERVABLE"
         assert await _call(sdk, REQUEST, request) == delivered
-    assert recorder.reserve(pc()) and recorder.allow_save(*pair(2))
+    delivery = pc()
+    assert recorder.reserve(delivery)
+    before_save = pair(2)
+    assert recorder.allow_save(*before_save)
     ready = pair(4)
     if fault == "permission":
         approval = None
@@ -236,12 +240,19 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         assert recorder.allow_receive(*ready, saved=True)
         receive()
         fetched = pair(6)
-        closed = pair(8)
-        evidence = hashlib.sha256(
-            json.dumps([request, fetched, closed], sort_keys=True).encode()
-        ).hexdigest()
+        closed = pair(8, foreign=fault == "foreign")
         if fault == "reading":
             closed = (closed[0], None)
+        if fault == "reused":
+            closed = (closed[0], fetched[1])
+        if fault == "foreign":
+            assert closed[1][1] == "unknown"
+        history = (baseline, delivery, *before_save, *ready, *fetched, *closed)
+        if not fault:
+            assert len({key for key, _ in history}) == len(history) == 10
+        evidence = hashlib.sha256(
+            json.dumps([request, history], sort_keys=True).encode()
+        ).hexdigest()
         assert recorder.finish(
             fetched=fetched,
             closed=closed,
@@ -279,9 +290,11 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         assert receipt.digest == evidence
         assert report["client_receipt"]["provenance"]["observation_sha256"] == evidence
         original = json.loads(delivered)
+        final = report.copy()
         for key in ("client_receipt", "evidence_sha256"):
             original.pop(key)
-        assert original == {k: v for k, v in report.items() if k in original}
+            final.pop(key)
+        assert original == final
     digest = report.pop("evidence_sha256")
     assert (
         digest
@@ -290,5 +303,8 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         ).hexdigest()
     )
     assert tuple(lab.wire.events) == calls and len(lab.resolved) == 1
+    accounts = lab.engine.state["devices"][routed.fixture.mail_host]["accounts"]
+    assert accounts["user02"]["mails"] == [{"subject": "unrelated"}]
+    assert "user02" not in lab.engine.state["accounts_read"]
     assert not authority.file.exists()
     assert len(lab.engine.state["sends"]) == 1
