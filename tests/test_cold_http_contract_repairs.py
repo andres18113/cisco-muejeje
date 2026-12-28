@@ -10,6 +10,7 @@ before its repair and names what it proves.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,10 @@ from cold_http_acceptance_harness import (
     paired_process,
 )
 from service_entry_fixture import DEPLOYMENT_ID
+from service_product_simulation import (
+    SIMULATED_SWITCH_PROMPT,
+    SimulatedProductTransport,
+)
 
 from packet_tracer_mcp.application.ports.service_run_record import (
     RunRecordPersistenceError,
@@ -31,6 +36,10 @@ from packet_tracer_mcp.domain.enterprise.models.cold_http_acceptance import (
     AcceptanceSubject,
     CampaignOutcome,
     receiver_continuity_findings,
+)
+from packet_tracer_mcp.domain.enterprise.models.execution import (
+    DispatchFact,
+    ResultFact,
 )
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     DiagnosticLifecycleObservation,
@@ -127,28 +136,123 @@ def test_every_governed_dispatch_is_decided_by_its_own_fresh_reading(
     assert envelope.process_preflight["receiver_binding"] == "FakeReceiver"
 
 
-def test_a_failed_read_sample_with_an_unchanged_receiver_is_still_accepted(
-    tmp_path: Path,
+def _run_stp_submission(script: str, *, available: bool) -> tuple[str, list[str]]:
+    """Run the actual IOS guard, observing command entry apart from the caller's reply."""
+    stub = """
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const calls = [], replies = [];
+const terminal = {
+  getPrompt: () => input.prompt,
+  getOutput: () => input.prompt,
+  enterCommand: command => calls.push(command)
+};
+const device = {getCommandLine: () => input.available ? terminal : null};
+const network = {getDevice: name => name + "#" === input.prompt ? device : null};
+const invoke = new Function("ipc", "reportResult", input.script);
+invoke({network: () => network}, reply => replies.push(reply));
+process.stdout.write(JSON.stringify({calls, replies}));
+"""
+    result = subprocess.run(
+        ["node", "-e", stub],
+        input=json.dumps(
+            dict(script=script, available=available, prompt=SIMULATED_SWITCH_PROMPT)
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    observation = json.loads(result.stdout)
+    (answer,) = observation["replies"]
+    return answer, observation["calls"]
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_lost_read_answer_stops_despite_an_unchanged_receiver(
+    tmp_path: Path, available: bool
 ):
-    """A1 positive control: a lost product answer is not a lost receiver."""
+    """The same missing answer can hide either a refused or an executed command."""
     harness = build_harness(tmp_path)
-    undelivered = {"left": 1}
+    hidden = []
 
     def latency(script: str) -> float:
-        if ColdHttpTerminal._kind(script) == "readiness" and undelivered["left"]:
-            undelivered["left"] -= 1
+        if ColdHttpTerminal._kind(script) == "readiness" and not hidden:
+            hidden.append(_run_stp_submission(script, available=available))
             return 1e9
         return 0.0
 
     harness.terminal.latency = latency
+    envelope = harness.run().envelope
+    ((answer, commands),) = hidden
+    assert json.loads(answer)["ok"] is available
+    assert commands == (["show spanning-tree"] if available else [])
+    assert harness.receiver.bound_to == harness.receiver.observation == paired_process()
+    assert harness.receiver.checks == envelope.budget.used_operations
+    assert harness.terminal.has_pending_requests() is False
+    last = envelope.budget.entries[-1]
+    assert last.purpose == "readiness" and last.call == "send_and_wait"
+    assert last.elapsed_seconds == last.timeout_seconds == 10.0
+    assert (last.dispatch, last.result) == (
+        DispatchFact.ACCEPTANCE_UNKNOWN.value,
+        ResultFact.NOT_OBSERVED.value,
+    )
+    assert harness.product_dispatches().count("readiness") == 1
+    sample = envelope.readiness[0]["sample"]
+    assert sample["episode_end_reason"] == "channel_refused:no_response"
+    (first,) = sample["sample_history"]
+    assert first["executed"] is False and not first["rows"]
+    assert envelope.http_accepted is False
+    assert envelope.primary_failure == "product_status:partial"
+    assert "readiness_not_admitted:refused" in envelope.reasons
 
-    result = harness.run()
 
-    envelope = result.envelope
+def test_a_failed_read_sample_with_an_unchanged_receiver_is_still_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """R-A1 permits a new sample after a correlated refusal before command entry."""
+    harness = build_harness(tmp_path)
+    submissions: list[tuple[str, list[str]]] = []
+    simulated = SimulatedProductTransport.send_and_wait
+
+    def answer(terminal: SimulatedProductTransport, script: str, timeout: float) -> str:
+        if "enterCommand" in script and "expected_prompt" in script:
+            submissions.append(_run_stp_submission(script, available=bool(submissions)))
+            return submissions[-1][0]
+        return simulated(terminal, script, timeout)
+
+    # Keep the ordinary dispatch, timeout and correlation paths around the JS.
+    monkeypatch.setattr(SimulatedProductTransport, "send_and_wait", answer)
+    harness.terminal.latency = lambda script: (
+        10.0
+        if ColdHttpTerminal._kind(script) == "readiness" and not submissions
+        else 0.0
+    )
+
+    envelope = harness.run().envelope
+
+    (refusal, skipped), (success, submitted) = submissions
+    assert json.loads(refusal) == {"ok": False, "reason": "IOS terminal unavailable"}
+    assert skipped == []
+    assert json.loads(success)["ok"] is True
+    assert submitted == ["show spanning-tree"]
+    assert harness.receiver.bound_to == harness.receiver.observation == paired_process()
+    assert harness.receiver.checks == envelope.budget.used_operations
+    command = next(
+        entry
+        for entry in envelope.budget.entries
+        if entry.purpose == "readiness" and entry.elapsed_seconds
+    )
+    assert command.call == "send_and_wait"
+    assert command.elapsed_seconds == command.timeout_seconds == 10.0
+    assert (command.dispatch, command.result) == (
+        DispatchFact.ACCEPTED.value,
+        ResultFact.CORRELATED.value,
+    )
     assert envelope.http_accepted is True, envelope.reasons
-    history = envelope.readiness[0]["sample"]["sample_history"]
-    assert len(history) >= 2
-    assert history[0]["executed"] is False or not history[0]["rows"]
+    first, second = envelope.readiness[0]["sample"]["sample_history"]
+    assert first["executed"] is False and not first["rows"]
+    assert second["executed"] is True and second["rows"]
+    assert second["output_complete"] is True
     assert envelope.primary_failure == ""
 
 
