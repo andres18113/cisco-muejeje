@@ -50,9 +50,8 @@ Exclude provisioning, release, new endpoints, retries and LIVE use.
 - Define the contract and initial faults for 1–4, `b6ca98a`.
 - Integrate the owner, native read and worker adapter for 1–4, `76a0ae3`.
 - Keep POSIX owner checks confined to Linux for 1, `2572e5f`.
-
-- Define independent native reader controls for 5–6, pending.
-- Connect and check the native reader for 5–6, pending.
+- Define independent native reader controls for 5–6, `e1e4a2a`.
+- Connect and check the native reader for 5–6, `d424703`.
 
 ## Log
 
@@ -74,18 +73,18 @@ and fixed issuer, client and HTTPS loopback resource. The authority lasts
 at most 600 seconds, with a request ceiling of 240 seconds and a 100-second
 ceiling for each status reader. Only the request has SMTP permissions.
 
-On Linux the operator enters `supervise(order, native)`. It passes each
+On WSL the operator enters `supervise(order)`. It passes each
 complete private request line to the returned handler's `reply` and sends
 the response only to the same child. Leave the context on EOF, timeout
 or a pipe error. The approved Windows worker calls
-`run_authorized_receipt(order, storage, lab)`. The mandatory independent
-`native(order, head, observation)` port executes `read_native` with the
-supervisor-selected storage on the original native host. The worker must
+`run_authorized_receipt(order, storage, lab)`. The independent reader
+executes `read_native` on the original native host. Existing trusted
+supervisors can still inject `native(order, head, observation)`. The worker must
 remain blocked while this separate verifier checks the pinned head and
 committed delivery or final observation. No worker-supplied path, callback
 or self-attestation can substitute for that execution. The supervisor
 retains responsibility for subprocess ownership, private framing, deadlines
-and termination. This change adds no launcher or provisioner.
+and termination of the SDK worker. Provisioning remains external.
 
 ### Offline checks
 
@@ -115,3 +114,30 @@ access has been revoked. No send authority, policy path or message
 credential crosses this second pipe. Retain the original injected reader
 contract for existing supervisors. The built-in reader uses the current
 Windows qualification checkout and the scope's private native storage.
+
+A dedicated PowerShell invocation starts the checkout's Python with
+`-E -s -B` and a restricted environment. The reader accepts one frame
+of up to 4 KiB from the supervisor over stdin. It reloads the original
+grant by pin and checks the reconstructed order, including its seal,
+against that frame. Storage resolves only to the private A1 directory
+under the local qualification root. Native principal, checkout, tree,
+file identities, receipt, current head and expiry must all agree.
+The reply binds the request and its fresh nonce to the canonical report.
+The digest checks correlation. Trust depends on the private pipes and
+the OS and checkout checks. The parent rejects late replies after
+45 seconds or the remaining approval lifetime, whichever is shorter.
+
+On refusal the parent retains only a fixed `A1_NATIVE_` stage. Host,
+frame, source, grant, order, expiry, ledger and answer failures have
+codes 20–27 respectively. The parent also distinguishes process failure
+and timeout. No output on an invalid frame is accepted as evidence.
+
+At `e1e4a2a` the missing reader and required callback failed the new
+controls. A separate environment fault then exposed an inherited
+variable. At `d424703`, 78 tests in the authority and reader modules
+passed on Linux. The synthetic subprocess exercised three independent
+reads after revocation, the empty frame (21), altered orders and answers,
+expired authority, interrupted execution and replay. Ruff checks and
+formatting passed. Mypy passed for Linux and win32 targets on the four
+changed Python files. This verifies neither native Windows execution
+nor WSL interop, GitHub continuity, timing or LIVE client effects.
