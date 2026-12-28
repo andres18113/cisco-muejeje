@@ -1,4 +1,4 @@
-"""Decode a finite observed prefix, scoped to the exact native reader context.
+"""Define the indexed DHCP readings shared by the native adapter and replay.
 
 The repeated index exception is empirical. It proves neither universal absence
 nor renewal, and historical readers that merged field exceptions remain leads.
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address
 from math import isfinite
 
-from .dhcp_lease_evidence import normalized_mac
+from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 
 READER_CONTRACT = "getLeaseAt-index-and-fields-v2"
 INDEX_END_SEMANTICS = "observed_native_index_end"

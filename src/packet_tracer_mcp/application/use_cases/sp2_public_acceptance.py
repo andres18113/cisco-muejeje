@@ -37,7 +37,7 @@ from ...domain.enterprise.models.service_run_record import ServiceRunRecord
 from ...domain.enterprise.models.service_runtime import (
     ServiceVerificationResult,
 )
-from ...domain.enterprise.services.dhcp_lease_scan import LeaseReaderContext
+from ..ports.dhcp_lease_scan import LeaseReaderContext
 from .dhcp_recovery_census import DhcpRecoveryCensusTarget
 from .sp2_public_dhcp_evidence import (
     LeaseSubject,

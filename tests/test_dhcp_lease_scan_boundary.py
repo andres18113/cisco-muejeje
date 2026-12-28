@@ -15,9 +15,9 @@ from packet_tracer_mcp.application.use_cases import (
 from packet_tracer_mcp.infrastructure.execution import dhcp_lease_reader as reader
 
 
-def test_reader_and_public_acceptance_share_the_domain_objects():
+def test_reader_and_public_acceptance_share_the_same_port_contract():
     """Keep imports compatible without parallel implementations or subclasses."""
-    from packet_tracer_mcp.domain.enterprise.services import dhcp_lease_scan as scan
+    from packet_tracer_mcp.application.ports import dhcp_lease_scan as scan
 
     assert reader.LeaseReaderContext is scan.LeaseReaderContext
     assert (

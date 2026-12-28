@@ -71,7 +71,7 @@ files = [
     "src/packet_tracer_mcp/application/ports/enterprise_catalog.py",
     "src/packet_tracer_mcp/application/use_cases/named_mail_trial.py",
     "src/packet_tracer_mcp/domain/enterprise/services/cp_scale_observation.py",
-    "src/packet_tracer_mcp/domain/enterprise/services/dhcp_lease_scan.py",
+    "src/packet_tracer_mcp/application/ports/dhcp_lease_scan.py",
     "src/packet_tracer_mcp/domain/enterprise/services/named_mail_setup.py",
     "src/packet_tracer_mcp/domain/enterprise/services/service_outcome_status.py",
     "src/packet_tracer_mcp/domain/rules/module_rules.py",

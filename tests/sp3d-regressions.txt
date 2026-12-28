@@ -93,6 +93,8 @@ tests/test_sp3c_dhcp_mail_controls.py
 tests/test_dhcp_lease_reader_context.py
 tests/test_dhcp_lease_evidence.py
 tests/test_dhcp_lease_scan_boundary.py
+tests/test_e95_domain_backend_neutrality.py
+tests/test_module_boundaries.py
 tests/test_sp3_e9_http_diagnostic.py
 tests/test_sp3_held_dhcp_observations.py
 tests/test_sp3a_fixtures.py
