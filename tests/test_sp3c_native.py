@@ -7,6 +7,10 @@ from pathlib import Path
 import pytest
 
 _BASE = Path(__file__).resolve().parents[1] / "docs/reference/server-pt/evidence/sp3c"
+_ROUTED = {
+    "a2-30": "e54e96d0444832f8927ed081448add4b0bf9e77b9bbada7d893f21c0104344dc",
+    "a2-32": "ae41584b99a162ca50673fc5d8245410a860d25ba5cd5ab264ce508f7babdadd",
+}
 _SUMMARIES = {
     "a1-28": "7006d4b9f27ed92b6756be220b8d99bdfacc432d2319007c5f42bfee79661d16",
     "a1-29": "90d637ff0cb4a20d4776c74c45bb3da55e062a9e6f3a246455e4a099b34d420b",
@@ -15,7 +19,7 @@ _SUMMARIES = {
 
 def _read(name):
     raw = (_BASE / f"{name}.json").read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == _SUMMARIES[name]
+    assert hashlib.sha256(raw).hexdigest() == (_SUMMARIES | _ROUTED)[name]
     return json.loads(raw)
 
 
@@ -71,3 +75,41 @@ def test_cohorts_do_not_reuse_reservations():
         ("request", "message_ref"),
     ]:
         assert len({e[group][key] for e in rows}) == len(rows)
+
+
+@pytest.mark.parametrize("name", _ROUTED)
+def test_recovery_releases_physical_custody_without_reclassifying_mail(name):
+    """Separate confirmed lifecycle repair from each original unresolved action."""
+    data = _read(name)
+    assert data["campaign"] == "SP3C-" + name.upper()
+    assert data["configuration"]["public_result"] == "PARTIAL"
+    assert data["configuration"]["accounts"] == 6
+    assert data["outcome"] == "FAILED"
+    if name == "a2-30":
+        assert data["original_files"] == 62
+        assert data["icmp"] == "INCONCLUSIVE"
+        assert data["dispatch"] == data["client_receipt"] == "NOT_ATTEMPTED"
+    else:
+        assert data["original_files"] == 87
+        assert data["icmp"] == data["dispatch"] == data["delivery"] == "VERIFIED"
+        assert data["ping_attempts"] == 2 and 0 <= data["network_age_seconds"] <= 60
+        assert data["authentication"] == data["workspace"]["status"] == "UNKNOWN"
+        assert data["client_receipt"] == "UNOBSERVABLE"
+        assert data["status_identical"] and data["status_revoked"]
+        assert data["witness_heads"] == 4 and data["receipt_reservation"] == "HELD"
+    cleanup = data["recovery"]
+    assert cleanup["review_job"] != data["review_job"]
+    assert cleanup["outcome"] == "VERIFIED"
+    assert cleanup["files"] == 34 and cleanup["restoration_samples"] == 2
+    assert cleanup["removed"] == data["environment"]["planned_devices"] == 9
+    assert cleanup["managed"] == cleanup["retained_managed"] == 1
+    assert cleanup["native_exit_code"] == cleanup["web_helpers"] == 0
+    assert cleanup["pending"] == [] and not cleanup["lock_present"]
+    assert cleanup["desktop_released"] is True
+    for previous in _SUMMARIES:
+        prior = _read(previous)
+        assert data["operation_id"] != prior["request"]["operation_id"]
+        assert data["configuration"]["run_id"] != prior["configuration"]["run_id"]
+    other = _read(next(x for x in _ROUTED if x != name))
+    for field in ("operation_id", "attempt_id", "launch_reservation_sha256"):
+        assert other[field] != data[field]
