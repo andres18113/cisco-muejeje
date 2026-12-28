@@ -16,8 +16,8 @@ product changes, native actions, replay, release authority and promotion.
 
 ## Tasks
 
-- S1–S2. Exercise the evidence boundaries with offline controls.
-- S1–S2. Add two extracts and link each from its existing index.
+- S1–S2. Exercise the evidence boundaries with offline controls (`6e3a68e`).
+- S1–S2. Add two extracts and link each from its existing index (`6e3a68e`).
 
 ## Log
 
@@ -25,3 +25,9 @@ The request supplied one sanitized account of the two held attempts.
 It is the sole source for the new extracts. Local checks can verify
 their consistency. They cannot reconstruct private records or qualify
 a service. The original attempt and launch markers remain in place.
+
+The first 17 mutations exposed missing checks on the claims. Five more
+exposed gaps in the nested outcomes. All 25 observation checks passed
+with the rules in place. The focused run passed 46 tests including
+those 25. MkDocs built both indexes and preserved the JSON bytes.
+The earlier index text is unchanged.
