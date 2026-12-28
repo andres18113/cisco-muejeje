@@ -61,13 +61,42 @@ def reader_context(observed: Mapping[str, object] | None) -> LeaseReaderContext 
         or observed.get("backend") != "packet_tracer"
     ):
         return None
-    fields = [
-        observed.get(k) for k in ("source_sha", "source_tree", "build", "channel")
-    ]
-    if not all(isinstance(value, str) for value in fields):
-        return None
+    fields: list[str] = []
+    for name in ("source_sha", "source_tree", "build", "channel"):
+        value = observed.get(name)
+        if not isinstance(value, str):
+            return None
+        fields.append(value)
     context = LeaseReaderContext(*fields)
     return context if context.admitted else None
+
+
+def _lease_mac(row: Mapping[str, object], clean: Mapping[str, object]) -> str:
+    """Return a canonical MAC only when the whole observed row is usable."""
+    address = clean["ipAddress"]
+    mac = clean["macAddress"]
+    port = clean["port"]
+    seconds = clean["leaseTime"]
+    if not (
+        isinstance(address, str)
+        and isinstance(mac, str)
+        and isinstance(port, str)
+        and port
+        and all(
+            row.get(key + "_type") == "string"
+            for key in ("ipAddress", "macAddress", "port")
+        )
+        and row.get("leaseTime_type") == "number"
+        and (type(seconds) is int or type(seconds) is float)
+    ):
+        return ""
+    try:
+        IPv4Address(address)
+        if isfinite(seconds) and seconds >= 0:
+            return normalized_mac(mac)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    return ""
 
 
 def decode_scan(
@@ -121,30 +150,11 @@ def decode_scan(
                 key: row.get(key)
                 for key in ("ipAddress", "macAddress", "leaseTime", "port")
             }
-            try:
-                IPv4Address(clean["ipAddress"])
-                valid = (
-                    all(
-                        row.get(key + "_type") == "string"
-                        and isinstance(clean[key], str)
-                        for key in ("ipAddress", "macAddress", "port")
-                    )
-                    and len(normalized_mac(clean["macAddress"])) == 12
-                    and bool(clean["port"])
-                    and row.get("leaseTime_type") == "number"
-                    and type(clean["leaseTime"]) in (int, float)
-                    and isfinite(clean["leaseTime"])
-                    and clean["leaseTime"] >= 0
-                )
-            except (TypeError, ValueError, OverflowError):
-                valid = False
-            if not valid:
+            mac = _lease_mac(row, clean)
+            if not mac:
                 invalid = invalid or "lease_row_malformed"
-            if valid:
-                address, mac = (
-                    str(clean["ipAddress"]),
-                    normalized_mac(clean["macAddress"]),
-                )
+            else:
+                address = str(clean["ipAddress"])
                 if address in addresses or mac in macs:
                     invalid = invalid or "duplicate_or_conflicting_lease_identity"
                 addresses.add(address)
@@ -181,7 +191,7 @@ def decode_scan(
             for entry in tail:
                 entry["end_semantics"] = INDEX_END_SEMANTICS
     result["scan_error"] = invalid
-    if not invalid:
+    if not invalid and tail_start is not None:
         result["termination"] = (
             "end_throw"
             if any(

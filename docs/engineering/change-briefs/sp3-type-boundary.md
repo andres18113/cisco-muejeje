@@ -33,3 +33,31 @@ win32 from Linux. A separate Python 3.11 target on this 3.12 installation
 failed parsing a 3.12-only rpds stub with both the original and extended
 scope. The hosted type job uses Python 3.13. No native matrix leg or
 repository-wide typing claim follows from these checks.
+
+### New DHCP evidence module
+
+Risk L for the delivery control at `42159e9c`. The extraction in
+`a950c09d` created an eighteenth module since `cdd007d`. Keep the same
+type-check command on both systems. Require all 18 production additions
+in the explicit list. Use a temporary shadow with an invalid assignment
+to prove that the new module is checked. Require the complete unchanged
+suite of types to pass with the checked-in lock. No runtime change, new
+suppression, dependency change or extension of DHCP capability is in scope.
+
+Including the pure decoder in the check exposed six existing diagnostics
+on context values, the MAC, numeric lease time and the first end index.
+Risk remains L. Refine local types with explicit checks and a small
+identity validator. Preserve exact numeric acceptance, raw fields and
+fault precedence. Verify a generated matrix on both sides, including
+booleans, malformed inputs and finite offsets. No changes to public
+signatures, commands, certainty or acceptance criteria.
+
+The previous 34-file check missed a deliberate incompatible assignment
+to the new module. Checking 35 caught that assignment and the six
+pre-existing gaps. The corrected decoder and all 35 files passed mypy
+both on Linux and with Python 3.13 and win32 as checker targets. The
+shadow then produced exactly the single intended error. All 18 new
+production files are covered. The diagnostic with a win32 target does
+not run Windows. The lock check and 267 focused tests passed, including
+11 new numeric cases also passing on the predecessor. The same 7,168
+generated scans produced identical output and replay results.

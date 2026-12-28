@@ -98,3 +98,50 @@ def test_public_replay_rechecks_each_claim_against_the_entries(fault):
         scan.update(row_indices=[0, 1], first_end_index=2, confirming_index=3)
     with pytest.raises(ValueError, match="recorded lease rows"):
         replay._scan_rows(scan, None, "", pool, context)
+
+
+@pytest.mark.parametrize(
+    "duration,accepted",
+    [
+        (0, True),
+        (0.0, True),
+        (1.5, True),
+        (False, False),
+        (True, False),
+        (None, False),
+        ("1", False),
+        (-0.01, False),
+        (float("nan"), False),
+        (float("inf"), False),
+        (10**400, False),
+    ],
+)
+def test_duration_requires_a_finite_nonnegative_native_number(duration, accepted):
+    """An unusable field may not be converted to zero or supply lease evidence."""
+    row = dict(
+        ipAddress="192.0.2.2",
+        macAddress="0011.2233.4455",
+        leaseTime=duration,
+        port="Fa0",
+        ipAddress_type="string",
+        macAddress_type="string",
+        leaseTime_type="number",
+        port_type="string",
+    )
+    scan = {
+        "window": 3,
+        "entries": [
+            dict(_entry(0, "object"), row=row),
+            _entry(1, "null"),
+            _entry(2, "null"),
+        ],
+    }
+    decoded = reader.decode_scan(scan, None)
+    assert decoded["first_end_index"] == 1
+    assert decoded["confirming_index"] == 2
+    assert decoded["scan_error"] == ("" if accepted else "lease_row_malformed")
+    assert decoded["termination"] == ("null" if accepted else "error")
+    if accepted:
+        assert decoded["rows"][0]["leaseTime"] is duration
+    else:
+        assert decoded["rows"] == []
