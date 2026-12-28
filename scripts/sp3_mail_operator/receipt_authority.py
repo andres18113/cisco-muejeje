@@ -409,7 +409,8 @@ class _Authority:
 @contextmanager
 def supervise(order: ReceiptOrder, native: NativeReader) -> Iterator[_Authority]:
     """Give the approved OS owner one handler for its existing private pipe."""
-    require(sys.platform == "linux")
+    if sys.platform != "linux":
+        raise ValueError(_ERROR)
     import pwd
 
     uid = os.getuid()
