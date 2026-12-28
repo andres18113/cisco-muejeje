@@ -68,6 +68,7 @@ internal sealed partial class WorkspaceScope {
 
 public static class DeviceTable {
     internal sealed class HiddenCell : InvalidOperationException { }
+    internal static bool Unselected(object value) { return false.Equals(value); }
     internal static void RequireVisible(object offscreen) {
         if (!false.Equals(offscreen)) throw new HiddenCell();
     }

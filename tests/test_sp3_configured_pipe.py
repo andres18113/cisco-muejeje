@@ -386,3 +386,36 @@ cancel.with_name("released").touch()
     assert result["Protocol"]["revoked"] is True
     assert result["Protocol"]["killed"] is (mode == "unresponsive")
     assert result["Protocol"]["exited"] is True
+
+
+def test_stopped_dialog_observation_cannot_claim_ui_release(tmp_path, monkeypatch):
+    """Even a cooperative child can exit with an unresolved device dialog."""
+    monkeypatch.setenv("SP3_DESK", "SP3D" + "1" * 32)
+    peer = tmp_path / "observe.py"
+    peer.write_text(
+        """import sys
+print("authorize:A2",flush=True)
+assert input()=="allow"
+print("observe",flush=True)
+assert sys.stdin.readline()==""
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(w, "_command", lambda *_: [sys.executable, "-I", str(peer)])
+
+    def abort():
+        raise TimeoutError
+
+    response = w.run(
+        _spec(tmp_path),
+        inspect=False,
+        deadline=time.monotonic() + 8,
+        cancelled=lambda: False,
+        authorize=lambda phase: phase == "authorize",
+        sample=abort,
+        decode=lambda *_: pytest.fail("unexpected result"),
+    )
+    trace = response["Protocol"]
+    assert trace["phase"] == "observe" and trace["sent"] == 1
+    assert trace["exited"] and trace["revoked"] and not trace["killed"]
+    assert response["Status"] == "UNKNOWN" and response["Restored"] is False

@@ -45,7 +45,7 @@ public static class DirectedName {
         guard();
         if (!cell.Current.IsEnabled || DeviceTable.Label(cell,pid,guard)!=scope.RecipientName) return diagnostic.Stop("identity");
         guard();
-        if (!false.Equals(cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true))) return diagnostic.Stop("selection");
+        if (!DeviceTable.Unselected(cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true))) return diagnostic.Stop("selection");
         guard();
         var rect=cell.Current.BoundingRectangle;
         if (rect.IsEmpty || rect.Width<6 || rect.Height<6) return diagnostic.Stop("bounds");

@@ -70,3 +70,17 @@ Offscreen cells keep the bounded bounds reason through release. Linux
 reported 356 passes and four platform skips. Both Windows C# fixtures
 compiled, the five expected diagnostic outcomes returned, and the hidden-cell
 check retained the first cause. These were synthetic, with no GUI effects.
+
+### Independent recheck at e4a494c
+
+Static review 3e19dbd1-4f14-49f6-a54c-6d275c9ba42e found no blocking
+defect in the published code. It identified two untested cases. Exercise
+the same cell selection predicate for inspection and actuation. Interrupt
+the pipe at the observation request after device entry, then prove that a
+normal child exit with no restoration evidence still reports retained
+custody. Only a positive decoded release can clear it. This review did
+not inspect the private composition or authorize any launch.
+
+The additional controls passed in both Windows C# fixtures. The Linux
+workspace, private worker and diagnostic selection passed 357 tests and
+skipped four Windows-only checks.

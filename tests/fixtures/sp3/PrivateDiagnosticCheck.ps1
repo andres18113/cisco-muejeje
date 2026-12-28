@@ -77,6 +77,9 @@ public static class CheckDiagnostic {
         return f;
     }
     public static void Signals() {
+        if (!DeviceTable.Unselected(false)) throw new Exception("unselected");
+        foreach (object value in new object[]{ true, null, AutomationElement.NotSupported, 0, "False" })
+            if (DeviceTable.Unselected(value)) throw new Exception("selection");
         DeviceTable.RequireVisible(false);
         foreach(object offscreen in new object[] { true, null, 0, "False" }) {
             var diagnostic=new WorkerDiagnostic();

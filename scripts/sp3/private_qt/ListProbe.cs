@@ -187,7 +187,7 @@ public static class ListProbe {
                                 var verified=Inspect(node,grid,row,0,pid,guard,scope);
                                 Require(verified.Enabled && verified.Invoke);
                                 guard();
-                                if (!verified.Select || !false.Equals(cell.GetCurrentPropertyValue(
+                                if (!verified.Select || !DeviceTable.Unselected(cell.GetCurrentPropertyValue(
                                     SelectionItemPattern.IsSelectedProperty,true))) diagnostic.Stop("selection");
                                 return;
                             }
