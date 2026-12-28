@@ -2,7 +2,8 @@
 
 Base `d16ad679a23b3ef73b425461b8aa975aaab1bf18` on
 `feature/server-pt-sp3-mail`. Risk L. The maintainer checkout has an
-unrelated untracked `typescript`. Keep SP-3C.1 as the first mail task.
+unrelated untracked `typescript`. SP-3C.1 was the first mail task. See the
+[current LIVE plan](../server-pt-sp3-mission.md) for outstanding observations.
 Make independent, reviewable corrections. This increment excludes new PT
 effects, public contract changes, acceptance, merge and release publication.
 

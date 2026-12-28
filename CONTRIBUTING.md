@@ -1,42 +1,40 @@
 # Contributing
 
-[`AGENTS.md`](AGENTS.md) is the shared repository authority. Its incorporated
-[`engineering standard`](docs/engineering/standards.md) contains the normative
-ODD, risk, coding, architecture, security, evidence, and review rules. This
-page is a non-normative quick start and does not duplicate those rules.
+Read [AGENTS.md](AGENTS.md) and the [engineering standard](docs/engineering/standards.md)
+in your checkout. Describe the result and the check that will demonstrate it.
+Use the risk table to decide where to record the design.
 
-## Set up the checkout
+## Set up a dedicated checkout
 
-```powershell
+```bash
 git clone https://github.com/andres18113/cisco-muejeje.git
 cd cisco-muejeje
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[test,docs,quality]"
+uv sync --locked --all-extras
 ```
 
-Use `.venv/bin/python` on Linux or macOS. Run commands from the repository root
-with the interpreter owned by that checkout.
+The sync manages this checkout's `.venv`. See the [installation instructions](README.md#installation-and-running)
+for alternatives. Run commands from the repository root.
 
-## Before opening a pull request
+## Verify the change
 
-Create the proportional change brief required by the engineering standard, then
-run the same entry points used by CI. The clone command above creates `origin`,
-so the authoritative-main reference for this documented clone is `origin/main`:
+Start with the affected checks in [Testing](docs/testing.md). For a
+documentation change, for example, stage new pages before checking privacy.
 
-```powershell
-git rev-parse --verify "origin/main^{commit}"
-.\.venv\Scripts\python.exe scripts\quality_gate.py --base origin/main
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m mkdocs build --site-dir _site
-git diff --check
+```bash
+.venv/bin/python -m pytest -q tests/test_docs_style.py tests/test_documentation_privacy.py
+.venv/bin/python -m mkdocs build --site-dir _site
+git diff --check HEAD
 ```
 
-Before delivery, commit the reviewed files, require a clean tree, and rerun the
-gate with `--base origin/main --delivery-commit HEAD`. If `origin/main` does not
-resolve to a commit, stop; do not guess another remote or use the feature branch
-upstream as the comparison base.
+On Windows use `.venv/Scripts/python.exe`. Before delivery, run the applicable
+suite and build checks. Verify the base and run the gate on the clean commit.
+The clone above creates `origin`.
 
-The offline suite must not require Packet Tracer. Report vulnerabilities through
-the private process in [`SECURITY.md`](SECURITY.md), not a public issue. Use an
-English conventional commit prefix such as `feat:`, `fix:`, `docs:`, or `chore:`
-and explain why the change is needed.
+```bash
+git rev-parse --verify 'origin/main^{commit}' &&
+.venv/bin/python scripts/quality_gate.py --base origin/main --delivery-commit HEAD
+```
+
+Explain why the change is needed in an English commit with a conventional
+prefix such as `fix:` or `docs:`. Report vulnerabilities through the
+[private disclosure process](SECURITY.md).
