@@ -56,7 +56,22 @@ recovery, prior evidence and promotion of any service.
    evidence requirement and call cap. Exercise both faults and the refusal
    with generated clock costs before changing the decisions.
 
+6. Follow-up at `79f597b`, risk L for evidence and retry semantics.
+   Preserve the receiver-continuity rule R-A1 and the S2 prohibition on
+   replay after an uncorrelated answer. Over the real registered STP
+   JavaScript, distinguish a correlated guard refusal before command
+   entry from a missing answer after possible entry. Hold the receiver
+   identity and first-call duration constant. Accept a later complete
+   sample only in the former case. In the latter require the original
+   unanswered sample, a stopped channel, no later dispatch and no
+   acceptance, including when the simulator alone knows the command did
+   not run. Check the ledger facts in both cases. No runtime, grant,
+   transport, time budget, operator or LIVE changes.
+
 ## Tasks
+
+- S6. Trace R-A1 against S2, exercise the real submission guard and
+  compare the two receiver-preserving outcomes.
 
 - S5. Reproduce variable FILE costs and early wakeups, bound the wait and verify episode-local admission.
 
@@ -152,3 +167,22 @@ the timely learning rows until the original deadline. A second early
 wake could not open an extension. All 75 focused tests and 766 affected
 tests passed on Linux. Synthetic timings establish the decision rule.
 Performance on a later Windows run needs its own observation.
+
+### S6 receiver continuity and command uncertainty
+
+The [R-A1 acceptance requirement](server-pt-goal-foundations.md#requirements-and-acceptance-criteria)
+keeps a failed product read recoverable when the receiver is unchanged.
+Its per-dispatch observation establishes receiver identity. The answer to
+an IOS submission is a separate fact. S2 requires a stop if it is missing.
+The earlier positive control used a missing answer for both facts. It
+discarded the first response by simulating a billion seconds of latency.
+The local clock spent the 10-second timeout on the STP submission after
+the prompt. The receiver stayed bound and no fire-and-forget send was
+pending. Neither observation settles a waited submission.
+
+On `3bee25e` the original test passed with 32 counted calls and a later
+complete sample. On `79f597b` the same test failed its acceptance assertion
+after 21 calls. The ledger records missing bodies as acceptance unknown
+and result not observed. No FILE timeout disposition proves non-execution.
+The comparison must keep that simulation as a negative control and test
+the R-A1 positive with direct evidence from the real pre-entry guard.
