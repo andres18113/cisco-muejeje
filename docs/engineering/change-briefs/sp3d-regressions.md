@@ -121,3 +121,21 @@ even on refusal, reject duplicates before normalization and admit no
 change solely because it was observed. The same review of the
 [HTTP lifecycle](sp3d-idle-results.md) guards the separate DHCP
 calibration and named-server work.
+
+### Include the dispatch and receipt controls in the repeatable selection
+
+Risk L for evidence coverage at `42159e9c`. Keep the prior regression
+selection. Include the maintained mail client, receipt, multiplicity,
+authorization, named setup, DHCP and STP controls added or changed in
+the SP-3 continuation. Require the collected test IDs to cover those
+modules once each. Compare the selection against actual Linux and
+Windows results for each source. Record unexecuted cases separately.
+Exercise the additions in a fresh run. This changes only the offline
+selection and its account. Historical observations, grants and service
+eligibility stay unchanged.
+
+At `42159e9c`, 31 of the 43 changed modules selected for SP-3 were
+absent. The new argument file retains the original 104 selectors, adds
+those 31 full modules and both independent lease evidence suites. Linux
+collection reported 3,638 unique test IDs from 137 selectors in 130
+files. This count is a collection check only.
