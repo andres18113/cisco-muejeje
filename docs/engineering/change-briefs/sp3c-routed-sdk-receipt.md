@@ -7,6 +7,9 @@ of the existing A2 and A3 contracts. Production, catalogs, grants and
 historical records stay unchanged. No native client, remote witness,
 credentials, bridge, Windows, publication or LIVE execution.
 
+The Risk L sender check starts at clean `a23f2b3c` on
+`scratch/sp3c-sendercheck` with the same exclusions.
+
 ## Specs
 
 1. Exercise the measured pairs through the real SDK and request host.
@@ -23,6 +26,12 @@ credentials, bridge, Windows, publication or LIVE execution.
    Compare two official SDK reads after a simulated caller loss, the
    canonical witnessed response and stable head. Require a denied
    revoked bearer. No transport or secret access during status.
+4. Between the fetched and closed readings, substitute only the sender
+   of the single PC copy with another configured address. On A2 and A3
+   require an exact first copy and a challenged contradictory second
+   copy. Persist the complete observation as `INCONCLUSIVE`. Preserve
+   delivery, custody, the original permission and the one-send bound.
+   Both read-only restarts must identify the same witnessed evidence.
 
 ## Tasks
 
@@ -30,6 +39,8 @@ credentials, bridge, Windows, publication or LIVE execution.
   durable receipt. Add integrated controls for specs 1–3.
 - Run the new tests and neighboring receipt and routed suites. Check
   formatting, namespace and the affected diff.
+- Exercise sender substitution through both SDK profiles and check the
+  reader's sensitivity to sender identity (spec 4, pending).
 
 ## Log
 
@@ -85,3 +96,14 @@ ten routed cases include a stale PC challenge and a syntactically valid
 reading with a foreign binding. Neither can settle a receipt. Both
 profiles preserve the unrelated mailbox. The routed suite is now
 part of `tests/sp3d-regressions.txt`.
+
+### Sender substitution in a single mailbox
+
+SP-3C.3 requires identity and count together. A crossed challenge and a
+missing reply exercise uncertainty. An intact challenge with a different
+sender exercises a complete negative reading. Set only `from` on the
+synthetic recipient copy after the first PC observation, keeping the
+marker, recipient and count. Leave the other user's mailbox untouched.
+As a sensitivity check, omit the sender comparison in memory for one
+isolated pytest process and require the new cases to catch the change.
+No production files, permissions or dispatch paths change.
