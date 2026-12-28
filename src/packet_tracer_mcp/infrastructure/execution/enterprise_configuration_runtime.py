@@ -162,6 +162,12 @@ ACCESS_FORWARDING_INTERVAL_SECONDS = 1.0
 #: continuation or cancellation. A sample that needs more is returned as
 #: incomplete rather than being allowed to spend an unbounded ledger.
 ACCESS_FORWARDING_SAMPLE_CALLS = 6
+#: Admission only. Four ordinary calls prepare the session, issue the show,
+#: read its output and attribute it. A pager or a slow answer can still take
+#: longer, so each individual dispatch checks its own grant as well.
+_ACCESS_CALL_SECONDS = 0.25
+_ACCESS_SAMPLE_SECONDS = 4 * _ACCESS_CALL_SECONDS
+_INSUFFICIENT_DISPATCH_TIME = "insufficient_dispatch_time"
 
 
 def spanning_tree_sample_is_authoritative(
@@ -388,6 +394,8 @@ class _BoundedTerminalChannel:
     that kept polling it would spin, because nothing it asks can change the
     answer. So it is zero once the call budget is spent, once the deadline has
     passed, and once the channel underneath has stopped granting calls at all.
+    Only the access observer sets an admission floor. Other observers share
+    the terminal and its quarantine, but keep their own dispatch policy.
     """
 
     def __init__(
@@ -402,19 +410,25 @@ class _BoundedTerminalChannel:
         self._sleeper = sleeper
         self._remaining = 0
         self._deadline: float | None = None
+        self._access_minimum: float | None = None
         self.calls = 0
         self.exhausted = False
+        self.short_grant = False
         #: Whether the channel underneath refused terminally. It is a fact
         #: about the invocation's own allowance, not about one sample, so it
         #: survives the next `open()` instead of being asked again per sample.
         self.stopped = False
         self.stop_reason = ""
 
-    def open(self, *, calls: int, deadline: float | None) -> None:
-        """Start one sample with its own call budget and absolute deadline."""
+    def open(
+        self, *, calls: int, deadline: float | None, access_minimum: float | None = None
+    ) -> None:
+        """Open one sample. An explicit zero preserves a short access invocation."""
         self._remaining = int(calls)
         self._deadline = deadline
+        self._access_minimum = access_minimum
         self.exhausted = False
+        self.short_grant = False
 
     def seconds_left(self) -> float:
         """Return the wall-clock time between now and the sample's deadline."""
@@ -424,13 +438,19 @@ class _BoundedTerminalChannel:
             else float("inf")
         )
 
-    def can_dispatch(self) -> bool:
-        """Return whether one more call could actually reach the channel."""
-        return not self.stopped and self._remaining > 0 and self.seconds_left() > 0
+    def _grant(self, timeout: float) -> float:
+        """Remember a refusal at the decision point, even inside a polling loop."""
+        allowed = min(timeout, self.seconds_left())
+        if self.short_grant or allowed < (self._access_minimum or 0.0):
+            self.short_grant = True
+            return 0.0
+        return allowed
 
     def remaining_seconds(self) -> float:
         """Return the allowance a nested waiter may still spend polling."""
-        return self.seconds_left() if self.can_dispatch() else 0.0
+        if self.stopped or self._remaining <= 0:
+            return 0.0
+        return self._grant(float("inf"))
 
     def sleep(self, seconds: float) -> None:
         """Bound an executor wait by the same absolute sample deadline."""
@@ -438,21 +458,26 @@ class _BoundedTerminalChannel:
         if remaining > 0:
             self._sleeper(min(seconds, remaining))
 
-    def __call__(self, script: str, timeout: float) -> str | None:
-        """Dispatch one call, or refuse it because the sample is spent."""
+    def admit_call(self, timeout: float) -> float:
+        """Charge only a usable grant, including an injected clock read."""
         if self.stopped or self._remaining <= 0:
             self.exhausted = True
-            return None
-        allowed = float(timeout)
-        if self._deadline is not None:
-            allowed = min(allowed, max(0.0, self._deadline - self._clock()))
+            return 0.0
+        allowed = self._grant(float(timeout))
         if allowed <= 0:
-            self.exhausted = True
-            return None
+            self.exhausted = not self.short_grant
+            return 0.0
         self._remaining -= 1
         self.calls += 1
+        return allowed
+
+    def __call__(self, script: str, timeout: float) -> str | None:
+        """Dispatch one call, or refuse it because the sample is spent."""
+        allowed = self.admit_call(timeout)
+        if not allowed:
+            return None
         try:
-            return self._send_and_wait(script, allowed)
+            answer = self._send_and_wait(script, allowed)
         except Exception as exc:
             # The channel underneath refused or failed this dispatch. Whatever
             # its type -- and this layer deliberately does not know the
@@ -464,6 +489,13 @@ class _BoundedTerminalChannel:
             self.stop_reason = f"channel_refused:{type(exc).__name__}"
             self.exhausted = True
             return None
+        if answer is None and self._access_minimum is not None:
+            # Ledgered transports can return an unknown outcome without
+            # raising. Keep optional unobserved clock data distinct from
+            # call exhaustion, but never dispatch again on this channel.
+            self.stopped = True
+            self.stop_reason = "channel_refused:no_response"
+        return answer
 
 
 class PacketTracerEnterpriseConfigurationRuntime:
@@ -1023,6 +1055,15 @@ class PacketTracerEnterpriseConfigurationRuntime:
             else "group_equals_remaining"
         )
         interval = float(interval_seconds)
+        # A caller may explicitly cap its entire invocation below one
+        # ordinary sample, without offering any extension. Preserve that
+        # first bounded observation. A normal window's tail, or an offer to
+        # borrow from a later phase, never qualifies for this exception.
+        short_invocation = (
+            parent_window < min(group_window, _ACCESS_SAMPLE_SECONDS)
+            and not extension_seconds
+        )
+        call_minimum = 0.0 if short_invocation else _ACCESS_CALL_SECONDS
         started = self._clock()
         deadline = started + deadline_window
         samples = 0
@@ -1050,8 +1091,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 # patience, it is a spin. The reason the channel gave is kept.
                 episode_end_reason = self._forwarding_channel.stop_reason
                 break
-            if self._clock() >= deadline:
-                episode_end_reason = "deadline"
+            remaining = deadline - self._clock()
+            if remaining <= 0 or (
+                remaining < _ACCESS_SAMPLE_SECONDS and (samples or not short_invocation)
+            ):
+                # A too-short tail provides no new evidence. Close it on
+                # the original boundary before starting an earned extension.
+                if remaining > 0 and samples:
+                    self._sleeper(remaining)
+                episode_end_reason = (
+                    "deadline"
+                    if self._clock() >= deadline
+                    else _INSUFFICIENT_DISPATCH_TIME
+                )
                 break
             granted = sample_calls
             if episode_calls is not None:
@@ -1066,7 +1118,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
             # The bound travels with the call, not around it: each nested
             # dispatch is capped by the time this observation has left and
             # refused past the sample's own call budget.
-            self._forwarding_channel.open(calls=granted, deadline=deadline)
+            self._forwarding_channel.open(
+                calls=granted, deadline=deadline, access_minimum=call_minimum
+            )
             calls_before = self._forwarding_channel.calls
             show = self._forwarding_ios.execute(
                 device_name,
@@ -1130,6 +1184,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     deadline_reached=sample_after_deadline,
                 )
             )
+            if self._forwarding_channel.stopped:
+                episode_end_reason = self._forwarding_channel.stop_reason
+                break
+            if not sample_after_deadline and self._forwarding_channel.short_grant:
+                episode_end_reason = _INSUFFICIENT_DISPATCH_TIME
+                break
             if rows and all(
                 item.matches == 1 and str(item.state).upper() in FORWARDING_STATES
                 for item in rows
@@ -1148,33 +1208,45 @@ class PacketTracerEnterpriseConfigurationRuntime:
             episode_end_reason = (
                 "max_samples_reached" if ceiling else "no_sample_requested"
             )
-        auxiliary_calls = 0
         auxiliary_budget_exhausted = False
         auxiliary_read_after_deadline = False
         simulation_time = "not_sampled"
-        if (
+        if self._forwarding_channel.stopped:
+            simulation_time = "not_sampled_channel_refused"
+        elif (
             samples
             and episode_calls is not None
             and self._forwarding_channel.calls >= episode_calls
         ):
             simulation_time = "not_sampled_call_budget"
-        elif samples and self._clock() < deadline:
+        elif (
+            samples
+            and episode_end_reason != _INSUFFICIENT_DISPATCH_TIME
+            and self._clock() < deadline
+        ):
             # The default reader performs one bridge call over the same bounded
             # channel. An injected reader is an opaque auxiliary call; it is
             # charged here and its elapsed time is checked before permission.
             # Both facts belong to the auxiliary read, never to the sample.
-            self._forwarding_channel.open(calls=1, deadline=deadline)
+            self._forwarding_channel.open(
+                calls=1, deadline=deadline, access_minimum=call_minimum
+            )
             simulation_time = self._simulation_time_text()
-            auxiliary_calls = int(self._forwarding_aux_is_injected)
+            if self._forwarding_channel.short_grant:
+                episode_end_reason = _INSUFFICIENT_DISPATCH_TIME
+                simulation_time = "not_sampled_deadline"
+            elif self._forwarding_channel.stopped:
+                episode_end_reason = self._forwarding_channel.stop_reason
             auxiliary_budget_exhausted = self._forwarding_channel.exhausted
-            auxiliary_read_after_deadline = self._clock() >= deadline
+            auxiliary_read_after_deadline = (
+                not self._forwarding_channel.short_grant and self._clock() >= deadline
+            )
         elif samples:
             simulation_time = "not_sampled_deadline"
         # Nothing about an extension is recorded unless one was a candidate:
         # the offer derives from the caller's remaining time, and a run that
         # never needed it must record the same facts as any equivalent run.
         extension = AccessForwardingExtension()
-        extension_aux_calls = 0
         budget = (
             access_forwarding_extension_budget(*window_evidence)
             if (
@@ -1206,27 +1278,34 @@ class PacketTracerEnterpriseConfigurationRuntime:
             if cap <= 0:
                 budget = None
         if budget is not None:
-            extension_deadline = self._clock() + cap
+            extension_deadline = now + cap
             latest: dict[str, Any] = {"samples": 0}
             clock_readings: list[float] = []
+            clock_calls = 0
 
             def calls_left() -> int | None:
                 if episode_calls is None:
                     return None
-                return (
-                    episode_calls - self._forwarding_channel.calls - extension_aux_calls
-                )
+                return episode_calls - self._forwarding_channel.calls
 
             def read_clock() -> SimulationStateObservation:
                 # One counted call on the same bounded channel; a spent
                 # episode ends the extension as an unreadable clock.
-                nonlocal extension_aux_calls
+                nonlocal clock_calls
                 left = calls_left()
                 if left is not None and left <= 0:
+                    latest["episode_budget_exhausted"] = True
                     raise RuntimeError("episode_call_budget_exhausted")
-                self._forwarding_channel.open(calls=1, deadline=extension_deadline)
-                extension_aux_calls += int(self._forwarding_aux_is_injected)
-                reading = self._forwarding_simulation_time_observer()
+                self._forwarding_channel.open(
+                    calls=1,
+                    deadline=extension_deadline,
+                    access_minimum=_ACCESS_CALL_SECONDS,
+                )
+                before = self._forwarding_channel.calls
+                try:
+                    reading = self._read_forwarding_clock()
+                finally:
+                    clock_calls += self._forwarding_channel.calls - before
                 value = getattr(reading, "sim_time", None)
                 if (
                     getattr(reading, "observed", False)
@@ -1235,6 +1314,15 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 ):
                     clock_readings.append(float(value))
                 return reading
+
+            def incomplete(reason: str) -> dict[str, object]:
+                # A local refusal is not a measured change of switch state.
+                latest["stop_reason"] = reason
+                return {
+                    "configuration_channel": False,
+                    "continuation_authorized": False,
+                    "failure_reason": reason,
+                }
 
             def inspect() -> dict[str, object]:
                 if (
@@ -1252,14 +1340,14 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 left = calls_left()
                 if left is not None and left <= 0:
                     latest["episode_budget_exhausted"] = True
-                    return {
-                        "configuration_channel": False,
-                        "continuation_authorized": False,
-                        "failure_reason": "episode_call_budget_exhausted",
-                    }
+                    return incomplete("episode_call_budget_exhausted")
+                if extension_deadline - self._clock() < _ACCESS_SAMPLE_SECONDS:
+                    return incomplete(_INSUFFICIENT_DISPATCH_TIME)
                 granted = sample_calls if left is None else min(sample_calls, left)
                 self._forwarding_channel.open(
-                    calls=granted, deadline=extension_deadline
+                    calls=granted,
+                    deadline=extension_deadline,
+                    access_minimum=_ACCESS_CALL_SECONDS,
                 )
                 calls_before = self._forwarding_channel.calls
                 read = self._forwarding_ios.execute(
@@ -1320,6 +1408,14 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         "samples": latest["samples"] + 1,
                     }
                 )
+                if self._forwarding_channel.stopped:
+                    return incomplete(self._forwarding_channel.stop_reason)
+                if exhausted:
+                    return incomplete(
+                        "episode_call_budget_exhausted"
+                        if calls_left() == 0
+                        else CAUSE_SAMPLE_BUDGET_EXHAUSTED
+                    )
                 if late:
                     # A read that ended at or after the boundary is the
                     # observer running out of time, not a network answer, so
@@ -1329,6 +1425,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         "continuation_authorized": True,
                         "failure_reason": "extension_read_after_boundary",
                     }
+                if self._forwarding_channel.short_grant:
+                    return incomplete(_INSUFFICIENT_DISPATCH_TIME)
                 return {
                     "configuration_channel": converged,
                     "continuation_authorized": converged
@@ -1367,6 +1465,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             if latest.get("episode_budget_exhausted"):
                 episode_budget_exhausted = True
             converged = bool(result.converged and latest.get("converged"))
+            stop_reason = latest.get("stop_reason", result.stop_reason)
             extension = AccessForwardingExtension(
                 candidate=True,
                 target_ms=target_ms,
@@ -1376,17 +1475,17 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 simulation_start_ms=result.simulation_start_ms,
                 simulation_end_ms=result.simulation_end_ms,
                 simulation_progress_ms=result.simulation_progress_ms,
-                clock_samples=result.clock_samples,
+                clock_samples=clock_calls,
                 samples=extension_samples,
-                stop_reason=result.stop_reason,
-                outcome=classify_extension_stop_reason(result.stop_reason).value,
+                stop_reason=stop_reason,
+                outcome=classify_extension_stop_reason(stop_reason).value,
                 failure_reason=result.failure_reason,
                 converged=converged,
             )
             episode_end_reason = (
                 "all_requested_interfaces_observed_forwarding"
                 if converged
-                else f"extension:{result.stop_reason}"
+                else f"extension:{stop_reason}"
             )
         # The window is closed when a boundary closed it, and the boundary that
         # did is the one reported. The order is most specific first: this
@@ -1402,7 +1501,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
             deadline_cause = CAUSE_SAMPLE_AFTER_DEADLINE
         elif auxiliary_read_after_deadline:
             deadline_cause = CAUSE_AUXILIARY_READ_AFTER_DEADLINE
-        elif self._clock() >= deadline:
+        elif (
+            episode_end_reason == _INSUFFICIENT_DISPATCH_TIME
+            or self._clock() >= deadline
+        ):
             deadline_cause = CAUSE_EPISODE_WINDOW_ENDED
         return AccessForwardingObservation(
             switch_name=device_name,
@@ -1426,9 +1528,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             deadline_cause=deadline_cause,
             deadline_scope=deadline_scope,
             sample_call_budget=sample_calls,
-            channel_calls=(
-                self._forwarding_channel.calls + auxiliary_calls + extension_aux_calls
-            ),
+            channel_calls=self._forwarding_channel.calls,
             sample_budget_exhausted=sample_budget_exhausted,
             sample_after_deadline=sample_after_deadline,
             episode_budget_exhausted=episode_budget_exhausted,
@@ -1437,7 +1537,9 @@ class PacketTracerEnterpriseConfigurationRuntime:
             auxiliary_read_after_deadline=auxiliary_read_after_deadline,
             simulation_time=simulation_time,
             failure_reason=(
-                CAUSE_SAMPLE_BUDGET_EXHAUSTED
+                _INSUFFICIENT_DISPATCH_TIME
+                if episode_end_reason == _INSUFFICIENT_DISPATCH_TIME
+                else CAUSE_SAMPLE_BUDGET_EXHAUSTED
                 if sample_budget_exhausted and not authoritative
                 else (
                     (show.failure_reason if show is not None else "no_sample_taken")
@@ -1804,6 +1906,18 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 )
         return tuple(rows)
 
+    def _read_forwarding_clock(self) -> SimulationStateObservation:
+        """Charge an injected reader once, or let the native channel charge it."""
+        channel = self._forwarding_channel
+        if not self._forwarding_aux_is_injected or channel.admit_call(float("inf")):
+            reading = self._forwarding_simulation_time_observer()
+            if not channel.short_grant and not channel.stopped:
+                return reading
+        return SimulationStateObservation(
+            observed=False,
+            message=channel.stop_reason or _INSUFFICIENT_DISPATCH_TIME,
+        )
+
     def _simulation_time_text(self) -> str:
         """Report the simulation-time reader, when the composition has one.
 
@@ -1817,7 +1931,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         if reader is None:
             return "absent"
         try:
-            observed = reader()
+            observed = self._read_forwarding_clock()
         except Exception as exc:
             return f"unreadable:{type(exc).__name__}"
         if not getattr(observed, "observed", False):
