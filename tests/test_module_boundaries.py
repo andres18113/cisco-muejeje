@@ -108,12 +108,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
         "infrastructure.persistence.deployment_manifest_store",
         "infrastructure.persistence.server_pt_commissioning_store",
     },
-    "application.use_cases.sp2_public_acceptance": {
-        "infrastructure.execution.dhcp_lease_reader",
-    },
-    "application.use_cases.sp2_public_dhcp_evidence": {
-        "infrastructure.execution.dhcp_lease_reader",
-    },
 }
 
 #: Backends that depend on application code other than its ports.
