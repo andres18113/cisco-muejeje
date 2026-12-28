@@ -182,6 +182,11 @@ def spanning_tree_sample_is_authoritative(
     before any row of the output means anything, and this is the one place
     that decides it for every STP consumer of this runtime.
     """
+    return _attributed_read(show, device_name)
+
+
+def _attributed_read(show: IosCommandResult, device_name: str) -> bool:
+    """Check the registered read independently of any query-specific rows."""
     return bool(
         show.executed
         and show.fresh_output_observed
@@ -382,7 +387,7 @@ CAPTURE_TEXT_LIMIT = 16_000
 
 @dataclass
 class _AccessSampleTiming:
-    """Budget complete STP reads from this episode alone."""
+    """Budget one kind of registered readiness read in this episode alone."""
 
     seconds: float = _ACCESS_SAMPLE_SECONDS
     after_prompt: float = 0.0
@@ -1625,6 +1630,59 @@ class PacketTracerEnterpriseConfigurationRuntime:
             extension=extension,
         )
 
+    def _forwarding_read(
+        self,
+        name: str,
+        query: OperationalQueryId,
+        *,
+        calls: int,
+        deadline: float,
+        timing: _AccessSampleTiming | None,
+        in_progress: bool,
+    ) -> tuple[IosCommandResult, int, str]:
+        """Admit one trunk or routed query and retain any local or channel stop.
+
+        Only an explicitly shorter caller window can omit the timing floor
+        for its first round. Every dispatch still observes the absolute cap.
+        """
+        channel = self._forwarding_channel
+        channel.open(
+            calls=calls,
+            deadline=deadline,
+            access_minimum=_ACCESS_CALL_SECONDS if timing is not None else 0.0,
+            timing=timing,
+        )
+        remaining = deadline - self._clock()
+        if timing is not None and remaining < timing.seconds:
+            # Keep an in-progress window's actual deadline verdict without
+            # opening a terminal session merely to run out its last fraction.
+            if in_progress and remaining > 0:
+                self._sleeper(remaining)
+            denied = IosCommandResult(
+                name, query, executed=False, failure_reason=_INSUFFICIENT_DISPATCH_TIME
+            )
+            reason = (
+                "deadline" if self._clock() >= deadline else _INSUFFICIENT_DISPATCH_TIME
+            )
+            return denied, 0, reason
+        before = channel.calls
+        show = self._forwarding_ios.execute(name, query)
+        spent = channel.calls - before
+        finished = self._clock()
+        if channel.stopped:
+            return show, spent, channel.stop_reason
+        if finished >= deadline:
+            return show, spent, "deadline"
+        if channel.short_grant:
+            return show, spent, _INSUFFICIENT_DISPATCH_TIME
+        if (
+            timing is not None
+            and not channel.exhausted
+            and _attributed_read(show, name)
+        ):
+            timing.completed(finished)
+        return show, spent, ""
+
     def observe_trunk_continuity(
         self,
         switches: Sequence[tuple[str, Sequence[str]]],
@@ -1666,6 +1724,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             raise ValueError("trunk continuity episode_calls must be a positive int")
         requested = tuple((str(name), tuple(ports)) for name, ports in switches)
         window = min(float(deadline_seconds), float(remaining_seconds))
+        short = window < min(float(deadline_seconds), _ACCESS_SAMPLE_SECONDS)
+        timing = _AccessSampleTiming()
         started = self._clock()
         deadline = started + window
         rounds: list[TrunkContinuityRound] = []
@@ -1690,13 +1750,17 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         allowance_spent = True
                         break
                     granted = min(sample_calls, left)
-                self._forwarding_channel.open(calls=granted, deadline=deadline)
-                before = self._forwarding_channel.calls
-                show = self._forwarding_ios.execute(
-                    name, OperationalQueryId.SHOW_INTERFACES_TRUNK
+                show, spent, end_reason = self._forwarding_read(
+                    name,
+                    OperationalQueryId.SHOW_INTERFACES_TRUNK,
+                    calls=granted,
+                    deadline=deadline,
+                    timing=None if short and not rounds else timing,
+                    in_progress=calls > 0,
                 )
-                spent = self._forwarding_channel.calls - before
                 calls += spent
+                if end_reason and not spent and not readings:
+                    break
                 rows = (
                     parse_show_interfaces_trunk(show.output)
                     if show.executed and show.output_complete
@@ -1720,13 +1784,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         failure_reason=show.failure_reason,
                     )
                 )
+                if end_reason:
+                    break
+            if end_reason and not readings:
+                break
             round_ = TrunkContinuityRound(
                 index=len(rounds),
                 elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
                 readings=tuple(readings),
-                complete=len(readings) == len(requested),
+                complete=not end_reason and len(readings) == len(requested),
             )
             rounds.append(round_)
+            if end_reason:
+                break
             if round_.complete and settled(round_):
                 end_reason = "required_pairs_joined"
                 break
@@ -1793,6 +1863,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
             raise ValueError("routed forwarding episode_calls must be a positive int")
         requested = tuple(str(name) for name in devices)
         window = min(float(deadline_seconds), float(remaining_seconds))
+        short = window < min(float(deadline_seconds), _ACCESS_SAMPLE_SECONDS)
+        queries = (
+            OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+            OperationalQueryId.SHOW_IP_ROUTE,
+        )
+        timings = {query: _AccessSampleTiming() for query in queries}
         started = self._clock()
         deadline = started + window
         rounds: list[RoutedForwardingRound] = []
@@ -1813,10 +1889,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 results = []
                 spent_here = 0
                 exhausted = False
-                for query in (
-                    OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
-                    OperationalQueryId.SHOW_IP_ROUTE,
-                ):
+                for query in queries:
                     granted = sample_calls
                     if episode_calls is not None:
                         left = episode_calls - calls
@@ -1824,13 +1897,31 @@ class PacketTracerEnterpriseConfigurationRuntime:
                             allowance_spent = True
                             break
                         granted = min(sample_calls, left)
-                    self._forwarding_channel.open(calls=granted, deadline=deadline)
-                    before = self._forwarding_channel.calls
-                    results.append(self._forwarding_ios.execute(name, query))
-                    spent = self._forwarding_channel.calls - before
+                    show, spent, end_reason = self._forwarding_read(
+                        name,
+                        query,
+                        calls=granted,
+                        deadline=deadline,
+                        timing=None if short and not rounds else timings[query],
+                        in_progress=calls > 0,
+                    )
+                    results.append(show)
                     calls += spent
                     spent_here += spent
                     exhausted = exhausted or self._forwarding_channel.exhausted
+                    if end_reason:
+                        break
+                if end_reason and not spent_here:
+                    break
+                if end_reason and len(results) == 1:
+                    results.append(
+                        IosCommandResult(
+                            name,
+                            OperationalQueryId.SHOW_IP_ROUTE,
+                            executed=False,
+                            failure_reason=end_reason,
+                        )
+                    )
                 if len(results) != 2:
                     break
                 readings.append(
@@ -1843,13 +1934,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
                         after_deadline=self._clock() >= deadline,
                     )
                 )
+                if end_reason:
+                    break
+            if end_reason and not readings:
+                break
             round_ = RoutedForwardingRound(
                 index=len(rounds),
                 elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
                 readings=tuple(readings),
-                complete=len(readings) == len(requested),
+                complete=not end_reason and len(readings) == len(requested),
             )
             rounds.append(round_)
+            if end_reason:
+                break
             if round_.complete and settled(round_):
                 end_reason = "required_paths_forwarding"
                 break
