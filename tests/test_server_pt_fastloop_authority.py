@@ -991,7 +991,7 @@ def test_a_ledger_record_stranded_before_indexing_is_adopted_alone(tmp_path):
 
 
 def test_an_experimental_setup_seals_and_measures_through_the_same_product(
-    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
 ):
     """Real E4/E5 stores, an experimental seal and the unchanged product route.
 
@@ -1037,6 +1037,7 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
 
     attempt = HARNESS_ATTEMPT
     deployment = FASTLOOP_CAMPAIGN.deployment_prefix + attempt
+    tmp_path = tmp_path_factory.mktemp("fast")
     root = tmp_path / "checkout"
     root.mkdir()
     store = ServerPtCommissioningStore(root, FASTLOOP_CAMPAIGN.campaign_id)

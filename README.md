@@ -128,6 +128,16 @@ uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_trace
 uv build --wheel
 ```
 
+On Windows, deep commissioning records can exceed the filesystem path
+limit under the default pytest directory. Choose a short, unused base
+for each run. Pytest clears the base directory before using it.
+
+```powershell
+$base = Join-Path $env:USERPROFILE ("p" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+if (Test-Path -LiteralPath $base) { throw "Choose a fresh test directory" }
+.\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal --basetemp $base
+```
+
 The type check covers the modules listed in [pyproject.toml](pyproject.toml),
 including mail authorization and receipts, classic transport, ACLs, interface
 tuning and DHCP observation. Linux reports branch coverage without a minimum

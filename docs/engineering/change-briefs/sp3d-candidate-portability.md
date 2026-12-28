@@ -30,3 +30,20 @@ For the 65-tool profile the only different field was the indentation of
 63 descriptions. Both profiles yielded identical digests across the two
 OSes after cleandoc. The raw Linux digests matched the committed baseline.
 No LIVE evidence is implied by these offline results.
+
+## Windows manifest controls on 28 December
+
+Risk L for the same qualification controls. On `79f597b` Windows
+reported 112 failures and 102 setup errors across 13 modules under a
+temporary root in the Windows Temp directory. The same modules under
+a short private pytest root gave 607 passes and three failures. Two
+end-to-end commissioning controls still failed while publishing the
+manifest. The third failure concerns an ambiguous cold HTTP read and
+is tracked in the [access brief](sp3c-access-forwarding-window.md).
+
+Keep the production store, checkout subdirectory, full fixture, manifest
+identity, clients and assertions unchanged. Give only those two tests
+fresh short names from pytest's temporary directory factory. Verify the
+same controls and the full suite using an unused short base on Windows.
+Document the pytest base selection and its deletion behavior. This does
+not establish support for long production paths.
