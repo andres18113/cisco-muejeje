@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -206,12 +205,14 @@ def test_registered_tool_refuses_before_credentials_or_effects(
     dhcp: bool,
     step: str,
     code: Refusal,
-    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Prove the earliest applicable refusal with normal selection and local records."""
     manifest = _deployment(deployed)
-    manifests = DeploymentManifestStore(tmp_path / "deployments")
+    # Leave room for both 64-character manifest path components on Windows.
+    tmp_path = tmp_path_factory.mktemp("dh")
+    manifests = DeploymentManifestStore(tmp_path / "d")
     manifests.save_verified(manifest)
     records = ServiceRunRecordStore(tmp_path / "records")
     isolation = IsolationPreflight()

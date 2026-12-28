@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import inspect
 import json
 import re
 from collections import Counter
@@ -45,18 +46,33 @@ from packet_tracer_mcp.infrastructure.persistence.service_run_record_store impor
 )
 
 
+def _descriptors(tools):
+    rows = [
+        (
+            tool.name,
+            inspect.cleandoc(tool.description)
+            if tool.description is not None
+            else None,
+            tool.inputSchema,
+            tool.outputSchema,
+        )
+        for tool in tools
+    ]
+    return json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+
+
 @pytest.mark.parametrize(
     "profile,count,expected",
     [
         (
             PublicMcpSurface.ENTERPRISE,
             64,
-            "53a2eeb014e90786875d07b5ef1aa6bb01a7792876fed55dd376fdc7aec66763",
+            "59b7fd074e6c5129fe4c42fef90b85f843d155b080aba0bc9c2b9bd80908eed9",
         ),
         (
             PublicMcpSurface.DEVELOPER_CAPABILITY_INVESTIGATION,
             65,
-            "3b53440151ff2f1bd53906b018d3bfb4e98b431a9df7d6784fe50c8e2e50d4f9",
+            "f880c3b990efb9f6bf046cebb4fccfd0a786752040b4db4a66dfbf65542a4bfa",
         ),
     ],
 )
@@ -72,11 +88,7 @@ def test_sdk_descriptor_contract(profile, count, expected):
     page = asyncio.run(read())
     assert page.nextCursor is None
     assert len(page.tools) == len({tool.name for tool in page.tools}) == count
-    rows = [
-        (tool.name, tool.description, tool.inputSchema, tool.outputSchema)
-        for tool in page.tools
-    ]
-    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    canonical = _descriptors(page.tools)
     assert hashlib.sha256(canonical).hexdigest() == expected
 
 
@@ -342,3 +354,37 @@ def test_mixed_profile_uses_the_observed_deployment(
         assert row.service_id == service and row.status.value == "verified"
         assert row.fresh_evidence and row.claim_level == claim
         assert row.observed["effective_pool_name"] == clients[name]
+
+
+@pytest.mark.parametrize(
+    "field", ["indent", "body", "relative", "order", "input", "output", "missing"]
+)
+def test_descriptor_normalization_is_limited_to_docstring_layout(field):
+    """Ignore common source indentation while retaining significant content."""
+    from types import SimpleNamespace
+
+    first = SimpleNamespace(
+        name="first",
+        description="\n    Name\n      Example\n    ",
+        inputSchema={},
+        outputSchema=None,
+    )
+    second = SimpleNamespace(
+        name="second", description=None, inputSchema={}, outputSchema=None
+    )
+    tools = [first, second]
+    before = _descriptors(tools)
+    first.description = "\nName\n  Example\n"
+    if field == "body":
+        first.description = "Name\n  Other"
+    if field == "relative":
+        first.description = "Name\n Example"
+    if field == "order":
+        tools.reverse()
+    if field == "input":
+        first.inputSchema = {"type": "object"}
+    if field == "output":
+        first.outputSchema = {}
+    if field == "missing":
+        second.description = ""
+    assert (_descriptors(tools) == before) is (field == "indent")
