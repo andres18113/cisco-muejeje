@@ -17,14 +17,17 @@ any catalog or LIVE claim.
    independent challenges. Preserve unrelated messages including equal
    copies. Withhold the whole match on a stale marker, changed multiplicity,
    substituted field, missing box, inconsistent total or truncation.
-   Generate orderings and faults at each phase.
+   Generate orderings and faults at each phase. Exchanging fields between
+   copies must break the match even when each column retains its counts.
 3. Exercise real compiled rings, fan-in, fan-out and disjoint pairs at 20
    and 200 PCs. Respect the 100-message per-box bound even when more sends
    compile. Measure offline workloads separately from native qualification.
 
 ## Tasks
 
-- Add the domain comparison and generated offline controls (1–3, pending).
+- Add the domain comparison and generated offline controls (1–3, complete).
+- Challenge association of fields within one inbox at each phase after
+  dispatch (2). Require rejection of the entire affected group.
 
 ## Log
 
@@ -54,3 +57,14 @@ disjoint pair histories matched. The 19-copy fan-in matched. The 199-copy
 fan-in exceeded the bound and earned no matches. This measures compilation
 and synthetic comparison only. The existing per-PC claim still prevents
 arbitrary repeated sends.
+
+### Crossed envelopes on 304ce1b
+
+In a disposable copy, a test double compared the four columns of a
+mailbox separately. It passed the existing 41 comparison and runtime
+controls. Swapping a sender, subject or body between two different
+messages preserved each field's counts. All twelve new controls failed
+on that double. The unchanged product compares complete envelopes.
+This extension covers the two server and two client snapshots with
+offline data only.
+The 53 focused cases passed on Linux after integration.

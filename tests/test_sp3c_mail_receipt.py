@@ -188,6 +188,29 @@ def test_one_missing_extra_misplaced_or_changed_copy_invalidates_the_group(
     assert not compare_receipt(scope, _KEYS, decoy).operations
 
 
+@pytest.mark.parametrize("step", [1, 2, 3, 4])
+@pytest.mark.parametrize("column", [0, 2, 3], ids=["sender", "subject", "body"])
+def test_message_fields_must_belong_to_the_same_copy(fan_in, step, column):
+    """Keep every field count intact while breaking two envelopes in one inbox."""
+    scope, samples = fan_in
+    device = SERVER if step < 3 else _pc(3)
+    original = _rows(samples, step, device)
+    rows = [list(row) for row in original]
+    left, right = (
+        next(row for row in rows if row[0] == f"user{n}@lab.example") for n in (1, 2)
+    )
+    assert left[column] != right[column]
+    left[column], right[column] = right[column], left[column]
+    for index in range(4):
+        assert sorted(row[index] for row in rows) == sorted(
+            row[index] for row in original
+        )
+    bad = _change(samples, step, device, messages=tuple(tuple(row) for row in rows))
+    result = compare_receipt(scope, _KEYS, bad)
+    assert result.reason == "mismatch_" + _PHASES[step]
+    assert not result.operations
+
+
 @pytest.mark.parametrize("step", range(5))
 def test_incomplete_or_uncorrelated_censuses(fan_in, step):
     """Every box and challenge is mandatory, including after the UI closes."""
