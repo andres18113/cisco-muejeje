@@ -34,11 +34,24 @@ recovery, prior evidence and promotion of any service.
    faults and an overrun. Compare existing access, pagination and other
    configuration observer tests before and after the change.
 
+4. Follow-up at `9ac7a958019fe4c79e1ce6a11b359f989b455c7c`, risk L.
+   The access observer must reserve at least the duration of the latest
+   timely, complete and attributed STP cycle in this episode, when its
+   actual channel calls supply that evidence. Retain the ordinary floor.
+   Check an observed ordinary cycle's remaining cost before another show
+   after a slow prompt. Apply both rules through the extension. A tail
+   too small for a fresh sample cannot create a partial terminal exchange
+   or contradict previous evidence. Keep the existing incomplete-read
+   refusal, wall and protocol bounds, caller protections and sticky stops.
+   Exercise the measured FILE timing sequence, the earlier HTTP control,
+   both sides of the learned threshold, clock progress and a slow prompt.
+
 ## Tasks
 
 - S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
 - S1–S3. Cover injected readers, unresolved dispatches and both limits. `bb07122`.
 - S1–S3. Enforce admission in the access observer. `544b5b7f437e`.
+- S4. Reproduce and bound a sample whose observed cost exceeds the floor.
 
 ## Log
 
@@ -83,3 +96,10 @@ recovery, prior evidence and promotion of any service.
 - Self-review covers the changed files. Independent review, a Windows
   run and any Packet Tracer observation remain separate. The diagnostic
   operation limit and recovery reserves remain unchanged.
+- The sanitized FILE E29-35 ledger at the original base has ten complete
+  ordinary reads after an eight-call opening, then only 1.292 s before
+  request 127. The last complete cycle consumed about 1.52 s. Preparation
+  took 807 ms and the next request 203 ms. Request 129 had 233 ms left,
+  with acceptance unknown and no result. The quarter-second floor alone
+  avoids request 129 but still starts that last partial exchange. No FILE
+  state or outcome can be established by a synthetic replay.

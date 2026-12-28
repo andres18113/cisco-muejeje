@@ -309,3 +309,105 @@ def test_injected_clock_shares_call_and_time_bounds(phase: str) -> None:
     assert observation.extension.clock_samples == max(0, expected - 1)
     assert not observation.extension.samples
     assert not access_forwarding_admission(observation).admitted
+
+
+def test_measured_file_cycles_preserve_the_last_timely_learning_evidence(monkeypatch):
+    """Use the FILE cycle durations with a synthetic eight-call opening."""
+    from tests import test_sample_episode_phase_boundaries as fixture
+
+    ports = (*PORTS, "FastEthernet1/4")
+    monkeypatch.setattr(fixture, "PORTS", ports)
+
+    class FileTerminal(_Terminal):
+        def _state_now(self) -> str:
+            if self.dispatches <= 6:
+                return "LIS"
+            return super()._state_now()
+
+        def __call__(self, js: str, timeout: float) -> str:
+            ordinal = len(self.requests) + 1
+            if ordinal <= 4:
+                # The initial dialog models the four extra channel calls.
+                # Their native script bodies are absent from the timing log.
+                self.requests.append((self.clock.now, timeout))
+                self.clock.advance(0.25)
+                if ordinal in {2, 4}:
+                    return '{"ok":true}'
+                output = (
+                    "Would you like to enter the initial configuration dialog"
+                    if ordinal == 1
+                    else "Press RETURN to get started"
+                )
+                return json.dumps(
+                    dict(found=True, terminal=True, prompt="", output=output)
+                )
+            return super().__call__(js, timeout)
+
+    ends_ms = [2095, 4708, 7204, 9802, 12289, 14900, 17511, 20017, 22649, 25191, 27707]
+    delays = {}
+    for index, end in enumerate(ends_ms):
+        previous = ends_ms[index - 1] if index else 0
+        # Each later cycle has one second of sleep, and the first has one
+        # second of synthetic dialog calls. Keep each measured total intact.
+        cycle = (end - previous - 1000) / 1000
+        prompt = 0.71 if index else 0.25
+        first = 5 + 4 * index
+        delays[first] = prompt
+        for ordinal in range(first + 1, first + 4):
+            delays[ordinal] = (cycle - prompt) / 3
+    delays.update({49: 0.807, 50: 0.203, 51: 0.302})
+    terminal = FileTerminal(forwards_at=31.0, cost=0.2, delays=delays)
+    result = terminal.observe(remaining_seconds=120.0, extension_seconds=89.0)
+
+    window = [row for row in result.sample_history if row.phase == "window"]
+    assert [row.channel_calls for row in window] == [8] + [4] * 10
+    assert [row.elapsed_ms for row in window] == pytest.approx(ends_ms, abs=1)
+    assert [row.rows[0].state for row in window] == ["LIS"] * 6 + ["LRN"] * 5
+    assert [row.matches for row in window[-1].rows] == [1] * 4
+    assert terminal.clocks[0] == 49
+    assert terminal.requests[48][0] == pytest.approx(30.0)
+    assert result.extension.target_ms == 20_000
+    assert result.extension.converged
+    assert result.channel_calls == len(terminal.requests) == 54
+    assert access_forwarding_admission(result).admitted
+
+
+@pytest.mark.parametrize(
+    "tail,opened", [(1.499999, False), (1.5, True), (1.500001, True)]
+)
+@pytest.mark.parametrize("extension", [False, True])
+def test_the_last_measured_cycle_bounds_window_and_extension(tail, opened, extension):
+    """Use exact binary durations for the last ordinary cycle and clock reads."""
+    terminal = _Terminal(forwards_at=1.5, delays=dict.fromkeys(range(1, 5), 0.375))
+    limits = (
+        dict(max_samples=1, extension_seconds=tail)
+        if extension
+        else dict(deadline_seconds=2.5 + tail)
+    )
+    result = terminal.observe(**limits)
+    assert terminal.dispatches == 1 + int(opened)
+    assert result.samples == 1 + int(opened)
+    assert access_forwarding_admission(result).admitted is opened
+    if extension and not opened:
+        assert result.extension.outcome == "observer_incomplete"
+        assert result.extension.stop_reason == "insufficient_dispatch_time"
+
+
+@pytest.mark.parametrize("extension", [False, True])
+def test_a_slow_prompt_does_not_launch_a_show_without_room_to_finish(extension):
+    """The previous command through attribution cost 1.125 s. Only 1 s remains."""
+    terminal = _Terminal(
+        forwards_at=1.5,
+        delays={**dict.fromkeys(range(1, 5), 0.375), 8 if extension else 5: 0.625},
+    )
+    limits = (
+        dict(max_samples=1, extension_seconds=1.625)
+        if extension
+        else dict(deadline_seconds=4.125)
+    )
+    result = terminal.observe(**limits)
+    assert terminal.dispatches == 1
+    assert result.sample_history[-1].channel_calls == 1
+    assert not result.sample_history[-1].rows
+    assert "insufficient_dispatch_time" in result.episode_end_reason
+    assert not access_forwarding_admission(result).admitted
