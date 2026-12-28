@@ -366,6 +366,7 @@ class A1ReceiptRecorder(_ReceiptRecorder):
         )
         self._reader, self._after = reader, after
         self._samples: list[Reading] = []
+        self._read_limit = 4
 
     def _permits_profile(self, approval: ReceiptApproval) -> bool:
         if type(approval) is not ReceiptApproval or (
@@ -389,6 +390,34 @@ class A1ReceiptRecorder(_ReceiptRecorder):
             and self._approved()
         )
 
+    def _acknowledge(self, limit: int, states: int, observed: bool) -> bool:
+        with self._lock:
+            if not self._active:
+                return False
+            self._active = False
+            try:
+                if not (
+                    observed
+                    and self._reader is not None
+                    and self._read_limit == len(self._samples) == limit
+                    and len(self._states) == states
+                    and self._check()
+                ):
+                    return False
+                self._read_limit = 8 if limit == 4 else 10
+                self._active = True
+                return True
+            except Exception:
+                return False
+
+    def saved(self) -> bool:
+        """Unlock the post-Save reads only on the supervisor's observed Save."""
+        return self._acknowledge(4, 4, True)
+
+    def closed(self, returned: bool, restored: bool) -> bool:
+        """Unlock the final pair only after both reads and proven UI release."""
+        return self._acknowledge(8, 6, returned is True and restored is True)
+
     def sample(self, slot: int) -> Reading | None:
         """Challenge one exact private reader slot before permitting its handoff."""
         with self._lock:
@@ -399,7 +428,7 @@ class A1ReceiptRecorder(_ReceiptRecorder):
                 if not (
                     self._reader is not None
                     and type(slot) is int
-                    and slot == len(self._samples) < 10
+                    and slot == len(self._samples) < self._read_limit
                     and len(self._states) == (0, 1, 2, 2, 4, 4, 6, 6, 6, 6)[slot]
                     and self._check()
                 ):

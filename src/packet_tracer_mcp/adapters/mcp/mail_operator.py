@@ -275,7 +275,12 @@ class OperatorMail:
         return access.expires_at, allowed
 
     def stop_for_supervised_release(self, confirm_cleanup: Callable[[], bool]) -> bool:
-        """Stop admitting callers while the owning supervisor retains the original lock."""
+        """Disable the drained host while the supervisor retains its original lock.
+
+        First close intake and join every in-flight request. This check cannot
+        fence a worker that already passed admission. Before releasing the lock,
+        the parent must recheck the ledger after observing worker exit.
+        """
         self._stopped.set()
         claim = self._claim
         try:

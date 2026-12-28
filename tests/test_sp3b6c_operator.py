@@ -510,3 +510,25 @@ async def test_operator_shutdown_preserves_original_custody(
             else 3
         ]
     )
+
+
+@pytest.mark.anyio
+async def test_undrained_stop_does_not_clear_a_late_reservation(operator, monkeypatch):
+    """Reproduce a stop between admission and commit, without scheduling races."""
+    service = operator.open()
+    client = await operator.client(service)
+    reserve = service._ledger.reserve
+    stopped = []
+
+    def interrupt(*keys):
+        stopped.append(service.stop_for_supervised_release(lambda: True))
+        return reserve(*keys)
+
+    monkeypatch.setattr(service._ledger, "reserve", interrupt)
+    result = await _call(client, REQUEST, operator.lab.args, operator.token)
+    assert result == "BLOCKED" and stopped == [True]
+    assert not operator.lab.lab.engine.state["sends"]
+    reader = operator.open(reader=True)
+    assert reader._ledger.has_unresolved()
+    assert not service.stop_for_supervised_release(lambda: True)
+    assert operator.coordinator.verify(operator.claim) == ()

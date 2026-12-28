@@ -454,8 +454,14 @@ class MailReceiptStore(MailReportStore):
         return self._identity
 
     def _seal(self, conn: sqlite3.Connection) -> bytes:
-        # Separate even empty histories from the original report format.
-        return hashlib.sha256(b"sp3c-receipt-v1:" + super()._seal(conn)).digest()
+        # Switch formats in the transaction that reserves the first paired
+        # reading. A v1 reader must refuse even a pending row or a stale handle.
+        paired = conn.execute(
+            "SELECT 1 FROM operations WHERE retrieval GLOB ? LIMIT 1",
+            (PAIRED_CLAIM + "*",),
+        ).fetchone()
+        version = b"sp3c-paired-v1:" if paired else b"sp3c-receipt-v1:"
+        return hashlib.sha256(version + super()._seal(conn)).digest()
 
     def reserve_receipt(
         self, owner: str, operation: str, binding: str, claim: str

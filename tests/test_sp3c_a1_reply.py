@@ -97,20 +97,23 @@ class _Flow:
         if not recorder.baseline(recorder.sample(0)):
             return False
         assert self.service(grant).execute(grant.request).delivery == "VERIFIED"
-        return (
+        if not (
             recorder.reserve(recorder.sample(1))
             and recorder.allow_save(recorder.sample(2), recorder.sample(3))
+            and recorder.saved()
             and recorder.allow_receive(
                 recorder.sample(4), recorder.sample(5), saved=True
             )
-            and recorder.finish(
-                fetched=(recorder.sample(6), recorder.sample(7)),
-                closed=(recorder.sample(8), recorder.sample(9)),
-                returned=True,
-                restored=True,
-                confirmed=confirmed,
-                evidence_sha256=digest,
-            )
+        ):
+            return False
+        fetched = recorder.sample(6), recorder.sample(7)
+        return recorder.closed(True, True) and recorder.finish(
+            fetched=fetched,
+            closed=(recorder.sample(8), recorder.sample(9)),
+            returned=True,
+            restored=True,
+            confirmed=confirmed,
+            evidence_sha256=digest,
         )
 
     def first(self, confirmed=True):
