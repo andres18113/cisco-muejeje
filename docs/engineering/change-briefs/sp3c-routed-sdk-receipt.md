@@ -39,3 +39,32 @@ case and the complete supervised operator case use A1. This is a gap
 in coverage. There is no known product defect or artificial failing
 implementation. Use the production decision points and injected faults
 to test both accepted and denied outcomes.
+
+### Results
+
+Commit `b453c960` covers specs 1–3. Each topology uses the public setup
+writer on its synthetic lab, the official SDK over memory-only ASGI,
+the configured receipt host and the real guarded ledger. A second
+request for the same completed operation returns the original report
+without another send. The synthetic ports supply the process and source,
+fresh network evidence, credentials, UI events and the POP3 transfer.
+The generated server and PC scripts read the simulated mailboxes.
+
+Both authorized pairs keep one verified delivery. Withdrawing permission
+before Receive or losing the final PC reading leaves receipt unknown
+and the ledger unresolved. After revocation, two separate status-only
+hosts reopen the same files and witness without a PT port. The tests
+compare both reports, witness head, receipt and evidence digest. The
+first status response is treated as lost to the caller. This is host
+reconstruction in one process. No native process restart was performed.
+
+The initial test retained an outdated copy of the simulator's mailbox.
+It now resolves the device at the transfer event. A1's final comparison
+also requires a paired exchange. The single routed operation instead
+checks its actual witnessed receipt and the public provenance fields.
+No paired permission is inferred.
+
+All 238 affected tests passed on Linux, including six routed SDK cases
+and module boundaries. Ruff lint, format, namespace inventory and
+whitespace checks passed. No independent review or native result is
+implied.
