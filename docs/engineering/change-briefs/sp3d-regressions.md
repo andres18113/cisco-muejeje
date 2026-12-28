@@ -189,3 +189,18 @@ cases of `tests/test_server_pt_fastloop_retirement.py`. They used only
 their own synthetic Windows Forms processes. A separate 585 passive
 observations during the regression selection found no listener on
 54321 and no connection outside the outgoing SYN state.
+
+### Windows retirement record on the delivery matrix
+
+Risk L, offline persistence on `fa6bd8af`. The same simulated retirement
+failed with a 24-character pytest root and passed with 22 on Windows.
+The release JSON existed. Its digest had a valid 222-character destination
+but the writer repeated the filename in a 260-character temporary path.
+
+Stage each immutable commissioning record under an exclusive UUID in
+the same directory. Only the creator may remove it. Preserve sync, hard
+link publication, final names, bytes, hashes and refusal on conflict.
+Check both release files, a staging collision and the original long path
+on Windows. A failed write must still stop the caller. Never repair or
+replay a prior retirement. No change to LIVE authority or the six mail
+observations. Review the persistence change independently before delivery.
