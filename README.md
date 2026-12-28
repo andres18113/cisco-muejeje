@@ -88,6 +88,10 @@ What is verified, and how:
   - EIGRP on `1941`
     ([eigrp-runtime-qualification.md](docs/architecture/eigrp-runtime-qualification.md));
   - the CP-SCALE qualification described under [CP-LIVE status](#cp-live-status).
+  - [Server-PT mail configuration](docs/reference/server-pt/evidence/sp3a/README.md)
+    for 2, 6 and 9 PCs. In a separate [two-PC A1 lab](docs/reference/server-pt/evidence/sp3c/README.md),
+    an isolated operator verified server delivery and reported the intended
+    PC's receipt after a private retrieval.
 - **Inherited from upstream.** The classic topology, inspection, simulation,
   canvas and project tools were verified by the upstream project against Packet
   Tracer `9.0.0.0810` (see [CHANGELOG.md](CHANGELOG.md)). Cisco-Muejeje's governed
@@ -124,10 +128,11 @@ uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_trace
 uv build --wheel
 ```
 
-The type check currently covers the ACL, interface tuning and server mailbox
-boundaries listed in `pyproject.toml`. Linux reports coverage without a
-minimum threshold. Main pushes run one Linux suite. Ready pull requests test
-Linux and Windows. The four-leg matrix remains available on demand.
+The type check covers the modules listed in [pyproject.toml](pyproject.toml),
+including mail authorization and receipts, classic transport, ACLs, interface
+tuning and DHCP observation. Linux reports branch coverage without a minimum
+threshold. Main pushes run one Linux suite. Ready pull requests test Linux and
+Windows. The four-leg matrix remains available on demand.
 
 Run the test suite from the repository root with the checkout-local interpreter.
 [AGENTS.md](AGENTS.md) explains why the interpreter matters.

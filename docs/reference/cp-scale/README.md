@@ -148,6 +148,6 @@ Supporting records:
   pre-Router0 gates into current authority.
 - [voice_root_cause_implementation_retrospective.md](voice_root_cause_implementation_retrospective.md)
   preserves the causal Voice methodology and closed correction.
-- [`handoff.md`](../../../handoff.md) remains historical context and a legacy
+- [`handoff.md`](https://github.com/andres18113/cisco-muejeje/blob/3656667f1597207ccb80b85e6c4dad2a3be91357/handoff.md) remains historical context and a legacy
   marked-block projection. New phase history belongs in indexed evidence or a
   focused retrospective, not as another long handoff narrative.

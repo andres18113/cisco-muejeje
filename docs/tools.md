@@ -1,10 +1,10 @@
 # MCP Tools
 
-This page is the reference for the tools the server registers, grouped by
-purpose. The default `enterprise` public surface registers every tool listed
-here except `pt_send_raw`, which is registered only when the server starts with
-`PT_MCP_PUBLIC_SURFACE=developer-capability-investigation`. The
-`pt://capabilities` resource reports the active surface at runtime.
+The general server exposes the `enterprise` surface by default.
+`PT_MCP_PUBLIC_SURFACE=developer-capability-investigation` also registers
+`pt_send_raw`. The `pt://capabilities` resource reports the active surface
+at runtime. The [isolated mail operator](#isolated-mail-operator) has its
+own server, credentials and tools.
 
 Tools that touch a running Packet Tracer require the
 [live bridge](live-deploy.md) to be connected.
@@ -135,7 +135,7 @@ Packet Tracer.
 
 | Tool | What it does |
 |------|--------------|
-| `pt_apply_enterprise_services` | Apply governed Server-PT services for selected clients against a deployment `pt_live_deploy` already produced. DNS/HTTP use the documentary baseline; native DHCP has an exact-build, policy-scoped recorded binding. Mail and generic DHCP remain UNKNOWN. |
+| `pt_apply_enterprise_services` | Apply governed Server-PT services for selected clients against a deployment `pt_live_deploy` already produced. DNS and HTTP use the documentary baseline. Paired mail configuration, HTTPS and native DHCP have specific build and transport requirements below. |
 
 ```text
 pt_apply_enterprise_services(
@@ -249,10 +249,12 @@ Provision each value in the MCP process environment. For example,
 to the same key are refused. Never put passwords in the intent.
 
 Check each service's direct readback and each PC's client state. Existing
-accounts retain their credentials. Authentication stays UNKNOWN. Sending,
-server delivery and POP3 retrieval stay BLOCKED. See the
-[configuration evidence and reset procedure](reference/server-pt/evidence/sp3a/README.md) and
-[E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
+accounts retain their credentials. A `PARTIAL` result can reflect unverified
+account and client passwords even when all non-secret fields match. Inspect
+the stored checks before attributing a cause. The paired state-only call
+sends and retrieves no messages. See the
+[configuration evidence and reset procedure](reference/server-pt/evidence/sp3a/README.md)
+and [E6 architecture](architecture/enterprise-services.md#mail-under-the-event-fallback).
 
 **Scoped native Server-PT DHCP.** A `dhcp` service names the canonical
 `host_device_id`, `segment_id` and selected wired PC-PT clients and sets
@@ -285,6 +287,30 @@ positive native state establishes usable attributed addressing for that scope. I
 does not establish `dhcpRun` causality, renewal, table-end proof or any other
 capacity. The measured sample and evidence limits are in the
 [E6 architecture](architecture/enterprise-services.md#server-pt-dhcp-under-the-event-fallback).
+
+## Isolated mail operator
+
+Neither general surface registers these tools. An authorized operator must
+provision a separate host for an approved owner, deployment and operation.
+The measured A1 workflow used the official MCP client over loopback HTTPS.
+Packet Tracer `9.0.1.0858` used the authenticated HTTP bridge.
+
+| Tool | Required string arguments | Effect |
+| --- | --- | --- |
+| `pt_request_mail` | `deployment_id`, `configuration_run_id`, `operation_id`, `sender_device_id`, `recipient_device_id`, `mode` | Request one approved synthetic message. The default catalog permits `dispatch_and_observe` for the measured setup. `dispatch_only` is blocked. |
+| `pt_mail_status` | `deployment_id`, `operation_id` | Read the authorized operation's stored evidence. A status-only host needs no running Packet Tracer and exposes no send tool. |
+
+Use the identifiers from the approved setup and grant. The request takes
+no password, subject or body. If the answer is lost, preserve the reservation
+and use the stored lookup. Never repeat the request to resolve uncertainty.
+
+Inspect `dispatch`, `server_copy`, `delivery`, `client_receipt` and
+`authentication` separately. Neither tool fetches mail. A separately
+authorized private supervisor can record a client's observation for
+a later status lookup. The receipt remains `UNKNOWN` while retrieval is
+pending. In [A1-29](reference/server-pt/evidence/sp3c/README.md)
+the client result changed from `UNOBSERVABLE` to `VERIFIED` after that
+observation. Authentication remained `UNKNOWN`.
 
 ## Live-state inspection
 

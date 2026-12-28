@@ -93,3 +93,14 @@ The refusal before E5 was correct. Allocate a compact independent pytest
 root for this pair and shorten the simulated deployment folder. Preserve
 the real manifest writer, reload and semantic comparison. The historical
 operator and the deployed folder layout are unchanged.
+
+### Recheck of the offline selection
+
+The 39e8d34 audit added 14 selectors for aggregate status, native DHCP
+admission, CP-SCALE retries, operator shutdown, recovery, routed eligibility
+and receipt evidence. The new selection contained 104 entries in 97 files.
+The isolated Linux run on that revision passed 2,221 and skipped 11. One
+case requires Windows and ten require private SP-2 E19–E28 openings.
+All 259 added checks ran. The
+[mail evidence index](../../reference/server-pt/evidence/sp3c/README.md)
+records the native observations separately.

@@ -1,5 +1,6 @@
 tests/test_sp3d_mcp_client.py
 tests/test_service_tools_surface.py
+tests/test_service_outcome_status.py
 tests/test_sp3_fixed_transport.py
 tests/test_classic_transport.py
 tests/test_classic_mutation_outcomes.py
@@ -7,6 +8,15 @@ tests/test_classic_validation_boundary.py::test_registered_netflow_requires_the_
 tests/test_service_diagnostic_transport_closeout.py
 tests/test_sp3b6_surface.py
 tests/test_sp3b6b_tools.py
+tests/test_sp3b6c_operator.py::test_sdk_operator_flow
+tests/test_sp3b6c_operator.py::test_operator_shutdown_preserves_original_custody
+tests/test_sp3b6c_operator.py::test_undrained_stop_does_not_clear_a_late_reservation
+tests/test_sp3c_setup.py
+tests/test_sp3c_native.py
+tests/test_sp3c_receipt_status.py
+tests/test_sp3c_paired_order.py
+tests/test_sp3c_recovery_guard.py
+tests/test_sp3c_sdk_flows.py
 tests/test_sp3_bridge_privacy.py::test_bridge_batches_never_reach_logs_or_editor_history
 tests/test_mutation_transport_ambiguity.py
 tests/test_transport_mutation_containment.py
@@ -22,6 +32,7 @@ tests/test_file_bridge_unfinished_reply.py
 tests/test_port_inventory_evidence.py
 tests/test_port_inventory_qualification.py
 tests/test_sp3_physical_preconditions.py
+tests/test_sp3_deployment_ports.py
 tests/test_e95_packet_tracer_physical_runtime.py
 tests/test_e95_physical_deployment_manifest.py
 tests/test_e95_deployment_manifest_store.py
@@ -36,6 +47,7 @@ tests/test_sp1_routed_readiness_gate.py
 tests/test_sp1_routed_scale.py
 tests/test_sp1_routed_stage.py
 tests/test_native_dhcp_group_evidence.py
+tests/test_native_dhcp_decision.py
 tests/test_native_dhcp_group_node_flow.py
 tests/test_native_dhcp_product_contract.py
 tests/test_native_dhcp_product_node_flow.py
@@ -50,6 +62,7 @@ tests/test_sp2_relay_readback.py
 tests/test_sp2_relay_readiness.py
 tests/test_sp2_remote_relay_stage.py
 tests/test_sp2_request_order.py
+tests/test_sp3c_dhcp_mail_controls.py
 tests/test_sp3a_fixtures.py
 tests/test_sp3a_native.py
 tests/test_sp3a_public.py
@@ -85,6 +98,7 @@ tests/test_cp_scale_live_realtime_contract.py
 tests/test_cp_scale_missing_topology_cleanup.py
 tests/test_cp_scale_realtime_stp_observation.py
 tests/test_cp_scale_stp_retry_boundary.py
+tests/test_cp_scale_observation_retries.py
 tests/test_cp_scale_registration_observation.py
 tests/test_cp_scale_sp4.py
 tests/test_cp_scale_user_forwarding.py
