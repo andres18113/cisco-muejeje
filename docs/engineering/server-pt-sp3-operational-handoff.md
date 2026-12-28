@@ -1,11 +1,17 @@
-# SP-3 operational handoff · 27 December 2026
+# SP-3 operational handoff · 28 December 2026
 
-**Start here.** A native PC-PT retrieved one exact message via POP3 in
-[discovery 27](../reference/server-pt/evidence/sp3c/discovery-27.json).
-That execution is **VERIFIED**. The public end-to-end workflow remains
-**BLOCKED**. Start by tracing the public configuration result offline.
-The [continuation prompt](server-pt-sp3-mission.md) gives the mission for
-a fresh session. There was no outstanding lab at handoff.
+**SP-3 is open.** Start with the [operator guide](../reference/server-pt/mail-operator.md)
+and the [current evidence](../reference/server-pt/evidence/sp3c/README.md).
+The [mission](server-pt-sp3-mission.md) and the qualification matrix below
+set the delivery criteria. Use the latest entry in the private handoff for
+current custody before contacting a simulator.
+
+| Boundary | Latest verified observation and remaining work |
+| --- | --- |
+| A1 | A1-29 linked one public setup and authorized SMTP request to an exact PC receipt under separate private retrieval authority. The [closed-lab reader](../reference/server-pt/evidence/sp3c/a1-29-status.json) at `79f597b` verified two identical status reads after restart. More pairs and routed receipts remain open. |
+| A2 and A3 | [A2-32](../reference/server-pt/evidence/sp3c/README.md#routed-a2-investigations) established delivery. The client observation is unresolved. Its reservation stays held. Use a distinct reviewed order for each new pair. |
+| DHCP | [E9-38](../reference/server-pt/evidence/sp3c/e9-38.json) and [E29-35](../reference/server-pt/evidence/sp3d/e29-35.json) stopped on unconfirmed STP reads. Both temporary exclusions were released separately. Only E29 had an observed physical restoration. Neither grants service credit. |
+| Regression | [E1-34](../reference/server-pt/evidence/sp3d/README.md) verified routed web and DNS. Check the remaining regression matrix and the corrected [access timing](change-briefs/sp3c-access-forwarding-window.md) in new labs. |
 
 ## Resume from the right source
 
@@ -36,7 +42,7 @@ git merge-base --is-ancestor 1e9def6 HEAD
 git ls-remote cisco refs/heads/feature/server-pt-sp3-mail
 ```
 
-On the original machine read the first section of
+On the original machine read the most recent entry and startup section of
 `data/services/sp3-tools/HANDOFF.md` for the operator locations, review IDs
 and Spanish startup notes. Older entries record earlier decisions
 and failed experiments. This file and the [SP-3C log](change-briefs/server-pt-sp3c.md#direct-client-receipt)
@@ -60,33 +66,16 @@ tests alone cannot establish a native result or close the phase.
 
 ## SP-3C.1 · Diagnose the public configuration result
 
-Start with the local operator's `discovery27/lab.py`. It compared the
-rendered response with `compact_summary()`, saved the `product` record,
-required a completed, persisted PARTIAL result and checked the stored run.
-The operator wrote `public_result="PARTIAL"` to summarize that check.
-The published JSON extract omits this field. Look up
-the original Windows record using its deployment and run IDs. Extract only
-sanitized requirement IDs, required flags, statuses and reasons. Check the
-server, account and client readbacks against that same deployment.
-
-Trace `_overall_status` in
-`src/packet_tracer_mcp/application/use_cases/apply_enterprise_services.py`.
-Check `e5_effect_uncertain`, the service result and required client outcomes, including
-an empty set and mixed outcomes. Reproduce the deciding branch offline.
-Test correct classifications as well as the suspected defect. Keep
-`state_only` free of transmissions. Revalidate A1–A3. If records are
-insufficient, run a fresh instrumented configuration with safe diagnostics.
-The fixture conflict below affects later authorization. Its role in the
-configuration result is **UNKNOWN**.
-
-Check the existing expectations in `tests/test_sp3a_scenarios.py` and
-`tests/test_service_mail_script_harness.py`. Account presence and a configured
-client profile cannot prove password values. Test the two credential
-footprints before concluding that the aggregate status is defective.
-In `mail_setup_authority.py`, `_paired` requires **both** the stored run
-and service statuses to equal `partial`. Any reclassification must address
-that dependency in the same change. Test old and new records, refused
-substitutions and grant verification without weakening authorization.
+The [pinned run 27 analysis](change-briefs/sp3c-public.md#log) found
+two unverified account credential footprints and two unverified client
+password footprints. The metadata and required client checks matched.
+The runtime correctly reported `PARTIAL`. Keep state-only setup free
+of transmissions. In `application/use_cases/mail_setup.py`,
+`paired_mail_setup` still requires both stored statuses to be partial.
+The [eligibility boundary](change-briefs/sp3-mail-eligibility.md)
+keeps the account pair, deployment, source and plan tied to that result.
+The private short domain is an explicit profile. Spent discovery scopes
+cannot authorize a new operation.
 
 ## Architecture and delivery in parallel
 
@@ -105,6 +94,11 @@ Track the remaining application imports, validation paths and independent
 extension packaging in the architecture brief.
 
 ## Public integration prerequisites
+
+The following checks originally guided the transition from discovery 27.
+Use [the completed A1 checks](change-briefs/sp3c-public.md) and the
+[operator session contract](change-briefs/sp3c-operator-session.md)
+when changing this path. Keep the original operator and grants spent.
 
 1. **Reproduce the contract mismatch offline.** Under
    `src/packet_tracer_mcp/adapters/cli/`, `sp3a_fixtures.py` builds
@@ -218,6 +212,13 @@ the **prospective** criterion for 27. The earlier outcomes are immutable.
   callback listener or Java session was needed for 27.
 
 ## What a clean checkout can reproduce
+
+The [operator guide](../reference/server-pt/mail-operator.md) covers the
+maintained SDK session, status-only recovery and offline commands. The
+[authority adapter](change-briefs/sp3c-receipt-authority.md) binds a
+single approved forward A1 order. A fresh checkout needs an independent
+witness, a configured lab, authorization and its own private supervisor
+before any native effect.
 
 The directory `scripts/sp3/private_qt/mail/` contains the diagnostic
 `MailProbe.cs`, `MailSetup.cs`, `reader.py` and `proof.py`. The reader
