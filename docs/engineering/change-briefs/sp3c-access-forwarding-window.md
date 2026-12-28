@@ -51,7 +51,8 @@ recovery, prior evidence and promotion of any service.
 - S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
 - S1–S3. Cover injected readers, unresolved dispatches and both limits. `bb07122`.
 - S1–S3. Enforce admission in the access observer. `544b5b7f437e`.
-- S4. Reproduce and bound a sample whose observed cost exceeds the floor.
+- S4. Reproduce a cycle whose observed cost exceeds the floor. `4f8b60b1b738`.
+- S4. Reserve the measured cycle and its ordinary command tail. `e669b485f67b`.
 
 ## Log
 
@@ -103,3 +104,24 @@ recovery, prior evidence and promotion of any service.
   with acceptance unknown and no result. The quarter-second floor alone
   avoids request 129 but still starts that last partial exchange. No FILE
   state or outcome can be established by a synthetic replay.
+- The first S4 run had five failures and 61 passing controls. The prior
+  code opened a three-call partial read after the eleven complete reads.
+  The deterministic FILE model uses the recorded elapsed times to within
+  1 ms. Its opening dialog and individual call costs are synthetic. It
+  retains six listening and five learning samples, four uniquely matched
+  ports each, then spends two extension clocks and four IOS calls after
+  the original 30 s boundary. Total cost is 54 calls. The synthetic HTTP
+  control still reaches its extension after 64 calls.
+- The reservation uses wall time from the first actual dispatch to the
+  end of the last timely, authoritative cycle. A four-call cycle also
+  measures the time from the second dispatch through attribution. An
+  incomplete, stalled or non-monotonic clock trace supplies no new
+  estimate. A larger future delay can still exhaust the window. No
+  measurement implies simulation progress or permission to retry.
+- At 3 s per call the listening control used 100 s and then had only 10 s
+  left for a measured 12 s cycle. It reports insufficient dispatch time.
+  At 1 s or 1.25 s per call the same workload reaches the actual 110 s
+  wall boundary. The three cases refuse forwarding. Additional red
+  controls covered an exact wall boundary and a stopped clock. All 144
+  focused checks passed after correction. The observed HTTP and FILE
+  histories remain unchanged.
