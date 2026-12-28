@@ -48,3 +48,29 @@ states matched the unchanged local seal before and after isolated recovery.
 The retrieval claim is permanently held. Both recoveries preserved the managed
 device and produced two empty Realtime readings, native exit zero, no web
 helpers and release of the dedicated desktop and lab lock.
+
+### Comparison with the positive A1 receipt
+
+On 28 December a separate read-only check from `9e5932a` compared the
+original Windows files with the tracked records. It recomputed each JSON
+evidence digest using sorted keys and compact separators, checked the
+source trees and configuration records, and compared the request with the
+stored status. Neither Packet Tracer nor an authorization service was used.
+
+For [A1-29](../../reference/server-pt/evidence/sp3c/a1-29.json), all
+39 published file hashes matched. Seven server observations agreed with
+the baseline, delivery and removal. Six distinct PC challenges gave
+four empty readings followed by two exact readings. The final response
+preserved the original trace with only the client receipt and derived
+digest changed. The [later status](../../reference/server-pt/evidence/sp3c/a1-29-status.json)
+agreed on both the observation and the resulting evidence digest. The
+checker rejected 13 in-memory faults, including duplicate challenges, a
+different PC copy, a remaining server copy and a crossed operation even
+when the derived digests were recomputed. All 84 private files retained
+the same fingerprints.
+
+For A2-32 the 87 original files matched the published inventory. The
+network observations, dispatch, two positive server counts and stable
+initial lookup were present. There was no PC proof or subsequent receipt.
+The original attempt failed and the retrieval remains reserved. Neither
+replay establishes a fresh operation or proves authentication.
