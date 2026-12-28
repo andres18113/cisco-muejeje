@@ -534,16 +534,26 @@ def test_the_gate_admits_forwarding_first_seen_inside_an_extension():
     assert switch.samples[-1][0] > READINESS_GROUP_DEADLINE_SECONDS
 
 
-def test_the_gate_refuses_forwarding_that_never_arrives():
-    """Listening throughout: the extension ends on its cap and grants nothing."""
-    decision, rows, _switch = _gated(None, seconds_per_call=3.0)
+@pytest.mark.parametrize(
+    "cost,reason,elapsed_ms",
+    [
+        (3.0, "insufficient_dispatch_time", 100_000),
+        (1.0, "wall_clock_safety_cap", 110_000),
+        (1.25, "wall_clock_safety_cap", 110_000),
+    ],
+)
+def test_the_gate_refuses_forwarding_that_never_arrives(cost, reason, elapsed_ms):
+    """Separate a measured 12 s cycle that cannot fit from a genuinely spent cap."""
+    decision, rows, _switch = _gated(None, seconds_per_call=cost)
 
     assert decision is not None and decision.admitted is False
     sample = rows[0]["sample"]
     assert sample["dimension"] == DIMENSION_DEADLINE
     assert sample["extension"]["candidate"] is True
     assert sample["extension"]["converged"] is False
-    assert sample["extension"]["stop_reason"] == "wall_clock_safety_cap"
+    assert sample["extension"]["stop_reason"] == reason
+    assert sample["extension"]["outcome"] == "observer_incomplete"
+    assert sample["elapsed_ms"] == elapsed_ms
 
 
 def _two_group_plan():

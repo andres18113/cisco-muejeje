@@ -8,6 +8,8 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from itertools import pairwise
 from math import isfinite
 from time import monotonic, sleep
 from typing import Any
@@ -378,6 +380,39 @@ MEASURED_ADMIN_OP_MODES = {
 CAPTURE_TEXT_LIMIT = 16_000
 
 
+@dataclass
+class _AccessSampleTiming:
+    """Reserve the last measured complete query, within this episode only."""
+
+    seconds: float = _ACCESS_SAMPLE_SECONDS
+    after_prompt: float = 0.0
+    starts: list[float] = dataclass_field(default_factory=list)
+
+    def admit(self, now: float, remaining: float) -> bool:
+        """After the first call, leave room for the previously measured show."""
+        if len(self.starts) == 1 and remaining < self.after_prompt:
+            return False
+        self.starts.append(now)
+        return True
+
+    def completed(self, end: float) -> None:
+        """Use only real, monotonic observations of the registered query."""
+        if len(self.starts) < 4:
+            return
+        times = [*self.starts, end]
+        if not all(isfinite(t) for t in times) or any(
+            later < earlier for earlier, later in pairwise(times)
+        ):
+            return
+        elapsed = end - times[0]
+        if not isfinite(elapsed) or elapsed <= 0:
+            return
+        self.seconds = max(_ACCESS_SAMPLE_SECONDS, elapsed)
+        # Extra calls can be dialog handling or pagination. Only the
+        # ordinary four-call layout identifies the command's start.
+        self.after_prompt = end - times[1] if len(self.starts) == 4 else 0.0
+
+
 class _BoundedTerminalChannel:
     """Carry a per-sample call budget and the remaining deadline into the I/O.
 
@@ -411,6 +446,7 @@ class _BoundedTerminalChannel:
         self._remaining = 0
         self._deadline: float | None = None
         self._access_minimum: float | None = None
+        self._timing: _AccessSampleTiming | None = None
         self.calls = 0
         self.exhausted = False
         self.short_grant = False
@@ -421,27 +457,41 @@ class _BoundedTerminalChannel:
         self.stop_reason = ""
 
     def open(
-        self, *, calls: int, deadline: float | None, access_minimum: float | None = None
+        self,
+        *,
+        calls: int,
+        deadline: float | None,
+        access_minimum: float | None = None,
+        timing: _AccessSampleTiming | None = None,
     ) -> None:
         """Open one sample. An explicit zero preserves a short access invocation."""
         self._remaining = int(calls)
         self._deadline = deadline
         self._access_minimum = access_minimum
+        self._timing = timing
+        if timing is not None:
+            timing.starts.clear()
         self.exhausted = False
         self.short_grant = False
 
-    def seconds_left(self) -> float:
-        """Return the wall-clock time between now and the sample's deadline."""
-        return (
-            max(0.0, self._deadline - self._clock())
+    def _grant(self, timeout: float, *, dispatch: bool = False) -> float:
+        """Remember a refusal at the decision point, even inside a polling loop."""
+        now = self._clock()
+        remaining = (
+            max(0.0, self._deadline - now)
             if self._deadline is not None
             else float("inf")
         )
-
-    def _grant(self, timeout: float) -> float:
-        """Remember a refusal at the decision point, even inside a polling loop."""
-        allowed = min(timeout, self.seconds_left())
-        if self.short_grant or allowed < (self._access_minimum or 0.0):
+        allowed = min(timeout, remaining)
+        if (
+            self.short_grant
+            or allowed < (self._access_minimum or 0.0)
+            or (
+                dispatch
+                and self._timing is not None
+                and not self._timing.admit(now, remaining)
+            )
+        ):
             self.short_grant = True
             return 0.0
         return allowed
@@ -463,7 +513,7 @@ class _BoundedTerminalChannel:
         if self.stopped or self._remaining <= 0:
             self.exhausted = True
             return 0.0
-        allowed = self._grant(float(timeout))
+        allowed = self._grant(float(timeout), dispatch=True)
         if allowed <= 0:
             self.exhausted = not self.short_grant
             return 0.0
@@ -1064,6 +1114,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             and not extension_seconds
         )
         call_minimum = 0.0 if short_invocation else _ACCESS_CALL_SECONDS
+        timing = _AccessSampleTiming()
         started = self._clock()
         deadline = started + deadline_window
         samples = 0
@@ -1093,7 +1144,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 break
             remaining = deadline - self._clock()
             if remaining <= 0 or (
-                remaining < _ACCESS_SAMPLE_SECONDS and (samples or not short_invocation)
+                remaining < timing.seconds and (samples or not short_invocation)
             ):
                 # A too-short tail provides no new evidence. Close it on
                 # the original boundary before starting an earned extension.
@@ -1119,7 +1170,10 @@ class PacketTracerEnterpriseConfigurationRuntime:
             # dispatch is capped by the time this observation has left and
             # refused past the sample's own call budget.
             self._forwarding_channel.open(
-                calls=granted, deadline=deadline, access_minimum=call_minimum
+                calls=granted,
+                deadline=deadline,
+                access_minimum=call_minimum,
+                timing=timing,
             )
             calls_before = self._forwarding_channel.calls
             show = self._forwarding_ios.execute(
@@ -1136,7 +1190,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             )
             # An answer that arrived after the bounded window is late evidence
             # about this sample, not authority. It is kept and it grants nothing.
-            sample_after_deadline = self._clock() >= deadline
+            finished = self._clock()
+            sample_after_deadline = finished >= deadline
             authoritative = spanning_tree_sample_is_authoritative(show, device_name)
             vlan_present = False
             rows = ()
@@ -1151,6 +1206,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     )
             delay = instance.forward_delay_seconds if instance is not None else None
             if authoritative and not sample_after_deadline:
+                if (
+                    not sample_budget_exhausted
+                    and rows
+                    and all(row.matches == 1 for row in rows)
+                ):
+                    timing.completed(finished)
                 window_evidence = (rows, delay)
                 window_contradicted = False
             elif authoritative:
@@ -1341,13 +1402,17 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 if left is not None and left <= 0:
                     latest["episode_budget_exhausted"] = True
                     return incomplete("episode_call_budget_exhausted")
-                if extension_deadline - self._clock() < _ACCESS_SAMPLE_SECONDS:
+                remaining = extension_deadline - self._clock()
+                if remaining <= 0:
+                    return incomplete("wall_clock_safety_cap")
+                if remaining < timing.seconds:
                     return incomplete(_INSUFFICIENT_DISPATCH_TIME)
                 granted = sample_calls if left is None else min(sample_calls, left)
                 self._forwarding_channel.open(
                     calls=granted,
                     deadline=extension_deadline,
                     access_minimum=_ACCESS_CALL_SECONDS,
+                    timing=timing,
                 )
                 calls_before = self._forwarding_channel.calls
                 read = self._forwarding_ios.execute(
@@ -1355,7 +1420,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     OperationalQueryId.SHOW_SPANNING_TREE,
                 )
                 exhausted = self._forwarding_channel.exhausted
-                late = self._clock() >= extension_deadline
+                finished = self._clock()
+                late = finished >= extension_deadline
                 read_authoritative = spanning_tree_sample_is_authoritative(
                     read, device_name
                 )
@@ -1388,6 +1454,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     )
                 )
                 timely = read_authoritative and not late and not exhausted
+                if timely and read_rows and all(row.matches == 1 for row in read_rows):
+                    timing.completed(finished)
                 converged = (
                     timely
                     and bool(read_rows)

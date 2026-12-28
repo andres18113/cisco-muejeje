@@ -411,3 +411,24 @@ def test_a_slow_prompt_does_not_launch_a_show_without_room_to_finish(extension):
     assert not result.sample_history[-1].rows
     assert "insufficient_dispatch_time" in result.episode_end_reason
     assert not access_forwarding_admission(result).admitted
+
+
+@pytest.mark.parametrize(
+    "times,end",
+    [
+        ([0.0, 0.25, 0.5], 2.0),
+        ([0.0, 0.5, 0.25, 1.0], 3.0),
+        ([0.0, float("nan"), 0.5, 1.0], 3.0),
+        ([0.0, 0.25, 0.5, 1.0], float("inf")),
+        ([3.0] * 4, 3.0),
+    ],
+)
+def test_unmeasured_or_invalid_time_does_not_replace_a_valid_reservation(times, end):
+    """A stalled clock and a missing dispatch cannot shorten the last measurement."""
+    from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
+        _AccessSampleTiming,
+    )
+
+    timing = _AccessSampleTiming(seconds=1.5, after_prompt=0.8, starts=times)
+    timing.completed(end)
+    assert (timing.seconds, timing.after_prompt) == (1.5, 0.8)
