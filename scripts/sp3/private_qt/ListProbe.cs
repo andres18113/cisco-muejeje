@@ -234,8 +234,7 @@ public static class ListProbe {
         f.Second=table.Second; f.Private=table.Private;
         diagnostic.Rows=table.Rows; diagnostic.Columns=table.Columns;
         diagnostic.Matched=table.Matched; diagnostic.Shapes=table.Shapes;
-        if (table.Tables==1 && table.First==1 && table.Second==1 &&
-            (scope==WorkspaceScope.Empty || table.Private==0)) {
+        if (scope.Actionable(table)) {
             f.RecipientName=name; f.RecipientModel=model;
         }
     }

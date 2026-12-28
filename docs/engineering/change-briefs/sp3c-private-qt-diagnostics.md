@@ -30,6 +30,13 @@ permits, topology, LIVE actions, published evidence and support decisions.
    tab or mail path. Require independently confirmed list and menu release.
    Reject cross-mode responses and attempts to reuse the inspection grant.
 
+6. Bind one complete device table in either the single-grid fixture or
+   the three-grid Workspace List seen in A1-29. Preserve all grid counts
+   and dimensions, the single skipped sibling and both checked public
+   cells. Refuse duplicate candidate shapes, missing or truncated evidence,
+   additional skipped nodes and unconfirmed releases. Test inspection and
+   the separately permitted visit for every configured profile.
+
 ## Tasks
 
 - Reproduce discarded partial observations and pin closed replies. Specs 2–4,
@@ -41,6 +48,9 @@ permits, topology, LIVE actions, published evidence and support decisions.
 
 - Add the inventory-only path and synthetic cross-mode controls. Spec 5,
   private patch, no commit.
+
+- Restore compatible list recognition in the C# selector and independent
+  decoder, with generated faults and a paired test fixture (6).
 
 ## Log
 
@@ -78,3 +88,25 @@ The Windows compiler ran both configured source fixtures (no UI).
 Five emitted synthetic readings distinguished a mismatched table size,
 private data, a failed click, a dialog timeout and observed completion.
 This leaves the cause in the older A2-32 reading unknown.
+
+### Configured device table, risk L
+
+Base `9e5932a` on `fix/sp3-native-selector`, initially clean. The owner
+requested operational A1, A2 and A3 receipts. The supervisor confirmed
+the original A1-29 Workspace List and linked PC proof both had three
+grids, one matching table, one skipped node and one match for each
+identity counter. The same counts occur in public discovery 11–14 and
+17–20. The strict single-grid change would reject this result before
+inspection. Preserve the exact target, worker authorization, table and
+cell attribution, two reads, deadline and release rules. Never read a
+skipped node. This correction does not establish the cause of A2-32,
+qualify another profile, authorize effects or modify previous evidence.
+
+The dependency check failed on all 24 new positive decoder controls before
+the repair. These combine both roles for four profiles, two widths and
+three positions. The auxiliary dimensions are synthetic. Thirteen fault
+cases keep ambiguity, incomplete counts, private cells, altered controls,
+lost release and unknown dimensions outside eligibility. The Linux
+selection passed 383 checks, skipping three Windows compiler controls.
+The supervisor must rerun those on Windows, bind the new native inventory
+and obtain independent review before using a revised operator.

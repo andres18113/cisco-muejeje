@@ -224,6 +224,19 @@ def _failure(value: dict) -> dict:
     )
 
 
+def _unique_table(info: dict) -> bool:
+    """Keep one device table even when the workspace has auxiliary grids."""
+    shapes = info["Shapes"]
+    if len(shapes) not in (2, 6) or any(v < 0 or v > 192 for v in shapes):
+        return False
+    candidates = [
+        (rows, width)
+        for rows, width in zip(shapes[::2], shapes[1::2], strict=True)
+        if rows == info["Rows"] and width in (5, 7)
+    ]
+    return candidates == [(info["Rows"], info["Columns"])]
+
+
 def _diagnostic(info: object, profile: str) -> dict:
     flags = {"ObserveAttempted", "ObserveReturned", "DpiEntered", "DpiRestored"}
     counts = {"Rows", "Columns", "Matched"}
@@ -248,10 +261,7 @@ def _diagnostic(info: object, profile: str) -> dict:
             or (
                 info["Rows"] == info["Matched"] == _PROFILES[profile]
                 and info["Columns"] in (5, 7)
-                and (
-                    profile == "Empty"
-                    or info["Shapes"] == [info["Rows"], info["Columns"]]
-                )
+                and (profile == "Empty" or _unique_table(info))
             )
         )
     ):
@@ -259,12 +269,14 @@ def _diagnostic(info: object, profile: str) -> dict:
     return info
 
 
-def _candidate(rows: dict) -> bool:
+def _candidate(rows: dict, info: dict) -> bool:
+    # The aggregate private counter records skipped siblings. CellStatus
+    # independently requires both public cells, exact table and restoration.
     name = rows.get("RecipientName")
     return bool(
         rows.get("CellStatus") == "VERIFIED"
-        and rows["Status"] == "VERIFIED"
-        and rows["Grids"] == 1
+        and (rows["Grids"], rows["Private"]) in ((1, 0), (3, 1))
+        and len(info["Shapes"]) == 2 * rows["Grids"]
         and name
         and name["Enabled"]
         and name["Invoke"]
@@ -299,7 +311,7 @@ def decode_inventory(raw: bytes, *, profile: str) -> dict:
     if info["Phase"] in ("profile", "bind", "authorize"):
         raise ValueError("early inventory action")
     rows = decode_list(json.dumps(rows).encode(), interrupted=stopped)
-    valid = not stopped and _candidate(rows)
+    valid = not stopped and _candidate(rows, info)
     return dict(
         f,
         Inventory=rows,
@@ -482,7 +494,11 @@ def _recipient(raw: bytes, state: str, profile: str) -> dict:
         not stopped
         and restored
         and f["Confirmed"]
-        and (_candidate(rows) if configured else rows.get("CellStatus") == "VERIFIED")
+        and (
+            _candidate(rows, info)
+            if configured and info is not None
+            else rows.get("CellStatus") == "VERIFIED"
+        )
     )
     verified = (
         not configured

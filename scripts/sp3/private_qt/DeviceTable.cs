@@ -61,8 +61,22 @@ internal sealed partial class WorkspaceScope {
         return target;
     }
     internal bool Actionable(TableFacts facts) {
-        return facts.Tables==1 && facts.First==1 && facts.Second==1 &&
-            (this==Empty || (facts.Grids==1 && facts.Private==0));
+        if (facts.Tables!=1 || facts.First!=1 || facts.Second!=1) return false;
+        if (this==Empty || (facts.Grids==1 && facts.Private==0)) return true;
+        // A1-29 exposed two auxiliary grids and one skipped node. Neither
+        // grants access. Only an exact, public, unambiguous table may act.
+        if (facts.Grids!=3 || facts.Private!=1 || facts.Shapes.Count!=6 ||
+            facts.Matched!=inventory.Count) return false;
+        int candidates=0;
+        for (int i=0;i<facts.Shapes.Count;i+=2) {
+            int rows=facts.Shapes[i], width=facts.Shapes[i+1];
+            if (rows<0 || rows>192 || width<0 || width>192) return false;
+            if (Shape(rows,width)) {
+                if (rows!=facts.Rows || width!=facts.Columns) return false;
+                ++candidates;
+            }
+        }
+        return candidates==1;
     }
 }
 

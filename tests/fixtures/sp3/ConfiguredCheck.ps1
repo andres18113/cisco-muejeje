@@ -41,6 +41,30 @@ internal sealed partial class WorkspaceScope {
         facts.Private=0;
         facts.Grids++;
         if(Actionable(facts)) throw new Exception("extra grid");
+        // The original A1-29 list had three grids and one skipped sibling.
+        var native=new TableFacts { Private=1 };
+        ++native.Grids;
+        native.Dimension(0,2,false);
+        ++native.Grids;
+        native.Dimension(count,7,true);
+        ++native.Tables;
+        if(Match(count,7,name,model,native)!=target) throw new Exception("mapping");
+        ++native.Grids;
+        native.Dimension(2,3,false);
+        if(!Actionable(native)) throw new Exception("native list");
+        var list=new ListFacts();
+        var cell=new CellFacts { Enabled=true, Invoke=true, Select=true };
+        ListProbe.Retain(list,native,cell,cell,this,new WorkerDiagnostic());
+        if(list.RecipientName!=cell || list.RecipientModel!=cell || list.Private!=1 ||
+           list.Grids!=3 || list.Tables!=1) throw new Exception("retention");
+        ++native.Private;
+        if(Actionable(native)) throw new Exception("extra sibling");
+        --native.Private;
+        native.Shapes[0]=count;
+        native.Shapes[1]=5;
+        if(Actionable(native)) throw new Exception("duplicate shape");
+        native.Shapes[0]=-1;
+        if(Actionable(native)) throw new Exception("unknown grid");
     }
 }
 

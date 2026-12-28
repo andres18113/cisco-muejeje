@@ -584,3 +584,81 @@ def test_mail_row_attempt_without_stability_retains_custody():
     f["Diagnostic"].update(Phase="mail", Cause="incomplete")
     f["Tab"]["Mail"].update(Stage="select", Stable=False)
     assert not _decode(f, "recipient")["Restored"]
+
+
+@pytest.mark.parametrize("profile", ["A1", "A1-reply", "A2", "A3"])
+@pytest.mark.parametrize("width", [5, 7])
+@pytest.mark.parametrize("offset", [0, 2, 4])
+def test_unique_public_table_among_workspace_siblings(profile, width, offset):
+    """A1-29 had three grids, one table and one skipped sibling."""
+    dims = [0, 2, 2, 3]
+    dims[offset:offset] = [COUNTS[profile], width]
+    for inspect in (True, False):
+        row = _inventory(profile) if inspect else _row(profile)
+        row["Inventory" if inspect else "List"].update(Grids=3, Private=1)
+        row["Diagnostic"].update(Shapes=dims, Columns=width)
+        if inspect:
+            result = contract.decode_inventory(_wire(row), profile=profile)
+            assert result["Status"] == "VERIFIED"
+        else:
+            result = _decode(row, "recipient", profile)
+            assert result["DialogStatus"] == "VERIFIED"
+        assert result["Restored"] and result["Diagnostic"]["Shapes"] == dims
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "duplicate",
+        "width",
+        "missing",
+        "partial",
+        "unknown",
+        "overflow",
+        "private",
+        "four",
+        "count",
+        "cell",
+        "identity",
+        "select",
+        "release",
+    ],
+)
+def test_extra_grids_cannot_change_the_recipient_or_release(fault):
+    """The permitted layout still needs one complete, public, bound table."""
+    row = _inventory()
+    listing = row["Inventory"]
+    listing.update(Grids=3, Private=1)
+    dims = [0, 2, 9, 7, 2, 3]
+    row["Diagnostic"]["Shapes"] = dims
+    if fault == "duplicate":
+        dims[:2] = [9, 5]
+    if fault == "width":
+        dims[3] = 5
+    if fault == "missing":
+        del dims[2:4]
+    if fault == "partial":
+        del dims[-2:]
+    if fault == "unknown":
+        dims[0] = -1
+    if fault == "overflow":
+        dims[0] = 193
+    if fault == "private":
+        listing["Private"] = 2
+    if fault == "four":
+        listing["Grids"] = 4
+    if fault == "count":
+        listing["Tables"] = 2
+    if fault == "cell":
+        listing["RecipientModel"] = None
+    if fault == "identity":
+        listing["Second"] = 0
+    if fault == "select":
+        listing["RecipientName"]["Select"] = False
+    if fault == "release":
+        listing.update(Closed=False, ReleaseStage="confirmation")
+    try:
+        result = contract.decode_inventory(_wire(row), profile="A2")
+    except ValueError:
+        return
+    assert result["Status"] != "VERIFIED"
