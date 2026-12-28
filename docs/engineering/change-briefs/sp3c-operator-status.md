@@ -29,10 +29,19 @@ Packet Tracer connection or historical attempt during implementation.
    or uncertainty. Exercise the real SDK over a synthetic local transport.
    Never emit private rows or require a stopped Packet Tracer process.
 
+5. Recovery evidence, risk L at `79f597b`. Preserve the original A1-29
+   summary and order. Add a separate public record of the read-only
+   run. Check the exact reader source and original final response,
+   independent witness, revocation and number of SDK reads. Reject
+   changes in authority, operations, effect counts and authentication.
+   No raw message, grant material or operator identity is needed.
+
 ## Tasks
 
 - S1–S2 · Bind the published operation, account pair and history. Commit `4d96315a`.
 - S3–S4 · Compose the temporary authority and verify both SDK reads. Commit `4d96315a`.
+
+- S5. Match the separate recovery to its immutable public inputs.
 
 ## Log
 
@@ -119,3 +128,14 @@ against `cisco/main` at `3656667f1597207ccb80b85e6c4dad2a3be91357`,
 Ruff checks, formatting, MkDocs and static type checks for Linux and
 Windows passed. The platform type checks ran from Linux. Independent
 operator review and any historical status read remain separate decisions.
+
+### Recovery on 28 December
+
+The integrated reader (`1e1306d`, `8b1e401`) ran once on clean
+`79f597b` on WSL and Windows after independent review through Agents
+Muejeje with Claude Opus 5.6 High. The controller exited zero. The
+[recovery record](../../reference/server-pt/evidence/sp3c/a1-29-status.json)
+preserves the review ID, source and original evidence digests. A fresh
+check found no remaining policy directory, status listener, active
+campaign lock or simulator. The earlier A1-29 observation and
+authentication limits stand.

@@ -1,0 +1,29 @@
+{
+  "campaign": "SP3C-A1-29",
+  "source_sha256": "90d637ff0cb4a20d4776c74c45bb3da55e062a9e6f3a246455e4a099b34d420b",
+  "reader": "79f597b33eaea431e61f1801c37f8f99b1bac976",
+  "tree": "2234b78ee3823285a7e18fcd990bcf6ecf1c8bad",
+  "review_job": "d2222ecc-561b-46f3-8ff2-d9761ebe4a00",
+  "date_utc": "2026-12-28",
+  "platform": "WSL and Windows",
+  "resource": "loopback HTTPS",
+  "catalog": [
+    "pt_mail_status"
+  ],
+  "permission": "mail:status",
+  "reads": 2,
+  "identical_bytes": true,
+  "verified_digest": "90986d43a73be6481d3756b8abf595d44ce7d44648170e3967dfc6155acddbf2",
+  "observation_sha256": "8b89ecb5b6d6dee9de794664dc10d1887bac1bbc956c3bcdfb46c59b200a6de0",
+  "delivery": "VERIFIED",
+  "client_receipt": "VERIFIED",
+  "authentication": "UNKNOWN",
+  "witness_heads": 5,
+  "witness_unchanged": true,
+  "policy_revoked": true,
+  "listener_absent": true,
+  "packet_tracer_used": false,
+  "sends": 0,
+  "retrievals": 0,
+  "exit_code": 0
+}

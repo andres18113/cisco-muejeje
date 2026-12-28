@@ -113,3 +113,54 @@ def test_recovery_releases_physical_custody_without_reclassifying_mail(name):
     other = _read(next(x for x in _ROUTED if x != name))
     for field in ("operation_id", "attempt_id", "launch_reservation_sha256"):
         assert other[field] != data[field]
+
+
+def _check_recovery(row):
+    """Tie a status-only recovery to the existing client receipt and no other action."""
+    original = _read("a1-29")
+    expected = {
+        "campaign": original["campaign"],
+        "source_sha256": _SUMMARIES["a1-29"],
+        "reader": "79f597b33eaea431e61f1801c37f8f99b1bac976",
+        "tree": "2234b78ee3823285a7e18fcd990bcf6ecf1c8bad",
+        "review_job": "d2222ecc-561b-46f3-8ff2-d9761ebe4a00",
+        "date_utc": "2026-12-28",
+        "platform": "WSL and Windows",
+        "resource": "loopback HTTPS",
+        "catalog": ["pt_mail_status"],
+        "permission": "mail:status",
+        "reads": 2,
+        "identical_bytes": True,
+        "verified_digest": original["status"]["after_evidence_sha256"],
+        "observation_sha256": original["status"]["observation_sha256"],
+        "delivery": "VERIFIED",
+        "client_receipt": original["status"]["after_private_retrieval"],
+        "authentication": "UNKNOWN",
+        "witness_heads": original["authorization"]["distinct_witness_heads"],
+        "witness_unchanged": True,
+        "policy_revoked": True,
+        "listener_absent": True,
+        "packet_tracer_used": False,
+        "sends": 0,
+        "retrievals": 0,
+        "exit_code": 0,
+    }
+    assert json.dumps(row, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+def test_recovered_a1_receipt_is_only_a_lookup():
+    """Refuse any widened scope, changed result, new operation or missing revocation."""
+    row = json.loads((_BASE / "a1-29-status.json").read_bytes())
+    _check_recovery(row)
+    for field, value in row.items():
+        changed = (
+            not value
+            if type(value) is bool
+            else 1
+            if type(value) is int
+            else "different"
+        )
+        with pytest.raises(AssertionError):
+            _check_recovery({**row, field: changed})
+    with pytest.raises(AssertionError):
+        _check_recovery({**row, "new_operation": True})

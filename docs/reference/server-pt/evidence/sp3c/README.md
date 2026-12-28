@@ -44,6 +44,20 @@ the private desktops were released and the send reservations remained
 in their respective histories. A1-29 also recorded five distinct witness
 heads and agreement with the final local seal.
 
+## Recovery after the A1 lab closed
+
+On 28 December a [separate reader](a1-29-status.json) at `79f597b`
+checked the original A1-29 receipt. Packet Tracer was closed. The
+Windows host exposed only `pt_mail_status` over loopback HTTPS.
+Two official SDK reads matched each other byte for byte and matched
+the original delivery and client evidence. The independent witness
+retained its five heads. The operator revoked status access and verified
+that the listener was gone. Authentication remained `UNKNOWN`. This
+lookup sent and fetched no mail.
+
+The [operator guide](../../mail-operator.md) explains how to test
+the reader offline and what the original operator needs for recovery.
+
 ## Routed A2 investigations
 
 Both isolated A2 attempts on `a9aee50` used six accounts, nine planned
