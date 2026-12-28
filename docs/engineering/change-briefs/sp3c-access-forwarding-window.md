@@ -137,3 +137,18 @@ recovery, prior evidence and promotion of any service.
   controls covered an exact wall boundary and a stopped clock. All 144
   focused checks passed after correction. The observed HTTP and FILE
   histories remain unchanged.
+### S5 review and integrated verification
+
+The maintainer branch integrates the first three controls as `8878fd3`,
+`0609486` and `f029cb0`, and S4 as `9b1fc4f` and `d95a08d`.
+The source commits above identify the delegated checkout. Claude Opus
+5.6 High reviewed the implementation at `f7834a9` through Agents Muejeje
+(job `718ff86f-5e20-47e0-a982-44c610ce5494`). It found no blocking
+authorization defect and suggested the two timing controls in S5.
+Four new cases failed on the prior implementation. The variable-cost
+case recorded a third window sample with three calls before it stopped.
+The corrected observer reserved the longer ordinary query and preserved
+the timely learning rows until the original deadline. A second early
+wake could not open an extension. All 75 focused tests and 766 affected
+tests passed on Linux. Synthetic timings establish the decision rule.
+Performance on a later Windows run needs its own observation.

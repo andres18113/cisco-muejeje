@@ -382,10 +382,11 @@ CAPTURE_TEXT_LIMIT = 16_000
 
 @dataclass
 class _AccessSampleTiming:
-    """Reserve the last measured complete query, within this episode only."""
+    """Budget complete STP reads from this episode alone."""
 
     seconds: float = _ACCESS_SAMPLE_SECONDS
     after_prompt: float = 0.0
+    ordinary_peak: float = _ACCESS_SAMPLE_SECONDS
     starts: list[float] = dataclass_field(default_factory=list)
 
     def admit(self, now: float, remaining: float) -> bool:
@@ -407,10 +408,12 @@ class _AccessSampleTiming:
         elapsed = end - times[0]
         if not isfinite(elapsed) or elapsed <= 0:
             return
-        self.seconds = max(_ACCESS_SAMPLE_SECONDS, elapsed)
-        # Extra calls can be dialog handling or pagination. Only the
-        # ordinary four-call layout identifies the command's start.
-        self.after_prompt = end - times[1] if len(self.starts) == 4 else 0.0
+        # A dialogue or paged read can cost more than a normal sample.
+        # Only a four-call cycle identifies the show and sets a lasting floor.
+        if len(self.starts) == 4:
+            self.ordinary_peak = max(self.ordinary_peak, elapsed)
+            self.after_prompt = max(self.after_prompt, end - times[1])
+        self.seconds = max(self.ordinary_peak, elapsed)
 
 
 class _BoundedTerminalChannel:
@@ -1150,6 +1153,11 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 # the original boundary before starting an earned extension.
                 if remaining > 0 and samples:
                     self._sleeper(remaining)
+                    # A coarse clock can wake just shy of the boundary.
+                    # Require progress and never loop on a stalled clock.
+                    tail = deadline - self._clock()
+                    if 0 < tail < remaining:
+                        self._sleeper(tail)
                 episode_end_reason = (
                     "deadline"
                     if self._clock() >= deadline

@@ -497,6 +497,7 @@ def test_early_wakeup_at_short_tail_may_finish_only_the_original_window(recover)
         assert len(waits) == 3 and len(terminal.requests) == 4
         assert result.episode_end_reason == "insufficient_dispatch_time"
 
+
 def test_ordinary_reservation_excludes_dialog_cost_and_keeps_command_cost():
     """A long opening applies once, a shorter prompt cannot erase a slow show."""
     from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
@@ -512,4 +513,3 @@ def test_ordinary_reservation_excludes_dialog_cost_and_keeps_command_cost():
     timing.completed(11.25)
     assert (timing.seconds, timing.after_prompt) == (1.5, 1.25)
     assert _AccessSampleTiming().seconds == 1.0
-
