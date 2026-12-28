@@ -638,7 +638,10 @@ class PTCommandBridge:
                 # request, preserving registration even with a zero TTL.
                 slot.discard_command()
                 slot.body = None
-                slot.state = "timed_out"
+                # Keep a completed handoff distinguishable from a lost
+                # response until ordinary eviction removes its metadata.
+                if slot.state != "consumed":
+                    slot.state = "timed_out"
                 if not sweep:
                     del self._results[rid]
                 self._results_cv.notify_all()

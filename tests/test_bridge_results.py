@@ -212,6 +212,31 @@ def test_orphan_storage_is_bounded_and_stale_entries_expire(bridge):
     assert list(bridge._results) == [fresh_rid]
 
 
+@pytest.mark.parametrize("state", ["pending", "ready", "timed_out", "consumed"])
+def test_idle_sweep_preserves_consumption_until_metadata_eviction(bridge, state):
+    """A long supervisor checkpoint cannot retroactively undo a receipt."""
+    assert _queue_result_operation(bridge, RID_A) == 200
+    if state in {"ready", "consumed"}:
+        assert _post_result(bridge, RID_A, "once") == 200
+    if state == "consumed":
+        assert _get_result(bridge, RID_A, 0) == (200, "once")
+    elif state == "timed_out":
+        assert _get_result(bridge, RID_A, 0) == (204, "")
+    with bridge._results_cv:
+        slot = bridge._results[RID_A]
+        assert slot.state == state
+        slot.updated_at -= bridge._result_ttl + 1
+        aged = slot.updated_at
+        for _ in range(2):
+            bridge._server.service_actions()
+            expected = "consumed" if state == "consumed" else "timed_out"
+            assert slot.state == expected
+            assert slot.updated_at == aged
+            assert slot.body is slot.command is slot.before_handoff is None
+    assert bridge.take_result(RID_A, 0) == ("unknown", None)
+    assert RID_A not in bridge._results
+
+
 def test_consumed_tombstones_do_not_exhaust_scale_capacity(bridge):
     """A consumed rid keeps its tombstone without holding a capacity slot.
 
