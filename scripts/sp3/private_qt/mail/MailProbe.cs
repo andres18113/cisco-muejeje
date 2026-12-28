@@ -241,7 +241,13 @@ public sealed class MailProbe {
         Exact(); Need(!f.Clicked && pattern.Current.RowCount==0 && receive.Current.IsEnabled);
         f.Clicked=true; action.Invoke(); f.Returned=true;
         f.Stage="poll";
-        for(int i=0;i<48;++i) { Thread.Sleep(250);Guard();f.Rows=pattern.Current.RowCount;if(f.Rows!=0) break; }
+        for(int i=0;i<48;++i) {
+            Thread.Sleep(250);
+            Guard();
+            Need(canProceed());
+            f.Rows=pattern.Current.RowCount;
+            if(f.Rows!=0) break;
+        }
         f.Stage="row";bool row=Row();
         if(row && f.SaveEnabled==0 && grid.Current.IsEnabled) {
             f.Stage="select"; ClickRow();

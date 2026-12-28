@@ -268,6 +268,7 @@ def _candidate(rows: dict) -> bool:
         and name
         and name["Enabled"]
         and name["Invoke"]
+        and name["Select"]
     )
 
 

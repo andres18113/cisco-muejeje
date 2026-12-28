@@ -186,6 +186,9 @@ public static class ListProbe {
                                 scope.RequirePermission();
                                 var verified=Inspect(node,grid,row,0,pid,guard,scope);
                                 Require(verified.Enabled && verified.Invoke);
+                                guard();
+                                if (!verified.Select || !false.Equals(cell.GetCurrentPropertyValue(
+                                    SelectionItemPattern.IsSelectedProperty,true))) diagnostic.Stop("selection");
                                 return;
                             }
                             diagnostic.Step("click");

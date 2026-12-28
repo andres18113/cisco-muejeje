@@ -67,6 +67,10 @@ internal sealed partial class WorkspaceScope {
 }
 
 public static class DeviceTable {
+    internal sealed class HiddenCell : InvalidOperationException { }
+    internal static void RequireVisible(object offscreen) {
+        if (!false.Equals(offscreen)) throw new HiddenCell();
+    }
     static void Require(bool value, string reason) {
         if (!value) throw new InvalidOperationException(reason);
     }
@@ -95,7 +99,7 @@ public static class DeviceTable {
         guard();
         Require(data.Row == row && data.Column == col && Automation.Compare(data.ContainingGrid, grid), "cell");
         guard();
-        Require(false.Equals(item.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true)), "cell");
+        RequireVisible(item.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true));
         guard();
         return item;
     }

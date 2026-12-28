@@ -12,7 +12,8 @@ public sealed class WorkerDiagnostic {
         return false;
     }
     internal void Capture(Exception error) {
-        Stop(error is TimeoutException ? "timeout" :
+        Stop(error is DeviceTable.HiddenCell ? "bounds" :
+             error is TimeoutException ? "timeout" :
              error is UnauthorizedAccessException || error is System.Security.SecurityException ? "access" :
              Phase=="bind" ? "identity" : "exception");
     }

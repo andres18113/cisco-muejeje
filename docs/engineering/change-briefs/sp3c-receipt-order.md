@@ -61,3 +61,12 @@ opened each from a9aee50. Both attempts failed closed at open and the
 local files and independent witness retained their bytes and timestamps.
 A forced stop just before reservation suppressed dispatch and left a
 durable hold visible to a fresh reader, as required for the parent check.
+
+The worker reproduced all five abort and selection faults before correction.
+The parent now publishes cancellation before EOF, records forced termination
+and allows a bounded 20 seconds for release. The receive loop checks the
+signal. A missing selection pattern or existing selection refuses inspection.
+Offscreen cells keep the bounded bounds reason through release. Linux
+reported 356 passes and four platform skips. Both Windows C# fixtures
+compiled, the five expected diagnostic outcomes returned, and the hidden-cell
+check retained the first cause. These were synthetic, with no GUI effects.

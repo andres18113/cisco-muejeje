@@ -254,6 +254,8 @@ sys.exit(1 if mode=="nonzero" else 0)
             raise ValueError("private-value")
         return data
 
+    if fault == "timeout":
+        monkeypatch.setattr(w, "_RELEASE_SECONDS", 0.2)
     now = time.monotonic()
     outcome = w.run(
         target,
@@ -324,3 +326,63 @@ def test_direction_is_fixed_through_each_worker_boundary(
         trace,
     ) == (POSITIVE, "unrequested" if inspect else "recipient")
     assert trace.complete and len(sent) == (1 if inspect else 5)
+
+
+@pytest.mark.parametrize("mode", ["cancel", "protocol", "timeout", "unresponsive"])
+def test_abort_signals_before_eof_and_waits_for_private_release(
+    mode, tmp_path, monkeypatch
+):
+    """The child observes revocation before EOF, with time for a bounded release."""
+    target = _spec(tmp_path)
+    monkeypatch.setenv("SP3_DESK", "SP3D" + "1" * 32)
+    marker = tmp_path / "released"
+    ready = tmp_path / "ready"
+    peer = tmp_path / "peer.py"
+    peer.write_text(
+        """import os, pathlib, sys, time
+cancel = pathlib.Path(os.environ["SP3_CANCEL_PATH"])
+mode = sys.argv[1]
+cancel.with_name("ready").touch()
+if mode == "protocol":
+    print("bad phase", flush=True)
+else:
+    print("inspect:A2", flush=True)
+    assert input() == "allow"
+assert sys.stdin.readline() == ""
+assert cancel.is_file()
+time.sleep(30 if mode == "unresponsive" else 0.85)
+cancel.with_name("released").touch()
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        w, "_command", lambda *_: [sys.executable, "-I", str(peer), mode]
+    )
+    if mode == "unresponsive":
+        monkeypatch.setattr(w, "_RELEASE_SECONDS", 0.2)
+
+    authorized = []
+
+    def cancelled():
+        return (
+            mode in ("cancel", "unresponsive")
+            and bool(authorized)
+            and time.monotonic() >= authorized[0] + 0.1
+        )
+
+    result = w.run(
+        target,
+        inspect=True,
+        deadline=time.monotonic() + (1.5 if mode == "timeout" else 8),
+        cancelled=cancelled,
+        authorize=lambda phase: authorized.append(time.monotonic()) is None,
+        sample=lambda: pytest.fail("unexpected IPC"),
+        decode=lambda *_: pytest.fail("unexpected result"),
+    )
+    assert ready.exists()
+    assert result["Status"] == "UNKNOWN" and result["Restored"] is False
+    assert target.cancel.is_file()
+    assert marker.exists() is (mode != "unresponsive")
+    assert result["Protocol"]["revoked"] is True
+    assert result["Protocol"]["killed"] is (mode == "unresponsive")
+    assert result["Protocol"]["exited"] is True

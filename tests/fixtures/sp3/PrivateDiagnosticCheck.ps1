@@ -42,7 +42,7 @@ public static class CheckDiagnostic {
         diagnostic.Step("grid");
         ListProbe.Measure(f,scope.RequirePermission,()=>f.Counts=4,delegate {
             var table=scope.SyntheticTable(count,masked);
-            var cell=new CellFacts { Enabled=true, Invoke=true };
+            var cell=new CellFacts { Enabled=true, Invoke=true, Select=true };
             if (!scope.Actionable(table)) diagnostic.Stop(masked ? "private" : "shape");
             ListProbe.Retain(f,table,cell,cell,scope,diagnostic);
         },()=>{},()=>{},()=>true,diagnostic);
@@ -77,6 +77,15 @@ public static class CheckDiagnostic {
         return f;
     }
     public static void Signals() {
+        DeviceTable.RequireVisible(false);
+        foreach(object offscreen in new object[] { true, null, 0, "False" }) {
+            var diagnostic=new WorkerDiagnostic();
+            diagnostic.Step("cell");
+            try { DeviceTable.RequireVisible(offscreen); }
+            catch (Exception e) { diagnostic.Capture(e); }
+            diagnostic.Stop("release");
+            if (diagnostic.Cause!="bounds" || diagnostic.Phase!="cell") throw new Exception("visibility");
+        }
         const string path=@"C:\Private\CANCEL";
         foreach (string mode in new string[]{"cancel_access","cancelled","cancel_path","none"}) {
             var diagnostic=new WorkerDiagnostic();

@@ -36,7 +36,7 @@ def _row(profile="A2"):
         Shortcuts=1,
         Matches=1,
     )
-    cell = dict(Enabled=True, Invoke=True, Select=False, Focusable=True)
+    cell = dict(Enabled=True, Invoke=True, Select=True, Focusable=True)
     listing = dict(
         Menu=menu,
         RecipientName=cell,
@@ -402,6 +402,7 @@ def test_inventory_only_is_exclusive_and_requires_release(profile):
         "pruned",
         "enabled",
         "invoke",
+        "select",
         "attempted",
         "width",
         "dpi",
@@ -435,6 +436,8 @@ def test_inventory_foreign_effect_or_drift_is_never_verified(fault):
         rows["RecipientName"]["Enabled"] = False
     if fault == "invoke":
         rows["RecipientName"]["Invoke"] = False
+    if fault == "select":
+        rows["RecipientName"]["Select"] = False
     if fault == "attempted":
         f["Diagnostic"]["ObserveAttempted"] = True
     if fault == "width":

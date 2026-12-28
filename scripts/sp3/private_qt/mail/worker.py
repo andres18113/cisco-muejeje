@@ -16,6 +16,9 @@ from pathlib import Path
 _SENDERS = {"A1": "user01", "A1-reply": "user02", "A2": "user04", "A3": "user07"}
 _SHELL = Path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
 _LIMIT = 8192
+# Leave the isolated child time to release a button, tab, dialog, list and
+# menu, even when the budget for observations or actions has expired.
+_RELEASE_SECONDS = 20.0
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,8 @@ class Trace:
     sent: int = 0
     complete: bool = False
     exited: bool = False
+    killed: bool = False
+    revoked: bool = False
     reason: str = "none"
 
 
@@ -198,7 +203,7 @@ def _lines(stream, inbox: queue.Queue[bytes | None]) -> None:
 
 
 def _interact(
-    child: subprocess.Popen[bytes], trace: Trace, stop: float, **actions
+    child: subprocess.Popen[bytes], trace: Trace, stop: float, cancel: Path, **actions
 ) -> tuple[bytes, str, int]:
     inbox: queue.Queue[bytes | None] = queue.Queue()
     incoming, outgoing = child.stdout, child.stdin
@@ -218,21 +223,34 @@ def _interact(
         outgoing.write(message.encode("ascii") + b"\n")
         outgoing.flush()
 
+    returned = False
     try:
         pump.start()
         raw, state = exchange(receive=receive, send=send, trace=trace, **actions)
         code = child.wait(timeout=max(0.0, stop - time.monotonic()))
+        returned = True
         return raw, state, code
     finally:
+        if not returned:
+            # Publish revocation before EOF. Never replace an existing signal.
+            try:
+                with cancel.open("xb"):
+                    pass
+                trace.revoked = True
+            except FileExistsError:
+                trace.revoked = True
+            except OSError:
+                trace.revoked = False
         try:
             outgoing.close()
         except OSError:
             pass
         if child.poll() is None:
             try:
-                child.wait(timeout=0.5)
+                child.wait(timeout=_RELEASE_SECONDS)
             except subprocess.TimeoutExpired:
                 # Only our ephemeral PowerShell peer. Never target Packet Tracer.
+                trace.killed = True
                 child.kill()
                 child.wait(timeout=3)
         pump.join(timeout=1)
@@ -287,6 +305,7 @@ def run(
             child,
             trace,
             stop,
+            target.cancel,
             profile=target.profile,
             inspect=inspect,
             authorize=authorize,
