@@ -5,6 +5,11 @@ authorization, custody and evidence. Bind one existing forward A1 approval
 to the maintained receipt session. Exclude provisioning, grant creation,
 routed pairs, replies, public tools, recovery, deployment and LIVE execution.
 
+Native reader increment, base `79f597b33eaea431e61f1801c37f8f99b1bac976`.
+Risk L. Complete the independent native read port after revocation. Keep
+the approved order, supervisor, ledger, workspace and release rules.
+Exclude provisioning, release, new endpoints, retries and LIVE use.
+
 ## Specs
 
 1. The supervisor supplies a typed, time-limited order, the clean source
@@ -27,11 +32,27 @@ routed pairs, replies, public tools, recovery, deployment and LIVE execution.
    SQLite. Test mismatched reports, pending writes, substituted files and
    changed heads. Exercise the SDK with the real store and synthetic IPC.
 
+5. Only the authenticated WSL supervisor may initiate the built-in
+   verifier. Start one fixed native Python module on the pinned clean
+   checkout with a private, bounded stdin frame and no user arguments.
+   Exclude arbitrary environment, child diagnostics, bearer, access
+   directory, paths and commands. Verify rejected bindings, timeouts,
+   process status, shape, changed source and OS ownership.
+6. On the same native host reopen only the A1 grant named by the existing
+   order. Verify the exact order seal including its original head, rights
+   and expiry before reading the committed ledger against the current
+   independently verified head. Bind the canonical reply to a new challenge
+   and the entire request. Test substitution, replay, timing and stale
+   evidence. Fail with fixed stage codes and never reissue.
+
 ## Tasks
 
 - Define the contract and initial faults for 1–4, `b6ca98a`.
 - Integrate the owner, native read and worker adapter for 1–4, `76a0ae3`.
 - Keep POSIX owner checks confined to Linux for 1, `2572e5f`.
+
+- Define independent native reader controls for 5–6, pending.
+- Connect and check the native reader for 5–6, pending.
 
 ## Log
 
@@ -84,3 +105,13 @@ No external review, gate, hosted CI, GitHub call, Windows run or LIVE
 operation was performed. The local single-branch clone has no cisco/main.
 Cross-process native verification, OS access controls, timing, actual remote
 continuity and host outcomes remain unverified.
+
+### Independent native process
+
+The operator requested a maintained, temporary reader instead of a
+deployment-specific script. The existing trusted parent owns the order
+and pins the live head before and after the call. At this point the SDK
+access has been revoked. No send authority, policy path or message
+credential crosses this second pipe. Retain the original injected reader
+contract for existing supervisors. The built-in reader uses the current
+Windows qualification checkout and the scope's private native storage.
