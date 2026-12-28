@@ -2,7 +2,7 @@
 
 **Six messages reached the intended PC in four live labs.** Each operation returned both delivery and client receipt as `VERIFIED` after retrieval.
 
-All the observations below used Packet Tracer `9.0.1.0858` on Windows
+The four labs in this table used Packet Tracer `9.0.1.0858` on Windows
 and the same [reviewed source](../../../../engineering/change-briefs/sp3c-public.md#recipient-and-dhcp-evidence-in-the-requested-delivery-scope)
 at `0c96134b`. Each new lab had its own inventory, review, isolated
 desktop and witnessed history. Every row links to a redacted extract.
@@ -187,13 +187,14 @@ not change those results.
 See the [configuration samples](../sp3a/README.md), the
 [isolated host qualification](../sp3b6c/README.md) and the
 [public A1 investigation](../../../../engineering/change-briefs/sp3c-public.md).
-These observations cover one operation per lab. They confer no reusable
-grant, public POP3 action or evidence for a different topology.
+A1-40 and A1-48 each cover two operations. The other mail trials on
+this page cover at most one per lab. No run confers a reusable grant,
+a public POP3 action or evidence for a different topology.
 
 With the checkout's locked environment, run the following from the repository
-root to check the published summaries and the two observation criteria.
+root to check the published summaries and observation criteria.
 The tests work offline and require no private ledger.
 
 ```sh
-.venv/bin/python -m pytest -q tests/test_sp3c_native.py tests/test_sp3_private_receipt.py
+.venv/bin/python -m pytest -q tests/test_sp3c_delivery.py tests/test_sp3c_native.py tests/test_sp3_private_receipt.py
 ```
