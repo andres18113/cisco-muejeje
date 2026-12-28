@@ -1,0 +1,105 @@
+{
+  "scope": "SP3D-E29-35",
+  "date": "2026-12-28 UTC",
+  "source": {
+    "branch": "feature/server-pt-sp3-mail",
+    "sha": "3bee25e41b8fed552491cce0b31563002ed422d1",
+    "tree": "2ddefda9e6c39e2974d9d91a8cb2b5393a3570e7",
+    "packet_tracer": "9.0.1.0858",
+    "transport": "FILE"
+  },
+  "orders": [
+    {
+      "scope": "SP3D-E29-35",
+      "inventory_sha256": "9518ad871fe5cf4f4e8abc17d8a73604b4608647973942d59d71b45ae1697818",
+      "review_job": "fb2f63f5-022e-4e8d-9a75-34b41323cfa9",
+      "offline_passed": {
+        "linux": 446,
+        "windows": 446
+      },
+      "entries": 21,
+      "history_sha256": "3234d6e6f76fb8ebae9bb6b5edb350cbc5bac5e7436067c39bebb22a3223ac7a"
+    },
+    {
+      "scope": "SP3D-E29-35-RETIRE",
+      "inventory_sha256": "e356d5d62aafc833de724a2a048364386a35470de6d823a478cf214afa85c9f9",
+      "review_job": "2d10347e-5e79-455c-8924-29d01fe375d8",
+      "offline_passed": {
+        "linux": 191,
+        "windows": 191
+      },
+      "entries": 75,
+      "evidence_sha256": "a389850d0ce8ba282a19fe90bb2c819ebae15740bd40cf4fc8f35d40a41782ec"
+    }
+  ],
+  "attempt": {
+    "desktop": "Windows isolated non-input",
+    "worker_exit_code": 1,
+    "supervisor_handles_closed": true,
+    "custody": "HELD",
+    "original_evidence_preserved": true
+  },
+  "profile": "SP-2 public mixed DHCP and relay",
+  "deployment": {
+    "requested_clients": 11,
+    "devices": 18,
+    "links": 17,
+    "physical_deployment": "VERIFIED"
+  },
+  "public_call": {
+    "tool": "pt_apply_enterprise_services",
+    "sdk_calls": 1,
+    "session_closed": true,
+    "record_status": "UNKNOWN",
+    "dirty_state": "UNKNOWN"
+  },
+  "configuration": {
+    "outcome": "FAILED",
+    "E5": "UNCERTAIN",
+    "completed_stp_samples": 11,
+    "state_sequence": [
+      "LIS",
+      "LRN"
+    ],
+    "window_seconds": 30,
+    "E6_attributed": false,
+    "DHCP_attributed": false
+  },
+  "transport": {
+    "prior_correlated": 116,
+    "prior_accepted_fire_and_forget": 12,
+    "last_call": "send_and_wait",
+    "sequence": 129,
+    "dispatch": "acceptance_unknown",
+    "result": "not_observed",
+    "timeout_seconds": 0.233,
+    "elapsed_seconds": 0.302,
+    "subsequent_denials": 66
+  },
+  "original_cleanup": "UNKNOWN",
+  "recovery": {
+    "kind": "retirement",
+    "realtime_confirmations": {
+      "manifest": 3,
+      "precleanup": 3,
+      "remove": 54,
+      "restore": 3
+    },
+    "devices_removed": 18,
+    "empty_semantic_observations": 2,
+    "native_close": true,
+    "owned_save_prompt_responses": 1,
+    "worker_exit_code": 0,
+    "isolated_samples": 312,
+    "process_absent": true,
+    "helpers_absent": true,
+    "desktop_absent": true,
+    "temporary_exclusion_released": true
+  },
+  "service": "UNKNOWN",
+  "verification_credit": false,
+  "operation_replayed": false,
+  "mail_sent": false,
+  "attempt_marker_retained": true,
+  "launch_marker_retained": true
+}

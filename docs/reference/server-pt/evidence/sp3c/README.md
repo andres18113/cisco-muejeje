@@ -60,6 +60,22 @@ devices and eight links. Both ended in failure.
 restored the workspace and released each isolated desktop. The A2-32
 retrieval reservation remains held. These runs establish no routed receipt.
 
+## E9 private DHCP calibration
+
+[SP3C-E9-38](e9-38.json) stopped during configuration of the two-PC
+HTTP calibration on `3bee25e`. The last observed STP state was learning.
+Only 1.474 ms remained in the 30 s window. Journal entry 157 recorded
+acceptance, `released = false` and no observed result. The worker exited
+with code 1 under a hold. HTTP shutdown was unconfirmed.
+
+The separate absence check issued no Packet Tracer command. Three
+readings under the lock and one after release found the original processes
+and desktop absent, no pending FILE work, an old heartbeat and a free HTTP
+port. Only the temporary exclusion was released. Normal exit, bridge
+shutdown, graph restoration and service behavior remain unknown. The
+attempt and launch markers remain. No operation was repeated, no mail
+was sent and this private calibration grants no public verification.
+
 ## Earlier controls and limits
 
 The [discovery log](../../../../engineering/change-briefs/server-pt-sp3c.md)

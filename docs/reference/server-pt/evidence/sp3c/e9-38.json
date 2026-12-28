@@ -1,0 +1,80 @@
+{
+  "scope": "SP3C-E9-38",
+  "date": "2026-12-28 UTC",
+  "source": {
+    "branch": "feature/server-pt-sp3-mail",
+    "sha": "3bee25e41b8fed552491cce0b31563002ed422d1",
+    "tree": "2ddefda9e6c39e2974d9d91a8cb2b5393a3570e7",
+    "packet_tracer": "9.0.1.0858",
+    "transport": "HTTP"
+  },
+  "orders": [
+    {
+      "scope": "SP3C-E9-38",
+      "inventory_sha256": "f45ae39cd3eb0cdbc1b49de6ae5bb2c20567c0d506a29f3de49f7769bcc55607",
+      "review_job": "26313b82-1be5-4bac-a1b3-c9e539ae10e1",
+      "offline_passed": {
+        "linux": 242,
+        "windows": 242
+      },
+      "entries": 311,
+      "history_sha256": "dabfa534d4e61ce3367963486ee22b4dff4ef7578c3517be577aeaade091b18e"
+    },
+    {
+      "scope": "SP3C-E9-38-ABSENCE",
+      "inventory_sha256": "a34987eb77f8a700c44fa8908ed4dc641edd0703973269234f7ceac947a7e33c",
+      "review_job": "4f43995d-210f-4bd2-9dc9-004e215be5d8",
+      "offline_passed": {
+        "linux": 306,
+        "windows": 306
+      },
+      "entries": 6
+    }
+  ],
+  "attempt": {
+    "desktop": "Windows isolated non-input",
+    "worker_exit_code": 1,
+    "supervisor_handles_closed": true,
+    "custody": "HELD",
+    "original_evidence_preserved": true
+  },
+  "profile": "SP-2 private two-PC DHCP calibration for C.4",
+  "configuration": {
+    "last_observed_stp_state": "LRN",
+    "window_seconds": 30,
+    "remaining_seconds": 0.001474
+  },
+  "transport": {
+    "journal_index": 157,
+    "dispatch": "accepted",
+    "result": "not_observed",
+    "released": false,
+    "outcome": "UNCERTAIN",
+    "reason": "dispatch_unsettled",
+    "http_stop": "UNKNOWN"
+  },
+  "isolated_samples": 514,
+  "recovery": {
+    "kind": "absence_only",
+    "readings_under_lock": 3,
+    "readings_after_release": 1,
+    "process_absent": true,
+    "helpers_absent": true,
+    "worker_absent": true,
+    "desktop_absent": true,
+    "pending_file_absent": true,
+    "heartbeat": "old",
+    "http_port_free": true,
+    "temporary_exclusion_released": true,
+    "packet_tracer_commands": 0,
+    "normal_exit": "UNKNOWN",
+    "bridge_shutdown": "UNKNOWN",
+    "graph_restoration": "UNKNOWN"
+  },
+  "service": "UNKNOWN",
+  "verification_credit": false,
+  "operation_replayed": false,
+  "mail_sent": false,
+  "attempt_marker_retained": true,
+  "launch_marker_retained": true
+}

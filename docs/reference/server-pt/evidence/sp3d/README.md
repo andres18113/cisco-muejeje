@@ -36,3 +36,23 @@ records. All three orders are spent.
 This measures one fixture. It grants no permission to run the
 [other regression profiles](../../../../engineering/change-briefs/sp3d-regressions.md)
 or operate a first-party extension.
+
+## E29 mixed DHCP and relay
+
+[SP3D-E29-35](e29-35.json) verified the physical deployment of 18 devices
+and 17 links for 11 requested clients on `3bee25e`. The official SDK called
+`pt_apply_enterprise_services` once. Configuration failed with an uncertain
+E5 outcome. The record status and dirty state remain unknown.
+
+Eleven complete STP samples progressed from listening to learning.
+FILE operation 129 had a 233 ms timeout and ended after 302 ms with
+acceptance unknown and no observed result. All 66 later requests were
+denied. The worker exited with code 1 under a hold. The original cleanup
+remains unknown.
+
+A separate retirement removed all 18 devices and recorded two empty
+semantic inventories. It confirmed native closure and the absence of
+the process, helpers and desktop. The retirement worker exited with code 0.
+The temporary exclusion was released. Both permanent markers remain.
+No operation was repeated and no mail was sent. Neither E6 nor DHCP
+behavior could be attributed to this attempt.
