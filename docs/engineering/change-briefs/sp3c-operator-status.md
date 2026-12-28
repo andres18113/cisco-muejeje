@@ -31,8 +31,8 @@ Packet Tracer connection or historical attempt during implementation.
 
 ## Tasks
 
-- S1–S2 · Bind the published operation, account pair and history. Local implementation commit.
-- S3–S4 · Compose the temporary authority and verify both SDK reads. Local implementation commit.
+- S1–S2 · Bind the published operation, account pair and history. Commit `4d96315a`.
+- S3–S4 · Compose the temporary authority and verify both SDK reads. Commit `4d96315a`.
 
 ## Log
 
@@ -109,3 +109,13 @@ The SDK tests ran outside that restriction with the same synthetic inputs.
 The Windows launcher, WSL path sharing, TLS listener, actual independent
 history and original-volume recovery still need separately reviewed
 qualification.
+
+
+On clean commit `4d96315a61886991fabbba9b7f5f7117a5afe1e3`, the affected
+SP-3C, B6C and module boundary suites passed 555 tests, including the
+96 focused cases. Namespace inventory, documentation privacy and service
+qualification architecture passed another 98 tests. The delivery gate
+against `cisco/main` at `3656667f1597207ccb80b85e6c4dad2a3be91357`,
+Ruff checks, formatting, MkDocs and static type checks for Linux and
+Windows passed. The platform type checks ran from Linux. Independent
+operator review and any historical status read remain separate decisions.
