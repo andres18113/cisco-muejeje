@@ -170,8 +170,10 @@ Performance on a later Windows run needs its own observation.
 
 ### S6 receiver continuity and command uncertainty
 
-The [R-A1 acceptance requirement](server-pt-goal-foundations.md#requirements-and-acceptance-criteria)
-keeps a failed product read recoverable when the receiver is unchanged.
+The [22 September execution contract](server-pt-goal-foundations.md#2026-09-22-execution-contract-repair-and-scalable-http-by-ip-profile-after-7736546-risk-l)
+requires recovery from a failed product read with an unchanged receiver
+in R-A1. Its R-A1 verification row names
+`test_a_failed_read_sample_with_an_unchanged_receiver_is_still_accepted`.
 Its per-dispatch observation establishes receiver identity. The answer to
 an IOS submission is a separate fact. S2 requires a stop if it is missing.
 The earlier positive control used a missing answer for both facts. It
@@ -184,5 +186,27 @@ On `3bee25e` the original test passed with 32 counted calls and a later
 complete sample. On `79f597b` the same test failed its acceptance assertion
 after 21 calls. The ledger records missing bodies as acceptance unknown
 and result not observed. No FILE timeout disposition proves non-execution.
-The comparison must keep that simulation as a negative control and test
-the R-A1 positive with direct evidence from the real pre-entry guard.
+Tests in `150e522` keep the original missing-answer simulation as a
+negative control. Node runs the generated submission against a stub
+terminal. The stub records every command independently of the JS reply.
+The process identity, budget and first submission's 10-second elapsed
+time are the same in all three cases.
+
+- With the reply delivered, the script reports `IOS terminal unavailable`
+  before calling `enterCommand`. The ledger records the accepted script
+  and its correlated answer. The first sample has no rows. A fresh
+  sample calls `enterCommand` exactly once and returns three rows.
+  The attempt is accepted after 32 calls and 32 receiver checks.
+- With the reply lost, the script may have refused the command or entered
+  `show spanning-tree` once. In both cases the caller sees `None`. Call 21
+  is the last one. The sole sample remains incomplete with
+  `channel_refused:no_response`, the product status is partial and HTTP
+  acceptance is false. Receiver identity cannot resolve this uncertainty.
+
+On Linux the new controls passed 3/3 at `79f597b` with the design note
+applied. At `3bee25e` the correlated case passed and both lost-answer
+cases failed because the ledger showed later work through owned release.
+All 456 tests in the cold HTTP, access forwarding and sample phase suites
+passed locally. Ruff check and format passed for the changed test.
+These observations cover the offline harness. Production code and the
+E29 and W2 decisions are unchanged.
