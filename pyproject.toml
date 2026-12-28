@@ -64,6 +64,17 @@ explicit_package_bases = true
 check_untyped_defs = true
 follow_imports = "silent"
 files = [
+    "src/packet_tracer_mcp/adapters/cli/cp_scale_composition.py",
+    "src/packet_tracer_mcp/adapters/cli/sp3_named_setup.py",
+    "src/packet_tracer_mcp/adapters/mcp/module_tools.py",
+    "src/packet_tracer_mcp/application/ports/cp_scale_archive.py",
+    "src/packet_tracer_mcp/application/ports/enterprise_catalog.py",
+    "src/packet_tracer_mcp/application/use_cases/named_mail_trial.py",
+    "src/packet_tracer_mcp/domain/enterprise/services/cp_scale_observation.py",
+    "src/packet_tracer_mcp/domain/enterprise/services/named_mail_setup.py",
+    "src/packet_tracer_mcp/domain/enterprise/services/service_outcome_status.py",
+    "src/packet_tracer_mcp/domain/rules/module_rules.py",
+    "src/packet_tracer_mcp/infrastructure/persistence/cp_scale_archive.py",
     "src/packet_tracer_mcp/application/use_cases/record_mail_receipt.py",
     "src/packet_tracer_mcp/application/use_cases/mail_setup.py",
     "src/packet_tracer_mcp/application/use_cases/mail_submission.py",
