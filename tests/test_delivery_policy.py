@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
@@ -60,3 +62,38 @@ def test_lock_and_runtime_report_the_same_release():
         == CAPABILITIES["version"]
         == version("packet-tracer-mcp")
     )
+
+
+def test_checks_install_the_wheel_without_the_checkout():
+    """Exercise built bytes over the locked runtime, outside the editable tree."""
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    steps = workflow["jobs"]["checks"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    build = commands.index("uv build --wheel")
+    [smoke] = [cmd for cmd in commands[build + 1 :] if "wheel_smoke.py" in cmd]
+    assert "mktemp -d" in smoke and "RUNNER_TEMP" in smoke
+    assert "export UV_PROJECT_ENVIRONMENT" in smoke
+    assert "uv sync --locked --no-install-project --no-default-groups" in smoke
+    assert not any(flag in smoke for flag in ("--extra", "--all-extras", "--editable"))
+    assert "uv pip install --no-deps" in smoke and "dist/*.whl" in smoke
+    for command in (
+        '"$bin/python" -I -m packet_tracer_mcp --help',
+        '"$bin/pt-mcp" --help',
+        '"$bin/python" -I "$GITHUB_WORKSPACE/scripts/wheel_smoke.py"',
+    ):
+        assert smoke.index('cd "$RUNNER_TEMP"') < smoke.index(command)
+
+
+def test_wheel_check_refuses_an_editable_checkout(tmp_path):
+    """The ordinary test interpreter must never qualify an installed wheel."""
+    result = subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts" / "wheel_smoke.py")],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    assert b"expected the installed wheel" in result.stderr
