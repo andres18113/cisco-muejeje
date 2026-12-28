@@ -40,7 +40,7 @@ The Risk L sender check starts at clean `a23f2b3c` on
 - Run the new tests and neighboring receipt and routed suites. Check
   formatting, namespace and the affected diff.
 - Exercise sender substitution through both SDK profiles and check the
-  reader's sensitivity to sender identity (spec 4, pending).
+  reader's sensitivity to sender identity (spec 4, `6600cbbb`).
 
 ## Log
 
@@ -107,3 +107,16 @@ marker, recipient and count. Leave the other user's mailbox untouched.
 As a sensitivity check, omit the sender comparison in memory for one
 isolated pytest process and require the new cases to catch the change.
 No production files, permissions or dispatch paths change.
+
+All ten existing cases in `test_sp3c_routed_sdk_receipt.py` still passed
+when the isolated reader omitted `m.from===c.rows[0].mail&&`. With the
+same omission, both new cases (`2-sender` and `3-sender`) failed because
+the final PC reading returned `exact` instead of `other`. With the
+original reader, both cases preserved the delivery and returned
+`INCONCLUSIVE` with the witnessed observation digest after each restart.
+This tests attribution of a received copy. It grants no second sender
+and makes no claim about concurrent native submissions.
+
+On Linux with Python 3.12.3 and Node 24.24.0, all 133 tests in the
+routed SDK, routed pair, receipt store and receipt status modules passed
+at `6600cbbb`. Ruff lint and formatting and Git whitespace checks passed.
