@@ -26,7 +26,7 @@ protocol assumptions.
 ## Tasks
 
 - Run the existing controls and add the missing cross-boundary fault
-  experiments in a self-contained test module (1–4, pending).
+  experiments in a self-contained test module (1–4, `36d97ada`).
 
 ## Log
 

@@ -47,11 +47,11 @@ Exclude provisioning, release, new endpoints, retries and LIVE use.
 
 ## Tasks
 
-- Define the contract and initial faults for 1–4, `b6ca98a`.
-- Integrate the owner, native read and worker adapter for 1–4, `76a0ae3`.
-- Keep POSIX owner checks confined to Linux for 1, `2572e5f`.
-- Define independent native reader controls for 5–6, `e1e4a2a`.
-- Connect and check the native reader for 5–6, `d424703`.
+- Define the contract and initial faults for 1–4, `ab2493d3`.
+- Integrate the owner, native read and worker adapter for 1–4, `6c9b199e`.
+- Keep POSIX owner checks confined to Linux for 1, `04a32d8c`.
+- Define independent native reader controls for 5–6, `00666a29`.
+- Connect and check the native reader for 5–6, `e7c90060`.
 
 ## Log
 

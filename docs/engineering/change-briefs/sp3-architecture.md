@@ -48,7 +48,7 @@ effects, public contract changes, acceptance, merge and release publication.
 - Publish the updated mission and reviewed checkpoint (5, `e12bf50`).
 - Isolate main push checks and cover twelve ACL object variants (1, 3, `3d9fc3c`).
 - Close the remaining topology exception paths (2, `32debb0`).
-- Pin the remaining classic operations and validate module targets (1, 6, pending).
+- Pin the remaining classic operations and validate module targets (1, 6, `b15712fa`).
 
 ## Log
 
@@ -209,3 +209,25 @@ namespace without changing the process import path. Require the same
 locked build and version. A first run over 23 modules found one nullable
 receipt digest passed to the string validator. Check presence before
 validation and leave the evidence semantics intact.
+
+### Trace the integrated SP-3 tasks
+
+Risk L for the evidence references at `db3a609b`. Some task lists still
+refer to draft commits outside the published history or show pending
+code already checked in. Update only task references that have matching
+changes on this branch. Require an ancestor containing the corresponding
+source, test or design before citing it. Keep the original experimental
+bases, worktree measurements, reviews and historical artifacts. A
+source reference never settles a pending operation or claims LIVE
+qualification. Check the task links, whitespace and documentation build.
+
+The task lists now cite 38 verified ancestors across 21 briefs. These
+are the integrated changes. A local hash in an older log still identifies
+the worktree where that check ran. None of the earlier grants transfers.
+The classic transport and module work landed in `b15712fa` and
+`8dffb280`. Deployment ports and the CP-SCALE archive landed in
+`d38ac6c4` and `a359f97e`. DHCP and CP-SCALE observation decisions
+moved in `831f8a50` and `d4c90af5`. The application owns paired
+eligibility at `ea8a2426` and shares the lease decoder at `a950c09d`.
+See the [type check boundary](sp3-type-boundary.md) and the
+[regression selection](sp3d-regressions.md) for checked scope.

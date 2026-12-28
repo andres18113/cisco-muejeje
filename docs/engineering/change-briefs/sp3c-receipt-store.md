@@ -30,7 +30,7 @@ catalog, expanding the public tools and migrating historical ledgers.
 ## Tasks
 
 - Add the private gate, witnessed state transitions and read projection
-  with focused and integration controls (1–4, pending).
+  with focused and integration controls (1–4, `5a045c5e` and `ec7d532b`).
 
 ## Log
 

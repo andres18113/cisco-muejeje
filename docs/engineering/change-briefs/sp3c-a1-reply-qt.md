@@ -24,8 +24,8 @@ No staging, permission, host access, acceptance or LIVE run in this increment.
 
 ## Tasks
 
-1. RED profile, role, sender, inventory and decoder tests. Specs 1–2, pending.
-2. Add the closed profile to C#, PowerShell and Python. Specs 1–2, pending.
+1. RED profile, role, sender, inventory and decoder tests. Specs 1–2, `f405d6bb`.
+2. Add the closed profile to C#, PowerShell and Python. Specs 1–2, `f405d6bb`.
 3. Private operator and failure harness in the isolated kit. Spec 3, pending.
 
 ## Log

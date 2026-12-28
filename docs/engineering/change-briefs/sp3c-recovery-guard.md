@@ -21,7 +21,7 @@ admission, retry, lock release and recovery of a held session.
 ## Tasks
 
 - Test prior holds, replay rights and concurrent admission, then add the
-  read-only precheck in the submission use case (1–3, pending).
+  read-only precheck in the submission use case (1–3, `7f3c3886`).
 
 ## Log
 

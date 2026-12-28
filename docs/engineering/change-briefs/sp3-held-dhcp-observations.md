@@ -16,8 +16,8 @@ product changes, native actions, replay, release authority and promotion.
 
 ## Tasks
 
-- S1–S2. Exercise the evidence boundaries with offline controls (`6e3a68e`).
-- S1–S2. Add two extracts and link each from its existing index (`6e3a68e`).
+- S1–S2. Exercise the evidence boundaries with offline controls (`b44cd676`).
+- S1–S2. Add two extracts and link each from its existing index (`b44cd676`).
 
 ## Log
 

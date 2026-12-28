@@ -24,8 +24,8 @@ native Receive, authentication and any capability or support claim.
 
 ## Tasks
 
-- Exercise the runtime through five synthetic snapshots (1–2, pending).
-- Challenge post-effect cancellation and durable replay (3, pending).
+- Exercise the runtime through five synthetic snapshots (1–2, `a9aee50e`).
+- Challenge post-effect cancellation and durable replay (3, `a9aee50e`).
 
 ## Log
 

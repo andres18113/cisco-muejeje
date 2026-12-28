@@ -21,8 +21,8 @@ No new transport, deployment, ownership, cleanup, catalog or LIVE behavior.
 
 ## Tasks
 
-- Characterize current observations and dispatches (1–2, pending).
-- Extract the DHCP decision and verify runtime parity and STP refusal (1–2, pending).
+- Characterize current observations and dispatches (1–2, `831f8a50`).
+- Extract the DHCP decision and verify runtime parity and STP refusal (1–2, `831f8a50`).
 
 ## Log
 

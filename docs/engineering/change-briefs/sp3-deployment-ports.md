@@ -33,10 +33,10 @@ entries, MCP surface changes and changes to a previous operation's evidence.
 
 ## Tasks
 
-- Move CP-SCALE composition to the adapter and pin projection inputs (1, 3, pending).
-- Inject the commissioning ports and preserve refusal timing (1, 2, pending).
-- Bind the catalog and reject absent or conflicting model identities (5, pending).
-- Check boundary, parity, history, failure and cleanup controls (1–5, pending).
+- Move CP-SCALE composition to the adapter and pin projection inputs (1, 3, `d38ac6c4`).
+- Inject the commissioning ports and preserve refusal timing (1, 2, `d38ac6c4`).
+- Bind the catalog and reject absent or conflicting model identities (5, `d38ac6c4`).
+- Check boundary, parity, history, failure and cleanup controls (1–5, `d38ac6c4`).
 
 ## Log
 

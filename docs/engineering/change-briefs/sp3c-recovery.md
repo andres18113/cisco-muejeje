@@ -25,7 +25,7 @@ LIVE supervisor, registry changes, retry and any lock or ledger relaxation.
 ## Tasks
 
 - Exercise the existing recovery and exclusion contracts, record limits
-  and specify the next safe integration boundary (1–3, pending).
+  and specify the next safe integration boundary (1–3, `04f72a8b`).
 
 ## Log
 

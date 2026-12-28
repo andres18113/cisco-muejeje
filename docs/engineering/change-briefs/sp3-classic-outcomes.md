@@ -25,9 +25,9 @@ Excludes extension activation, native qualification, new tools and retries.
 
 | Task | Specs | Commit |
 | --- | --- | --- |
-| Reproduce the partial dispatch and receipt findings | 1, 2 | Pending |
-| Exercise interrupted batches and isolated cleanup | 3 | Pending |
-| Correct the outcomes and run differential checks | 1–4 | Pending |
+| Reproduce the partial dispatch and receipt findings | 1, 2 | `8dffb280` |
+| Exercise interrupted batches and isolated cleanup | 3 | `8dffb280` |
+| Correct the outcomes and run differential checks | 1–4 | `8dffb280` |
 
 ## Log
 

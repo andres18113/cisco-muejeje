@@ -19,8 +19,8 @@ expected physical pair.
 
 ## Tasks
 
-- Check both private A1 accounts before authorizing a baseline (1, pending).
-- Reject cross-operation collisions on completion and recovery (2–3, pending).
+- Check both private A1 accounts before authorizing a baseline (1, `1c963a26`).
+- Reject cross-operation collisions on completion and recovery (2–3, `1c963a26`).
 
 ## Log
 

@@ -23,9 +23,9 @@ witnesses, tools, delivery, Windows and LIVE operations.
 
 ## Tasks
 
-- Characterize the existing public writer and CLI decisions for specs 1–2, `448254b`.
-- Move eligibility and account binding behind application ports for specs 1–3, `448254b`.
-- Compare accepted and rejected cases and run affected checks for specs 1–3, `448254b`.
+- Characterize the existing public writer and CLI decisions for specs 1–2, `ea8a2426`.
+- Move eligibility and account binding behind application ports for specs 1–3, `ea8a2426`.
+- Compare accepted and rejected cases and run affected checks for specs 1–3, `ea8a2426`.
 
 ## Log
 

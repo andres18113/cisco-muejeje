@@ -38,8 +38,8 @@ Packet Tracer connection or historical attempt during implementation.
 
 ## Tasks
 
-- S1–S2 · Bind the published operation, account pair and history. Commit `4d96315a`.
-- S3–S4 · Compose the temporary authority and verify both SDK reads. Commit `4d96315a`.
+- S1–S2 · Bind the published operation, account pair and history. Commit `1e1306d9`.
+- S3–S4 · Compose the temporary authority and verify both SDK reads. Commit `1e1306d9`.
 
 - S5. Match the separate recovery to its immutable public inputs.
 

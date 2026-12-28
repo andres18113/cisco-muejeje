@@ -71,15 +71,16 @@ recovery, prior evidence and promotion of any service.
 ## Tasks
 
 - S6. Trace R-A1 against S2, exercise the real submission guard and
-  compare the two receiver-preserving outcomes.
+  compare the two receiver-preserving outcomes (`45b51630`).
 
-- S5. Reproduce variable FILE costs and early wakeups, bound the wait and verify episode-local admission.
+- S5. Reproduce variable FILE costs and early wakeups, bound the wait
+  and verify episode-local admission (`0255305d`, `6fdae049`).
 
-- S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
-- S1–S3. Cover injected readers, unresolved dispatches and both limits. `bb07122`.
-- S1–S3. Enforce admission in the access observer. `544b5b7f437e`.
-- S4. Reproduce a cycle whose observed cost exceeds the floor. `4f8b60b1b738`.
-- S4. Reserve the measured cycle and its ordinary command tail. `e669b485f67b`.
+- S1–S3. Reproduce the short grant with a deterministic terminal. `8878fd35`.
+- S1–S3. Cover injected readers, unresolved dispatches and both limits. `0609486b`.
+- S1–S3. Enforce admission in the access observer. `f029cb02`.
+- S4. Reproduce a cycle whose observed cost exceeds the floor. `9b1fc4ff`.
+- S4. Reserve the measured cycle and its ordinary command tail. `d95a08d6`.
 
 ## Log
 

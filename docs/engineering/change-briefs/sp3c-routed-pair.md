@@ -34,8 +34,8 @@ retrieval, recovery, general MCP permissions and historical evidence changes.
 
 ## Tasks
 
-- Restrict routed fixture and setup eligibility (1–3, commit pending).
-- Gate the two-account operation and exercise the simulated bridge (4–5, commit pending).
+- Restrict routed fixture and setup eligibility (1–3, `b55ed9df` and `14104cb9`).
+- Gate the two-account operation and exercise the simulated bridge (4–5, `b55ed9df`).
 
 ## Log
 

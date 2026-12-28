@@ -27,8 +27,8 @@ readers and any modification of past evidence.
 
 ## Tasks
 
-- Introduce the archive port and relocate the exclusive writer (1–3, commit pending).
-- Verify byte identity, containment and lifecycle outcomes (1–4, commit pending).
+- Introduce the archive port and relocate the exclusive writer (1–3, `a359f97e`).
+- Verify byte identity, containment and lifecycle outcomes (1–4, `a359f97e`).
 
 ## Log
 

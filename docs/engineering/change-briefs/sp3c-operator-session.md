@@ -35,9 +35,9 @@ historical readers, desktop launch, lab release and LIVE execution.
 
 ## Tasks
 
-- Define the single forward session and faults for specs 1–4, `8475cb7`.
-- Bind the operator, SDK, readers and receipt store for specs 1–4, `7167664`.
-- Exercise refusal, privacy, exact evidence and custody for specs 1–4, `7167664`.
+- Define the single forward session and faults for specs 1–4, `fd066bbd`.
+- Bind the operator, SDK, readers and receipt store for specs 1–4, `2db1054e`.
+- Exercise refusal, privacy, exact evidence and custody for specs 1–4, `2db1054e`.
 
 ## Log
 

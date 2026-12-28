@@ -24,9 +24,9 @@ new grants, evidence edits and extension shutdown experiments.
 
 | Task | Specs | Commit |
 | --- | --- | --- |
-| Inventory earlier evidence and select the affected suites | 4 | Pending |
-| Close the SDK client and deployment evidence gaps | 1–3 | Pending |
-| Run the offline selection and delimit its claims | 1–4 | Pending |
+| Inventory earlier evidence and select the affected suites | 4 | `59660df3` |
+| Close the SDK client and deployment evidence gaps | 1–3 | `59660df3`, `6ab9dfef` |
+| Run the offline selection and delimit its claims | 1–4 | `304ce1b5`, `823949ed` |
 
 ## Log
 

@@ -30,9 +30,9 @@ native qualification and any changes to historical sources or evidence.
 
 | Task | Specs | Commit |
 | --- | --- | --- |
-| Pin compatibility and negative controls | 1–4 | Pending |
-| Share selection logic and isolate the configured entry | 1–3 | Pending |
-| Bind the reader to the exact pair and test offline | 2, 4 | Pending |
+| Pin compatibility and negative controls | 1–4 | `34cf0a82` |
+| Share selection logic and isolate the configured entry | 1–3 | `34cf0a82` |
+| Bind the reader to the exact pair and test offline | 2, 4 | `34cf0a82` |
 
 ## Log
 
