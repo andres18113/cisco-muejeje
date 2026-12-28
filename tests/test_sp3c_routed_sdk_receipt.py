@@ -150,7 +150,9 @@ def _receipt_port(monkeypatch, lab, grant, profile):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("fault", ["", "permission", "reading", "foreign", "reused"])
+@pytest.mark.parametrize(
+    "fault", ["", "permission", "reading", "foreign", "reused", "sender"]
+)
 async def test_routed_sdk_receipt_after_revocation_and_restart(
     tmp_path,
     monkeypatch,
@@ -160,6 +162,9 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
 ):
     """Observe one actual SDK send and reopen only its witnessed routed status."""
     lab = routed_operation
+    sender, recipient = routed.fixture.private_routed_pair
+    expected = {"": "VERIFIED", "sender": "INCONCLUSIVE"}.get(fault, "UNKNOWN")
+    complete = expected != "UNKNOWN"
     storage, access, remote = (
         tmp_path / name for name in ("ledger", "authority", "witness")
     )
@@ -240,7 +245,19 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         assert recorder.allow_receive(*ready, saved=True)
         receive()
         fetched = pair(6)
+        if fault == "sender":
+            # Preserve the marker, recipient and count in the same PC mailbox.
+            device = lab.clients[recipient].host_device_name
+            copies = lab.engine.state["devices"][device]["email"]["copies"]
+            [message] = copies
+            other = lab.clients["user02"].mail_id
+            assert message["from"] == lab.clients[sender].mail_id != other
+            copies[0] = message | {"from": other}
         closed = pair(8, foreign=fault == "foreign")
+        if fault == "sender":
+            assert fetched[0][1] == closed[0][1] == "empty"
+            assert fetched[1][1] == "exact"
+            assert closed[1][1] == "other"
         if fault == "reading":
             closed = (closed[0], None)
         if fault == "reused":
@@ -248,24 +265,23 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         if fault == "foreign":
             assert closed[1][1] == "unknown"
         history = (baseline, delivery, *before_save, *ready, *fetched, *closed)
-        if not fault:
+        if complete:
             assert len({key for key, _ in history}) == len(history) == 10
         evidence = hashlib.sha256(
             json.dumps([request, history], sort_keys=True).encode()
         ).hexdigest()
-        assert recorder.finish(
+        recorded = recorder.finish(
             fetched=fetched,
             closed=closed,
             returned=True,
             restored=True,
             confirmed=True,
             evidence_sha256=evidence,
-        ) is (not fault)
+        )
+        assert recorded is complete
     assert store.has_unresolved() is bool(fault)
     assert lab.wire.events.count("send") == len(lab.engine.state["sends"]) == 1
-    assert lab.resolved == [
-        lab.clients[routed.fixture.private_routed_pair[0]].secret_ref
-    ]
+    assert lab.resolved == [lab.clients[sender].secret_ref]
     calls = tuple(lab.wire.events)
     head = witness.current(ledger)
     lookup = {k: request[k] for k in ("deployment_id", "operation_id")}
@@ -278,18 +294,22 @@ async def test_routed_sdk_receipt_after_revocation_and_restart(
         assert witness.current(ledger) == head
     assert readings[0] == readings[1]
     report = json.loads(readings[1])
-    assert report["client_receipt"]["status"] == ("UNKNOWN" if fault else "VERIFIED")
+    assert report["client_receipt"]["status"] == expected
     assert report["cleanup"]["transport_unresolved"] is bool(fault)
     assert report["authentication"]["status"] == "UNKNOWN"
     assert len(set(authority.tokens)) == 3
     stored = store.lookup(*mail_operation_keys(grant)[:2])
     receipt = stored[5]
     assert receipt.state.value == report["client_receipt"]["status"]
-    if not fault:
+    if complete:
         # A routed receipt is a single observation, without A1 paired authority.
         assert receipt.digest == evidence
+        assert report["delivery"]["status"] == "VERIFIED"
         assert report["client_receipt"]["provenance"]["observation_sha256"] == evidence
         original = json.loads(delivered)
+        if fault == "sender":
+            assert report["client_receipt"]["reason"] == "receipt_not_confirmed"
+            original["cleanup"].update(reader="UNKNOWN", transport_unresolved=True)
         final = report.copy()
         for key in ("client_receipt", "evidence_sha256"):
             original.pop(key)
