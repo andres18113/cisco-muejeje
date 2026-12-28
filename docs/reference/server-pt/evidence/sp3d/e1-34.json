@@ -1,0 +1,118 @@
+{
+  "scope": "SP3D-E1-34",
+  "source": {
+    "sha": "304ce1b58d35e1336567ac6d382c2b82264ddd45",
+    "tree": "9790b1a60763024851d3e7b3854ace7a7acc2aaf",
+    "packet_tracer": "9.0.1.0858",
+    "transport": "file"
+  },
+  "opened_utc": "2026-12-28T00:46:16.044269+00:00",
+  "deployment_id": "deployment/sp3d-e1-6c7770321ed3f35699215f94aed7fdd4",
+  "managed_devices": 8,
+  "backend_devices": 1,
+  "links": 7,
+  "orders": [
+    {
+      "scope": "SP3D-E1-34",
+      "inventory_sha256": "ef817ef47a227fc35087350e8aaf337ca49645e6e9e2ff79cc8fea1f6afb8a7c",
+      "review_job": "5de54e46-2c77-48d5-b53f-967dafe2d6cd",
+      "offline_passed_per_os": 379,
+      "artifacts": 24,
+      "evidence_sha256": "0cc183428aafdb88b5d01af369b47c3e41f95c5f7c2167957e8237a7cf7e2e90"
+    },
+    {
+      "scope": "SP3D-E1-34-PORT-READ",
+      "inventory_sha256": "575ae8e4b3123cdab10ca6c68a60234f1fcbbb8eccbf2f2f639bc03fb3d21814",
+      "review_job": "10bd58e7-a422-4210-8ecb-388d2c1cf56e",
+      "offline_passed_per_os": 49,
+      "artifacts": 12,
+      "evidence_sha256": "2f3027ce2fb60ff63f2fbbbce19828ca2ac8a1efd120d7a7df4268baa218bfec"
+    },
+    {
+      "scope": "SP3D-E1-34-RETIRE",
+      "inventory_sha256": "d4e61bbb7ceb277b9ec85857f89e15a37b00af1bb66dc73eee55d0997c857265",
+      "review_job": "4a9d7c58-cae7-4c45-939c-e06d3c412c85",
+      "offline_passed_per_os": 203,
+      "artifacts": 43,
+      "evidence_sha256": "bcbe5d827a9f35d50d732b9c4764cf0088709e67f007205f6b3abc658c75b084"
+    }
+  ],
+  "public": {
+    "tool": "pt_apply_enterprise_services",
+    "sdk": {
+      "calls": 1,
+      "client": "ClientSession",
+      "closed": true,
+      "initialized": true,
+      "transport": "memory"
+    },
+    "record_sha256": "1c8b5fbd079d5c847196e2d025b25d4aa6f2910a319933de1166948ed95a1cf9",
+    "records": 1,
+    "status": "verified",
+    "stage": "completed",
+    "configuration": {
+      "status": "partial",
+      "actions": {
+        "skipped": 2,
+        "applied": 17
+      },
+      "verifications": {
+        "skipped": 2,
+        "verified": 11,
+        "partial": 6
+      }
+    },
+    "service": {
+      "status": "verified",
+      "actions": {
+        "applied": 7,
+        "reasserted": 4
+      },
+      "verifications": {
+        "verified": 36
+      }
+    },
+    "fully_verified_services": {
+      "http": 2,
+      "https": 2,
+      "dns": 1
+    },
+    "operation_results": {
+      "correlated": 202,
+      "not_applicable": 4
+    }
+  },
+  "first_stop": {
+    "at_utc": "2026-12-28T00:49:14.781506+00:00",
+    "phase": "precleanup",
+    "reason": "port_drift",
+    "realtime_graph_checks": 64,
+    "devices_removed": 0,
+    "claim_held": true
+  },
+  "reinspection": {
+    "physical_and_targeted_pairs": 2,
+    "only_additions": {
+      "HQ-EDGE-RTR-01": [
+        "GigabitEthernet0/0.10",
+        "GigabitEthernet0/0.50"
+      ]
+    },
+    "isolated_samples": 95,
+    "claim_held": true
+  },
+  "retirement": {
+    "outcome": "VERIFIED",
+    "realtime_graph_checks": 30,
+    "acknowledged_removals": 8,
+    "verified_residuals": 8,
+    "empty_managed_readings": 2,
+    "native_exit": 0,
+    "exit_observed_utc": "2026-12-28T01:15:25.328306+00:00",
+    "isolated_samples": 344,
+    "private_desktop_absent": true,
+    "helpers": 0,
+    "released": true,
+    "elapsed_seconds": 88.36
+  }
+}

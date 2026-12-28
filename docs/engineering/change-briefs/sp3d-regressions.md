@@ -104,3 +104,20 @@ case requires Windows and ten require private SP-2 E19–E28 openings.
 All 259 added checks ran. The
 [mail evidence index](../../reference/server-pt/evidence/sp3c/README.md)
 records the native observations separately.
+
+### E1 on 304ce1b
+
+[Public record and separate retirement](../../reference/server-pt/evidence/sp3d/README.md).
+The original HTTP, HTTPS and DNS verification passed. Its automatic
+retirement remained held. Before the separately authorized removal,
+the supervisor admitted only additional ports proven by applied
+subinterface configuration and fresh verified IOS readback. The
+same engine turn rechecked every expected port, device, link, cable
+class and Realtime mode before each removal. The backend-managed
+device survived every check. This changes no catalog or manifest.
+
+The follow-up operators must retain the complete precleanup readings
+even on refusal, reject duplicates before normalization and admit no
+change solely because it was observed. The same review of the
+[HTTP lifecycle](sp3d-idle-results.md) guards the separate DHCP
+calibration and named-server work.
