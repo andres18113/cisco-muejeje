@@ -37,7 +37,8 @@ recovery, prior evidence and promotion of any service.
 ## Tasks
 
 - S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
-- S1–S3. Enforce admission in the access observer and verify the correction. Pending.
+- S1–S3. Cover injected readers, unresolved dispatches and both limits. `bb07122`.
+- S1–S3. Enforce admission in the access observer. `544b5b7f437e`.
 
 ## Log
 
@@ -72,3 +73,13 @@ recovery, prior evidence and promotion of any service.
   two 16-call samples consuming exactly 15.5 s. A second regression
   reproduced three incomplete extension reads incorrectly classified as
   network measurements when the episode ran out of calls.
+- On Linux with the clone's Python 3.12.3, a dummy bridge token and
+  simulated terminals, 88 focused tests passed. The 531 affected tests
+  cover the access and configuration runtime, native pagination, extension
+  clocks, trunk, routed and DHCP readiness, public gate and admission
+  evidence. The slow-learning control preserves 16 four-call samples
+  and opens the extension clock at the original 30 s boundary. It grants
+  forwarding only after a complete, attributed extension sample.
+- Self-review covers the changed files. Independent review, a Windows
+  run and any Packet Tracer observation remain separate. The diagnostic
+  operation limit and recovery reserves remain unchanged.
