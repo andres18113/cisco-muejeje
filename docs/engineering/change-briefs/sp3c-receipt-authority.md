@@ -29,8 +29,9 @@ routed pairs, replies, public tools, recovery, deployment and LIVE execution.
 
 ## Tasks
 
-- Define contract and executable faults for 1–4, pending.
-- Integrate the owner, native read and worker adapter for 1–4, pending.
+- Define the contract and initial faults for 1–4, `b6ca98a`.
+- Integrate the owner, native read and worker adapter for 1–4, `76a0ae3`.
+- Keep POSIX owner checks confined to Linux for 1, `2572e5f`.
 
 ## Log
 
@@ -41,3 +42,45 @@ must supply an independently supervised native read on the original host.
 A trusted local pipe carries only bounded requests and replies. The parent
 retains the witness and transient permission. The supervisor retains all
 lab and release decisions. No approval or evidence is inferred from tests.
+
+### Private supervisor boundary
+
+Both OS processes receive the same trusted `ReceiptOrder` independently.
+It holds the existing `ReceiptApproval`, source commit and tree, Windows
+subject digest and original 32-byte witness head. The scope must match
+the private forward A1 fixture. Use the existing GitHub branch convention
+and fixed issuer, client and HTTPS loopback resource. The authority lasts
+at most 600 seconds, with a request ceiling of 240 seconds and a 100-second
+ceiling for each status reader. Only the request has SMTP permissions.
+
+On Linux the operator enters `supervise(order, native)`. It passes each
+complete private request line to the returned handler's `reply` and sends
+the response only to the same child. Leave the context on EOF, timeout
+or a pipe error. The approved Windows worker calls
+`run_authorized_receipt(order, storage, lab)`. The mandatory independent
+`native(order, head, observation)` port executes `read_native` with the
+supervisor-selected storage on the original native host. The worker must
+remain blocked while this separate verifier checks the pinned head and
+committed delivery or final observation. No worker-supplied path, callback
+or self-attestation can substitute for that execution. The supervisor
+retains responsibility for subprocess ownership, private framing, deadlines
+and termination. This change adds no launcher or provisioner.
+
+### Offline checks
+
+The initial contract lacked an adapter. Further failing cases reproduced
+expiry during a source check, changed ticket permissions, missing framing
+and an independent read without a principal check. Tests also cover a
+lost grant reply, changed remote head, duplicate fields, replaced storage,
+unsettled SQLite sidecars, tampered reports and three revocations. A first
+test collection needed its existing setup fixture imported explicitly.
+The combined authority, operator-session and receipt-store selection
+passed 221 tests with a synthetic OS, in-memory SDK transport and remote
+witness double. Real SQLite and the product projection checked the records.
+Ruff and Mypy for Linux and Windows targets passed on all four Python
+files after making the platform branch explicit.
+
+No external review, gate, hosted CI, GitHub call, Windows run or LIVE
+operation was performed. The local single-branch clone has no cisco/main.
+Cross-process native verification, OS access controls, timing, actual remote
+continuity and host outcomes remain unverified.
