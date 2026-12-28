@@ -55,16 +55,18 @@ Keep old records intact. A Git commit already identifies its own change.
 - During iteration, run affected checks. Before LIVE, require the authorized
   scope, clean pinned source and inventory, target-host identity, affected
   tests, applicable operator checks, bounded work, stop conditions and
-  reviewed recovery. A signed or pinned kit keeps every requirement it
-  actually enforces. Hosted CI and unrelated regressions never gate a trial.
+  a reviewed recovery plan. Keep all requirements of the approved kit,
+  including checks performed outside its code. Hosted CI and unrelated
+  regressions never gate a trial.
 - Review your diff. L work needs independent challenge. Give the reviewer
   a specific effect, source, fault and proposed proof. Resolve blockers
   before that effect. Record reviewer, scope, findings and disposition.
   A plan, a static review and a run prove different things. Follow any
   stricter reviewer and exact-source requirements in the mission.
 - Preserve user authorization within scope. Ask for a changed product
-  contract or missing authority. An unresolved effect is never permission
-  to retry it. The owner decides final acceptance and merge.
+  contract or missing authority. Respect a later pause or cancellation.
+  An unresolved effect is never permission to retry it. The owner decides
+  final acceptance and merge.
 
 ## Effects and evidence
 
@@ -77,7 +79,8 @@ resend, refetch, save or close again on the strength of a timeout.
 Record scope, commit, tree, operator inventory, environment, attempt,
 authorization reference, observed values and restoration. Keep secrets
 and raw operator material private. Preserve typed errors and causes internally.
-Expose sanitized diagnostics. Historical evidence is immutable.
+Expose sanitized diagnostics. Historical evidence is immutable. Never
+weaken tests, security or acceptance rules to obtain a passing result.
 
 Assess each claim separately under its owning contract. `VERIFIED` needs
 the specified positive observation at that boundary. Configuration, dispatch,

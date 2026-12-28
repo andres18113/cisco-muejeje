@@ -17,10 +17,12 @@ rules out of global preferences.
 3. Work on the first missing observation. If a safe, reviewed public run is
    ready and authorized, run it. Otherwise resolve the specific blocker.
    Parallel work must answer a separate decision. Keep one writer per
-   worktree and one supervisor per lab.
+   worktree and one supervisor per lab. Keep other activity off the lab
+   host during an episode. Use a separate environment for parallel work.
 4. After a failure, keep the relevant sanitized reading, fix the cause,
    check the affected path and obtain any required new review. Never replay
    a possible effect. Carry existing authorization forward within scope.
+   If a failure recurs, revisit the design. A count alone never stops work.
 5. Report the outcome and its proof first. Identify the remaining gap,
    owner or dependency and next action. Keep offline checks, historical
    observations and fresh LIVE results separate. Never award `VERIFIED`

@@ -1,38 +1,22 @@
-# SP-3 operational handoff · 28 December 2026
+# SP-3 operational reference · 28 December 2026
 
-**SP-3 is open.** Start with the [operator guide](../reference/server-pt/mail-operator.md)
-and the [current evidence](../reference/server-pt/evidence/sp3c/README.md).
-The [mission](server-pt-sp3-mission.md) and the qualification matrix below
-set the delivery criteria. Use the latest entry in the private handoff for
-current custody before contacting a simulator.
-
-| Boundary | Latest verified observation and remaining work |
-| --- | --- |
-| A1 | A1-29 linked one public setup and authorized SMTP request to an exact PC receipt under separate private retrieval authority. The [closed-lab reader](../reference/server-pt/evidence/sp3c/a1-29-status.json) at `79f597b` verified two identical status reads after restart. More pairs and routed receipts remain open. |
-| A2 and A3 | [A2-32](../reference/server-pt/evidence/sp3c/README.md#routed-a2-investigations) established delivery. The client observation is unresolved. Its reservation stays held. Use a distinct reviewed order for each new pair. |
-| DHCP | [E9-38](../reference/server-pt/evidence/sp3c/e9-38.json) and [E29-35](../reference/server-pt/evidence/sp3d/e29-35.json) stopped on unconfirmed STP reads. Both temporary exclusions were released separately. Only E29 had an observed physical restoration. Neither grants service credit. |
-| Regression | [E1-34](../reference/server-pt/evidence/sp3d/README.md) verified routed web and DNS. Check the remaining regression matrix and the corrected [access timing](change-briefs/sp3c-access-forwarding-window.md) in new labs. |
+**E9-43 was held at the last check. LIVE effects are paused.** Follow
+the [current plan](server-pt-sp3-mission.md) and latest private custody
+entry for sequencing. This reference defines the full qualification
+matrix. Historical launch instructions grant no authority.
 
 ## Resume from the right source
 
-Read the active checkout's `AGENTS.md` and [engineering standard](standards.md)
-before planning. Use `feature/server-pt-sp3-mail`. SP-4 was integrated in
-PR 2 at `3656667`. The user's earlier merge decision covered SP-4 only.
+The active operator for [E9-43](../reference/server-pt/evidence/sp3c/e9-43.json)
+and the published `feature/server-pt-sp3-mail` are pinned to
+`9e5932ac501eee82f9cdc868914b9819e28ca4e0`, tree
+`35dbc32de7b3cd43ad7509ed25bab87b1a3579c4`. Preserve the original charter
+at that commit. Never copy this reference into a held lab.
 
-| Boundary | Recorded identity |
-| --- | --- |
-| Mail discovery package published to `cisco` | `1e9def6ed6747cf434916343c04222fb9a9eabfa` |
-| Mail discovery package tree | `ab95ba322c479f00b7d782478ae7b1b79888cffe` |
-| Source used for LIVE 21–27 | `f61bab41573f65d6d35555ea9066d99220e2f773` |
-| LIVE source tree | `97da0575adf8e4ccce0d36115f0c111ef32a85e2` |
-| Run 27 Windows operator inventory, SHA-256 | `2acf0b765dfa52d529f402f10854051f28e09bc63d676700a38f2dd9abf3b89c` |
-| Environment | Windows, Packet Tracer `9.0.1.0858`, Realtime, logical workspace, authenticated HTTP |
-| Extension | Both V5.2.pts reference files matched. Actual loaded module digest UNKNOWN. |
-
-Record the new HEAD and tree separately. On the maintainer machine the
-SP-3 tracking ref can lag after a normal fetch. Compare the remote branch
-before integrating changes. Preserve unrelated work, including the local
-untracked file `typescript`.
+On the original machine consult the latest checkpoint in
+`data/services/sp3-tools/HANDOFF.md`. Check the operator checkout and
+the published branch read-only. Keep the integration checkout separate.
+Use Windows Git on Windows.
 
 ```bash
 git status -sb
@@ -42,11 +26,11 @@ git merge-base --is-ancestor 1e9def6 HEAD
 git ls-remote cisco refs/heads/feature/server-pt-sp3-mail
 ```
 
-On the original machine read the most recent entry and startup section of
-`data/services/sp3-tools/HANDOFF.md` for the operator locations, review IDs
-and Spanish startup notes. Older entries record earlier decisions
-and failed experiments. This file and the [SP-3C log](change-briefs/server-pt-sp3c.md#direct-client-receipt)
-describe the later result. The `data/` directory is local and ignored by Git.
+Use the [operator guide](../reference/server-pt/mail-operator.md) for the
+supported SDK paths and [observation index](../reference/server-pt/evidence/sp3c/README.md)
+for prior runs. The [regression index](../reference/server-pt/evidence/sp3d/README.md)
+records E1-34 and E29-35. The latter and E9-38 have separate disposition
+records. Neither release applies to E9-43.
 
 ## What the evidence supports
 
@@ -64,7 +48,7 @@ SUPPORTED, UNSUPPORTED, UNKNOWN, UNOBSERVABLE, INCONCLUSIVE, FAILED and
 BLOCKED for assessments. Preserve raw protocol fields as such. Green
 tests alone cannot establish a native result or close the phase.
 
-## SP-3C.1 · Diagnose the public configuration result
+## SP-3C.1 · Why setup is partial
 
 The [pinned run 27 analysis](change-briefs/sp3c-public.md#log) found
 two unverified account credential footprints and two unverified client
@@ -77,67 +61,29 @@ keeps the account pair, deployment, source and plan tied to that result.
 The private short domain is an explicit profile. Spent discovery scopes
 cannot authorize a new operation.
 
-## Architecture and delivery in parallel
-
-Follow the [architecture brief](change-briefs/sp3-architecture.md). Delegate
-independent investigations to native Codex agents and request adversarial
-review through Agents Muejeje with Claude. Both are required. Record what
-each reviewed. Keep the classic and Enterprise routes separate and verify
-the MCP contract after each extraction. Track dependency locks, type scope,
-coverage, main push tests and release artifacts independently of LIVE mail.
-
-The first increment is in `cd8e1db` (ACL registration, classic validation and
-mailbox scan) and `3c4f03b` (locked CI). The run 27 evidence predates them.
-No native requalification is implied. Before the next experiment, match both
-checkouts to the reviewed candidate and use the lock instructions in README.
-Track the remaining application imports, validation paths and independent
-extension packaging in the architecture brief.
-
 ## Public integration prerequisites
 
-The following checks originally guided the transition from discovery 27.
-Use [the completed A1 checks](change-briefs/sp3c-public.md) and the
-[operator session contract](change-briefs/sp3c-operator-session.md)
-when changing this path. Keep the original operator and grants spent.
+Use the [completed A1 checks](change-briefs/sp3c-public.md), [operator
+session](change-briefs/sp3c-operator-session.md) and
+[host contract](change-briefs/server-pt-sp3b6c.md) for changes to public
+behavior. Preserve historical fixtures, exact account and deployment
+identity, credential isolation, grants and the independent rollback
+witness. Keep the short-domain profile inside its isolated lab. It uses
+a direct private IP and a name that is not reserved. Local HTTPS for MCP
+and authenticated HTTP for Packet Tracer have separate roles.
 
-1. **Reproduce the contract mismatch offline.** Under
-   `src/packet_tracer_mcp/adapters/cli/`, `sp3a_fixtures.py` builds
-   `sp3a-a1-<12 hex>.lab.example`. In `mail_setup_authority.py`,
-   `verify_mail_setup` recomposes the expected A1 fixture and compares
-   it exactly after aligning the manifest timestamp. The local
-   `discovery27/lab.py` function `short_domain` recomposed the actual plan
-   with a two-label name. That fixture cannot simply pass the original
-   comparison. Demonstrate the disagreement with matching deployment,
-   manifest and readback, plus a control for the historical fixture.
-2. **Keep authority exact.** Propose a deterministic, explicitly scoped
-   fixture compatible with the GUI. Preserve the old fixture for old
-   records, both client identities, grant restrictions, secret references,
-   provenance and rollback witness. Reject an arbitrary domain or account
-   substitution. The lab used `x` plus 12 letters mapped bijectively from
-   the 12 hex digits, then `.com`. This name is not reserved. The isolated
-   lab used a direct private server IP without external DNS or routing.
-   The precise Qt grammar remains UNKNOWN.
-3. **Separate old and new operations.** `scripts/sp3_mail_operator/issuer.py`
-   pins `SP3B6C-A1-01`. It is spent. Never edit its witness, replace its
-   ledger or resubmit the original message. Reuse the OS-authenticated
-   operator design with an independent witness and a fresh, tightly
-   scoped grant. Check [the host contract](change-briefs/server-pt-sp3b6c.md)
-   before changing authority. The local HTTPS MCP endpoint and the
-   authenticated HTTP PT bridge have separate roles.
-4. **Connect the existing paths.** Trace `adapters/mcp/mail_tools.py`,
-   `application/use_cases/authorized_mail.py`, `monitor_server_mail.py`
-   and `infrastructure/catalog/mail_capabilities.py` under
-   `src/packet_tracer_mcp/`. Plan one bounded A1 trial via
-   `pt_apply_enterprise_services`, the authorized default request and
-   read-only `pt_mail_status`. Bind the guarded client observation to
-   the same operation and message. Keep the observation private until
-   the public contract, permissions, qualification and cleanup are proven.
-5. **Extend only from evidence.** Then cover remote clients, planned
-   pairs without all-to-all traffic, wrong credentials, missing accounts
-   and recipients, disabled services, stale mail and lost responses.
-   See [pair scheduling](../architecture/sp3-observability.md#pair-identity-and-scheduling).
-   The first reader assumes one message in a previously empty inbox.
-   Multiple messages require a new identity and multiplicity rule.
+A1-29 already demonstrated one public send with private retrieval.
+Bind every client observation to its own operation. The first reader
+assumes one message in an empty inbox. For several messages, establish
+[identity and multiplicity](../architecture/sp3-observability.md#pair-identity-and-scheduling)
+before extending eligibility. Keep historical ledgers and witnesses
+intact. Each old grant and launch remains spent.
+
+Follow the [architecture brief](change-briefs/sp3-architecture.md)
+in parallel when an independent change can be verified. Keep classic
+and Enterprise paths distinct. Prove MCP compatibility after extraction,
+verify locked builds and track types, coverage and release packaging.
+Extension qualification remains separate.
 
 ## Qualification matrix and delivery criteria
 
@@ -170,15 +116,11 @@ The owner decides acceptance, merge and SP-5 activation.
 
 ## How the native observation worked
 
-The [experiment log](change-briefs/server-pt-sp3c.md#configured-a1-recipient-and-native-mail-browser)
-preserves the failures. Runs 17–20 explored unattended access on a
-private non-input Windows desktop. Run 17 remains FAILED. Restoration of
-the original tab in 19 remains INCONCLUSIVE. Runs 21–22 stopped before Receive.
-In 23, `getMailIpc()` returned true and the server copy disappeared while
-the PC stayed empty. The button was disabled under Configure Mail. Run 24
-withheld Save. In 25 the unchanged form produced Cisco's invalid-address
-dialog. Run 26 accepted the shorter domain. Its mailbox findings informed
-the **prospective** criterion for 27. The earlier outcomes are immutable.
+The [discovery history](change-briefs/server-pt-sp3c.md#configured-a1-recipient-and-native-mail-browser)
+records runs 17–27 on the isolated Windows desktop. Run 23 lost the
+server copy while the PC remained empty. A successful IPC return or
+disappearing server message cannot prove client receipt. The following
+sequence belongs to the original two-PC A1 trial.
 
 - After public configuration and independent readback, require one
   protected send, a fresh 128-bit message nonce, complete
@@ -213,56 +155,26 @@ the **prospective** criterion for 27. The earlier outcomes are immutable.
 
 ## What a clean checkout can reproduce
 
-The [operator guide](../reference/server-pt/mail-operator.md) covers the
-maintained SDK session, status-only recovery and offline commands. The
-[authority adapter](change-briefs/sp3c-receipt-authority.md) binds a
-single approved forward A1 order. A fresh checkout needs an independent
-witness, a configured lab, authorization and its own private supervisor
-before any native effect.
+Use the [offline check](server-pt-sp3-mission.md#what-is-already-known)
+and [testing guide](../testing.md). Tracked `scripts/sp3/private_qt/mail/`
+code compares GUI and mailbox evidence. The reader has fixed A1,
+A1-reply, A2 and A3 profiles. The supervisor binds the deployment, effects,
+ordering, deadlines and release. The public checkout lacks the private
+supervisor, independent witness, live grants and configured operator
+host. The empty-PC `Workspace.ps1` does not load the mail worker.
 
-The directory `scripts/sp3/private_qt/mail/` contains the diagnostic
-`MailProbe.cs`, `MailSetup.cs`, `reader.py` and `proof.py`. The reader
-is pinned to HQ-DEFAULT-PC-01, HQ-DEFAULT-PC-02 and HQ-DEFAULT-SERVER-01.
-Use both `proof.matches` for the GUI and linked observations and
-`reader.exact_sequence` for distinct PC challenges. Neither validates
-the entire operation. The supervisor must bind the deployment, effects,
-ordering, deadlines and release. The packaged C# takes a continuation
-callback. The Python builder serializes the public comparison inputs.
-
-**The full LIVE supervisor remains local.** The tracked
-`scripts/sp3/private_qt/Workspace.ps1` is the empty-PC experiment. It
-does not load the mail worker. Copying two C# files into that path
-would omit the A1 inventory, dialog, tab, pipe and release changes.
-If a fresh checkout lacks the local kit, port the guarded A1 operator
-as a separate diagnostic entry before any native trial. Start from
-the following references in `data/services/sp3-tools/discovery27/`
-on the original machine. Treat them as spent, read-only examples.
-
-| Local files | Responsibility |
-| --- | --- |
-| `SPEC.md`, `receipt.py`, `review.md` | Scope, inventory, evidence binding and reviewed decision |
-| `desktop.py`, `awake.py`, `run.py` | Desktop placement, launch, lock, process ownership, deadline and retirement |
-| `lab.py`, `discovery.py` | Public state-only setup, diagnostic dispatch, server and PC samples, ordered observation |
-| `selector.py`, `recipient.py`, `private_contract.py`, `tab_contract.py` | Cancellable pipe, challenge correlation, controller decisions and bounded response schema |
-| `Workspace.ps1`, C# sources, `SetupCheck.cs` and `test_*.py` | Owned Qt actions, diagnostics and offline fault controls |
-
-The launch experiment used the installed Cisco IPC documentation under
-`help/default/IpcAPI`. Check any additional method there first. See
-[Java termination](change-briefs/server-pt-sp3-partial.md#java-termination)
-for the secondary route. On the tested SDK, `isShutdown()` is local,
-`isConnected()` could dereference a detached connection and
-`openSessionCount()` could retain an entry. A local close, closed socket
-or returning unregister call cannot prove native release or callback
-drain. Native SDK release remains **UNKNOWN**. Keep Java-02 unchanged.
+For the original charter and launch history consult
+`git show 9e5932a:docs/engineering/server-pt-sp3-operational-handoff.md`.
+Native SDK release remains **UNKNOWN**. Keep the separate
+[Java investigation](change-briefs/server-pt-sp3-partial.md#java-termination)
+and spent discovery operators unchanged.
 
 ## Delegation and session authority
 
-The user explicitly authorized autonomous SP-3 implementation, corrective
-work, native subagents, adversarial Claude reviews, recovery and as many
-reviewed LIVE experiments as necessary within the agreed scope. Carry
-that authority forward without asking for each run or manual input.
-It does not mint a grant, authorize a material contract change or decide
-a merge. Current user instructions and the active checkout govern.
+The owner's pause overrides earlier authority for recovery and experiments.
+After the owner resumes operations, carry authorization forward within
+scope. Preserve fresh grants and independent reviews for each actual
+effect. Only the owner can accept a changed public contract or merge.
 
 - Assign parallel native Codex agents separate questions, such as the
   public authorization boundary, Qt selector faults and evidence review.
@@ -289,18 +201,19 @@ a merge. Current user instructions and the active checkout govern.
 
 Use a fresh identity for each new experiment. Preserve all prior
 reservations and evidence. No previous PASS authorizes a modified kit.
-The original operator required the following checks.
+For the exact mail candidate check `receipt.py` and its `snapshot` function.
 
 1. Use each checkout's own editable installation and Windows Git on
    Windows. Verify the exact local interpreter, package origin, canonical
    namespace and absence of pytest in the mutating process. Match both
    host commits and trees. Recompute the **Windows** inventory, including
    the charter's actual line endings. Freeze it before review.
-2. The original `receipt.py` required `PASS`, scope, commit, tree and
-   inventory on separate lines. The four logs `gate`, `linux`, `windows`
-   and `probes` included the exact commit and tree and ended in `exit=0`.
-   The probe log also bound the inventory. Recheck immediately before
-   issuing a new release. Never copy an old release, verdict or log.
+2. Require `review.md` to start with `PASS` and include the scope, SHA,
+   tree and native inventory on separate lines. Require `gate.log`,
+   `linux.log`, `windows.log` and `probes.log` to include the SHA and tree
+   on separate lines and end in `exit=0`. The probe log must also include
+   the native inventory. Recheck immediately before issuing a new release.
+   Never reuse a stale release, verdict or log.
 3. Check that PT, pending commands, the bridge port and ownership are
    clear. Keep the private desktop off the input desktop. Do not switch
    desktops, focus another window, use global keys, move the cursor or
@@ -322,26 +235,3 @@ The original operator required the following checks.
    [WEB-05](change-briefs/server-pt-web-05.md) requires an enabled
    matching listener before page access. Do not replay the crash probes.
    HTTPS observations do not establish TLS properties.
-
-## Offline verification from the repository root
-
-```bash
-git rev-parse --verify 'cisco/main^{commit}'
-log=$(mktemp)
-export PT_MCP_BRIDGE_TOKEN="$(cat /proc/sys/kernel/random/uuid)"
-.venv/bin/python -m pytest -q tests/test_sp3_private_receipt.py \
-  tests/test_sp3_private_qt.py tests/test_sp3_private_ipc.py \
-  tests/test_sp3b6c_operator.py tests/test_sp3b6b_tools.py >"$log" 2>&1
-result=$?
-tail -5 "$log"
-printf 'pytest exit=%s\n' "$result"
-```
-
-Use the local Windows interpreter for the native compiler controls.
-See the local build procedure in the checkout’s `AGENTS.md` for full delivery checks.
-At `1e9def6` the clean delivery gates passed on Linux and Windows.
-Affected tests passed 120 with two platform skips on Linux and 122 on
-Windows. The full Linux run started before final documentation and test
-naming edits and passed 11,411 with 25 skipped and nine warnings. The
-private kit passed 144 checks on each OS. None substitutes for the
-next candidate's verification.

@@ -2,7 +2,8 @@
 
 **Verify one routed message on the intended PC.** Use A2-36
 after closing E9-43. The last check found the original lab held. Work is
-paused for LIVE effects. This plan supplies neither a review nor a grant.
+paused for LIVE effects, including retirement, until the owner resumes
+operations. This plan supplies neither a review nor a grant.
 On resumption, read the latest local `data/services/sp3-tools/HANDOFF.md`
 entry and [check the operator source](server-pt-sp3-operational-handoff.md#resume-from-the-right-source).
 If custody or source has changed, reconcile it before acting.
@@ -32,19 +33,42 @@ remains a separately authorized private operation.
   tests/test_sp3c_operator_status.py
 ```
 
-The routed test exercises A2 and A3 via the SDK, revocation and a new
-status host. A matching client copy verifies in the fixture. A different
-sender makes the result inconclusive. Neither case measures a live PC.
+The routed test exercises A2 and A3 through the SDK, revocation and a
+new status host. A matching copy verifies in the fixture. A substituted
+sender makes the result inconclusive.
+Neither case measures a live PC.
 
 ## 1. Reconcile E9-43 before starting another campaign
 
-Keep the Windows operator, WSL supervisor and published
-`feature/server-pt-sp3-mail` at `9e5932ac501eee82f9cdc868914b9819e28ca4e0`,
-tree `35dbc32de7b3cd43ad7509ed25bab87b1a3579c4`, during custody. Never
-run from the integration checkout. Use the original isolated desktop,
+Keep the Windows operator, WSL supervisor and published branch at the
+[pinned commit and tree](server-pt-sp3-operational-handoff.md#resume-from-the-right-source).
+Never run from the integration checkout. Use the original isolated desktop,
 a single supervisor and no manual interaction. Keep the original launch,
-reservation, [97 replies](../reference/server-pt/evidence/sp3c/e9-43.json)
+reservation, [census and 96 exchanges](../reference/server-pt/evidence/sp3c/e9-43.json)
 and 352 evidence files intact.
+
+### Read-only check from the pinned Windows root
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$kit = 'data/services/sp3-tools'
+$lock = Join-Path $env:LOCALAPPDATA 'packet-tracer-mcp/bridge/campaign/campaign.lock'
+[pscustomobject]@{
+    LockPresent = Test-Path -LiteralPath $lock
+    RetirementStarted = Test-Path -LiteralPath 'data/sp3c-e9-43-retire'
+    ReviewPresent = Test-Path -LiteralPath "$kit/retire43/review.md"
+    ChecksPresent = Test-Path -LiteralPath "$kit/retire43/checks.log"
+}
+& .\.venv\Scripts\python.exe -B "$kit/a2trial36/receipt.py" --inventory
+if ($LASTEXITCODE) { throw 'Cannot establish the native inventory' }
+```
+
+At 20:44 UTC this returned a present lock, no retirement directory,
+no recovery review or check log, and the A2 inventory below. A separate
+comparison matched all three original markers, 352 records and seven
+logs. File presence alone never proves ownership, authority or release.
+
+### Recovery decision
 
 - Read the lock, original identities, pulse, worker absence, evidence
   and port state. If the cohort is gone, review an absence-only release.
@@ -54,7 +78,8 @@ and 352 evidence files intact.
   genuine `review.md` and `checks.log` bound by `retire43/order.py`.
   No caches or other extras. The observed inventory SHA-256 was
   `7f23c1b96abec62a2d2d69054ff38cc734c4031d52884f16c85e6bff53e6f343`.
-- Only after approval and confirmed live ownership, run once from the
+- Only after the owner resumes LIVE work, the independent reviewer
+  approves this recovery and ownership is confirmed, run once from the
   Windows root with the local interpreter, native Git on PATH and no
   `PYTHONPATH` or bridge token override. The command is
   `.\.venv\Scripts\python.exe -B data\services\sp3-tools\retire43\enter.py --retire`.
@@ -85,7 +110,9 @@ Tracked inputs have different line endings on Windows. Keep the per-host
 digests distinct. A changed source requires a new binding and review.
 
 After verified release and an idle host, use one candidate at a time.
-In the table, `K` means its directory relative to the operator root,
+Plan the recovery scope and reviewer availability before issue. If review
+is unavailable, retain the evidence and resume at that boundary when it
+returns. In the table, `K` means the directory relative to the operator root,
 `S` the verified full SHA and `scope` the exact string above. Prefix each
 command with `.\.venv\Scripts\python.exe -B` on Windows or
 `.venv/bin/python -B` on WSL. Check each result before proceeding.
@@ -95,7 +122,7 @@ command with `.\.venv\Scripts\python.exe -B` on Windows or
 | Both | Check clean matching sources, the target kit's SPEC, focused tests and gate. | Current Linux and Windows results. No prior issue or spent attempt. |
 | Windows | `K/receipt.py --inventory`, `K/awake.py --probe`, then `K/desktop.py control` | Exact inventory, isolated desktop control and successful probes. |
 | WSL | `K/issuer.py pipe S` | Exit zero, phase `bound`, zero refusals. |
-| Windows | Bind independent review, `linux.log`, `windows.log`, `gate.log` and `probes.log` using `K/receipt.py --issue scope S` once. Then `K/desktop.py preflight`. | Actual scope, SHA, tree and inventory. Current credentials, empty campaign, free ports and correct desktop. |
+| Windows | Bind the [actual review and logs](server-pt-sp3-operational-handoff.md#before-the-next-live) using `K/receipt.py --issue scope S` once. Then `K/desktop.py preflight`. | Actual scope, SHA, tree and inventory. Current credentials, empty campaign, free ports and correct desktop. |
 | WSL | With authorized private witness access, `K/issuer.py provision S` only for an absent local ledger and empty witness. | Phase `created`. This writes a remote witness. Reconcile a partial state. Never provision twice. |
 | WSL | `K/issuer.py check S` against the existing single root. | Phase `bound`, no pending work or refusals. |
 | WSL | Only with actual LIVE authority, `K/issuer.py live S` once. Never call `desktop.py execute` directly for mail. | Host exit zero and zero refusals. Require `final` and five witness entries for A2/A3, `complete` and nine for A1. |
@@ -103,10 +130,12 @@ command with `.\.venv\Scripts\python.exe -B` on Windows or
 ### Acceptance for routed A2 and A3
 
 1. **Before SMTP**, require fresh forwarding, addressing and topology.
-   For A2/A3 require `network-proof` with VLAN, gateway, routes and both
-   PC paths within 60 seconds. Confirm `inventory-result` completed and
-   released before dispatch. A3 needs all 16 rows visible and enough
-   remaining budget. No clipped rows or assumed timing.
+   Check `routes` and `network-gateways-*` separately. Require VLAN
+   forwarding, bidirectional paths and IP reachability in `network-proof`.
+   Its 60 s limit runs from the end of routing measurement to the challenged
+   readback before sending. Require `inventory-result` completed and released.
+   All 9 rows for A2 or 16 for A3 must be visible. Require more than
+   300 s before inspection, 240 s before SMTP and 150 s before PC access.
 2. **At dispatch**, use a fresh operation and individual grant. Check the
    request, `smtp-delivery` and identical initial lookup. Reserve client
    access, Save and Receive independently. Never repeat an uncertain effect.
@@ -136,8 +165,9 @@ Follow the [qualification matrix and delivery criteria](server-pt-sp3-operationa
 and [architecture work](change-briefs/sp3-architecture.md). NAME-39 covers
 configuration only. E9-46 is optional DHCP timing research. E29-44 covers
 DHCP and relay, W2-45 routed DNS and HTTP, and CP-42 seven scale
-checkpoints and final reconciliation. Each needs its own current review and evidence. None closes
-mail by name or DHCP, multiplicity, failure recovery, negative cases,
+checkpoints and final reconciliation. Each needs its own current review
+and evidence. Open cases include mail by name or DHCP, multiplicity,
+failure recovery, negative cases,
 20/200-client planning, larger native trials or public retrieval authority.
 
 Use [native Codex agents](server-pt-sp3-operational-handoff.md#delegation-and-session-authority).

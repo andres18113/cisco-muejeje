@@ -152,10 +152,10 @@ function from 5,358 to 4,916 lines before the supplied inventory.
    reads and writes to one channel. Test cross-channel changes on the other
    classic tools separately. Their injected callbacks can still select
    transport independently.
-2. **Mail eligibility.** In SP-3C.1, trace and characterize the partial status
-   before moving the pure decisions in `adapters/cli/mail_setup_authority.py`
-   behind an application contract. Preserve replay, account binding, both
-   status checks and the independent witness. Retain construction of stores
+2. **Mail eligibility.** Use the [resolved setup diagnosis](sp3c-public.md#log)
+   when reviewing the [application contract](sp3-mail-eligibility.md).
+   Preserve replay protection, account binding, both status checks and
+   the independent witness. Retain construction of stores
    and bridge sessions at the composition boundary.
 3. **Deployment and CP-SCALE.** Start with the five concrete imports in
    `compose_cp_scale_canonical.py` and the four in

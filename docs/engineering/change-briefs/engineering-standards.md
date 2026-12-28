@@ -281,3 +281,26 @@ demonstrable LIVE plan. The current continuation prompt restarted a closed
 diagnosis. Claude instructions repeated context checks and the contributor
 guide generalized the brief. No project skill file was present. Inspection
 of the pinned operator and the independent planning job are read-only.
+
+The review of `5783ea6c` found conflicting restart instructions in the
+operational handoff. Revise the integration copy into a reference to the
+current plan and retain the full acceptance matrix. The original charter
+used for E9-43 stays at `9e5932a` in the operator checkouts, published
+branch and Git history. Never deploy the revised reference into a held
+campaign. Check that the original bytes still match after integration.
+
+Native Codex agents checked instruction sources, custody constraints and
+the operator sequence. Claude Opus 5.6 High through Agents Muejeje planned
+the LIVE sequence against the pinned private source and separately challenged
+the public instructions. We put A2 first, made the pause apply to recovery,
+separated route and gateway evidence from the 60-second network proof and
+removed obsolete instructions. Keep the independent review of each actual
+effect separate. No LIVE permission was issued.
+
+During iteration, Linux passed 103 receipt and status checks and 22
+documentation and CI policy checks. The pinned review checkout separately
+passed 30 inventory and eight paired mail simulations. Read-only comparisons
+against Windows confirmed all 84 original A1-29 and 87 A2-32 files, the
+three E9-43 markers and 352 original records. See the [postmortem](../postmortems/sp3-2026-12-28.md)
+and [current plan](../server-pt-sp3-mission.md). These checks add no new
+native receipt.
