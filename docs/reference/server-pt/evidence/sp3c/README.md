@@ -90,6 +90,20 @@ shutdown, graph restoration and service behavior remain unknown. The
 attempt and launch markers remain. No operation was repeated, no mail
 was sent and this private calibration grants no public verification.
 
+[SP3C-E9-43](e9-43.json) used a fresh two-client site and the measured
+access window on `9e5932a`. One census and 96 command exchanges consumed
+97 calls. Every submitted command had a correlated, released reply.
+The same three VLAN 10 ports progressed from listening in 11 samples
+to learning in nine. At 28.343 seconds the last four calls produced
+no complete, fresh command output. The 30-second group window expired
+without a forwarding reading or an authorized extension. The two DHCP
+checks were never admitted. These wall times do not locate the simulated
+transition.
+
+HTTP closure was observed. The original worker exited with code 1 and
+retained the campaign lock. The published observation covers that stop
+only. It grants no service, restoration or normal-exit credit.
+
 ## Earlier controls and limits
 
 The [discovery log](../../../../engineering/change-briefs/server-pt-sp3c.md)

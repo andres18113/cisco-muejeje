@@ -139,3 +139,22 @@ absent. The new argument file retains the original 104 selectors, adds
 those 31 full modules and both independent lease evidence suites. Linux
 collection reported 3,638 unique test IDs from 137 selectors in 130
 files. This count is a collection check only.
+
+At `823949edcf9e74d021d2c9709e40eff1b2b21dd0`, tree
+`f6da7023bf44c3f3fb887e26c6cf720115025a97`, both fresh installations
+used the lock and passed local delivery validation. Linux passed 3,625
+and skipped 13. Windows passed 3,619 and skipped 19. Comparing both
+JUnit reports by case yielded the same 3,638 identities. The three
+Windows-only controls ran on Windows. Five POSIX checks and four
+symlink cases ran on Linux. The ordinary Windows test user lacked link
+creation privileges. The separate privileged checks of `9e5932a` do
+not change these counts.
+
+Both workspaces lacked the private E19–E28 openings. The original
+Linux workspace at `9e5932a` passed all 46 registered verification
+checks including those ten. On `823949ed`, the two interpreters
+independently called the registered verification policy on the original
+13 openings across those ten episodes. Both accepted every opening
+twice with the same inventory digest. These direct checks do not
+turn the skips into suite passes. No discovery record, service verdict
+or LIVE authority follows from this replay.

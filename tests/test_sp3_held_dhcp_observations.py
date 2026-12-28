@@ -1,7 +1,8 @@
-"""Keep two public extracts distinct from successful or repeatable operations."""
+"""Keep the public extracts distinct from successful or repeatable operations."""
 
 import hashlib
 import json
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -141,3 +142,90 @@ def test_e29_retirement_does_not_settle_or_repeat_the_product_call(
     row[section][field] = altered
     with pytest.raises(AssertionError):
         _check(name, row)
+
+
+def _window(row):
+    """Transport completion does not establish fresh output or eligible clients."""
+    transport = row["transport"]
+    access = row["access"]
+    attempt = row["attempt"]
+    times = access["sample_elapsed_ms"]
+    assert len(times) == access["complete_lis"] + access["complete_lrn"] + 1 == 21
+    assert access["complete_lis"] == 11
+    assert all(a < b for a, b in pairwise(times))
+    assert times[-2:] == [access["last_complete_ms"], access["last_sample_ms"]]
+    assert times[-1] < access["window_ms"] <= access["elapsed_ms"]
+    assert (
+        access["first_sample_calls"] + (len(times) - 1) * access["later_sample_calls"]
+        == access["channel_calls"]
+        == 88
+    )
+    assert (
+        transport["calls"]
+        == transport["census"] + transport["accepted_and_correlated"]
+        == 97
+    )
+    assert transport["journal_157_released"] is True
+    assert transport["http_stop_confirmed"] is True
+    assert access["last_sample_fresh"] is access["last_sample_complete"] is False
+    assert access["forwarding_observed"] is access["extension_authorized"] is False
+    assert access["simulation_time"] == "not_sampled_deadline"
+    assert access["stop"] == "episode_window_ended_without_admissible_sample"
+    assert attempt["admitted_dhcp_clients"] == 0
+    assert attempt["custody"] == "HELD" and attempt["worker_exit_code"] == 1
+    assert attempt["native_handle_released"] is True
+    assert attempt["graph_restored"] is False
+    assert attempt["packet_tracer_exit"] == "UNVERIFIED"
+    assert row["service"] == "UNKNOWN"
+    assert (
+        row["verification_credit"]
+        is row["mail_sent"]
+        is row["operation_replayed"]
+        is False
+    )
+
+
+def _e9_window():
+    raw = (_ROOT / "sp3c" / "e9-43.json").read_bytes()
+    assert (
+        hashlib.sha256(raw).hexdigest()
+        == "a49ea97b7506e6c6f849f0c96a89ccb4977728781983bba57b2a38add1b82091"
+    )
+    return json.loads(raw)
+
+
+def test_original_access_deadline_after_all_http_replies():
+    """Pin the second observation independently of E9-38 and any later retirement."""
+    row = _e9_window()
+    assert row["scope"] == "SP3C-E9-43"
+    assert row["source"]["sha"] == "9e5932ac501eee82f9cdc868914b9819e28ca4e0"
+    assert row["source"]["transport"] == "HTTP"
+    assert row["order"]["entries"] == 352
+    assert row["topology"]["clients"] == 2
+    _window(row)
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("access", "last_sample_fresh", True),
+        ("access", "complete_lis", 12),
+        ("access", "last_sample_ms", 27006),
+        ("access", "elapsed_ms", 28343),
+        ("access", "later_sample_calls", 3),
+        ("access", "extension_authorized", True),
+        ("access", "forwarding_observed", True),
+        ("transport", "journal_157_released", False),
+        ("transport", "accepted_and_correlated", 95),
+        ("attempt", "admitted_dhcp_clients", 1),
+        ("attempt", "graph_restored", True),
+        ("attempt", "packet_tracer_exit", "VERIFIED"),
+        ("attempt", "custody", "released"),
+    ],
+)
+def test_no_credit_from_an_incomplete_stp_sample(section, field, value):
+    """Challenge the original interpretation independently of its byte seal."""
+    row = _e9_window()
+    row[section][field] = value
+    with pytest.raises(AssertionError):
+        _window(row)

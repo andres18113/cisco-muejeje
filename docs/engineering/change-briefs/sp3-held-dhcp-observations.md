@@ -31,3 +31,24 @@ exposed gaps in the nested outcomes. All 25 observation checks passed
 with the rules in place. The focused run passed 46 tests including
 those 25. MkDocs built both indexes and preserved the JSON bytes.
 The earlier index text is unchanged.
+
+### E9-43 observed admission window
+
+Risk L for evidence at `823949ed`. Preserve E9-38 and E29-35. Create an
+immutable, redacted extract of E9-43 and link it from the public DHCP
+index. Bind the source and operator inventory to the exact held episode.
+Check the original 352 files before projecting only the group timing,
+freshness, states, call counts, access decision and original custody.
+Require complete transport correlation separately from usable IOS output.
+Challenge altered state order, elapsed or call totals, missing windows
+and unwarranted completion, service or cleanup. No new LIVE operation
+or recovery verdict. Index any later supervisor decision separately.
+
+The local extraction checked the 352-file digest before and after
+reading. It matched all 96 intents to distinct outcomes by call, event
+index, phase and script digest, and checked all 60 port rows across the
+first 20 samples. Both dependent checks were refused. Run 43 had 296
+offline checks per OS and review `cf7358f7-6bf4-48ae-8c16-0b5e867b3d82`.
+The original stop predates the later forwarding and lease changes.
+The added controls reject 13 altered summaries. All 120 focused tests
+passed on Linux. MkDocs retained the exact extract bytes.
