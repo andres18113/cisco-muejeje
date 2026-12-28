@@ -23,8 +23,8 @@ policy changes, live reads, IPC, historical records and native execution.
 
 ## Tasks
 
-- S1–S3. Enforce the inward boundary and characterize existing behavior.
-- S1–S3. Move the pure rules, preserve imports and verify equivalence.
+- S1–S3. Enforce the inward boundary and characterize behavior (`a950c09d`).
+- S1–S3. Move pure rules, preserve imports and verify parity (`a950c09d`).
 
 ## Log
 
@@ -32,3 +32,12 @@ The request concerns two reviewed dependency exceptions. Both consumers
 use the context or the deterministic decoder. The only native operation
 in the old module is its JavaScript source string. Keeping a single
 implementation makes runtime decoding and evidence replay agree.
+
+Removing the exceptions exposed both outward imports. The identity test
+also failed before the move. The focused run then passed all 82 checks.
+Compared with the base, 7,168 synthetic scans across seven contexts,
+two offsets and all triples of eight entry shapes produced matching
+results, including replay of scans starting at zero. The native script
+and pure definitions retain their bytes. The class now reports its domain
+module during introspection. Both import paths resolve to one class and
+the signatures use that same type. No runtime access was required.
