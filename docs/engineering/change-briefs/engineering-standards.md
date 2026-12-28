@@ -249,3 +249,35 @@ conflict is reported as a separate proposed change and is not edited here.
   built with the two known historical warnings, the provisional quality gate
   passed, `git diff --check` passed, and the full suite reported 5,030 passed,
   3 skipped, and 3 inherited warnings in 286.41 seconds.
+
+## SP-3 outcome-first revision, 28 December 2026
+
+Risk L for shared engineering authority. Base `f854e5a0` on
+`docs/sp3-functional-method`. Change the working method and the next
+mail decision. Exclude production code, signed operator inputs, stored
+results, live actions, approvals, acceptance and release.
+
+### Specs
+
+1. A new session must find the current unresolved user outcome, the exact
+   proof and the next safe action without replaying the completed diagnosis.
+   Walk an occupied lab, an eligible trial and an uncertain send.
+2. Separate the checks that can change that decision from delivery work.
+   Keep the real launch contracts, independent review, evidence thresholds,
+   recovery and all fixed transport and namespace constraints.
+3. Show the cost and cause using the actual SP-3 history. Verify the plan
+   against the operator source, stage Markdown for privacy checks, build
+   the site and check the clean delivery commit.
+
+### Tasks
+
+- Audit the instruction chain and record the observed failure (1–3).
+- Reconcile the shared method, operator entry point and reviewer plan (1–3).
+
+### Log
+
+The owner requested a postmortem, an effective working method and a
+demonstrable LIVE plan. The current continuation prompt restarted a closed
+diagnosis. Claude instructions repeated context checks and the contributor
+guide generalized the brief. No project skill file was present. Inspection
+of the pinned operator and the independent planning job are read-only.
