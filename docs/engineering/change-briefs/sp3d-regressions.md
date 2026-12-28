@@ -26,7 +26,7 @@ new grants, evidence edits and extension shutdown experiments.
 | --- | --- | --- |
 | Inventory earlier evidence and select the affected suites | 4 | `59660df3` |
 | Close the SDK client and deployment evidence gaps | 1–3 | `59660df3`, `6ab9dfef` |
-| Run the offline selection and delimit its claims | 1–4 | `304ce1b5`, `823949ed` |
+| Run the offline selection and delimit its claims | 1–4 | `304ce1b5`, `823949ed`, `2de1fc13` |
 
 ## Log
 
@@ -158,3 +158,34 @@ independently called the registered verification policy on the original
 twice with the same inventory digest. These direct checks do not
 turn the skips into suite passes. No discovery record, service verdict
 or LIVE authority follows from this replay.
+
+### Positive receipt and isolation controls
+
+At `2de1fc13d05bf348d57b82d8b7215e4c03756b88`, tree
+`dc2a502d9401c7a7fd3019248188ab514c74e655`, both JUnit reports
+contained the same 3,734 distinct cases. Linux Python 3.12 passed
+3,721 and skipped 13. Windows Python 3.13 passed 3,714 and skipped
+20. Each host passed the other host's platform-specific cases. The
+normal Windows account could not create links for five cases.
+Neither run reported a failure. The selection includes the altered
+sender, application port and operator isolation controls.
+
+Ten SP-2 registered opening checks required private
+data. On the same source, both systems separately ran these ten cases
+and eight census checks using the original archive. The supplementary
+runner changed only the three test modules' `ARCHIVE` location after
+collection. All 18 passed on each system. The original checkout had
+also passed all 18 with its default location. The sorted relative-path
+to SHA-256 mapping of 19 files retained the same compact JSON digest
+before and after every check,
+`3cfb5cedec3a7935187eca1cf255ae79ea2803e93483431ebea0fd7b49f4cd50`.
+Thus every selected case has a passing observation on this source.
+The clean-run omissions remain in those reports. These checks exercise
+offline contracts and historical evidence only.
+
+In addition, both opt-in native window tests passed on Windows with
+`PT_MCP_NATIVE_WINDOW_TESTS=1` and the two `test_the_native_helper_*`
+cases of `tests/test_server_pt_fastloop_retirement.py`. They used only
+their own synthetic Windows Forms processes. A separate 585 passive
+observations during the regression selection found no listener on
+54321 and no connection outside the outgoing SYN state.
