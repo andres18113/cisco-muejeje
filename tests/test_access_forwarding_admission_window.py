@@ -432,3 +432,84 @@ def test_unmeasured_or_invalid_time_does_not_replace_a_valid_reservation(times, 
     timing = _AccessSampleTiming(seconds=1.5, after_prompt=0.8, starts=times)
     timing.completed(end)
     assert (timing.seconds, timing.after_prompt) == (1.5, 0.8)
+
+
+def test_fast_second_cycle_does_not_discard_a_measured_file_peak() -> None:
+    """A 1.530 s tail fits the latest 1.516 s but not another 1.632 s."""
+    terminal = _Terminal(
+        forwards_at=6.6,
+        cost=0.2,
+        delays={
+            1: 0.710,
+            2: 0.307,
+            3: 0.307,
+            4: 0.308,
+            5: 0.710,
+            6: 0.269,
+            7: 0.269,
+            8: 0.268,
+            9: 0.710,
+            10: 0.307,
+            11: 0.307,
+            12: 0.308,
+        },
+    )
+    end = 1.632 + 1.516 + 2 + 1.53
+    result = terminal.observe(
+        deadline_seconds=end, remaining_seconds=100, extension_seconds=89
+    )
+    assert [s.channel_calls for s in result.sample_history if s.phase == "window"] == [
+        4,
+        4,
+    ]
+    assert terminal.clocks[0] == 9 and terminal.requests[8][0] == pytest.approx(end)
+    assert result.extension.converged and access_forwarding_admission(result).admitted
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_early_wakeup_at_short_tail_may_finish_only_the_original_window(recover):
+    """One bounded wait can reach the deadline. No progress cannot qualify."""
+    terminal = _Terminal(forwards_at=3, cost=0.375)
+    runtime = _runtime(terminal, terminal.clock)
+    advance = terminal.clock.advance
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            advance(seconds - 0.001)
+        elif recover or len(waits) == 1:
+            advance(seconds)
+
+    runtime._sleeper = sleep
+    result = _observe(
+        runtime,
+        deadline_seconds=3.5,
+        remaining_seconds=100,
+        extension_seconds=89,
+        episode_calls=READINESS_EPISODE_CALLS,
+    )
+    assert waits[:3] == pytest.approx([1, 1, 0.001])
+    assert access_forwarding_admission(result).admitted is recover
+    if recover:
+        assert terminal.requests[4][0] == pytest.approx(3.5)
+    else:
+        assert len(waits) == 3 and len(terminal.requests) == 4
+        assert result.episode_end_reason == "insufficient_dispatch_time"
+
+def test_ordinary_reservation_excludes_dialog_cost_and_keeps_command_cost():
+    """A long opening applies once, a shorter prompt cannot erase a slow show."""
+    from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
+        _AccessSampleTiming,
+    )
+
+    timing = _AccessSampleTiming(starts=[0, 1, 2, 3, 4, 5])
+    timing.completed(6)
+    assert timing.seconds == 6
+    timing.starts = [7, 7.25, 7.75, 8]
+    timing.completed(8.5)
+    timing.starts = [10, 10.5, 10.75, 11]
+    timing.completed(11.25)
+    assert (timing.seconds, timing.after_prompt) == (1.5, 1.25)
+    assert _AccessSampleTiming().seconds == 1.0
+

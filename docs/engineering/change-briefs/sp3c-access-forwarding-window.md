@@ -46,7 +46,19 @@ recovery, prior evidence and promotion of any service.
    Exercise the measured FILE timing sequence, the earlier HTTP control,
    both sides of the learned threshold, clock progress and a slow prompt.
 
+5. Follow-up at `f7834a9`, risk L. The independent review identified a
+   1.530 s tail after ordinary FILE cycles of 1.632 s and 1.516 s. Keep
+   the largest complete four-call duration and command tail in this
+   episode. Never turn a longer opening dialog or paged output into a
+   permanent floor. A wakeup 1 ms early when closing a short tail may
+   spend the remaining time once. A stalled clock or second early wakeup
+   still refuses an extension. Keep every original deadline, authorization,
+   evidence requirement and call cap. Exercise both faults and the refusal
+   with generated clock costs before changing the decisions.
+
 ## Tasks
+
+- S5. Reproduce variable FILE costs and early wakeups, bound the wait and verify episode-local admission.
 
 - S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
 - S1–S3. Cover injected readers, unresolved dispatches and both limits. `bb07122`.
