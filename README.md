@@ -89,10 +89,11 @@ What is verified, and how:
     ([eigrp-runtime-qualification.md](docs/architecture/eigrp-runtime-qualification.md));
   - the CP-SCALE qualification described under [CP-LIVE status](#cp-live-status).
   - [Server-PT mail configuration](docs/reference/server-pt/evidence/sp3a/README.md)
-    for 2, 6 and 9 PCs. In a separate [two-PC A1 lab](docs/reference/server-pt/evidence/sp3c/README.md),
-    an isolated operator verified server delivery and reported the intended
-    PC's receipt after a private retrieval. The [SP-3 LIVE plan](docs/engineering/server-pt-sp3-mission.md)
-    identifies the next missing observation and its acceptance checks.
+    for 2, 6 and 9 PCs. The [isolated operator](docs/reference/server-pt/mail-operator.md)
+    verified six deliveries and the corresponding PC receipts, including
+    a round trip, cross-VLAN and inter-site mail, and a round trip with
+    a DHCP client. A private supervisor retrieved the messages.
+    See the [LIVE results](docs/engineering/server-pt-sp3-mission.md).
 - **Inherited from upstream.** The classic topology, inspection, simulation,
   canvas and project tools were verified by the upstream project against Packet
   Tracer `9.0.0.0810` (see [CHANGELOG.md](CHANGELOG.md)). Cisco-Muejeje's governed

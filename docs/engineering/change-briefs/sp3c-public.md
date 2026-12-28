@@ -176,3 +176,28 @@ These are offline measurements, excluding setup, GUI and network time.
 The next native cases have six and nine clients, one message each.
 They distinguish a routed access VLAN from a branch path without
 exceeding the tested single-message reader or spending an all-pairs budget.
+
+### Recipient and DHCP evidence in the requested delivery scope
+
+Risk L. Use the existing [paired](sp3c-a1-reply-qt.md) and
+[routed](sp3c-routed-qualification.md) designs. Each fresh scope needs
+its own independent static review, matched Windows inputs, observed
+execution, immutable reservation and supervised release. A positive
+summary requires the request and status for the same operation, the
+exact recipient mailbox before and after Receive, the server copy
+before retrieval and its absence afterwards. Compare the first status
+again after the inverse. Reconcile every proof with its stored digest,
+the witness and both restoration samples. Preserve all old outcomes.
+A loss after a possible effect requires read-only reconciliation and
+a separately reviewed recovery. Never resend that operation.
+
+For the DHCP case, use a new two-PC lab. Observe PC02 leaving static
+mode and losing its address before enabling the one-address pool.
+Require a positive server lease matching the client, interface and
+address at acquisition and on both sides of each direction. Join all
+five observations to the same setup. Seeing the original IP alone
+cannot establish DHCP. The operator owns this setup transition and
+retrieval. The SDK sends mail and reads stored status. Authentication,
+encryption and a change in public authority are outside this demonstration.
+Publish only selected counts, scope, identities of lab devices, outcome
+fields and record references. Keep raw observations private.

@@ -1,4 +1,65 @@
-# SP-3C A1 mail and client receipt
+# SP-3C mail and client receipt
+
+**Six messages reached the intended PC in four live labs.** Each operation returned both delivery and client receipt as `VERIFIED` after retrieval.
+
+All the observations below used Packet Tracer `9.0.1.0858` on Windows
+and the same [reviewed source](../../../../engineering/change-briefs/sp3c-public.md#recipient-and-dhcp-evidence-in-the-requested-delivery-scope)
+at `0c96134b`. Each new lab had its own inventory, review, isolated
+desktop and witnessed history. Every row links to a redacted extract.
+
+| Lab | Accounts | Path | Delivered and received |
+| --- | ---: | --- | ---: |
+| [A1-40](a1-40.json) | 2 | PC01 to PC02, then PC02 to PC01 | 2/2 |
+| [A2-36](a2-36.json) | 6 | HQ lab PC04 to PC01 across VLANs | 1/1 |
+| [A3-50](a3-50.json) | 9 | HQ PC01 to BR1 PC01 across sites | 1/1 |
+| [A1-48](a1-48.json) | 2 | PC01 to DHCP client PC02 and back | 2/2 |
+
+### Reading one result
+
+1. `pt_apply_enterprise_services` configured the lab without sending
+   mail. The setup response stayed `PARTIAL`. Separate readbacks verified
+   the expected configuration.
+2. Each `pt_request_mail` used a distinct operation. The server had zero
+   copies initially and one matching copy in two successive readings.
+   The initial client field was `UNOBSERVABLE`.
+3. The private supervisor checked the recipient dialog and the Email
+   control. The client mailbox was empty four times before Receive.
+   It held the exact sender, recipient, subject and body once after
+   Receive and still held that one copy after closing the dialog.
+   The server changed from one matching copy to none. The two final
+   client readings describe the same message.
+4. A fresh `pt_mail_status` returned `VERIFIED` for both delivery and
+   client receipt. Each round trip used 20 distinct observations. A
+   final lookup of the first operation returned identical bytes after
+   the reverse message.
+5. Each operator confirmed two clean workspace readings, HTTP shutdown,
+   process exit, helper and desktop absence and release of the lab lock.
+
+The A1 records preserve an `INCONCLUSIVE` general UI scan. The configured
+profile excludes unrelated controls. It separately verified the recipient
+dialog and scoped Email control. Exact client proof came from mailbox
+observations. The private supervisor performed retrieval. No new public
+POP3 action, preview rendering or authentication claim follows.
+
+### Addressing and routing
+
+In A1-48, PC02 changed from static `10.121.0.4` to `0.0.0.0` before the
+operator enabled the one-address pool. The server then leased
+`10.121.0.4` to PC02. Its MAC, FastEthernet0 port, address and positive
+lease matched the server record at acquisition and before and after
+each operation. The same client first received and then sent mail.
+This was a private DHCP transition after public setup in one lab.
+It does not qualify a combined provisioning command.
+
+A2 and A3 required forwarding, paths in both directions and successful
+IP probes before SMTP. Their network observations were 17.366 s and
+20.576 s old at the check, within the 60 s limit. On A3 all four BR1
+ports reached forwarding at 32.717 s. BR2 reached the same state at 32.677 s.
+Each extension recorded three simulation-clock readings.
+The [timing record](../../../../engineering/change-briefs/sp3c-routed-qualification.md#a3-access-timing)
+explains why earlier A3 trials stopped before any send.
+
+## Earlier A1 observations
 
 **A1-29 verified one exact message on the intended PC.** The isolated
 operator's `pt_mail_status` reported the receipt after a private supervisor
@@ -11,7 +72,7 @@ lab had its own setup, operation and reservations. The recorded sources
 and inventories apply only to the named trials. The digest of the
 extension actually loaded in Packet Tracer remained unknown.
 
-## What each run established
+### What each run established
 
 | Record | Source | SMTP and delivery | Recipient and stored status |
 | --- | --- | --- | --- |
@@ -44,7 +105,7 @@ the private desktops were released and the send reservations remained
 in their respective histories. A1-29 also recorded five distinct witness
 heads and agreement with the final local seal.
 
-## Recovery after the A1 lab closed
+### Recovery after the A1 lab closed
 
 On 28 December a [separate reader](a1-29-status.json) at `79f597b`
 checked the original A1-29 receipt. Packet Tracer was closed. The
@@ -103,6 +164,16 @@ transition.
 HTTP closure was observed. The original worker exited with code 1 and
 retained the campaign lock. The published observation covers that stop
 only. It grants no service, restoration or normal-exit credit.
+
+On 28 December the first recovery stopped during its second read
+without removing any device. A separately reviewed reconciliation
+(`SP3C-E9-43-RECONCILE-47`, review
+`1dd01476-eab0-4e49-92a5-16b18c4c8abb`) inspected the graph again.
+It removed all four lab devices and confirmed two clean workspace
+readings in 12 calls. HTTP drained and closed, the native process
+exited normally and the supervisor confirmed desktop absence and
+released the lock. This settles physical custody only. The original
+calibration remains unverified.
 
 ## Earlier controls and limits
 

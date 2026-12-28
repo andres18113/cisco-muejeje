@@ -292,7 +292,7 @@ capacity. The measured sample and evidence limits are in the
 
 Neither general surface registers these tools. An authorized operator must
 provision a separate host for an approved owner, deployment and operation.
-The measured A1 workflow used the official MCP client over loopback HTTPS.
+The measured workflows used the official MCP client over loopback HTTPS.
 Packet Tracer `9.0.1.0858` used the authenticated HTTP bridge.
 
 | Tool | Required string arguments | Effect |
@@ -307,10 +307,12 @@ and use the stored lookup. Never repeat the request to resolve uncertainty.
 Inspect `dispatch`, `server_copy`, `delivery`, `client_receipt` and
 `authentication` separately. Neither tool fetches mail. A separately
 authorized private supervisor can record a client's observation for
-a later status lookup. The receipt remains `UNKNOWN` while retrieval is
-pending. In [A1-29](reference/server-pt/evidence/sp3c/README.md)
-the client result changed from `UNOBSERVABLE` to `VERIFIED` after that
-observation. Authentication remained `UNKNOWN`.
+a later status lookup. In the [delivery trials](reference/server-pt/evidence/sp3c/README.md)
+the first response reported `UNOBSERVABLE` for the client. A pending
+retrieval has status `UNKNOWN`. Once the supervisor recorded the exact
+copy on the destination PC, a fresh `pt_mail_status` returned `VERIFIED`
+for that operation. Authentication remained `UNKNOWN`.
+These results do not add a general retrieval tool.
 
 ## Live-state inspection
 

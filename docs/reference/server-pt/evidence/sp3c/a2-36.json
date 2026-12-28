@@ -1,0 +1,107 @@
+{
+  "campaign": "SP3C-A2-36",
+  "cleanup": {
+    "bridge_closed": true,
+    "desktop_absent": true,
+    "devices_removed": 9,
+    "drained": true,
+    "lock_present": false,
+    "native_exit_code": 0,
+    "outcome": "VERIFIED",
+    "released": true,
+    "restoration_samples": 2,
+    "web_helpers": 0
+  },
+  "configuration": {
+    "accounts": 6,
+    "devices": 9,
+    "mode": "state_only",
+    "public_result": "PARTIAL",
+    "readback": "VERIFIED",
+    "record_sha256": "d42b42809256272c7f8adade89dc284dd808915ce4201b836eca3155cc70ca1a",
+    "run_id": "2026-12-28T22-05-21Z-a2356d13"
+  },
+  "environment": {
+    "isolated": true,
+    "packet_tracer": "9.0.1.0858",
+    "review_job": "6845b9ad-4f5c-477e-8296-2c0e748a6f0c",
+    "review_sha256": "4513b6ba4f5529ace46f222b0d162e6ee17d8237ea68635b5d7b24deacca44a2",
+    "source_sha": "0c96134b59403d4fcd9b49c88bee80b43e822791",
+    "source_tree": "b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78",
+    "transport": "http",
+    "windows_inventory_sha256": "cd5d6f07dbbac9eabdac457468e5a2abdbbd4d6a1099edcb734cb3cf1ae3e8a3"
+  },
+  "network": {
+    "age_seconds": 17.366,
+    "bidirectional_paths": true,
+    "ip_reachability": true,
+    "vlan_forwarding": true
+  },
+  "operations": [
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 9,
+      "mode": "dispatch_and_observe",
+      "operation_id": "ca123477-06ee-43c9-b550-764d8512bb3a",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "fcb26584b77e6290e71b13ca798fd2d21007d79abd9bf66dba26ccb5f65f0dbb",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "HQ-HQ-A-LAB-PC-01",
+      "request_sha256": "50ee5f8f79873ba61dbeff197763cf4be4f8ee883c8ef8e721a6410f0ffcdc4d",
+      "sender_pc": "HQ-HQ-A-LAB-PC-04",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "cd35711952b7078f55ffcc3348d0196a7acb74915beb49a49c1a9debb54130f5"
+    }
+  ],
+  "private_files": 157,
+  "private_inventory_sha256": "5de319d799da12d7d30d5097f9de77ce72dfd72200867b44fcde58987be2392b",
+  "private_record_sha256": {
+    "closing": "8d7c9a4d79a633e952976e70cddb118d501710ced4e35e72c64b794f7e9c731a",
+    "configuration": "81c4b7d04e4929af9c9ac846a758212dc5be39afd6590d77458067eb91e28466",
+    "http-stop": "1f0974a8d06c05dca6818425d068b69f0df37fee372190a531152f7c81f2b1c1",
+    "inventory": "b42d2d7167517c1eb0e94ec3c75e367abfbe8b7959ffea2691e3c5d241bfd94c",
+    "lookup-after": "2d8b649a65fce6a82971cb2c33dfe1bbe2bb2ceb83fe4085fd4aa6e0ba5925f2",
+    "mail-order": "b85f32e452a3a39c1e811359a608df08af5f9d4c66742a2985d48db96ebee71c",
+    "native-exit": "960435460f2a76a1b126e382beb6c3d3e1400f8c557520adc2bfc08c095375c1",
+    "network-proof": "5431be73420cddde1485d2356d135114256e3faed1b3fc3241bbba78ecca9126",
+    "pc-proof": "5b66bba46b09c784edb9e1f8a761b30161dd7ce6e9866ffe4965318b8e5b1655",
+    "release-intent": "d9ff3bac6fce8467f11736c48af301e83fc42c8834fb468062cf56bebb2c6eff",
+    "request": "3536007d23af08c20c5e2c6fdc60c9988b863a5c8481bc6c66e6288305ee1421",
+    "restored-1": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "restored-2": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "routes": "6c1fb4c181f0dcb56a4018dc0e22e909e3b5cd2225bbde72cdf473630276d6ca",
+    "smtp-delivery": "4d2bb6554d1c2f3fb98353afb9b9f164225d0afb9cb5713a6d1c9b908f0b8bdd",
+    "status-after": "2ddde78a4a35c28a84e639e61eaa0c96a2b6879b8921249c3aa8f002fa20ac5b",
+    "verification": "d0e40249f796e6e42c9c1e91cd993038c488c6f7059c2215e3161705b93ccea2",
+    "web-exit": "8ccd2afaeeff10ccd2f36142c5505d7bc01d5394ccf30c8689df1409bc8da345",
+    "worker-terminal": "962e06f78e0656ab94fba9afb469c4e18f621bb3a01a9930a1c0f1e3932ae25f",
+    "workspace": "ec53bdb94242b9fe90617eea7d117a88187d2cfbfa14849329c313427bf41fdd"
+  },
+  "witness": {
+    "distinct_heads": 5,
+    "history_sha256": "b13024aa86e6f65181f2dd3b32430f7d84b28b7b72670804601961e38787b4a8"
+  }
+}

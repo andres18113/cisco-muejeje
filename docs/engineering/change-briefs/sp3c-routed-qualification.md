@@ -74,3 +74,40 @@ network observations, dispatch, two positive server counts and stable
 initial lookup were present. There was no PC proof or subsequent receipt.
 The original attempt failed and the retrieval remains reserved. Neither
 replay establishes a fresh operation or proves authentication.
+
+### A3 access timing
+
+On `0c96134b`, A3-37 read back all nine accounts and the required static
+routes. At BR1 the first VLAN 10 access group had 22 samples in 30.029 s.
+Eleven showed four ports listening, nine showed all four learning and
+two lacked rows. No forwarding sample qualified. The switch returned to
+its prompt, no ping or send took place and the witness retained its
+initial entry. The supervisor removed 16 devices, checked restoration
+twice and released the desktop and lab after normal process exit.
+The observation remains `INCONCLUSIVE` for connectivity.
+
+A3-49 allowed 45.028 s after setup before measuring. Ten observations
+then showed listening and eight showed learning. All four ports were
+still learning on the last sample. At 30.049 s the gate stopped. As in
+A3-37 the supervisor released the lab without a ping or mail request.
+The private inventories covered 158 files for A3-37 and 159 for A3-49.
+
+The first group had no extension budget. The operator allocated the
+sum of the base windows. The gate reserved every later group's window,
+leaving exactly 30 s for BR1. For A3-50 remove the passive wait and
+give the gate that 45 s for observation. The existing runtime can use
+it only with qualified transition evidence and the simulation clock.
+Require timely forwarding on every interface. Keep the original call
+limits, 900 s overall deadline, cleanup reserve, mail permissions and
+60 s network freshness check. A synthetic IOS exercise reproduced three
+failures before the change. Afterward, the measured transition passed.
+Blocking, missing convergence and an unqualified delay still refused.
+
+In [A3-50](../../reference/server-pt/evidence/sp3c/a3-50.json), the first
+four BR1 ports reached FWD at 32.717 s and the four BR2 ports at 32.677 s.
+Both used three simulation clock readings. Four access and three routed
+groups passed. The selector matched all 16 device rows before SMTP.
+A fresh status-only session confirmed receipt on BR1 PC01. The native
+process exited normally and the supervisor released the lab. In the
+earlier [A2-36](../../reference/server-pt/evidence/sp3c/a2-36.json)
+the same selector matched nine rows and the HQ recipient was confirmed.

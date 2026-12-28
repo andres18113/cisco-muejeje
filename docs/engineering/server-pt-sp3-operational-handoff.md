@@ -1,17 +1,18 @@
 # SP-3 operational reference · 28 December 2026
 
-**E9-43 was held at the last check. LIVE effects are paused.** Follow
-the [current plan](server-pt-sp3-mission.md) and latest private custody
-entry for sequencing. This reference defines the full qualification
-matrix. Historical launch instructions grant no authority.
+The [current decision](server-pt-sp3-mission.md) records the measured
+delivery scope. The [observation index](../reference/server-pt/evidence/sp3c/README.md)
+separates each result from its setup and any recovery. Historical
+instructions and spent grants never authorize another effect.
 
 ## Resume from the right source
 
-The active operator for [E9-43](../reference/server-pt/evidence/sp3c/e9-43.json)
-and the published `feature/server-pt-sp3-mail` are pinned to
-`9e5932ac501eee82f9cdc868914b9819e28ca4e0`, tree
-`35dbc32de7b3cd43ad7509ed25bab87b1a3579c4`. Preserve the original charter
-at that commit. Never copy this reference into a held lab.
+The E9-43 recovery on `9e5932a` released the isolated lab. The mail
+trials used feature/server-pt-sp3-mail at
+`0c96134b59403d4fcd9b49c88bee80b43e822791`, tree
+`b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78`.
+Keep the charter, inventory and approval from each recorded commit
+together. A later documentation commit cannot replace those inputs.
 
 On the original machine consult the latest checkpoint in
 `data/services/sp3-tools/HANDOFF.md`. Check the operator checkout and
@@ -72,7 +73,8 @@ witness. Keep the short-domain profile inside its isolated lab. It uses
 a direct private IP and a name that is not reserved. Local HTTPS for MCP
 and authenticated HTTP for Packet Tracer have separate roles.
 
-A1-29 already demonstrated one public send with private retrieval.
+The [A1 round trip](../reference/server-pt/evidence/sp3c/a1-40.json)
+used one deployment and two separate requests with private retrieval.
 Bind every client observation to its own operation. The first reader
 assumes one message in an empty inbox. For several messages, establish
 [identity and multiplicity](../architecture/sp3-observability.md#pair-identity-and-scheduling)
@@ -87,8 +89,9 @@ Extension qualification remains separate.
 
 ## Qualification matrix and delivery criteria
 
-Use these cases to assess the actual implementation. Where evidence suggests
-a simpler design, test it against the same observable outcomes.
+The owner scoped this demonstration to sending, receiving and using
+DHCP. The table below remains the broader product qualification matrix.
+Track it independently of the observed mailbox results.
 
 | Scope | Required evidence |
 | --- | --- |
@@ -171,10 +174,9 @@ and spent discovery operators unchanged.
 
 ## Delegation and session authority
 
-The owner's pause overrides earlier authority for recovery and experiments.
-After the owner resumes operations, carry authorization forward within
-scope. Preserve fresh grants and independent reviews for each actual
-effect. Only the owner can accept a changed public contract or merge.
+Respect the owner's latest scope, including any pause. Bind each fresh
+experiment to its own grants and independent review. Only the owner can
+accept a changed public contract or merge.
 
 - Assign parallel native Codex agents separate questions, such as the
   public authorization boundary, Qt selector faults and evidence review.

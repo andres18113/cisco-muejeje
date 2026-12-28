@@ -1,6 +1,6 @@
-# Verify A1 mail delivery and client receipt
+# Verify mail delivery and client receipt
 
-From a clean checkout you can replay the published A1 evidence, exercise
+From a clean checkout you can check the published mail observations, exercise
 one supervised message in a simulator and check recovery of a stored
 receipt. These checks need no Packet Tracer desktop, mailbox credentials
 or access to the original operator's files.
@@ -15,7 +15,7 @@ use an in-process HTTP transport.
 node --version
 uv sync --offline --locked --all-extras
 
-.venv/bin/python -m pytest -q -rs tests/test_sp3a_native.py tests/test_sp3c_native.py
+.venv/bin/python -m pytest -q -rs tests/test_sp3a_native.py tests/test_sp3c_native.py tests/test_sp3c_delivery.py
 
 .venv/bin/python -m pytest -q -rs tests/test_sp3a_public.py tests/test_sp3c_setup.py \
   tests/test_sp3c_operator_session.py
@@ -33,6 +33,20 @@ Check each summary for skipped tests. The `-rs` flag shows the reason.
 | Stored status | The reader checks a synthetic ledger against an independent history and rejects altered or incomplete evidence. |
 
 ## What Packet Tracer showed
+
+Start with the [recipient observations](evidence/sp3c/README.md).
+For each operation compare the initial request with the recorded status
+after the PC session. `delivery` identifies the server copy.
+`client_receipt` requires the correct destination, sender, subject, body
+and message count. A fresh status lookup returns that observation without
+opening the PC again.
+
+The proof hash uses the canonical JSON object. The private file index
+uses the exact bytes retained by the operator, including formatting.
+The public checks verify the redacted records. They cannot reconstruct
+private messages or initiate another send.
+
+### Earlier single-message trial
 
 In [A1-29](evidence/sp3c/README.md), Windows Packet Tracer `9.0.1.0858`
 used one Server-PT and two wired PCs on one VLAN. The operator called
