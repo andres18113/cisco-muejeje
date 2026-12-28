@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from test_sp3c_operator_session import case as case
 from test_sp3c_operator_session import pair as pair
+from test_sp3c_operator_session import setup_record as setup_record
 from test_sp3c_operator_session import synthetic_process as synthetic_process
 
 from packet_tracer_mcp.adapters.mcp.mail_identity import mail_owner
@@ -98,7 +99,9 @@ def trial(case, tmp_path, monkeypatch):
     case.binding = replace(case.binding, storage=root)
     directory = case.binding.authority_dir
     active = directory / "mail-access.json"
-    calls, reads, tickets = [], [], []
+    calls: list[str] = []
+    reads: list[str] = []
+    tickets: list[dict] = []
     state = SimpleNamespace(
         case=case,
         order=order,
@@ -128,7 +131,10 @@ def trial(case, tmp_path, monkeypatch):
     monkeypatch.setattr(broker, "GitHubHead", provider)
     monkeypatch.setattr(auth, "_source", lambda expected: None)
     monkeypatch.setattr(auth, "_native_subject", lambda: subject)
-    state.build = lambda given: auth.Authority(given, directory, str(directory), native)
+    state.build = lambda given: auth._Authority(
+        given, directory, str(directory), native
+    )
+    state.native = native
     state.parent = state.build(order)
 
     def ask(action, **data):
@@ -141,14 +147,15 @@ def trial(case, tmp_path, monkeypatch):
                 json.dumps(facts, sort_keys=True, separators=(",", ":"))
             )
             data["report"] = json.dumps(facts, sort_keys=True, separators=(",", ":"))
-        answer = state.parent.handle(dict(action=action, **data))
+        request = json.dumps(dict(action=action, **data)).encode("ascii")
+        answer = json.loads(state.parent.reply(b"@mail:" + request + b"\n"))
         if "token" in answer:
             raw = active.read_text()
             assert answer["token"] not in raw
             tickets.append(json.loads(raw))
             if state.fault == "lost":
                 raise OSError("private text")
-        return dict(ok=True, **answer)
+        return answer
 
     monkeypatch.setattr(link, "ask", ask)
     state.run = lambda: auth.run_authorized_receipt(order, root, case.lab)
@@ -279,3 +286,231 @@ def test_closed_protocol_spends_rejected_transitions(trial, action):
     with pytest.raises(ValueError):
         trial.parent.handle(dict(action="current", **data))
     assert not trial.history.attempts
+
+
+def _issue(trial):
+    data = _bind(trial)
+    policy = dict(**data, order=trial.order.seal)
+    trial.parent.handle(dict(**policy, action="issue", phase="request", evidence=""))
+    return policy
+
+
+@pytest.mark.parametrize(
+    "fault", ["duplicate", "unknown", "truncated", "oversize", "invalid", "array"]
+)
+def test_pipe_refusal_revokes_an_active_ticket(trial, fault):
+    """A malformed or lost message must never leave reusable authority."""
+    _issue(trial)
+    line = {
+        "duplicate": b'@mail:{"action":"hello","action":"approval"}\n',
+        "unknown": b"other\n",
+        "truncated": b"@mail:{}",
+        "oversize": b"@mail:" + b" " * 17000 + b"{}\n",
+        "invalid": b"@mail:{broken}\n",
+        "array": b"@mail:[]\n",
+    }[fault]
+    with pytest.raises(ValueError):
+        trial.parent.reply(line)
+    assert trial.parent.phase == "blocked" and not trial.file.exists()
+
+
+@pytest.mark.parametrize(
+    "fault", ["lost", "replayed", "stale", "malformed", "source", "expired"]
+)
+def test_no_replay_after_lost_or_revoked_advance(monkeypatch, trial, fault):
+    """No fabricated root, read-side advance or ambiguous append can proceed."""
+    _issue(trial)
+    order = trial.order
+    previous = order.head.hex()
+    head = digest("next")
+    if fault == "lost":
+        trial.history.lost = True
+    if fault == "replayed":
+        head = previous
+    if fault == "stale":
+        previous = digest("wrong")
+    if fault == "malformed":
+        head = head.upper()
+    if fault == "source":
+
+        def changed(_):
+            raise OSError("private source failure")
+
+        monkeypatch.setattr(auth, "_source", changed)
+    if fault == "expired":
+
+        def expire(_):
+            trial.parent._deadline = 0
+
+        monkeypatch.setattr(auth, "_source", expire)
+    with pytest.raises(ValueError, match="Independent A1"):
+        trial.parent.handle(
+            dict(
+                action="advance",
+                identity=order.approval.ledger,
+                head=head,
+                previous=previous,
+            )
+        )
+    assert trial.parent.phase == "blocked" and not trial.file.exists()
+    assert trial.history.attempts == int(fault == "lost")
+
+
+@pytest.mark.parametrize("fault", ["closed", "policy", "foreign", "ticket", "revoked"])
+def test_active_approval_never_survives_permission_drift(trial, fault):
+    """Stop on lost policy or authority. Preserve foreign files when already replaced."""
+    policy = _issue(trial)
+    if fault == "closed":
+        trial.parent.close()
+    if fault == "policy":
+        trial.file.chmod(0o600)
+        trial.file.write_text("{}")
+    if fault == "foreign":
+        trial.file.rename(trial.file.with_suffix(".held"))
+        trial.file.write_text("foreign")
+    if fault == "ticket":
+        if auth.os.name != "posix":
+            pytest.skip("The external issuer owns POSIX modes")
+        trial.file.chmod(0o644)
+    if fault == "revoked":
+        trial.file.unlink()
+    with pytest.raises(ValueError):
+        trial.parent.handle(dict(**policy, action="approval"))
+    assert trial.parent.phase == "blocked"
+    if fault == "foreign":
+        assert trial.file.read_text() == "foreign"
+    else:
+        assert not trial.file.exists()
+
+
+def test_os_role_and_source_are_required_before_session(trial, monkeypatch):
+    """An unverified host cannot enter a private session or its supervisor."""
+    monkeypatch.setattr(auth, "_native_subject", lambda: digest("stranger"))
+    with pytest.raises(ValueError):
+        trial.run()
+    assert not trial.calls and not trial.file.exists()
+    monkeypatch.setattr(auth, "sys", SimpleNamespace(platform="other"))
+    with pytest.raises(ValueError), auth.supervise(trial.order, lambda *_: ""):
+        pytest.fail("entered non-Linux supervisor")
+
+
+def test_native_projection_requires_original_principal_files_and_closed_ledger(
+    trial, monkeypatch, tmp_path
+):
+    """Never trust a copied, hot, repinned or foreign native database."""
+    import shutil
+
+    raw = trial.run()
+    observation = json.loads(raw)["client_receipt"]["provenance"]["observation_sha256"]
+    head = trial.history.heads[0]
+    storage = trial.storage
+
+    def read(root=storage):
+        return auth.read_native(root, trial.order, head, observation)
+
+    before = {p: p.read_bytes() for p in storage.iterdir() if p.is_file()}
+    assert read() == raw
+    copied = tmp_path / "copy"
+    shutil.copytree(storage, copied)
+    with pytest.raises((ValueError, OSError)):
+        read(copied)
+    for suffix in (".sqlite3-journal", ".sqlite3-wal", ".sqlite3-shm"):
+        sidecar = (storage / "mail-operations.sqlite3").with_suffix(suffix)
+        sidecar.write_bytes(b"pending")
+        with pytest.raises((ValueError, OSError)):
+            read()
+        assert sidecar.read_bytes() == b"pending"
+        sidecar.unlink()
+    assert before == {p: p.read_bytes() for p in storage.iterdir() if p.is_file()}
+    monkeypatch.setattr(auth, "_native_subject", lambda: digest("wrong"))
+    with pytest.raises(ValueError):
+        read()
+
+
+@pytest.mark.parametrize("bad", ["deadline", "digest", "phase", "replay"])
+def test_request_never_accepts_drifted_ticket_or_replacement(trial, bad):
+    """No additional bearer follows an unauthorized phase or bad evidence."""
+    b = _bind(trial)
+    envelope = dict(action="issue", order=trial.order.seal, **b)
+    if bad == "deadline":
+        trial.parent._deadline = 0
+    if bad == "replay":
+        trial.parent.handle(dict(**envelope, phase="request", evidence=""))
+    with pytest.raises(ValueError):
+        trial.parent.handle(
+            dict(
+                **envelope,
+                phase="after" if bad == "phase" else "request",
+                evidence=digest("other") if bad == "digest" else "",
+            )
+        )
+    assert trial.parent.phase == "blocked" and not trial.file.exists()
+
+
+@pytest.mark.skipif(auth.sys.platform != "linux", reason="WSL supervisor requires pwd")
+@pytest.mark.parametrize("fault", ["success", "eof", "uid", "sid"])
+def test_supervisor_authenticates_before_binding_and_revokes_on_eof(
+    trial, monkeypatch, fault
+):
+    """Run the actual supervisor with synthetic OS observations and no external host."""
+    import pwd
+    from contextlib import nullcontext
+
+    uid = 1400
+    real_os = auth.os
+    monkeypatch.setattr(
+        auth,
+        "os",
+        SimpleNamespace(
+            getuid=lambda: uid,
+            geteuid=lambda: uid + int(fault == "uid"),
+            path=real_os.path,
+            name=real_os.name,
+            fstat=real_os.fstat,
+            fsync=real_os.fsync,
+        ),
+    )
+    monkeypatch.setattr(
+        pwd, "getpwuid", lambda _: SimpleNamespace(pw_name="andres18123")
+    )
+    monkeypatch.setattr(
+        reader, "ROOT", SimpleNamespace(stat=lambda: SimpleNamespace(st_uid=uid))
+    )
+    monkeypatch.setattr(
+        reader,
+        "principal",
+        lambda _: digest("other") if fault == "sid" else trial.order.subject,
+    )
+    monkeypatch.setattr(
+        auth,
+        "tempfile",
+        SimpleNamespace(
+            TemporaryDirectory=lambda **_: nullcontext(str(trial.directory))
+        ),
+    )
+    monkeypatch.setattr(
+        auth,
+        "subprocess",
+        SimpleNamespace(check_output=lambda *a, **kw: str(trial.directory)),
+    )
+    if fault in ("uid", "sid"):
+        with pytest.raises(ValueError), auth.supervise(trial.order, trial.native):
+            pytest.fail("unexpected admission")
+        assert not trial.calls
+        return
+    if fault == "eof":
+        with (
+            pytest.raises(EOFError),
+            auth.supervise(trial.order, trial.native) as parent,
+        ):
+            trial.parent = parent
+            _issue(trial)
+            assert trial.file.exists()
+            raise EOFError()
+        assert trial.parent.phase == "blocked" and not trial.file.exists()
+        return
+    with auth.supervise(trial.order, trial.native) as parent:
+        trial.parent = parent
+        raw = trial.run()
+        assert trial.reads[-1] == raw
+    assert parent.phase == "complete" and not trial.file.exists()

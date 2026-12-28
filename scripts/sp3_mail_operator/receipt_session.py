@@ -28,6 +28,9 @@ from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning imp
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import AccountGrant
 from packet_tracer_mcp.domain.enterprise.models.mail_client_receipt import ReceiptState
+from packet_tracer_mcp.infrastructure.persistence.mail_operation_store import (
+    MailReceiptStore,
+)
 
 from . import endpoint
 from .receipt_session_binding import (
@@ -50,11 +53,13 @@ __all__ = (
 )
 
 
-def _verified(f: Flight, raw: str, observation: str = "") -> str:
-    """Match the SDK text byte for byte to the same witnessed operation and trace."""
-    grant = f.grant
+def canonical_report(
+    ledger: MailReceiptStore, grant: AccountGrant, observation: str = ""
+) -> str:
+    """Project the one verified operation from the original guarded store."""
+    require(ledger.guarded is True)
     keys = mail_operation_keys(grant)
-    row = f.ledger.lookup(*keys[:2])
+    row = ledger.lookup(*keys[:2])
     if row is None or len(row) != (6 if observation else 5) or row[4] is None:
         raise ValueError("Missing delivery")
     trace = row[4]
@@ -62,7 +67,7 @@ def _verified(f: Flight, raw: str, observation: str = "") -> str:
         row[:4] == (keys[2], "VERIFIED", "VERIFIED", "VERIFIED")
         and trace.valid(grant.request.mode)
         and trace.dispatch == trace.copy == "VERIFIED"
-        and f.ledger.has_unresolved() is False
+        and ledger.has_unresolved() is False
     )
     receipt = row[5] if len(row) == 6 else None
     if observation:
@@ -70,7 +75,7 @@ def _verified(f: Flight, raw: str, observation: str = "") -> str:
             receipt is not None
             and receipt.state is ReceiptState.EXACT
             and receipt.digest == observation
-            and f.ledger.ready_for_pair(keys)
+            and ledger.ready_for_pair(keys)
         )
     reference = hashlib.sha256(
         json.dumps(["mail-reference", keys[2]]).encode()
@@ -78,7 +83,15 @@ def _verified(f: Flight, raw: str, observation: str = "") -> str:
     report = MailReport(
         *row[1:4], grant.request, reference, grant.record, trace, receipt
     )
-    require(_response(report, SERVER_PT_BUILD) == raw and f.witness() == f.head)
+    return _response(report, SERVER_PT_BUILD)
+
+
+def _verified(f: Flight, raw: str, observation: str = "") -> str:
+    """Match the SDK text byte for byte to the same witnessed operation and trace."""
+    require(
+        canonical_report(f.ledger, f.grant, observation) == raw
+        and f.witness() == f.head
+    )
     return json.loads(raw)["evidence_sha256"]
 
 
