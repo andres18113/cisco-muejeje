@@ -47,3 +47,9 @@ fresh short names from pytest's temporary directory factory. Verify the
 same controls and the full suite using an unused short base on Windows.
 Document the pytest base selection and its deletion behavior. This does
 not establish support for long production paths.
+
+Use the runner's temporary directory for a fresh compact pytest base in
+the Windows CI leg. Test that the path is unique, checked for collisions
+before pytest can remove it and supplied to the full parallel command.
+Keep triggers, matrix, dependencies and coverage unchanged. The local
+failure establishes the path sensitivity. Hosted execution is separate.

@@ -71,7 +71,10 @@ jobs:
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
-        run: .\.venv\Scripts\python.exe -m pytest -q -rs -n auto --dist worksteal
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ("p" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+          if (Test-Path -LiteralPath $base) { throw "Test directory already exists" }
+          .\.venv\Scripts\python.exe -m pytest -q -rs -n auto --dist worksteal --basetemp $base
 
       - name: Run tests (Ubuntu)
         if: runner.os == 'Linux'

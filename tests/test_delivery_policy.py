@@ -52,6 +52,28 @@ def test_main_runs_the_locked_suite():
         assert command in runs
 
 
+def test_windows_preserves_the_full_suite_under_a_fresh_compact_root():
+    """Never hand pytest a shared runner directory as its disposable base."""
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    [command] = [
+        step["run"]
+        for step in workflow["jobs"]["pytest"]["steps"]
+        if step.get("if") == "runner.os == 'Windows'" and "-m pytest" in step["run"]
+    ]
+    assert "Join-Path $env:RUNNER_TEMP" in command
+    assert "[guid]::NewGuid()" in command
+    assert (
+        command.index("Test-Path -LiteralPath $base")
+        < command.index("throw")
+        < command.index("-m pytest")
+    )
+    assert "-n auto --dist worksteal --basetemp $base" in command
+    assert command.count("--basetemp") == 1
+
+
 def test_lock_and_runtime_report_the_same_release():
     """Reject drift between the distribution, resolver and advertised version."""
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
