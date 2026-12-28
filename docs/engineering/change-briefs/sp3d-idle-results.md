@@ -39,3 +39,29 @@ discarding payloads as before. All 145 HTTP, FILE lifecycle and SP-3B.5
 cases passed on Linux. The supervisor still requires consumed results.
 The operational consequence was predicted. No LIVE failure is inferred
 from the offline reproduction.
+
+### Account for evicted and discarded results
+
+The A2 and A3 operator review identified the converse failure. A slot
+can disappear before a later inspection. A clean queue and an empty
+result table are consistent with an abandoned command. On 5ed3eac this
+risk also applies to CP-SCALE, which can exceed the 256 retained entries.
+
+- Count successful registrations and first consumptions separately for
+  the lifetime of the bridge instance. Keep both counts through eviction,
+  revocation, rejection after registration, shutdown and restart. Count
+  accepted nonempty uncorrelated enqueues separately. Each update belongs
+  to the same critical section as the action.
+- Exercise normal replies, duplicates, real timeouts, replacement of a
+  dropped ticket, bounded capacity, failed enqueues and uncorrelated
+  traffic on loopback. Demonstrate how an apparently clean result table
+  can conceal an unresolved earlier disposition. Observe counts locally
+  without adding endpoint output, storing payloads or changing protocol.
+- A dedicated owner must still validate every operation, the queue and
+  generation. Counts cannot establish remote delivery, establish who
+  authored traffic or recover the content of a lost reply.
+
+Six controls failed on the baseline, which lost the history after ordinary
+eviction. The corrected bridge accounts for each transition under its
+existing condition lock. All 151 selected bridge and lifecycle cases
+passed on Linux. No counter is exposed by the HTTP or MCP surface.

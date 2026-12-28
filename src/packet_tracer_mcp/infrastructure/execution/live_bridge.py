@@ -593,6 +593,11 @@ class PTCommandBridge:
         self._queue: Queue[str | _Ticket] = Queue(maxsize=MAX_QUEUE_ITEMS)
         self._results: dict[str, _ResultSlot] = {}
         self._results_cv = threading.Condition()
+        # Instance totals under _results_cv survive eviction and shutdown.
+        # A discarded registration is deliberately never a consumption.
+        self._registered_total = 0
+        self._consumed_total = 0
+        self._uncorrelated_total = 0
         self._lifecycle = threading.Lock()
         self._result_ttl = RESULT_TTL_SECONDS
         self._max_result_items = MAX_RESULT_ITEMS
@@ -677,6 +682,7 @@ class PTCommandBridge:
             if not self._make_result_capacity_locked():
                 return "full"
             self._results[rid] = _ResultSlot("pending", time.monotonic())
+            self._registered_total += 1
             return "registered"
 
     def discard_registered_result(self, rid: str) -> None:
@@ -764,6 +770,8 @@ class PTCommandBridge:
                     if rids:
                         self.discard_registered_result(rids[0])
                     return 503
+                if not rids:
+                    self._uncorrelated_total += 1
             return 200
 
     def put_result(self, rid: str, body: str, *, server=None) -> str:
@@ -798,6 +806,7 @@ class PTCommandBridge:
                 if slot.state == "ready":
                     body = slot.body
                     slot.state = "consumed"
+                    self._consumed_total += 1
                     slot.body = None
                     slot.updated_at = time.monotonic()
                     return "result", body

@@ -237,6 +237,72 @@ def test_idle_sweep_preserves_consumption_until_metadata_eviction(bridge, state)
     assert RID_A not in bridge._results
 
 
+def _counts(bridge):
+    with bridge._results_cv:
+        return (
+            bridge._registered_total,
+            bridge._consumed_total,
+            bridge._uncorrelated_total,
+        )
+
+
+@pytest.mark.parametrize("outcome", ["success", "timeout", "discard", "revoke"])
+def test_idle_purge_cannot_conceal_an_unsettled_registration(bridge, outcome):
+    """The result table may become empty with or without a consumed response."""
+    if outcome == "revoke":
+        code, permit = bridge._stage(RID_A, "noop();", 1)
+        assert code == 200
+        bridge._revoke(RID_A, permit)
+    else:
+        assert _queue_result_operation(bridge, RID_A) == 200
+        assert _queue_result_operation(bridge, RID_A) == 409
+        if outcome == "success":
+            assert _post_result(bridge, RID_A, "once") == 200
+            assert _get_result(bridge, RID_A, 0) == (200, "once")
+            assert bridge.take_result(RID_A, 0) == ("gone", None)
+        elif outcome == "timeout":
+            assert _get_result(bridge, RID_A, 0) == (204, "")
+        else:
+            bridge.discard_registered_result(RID_A)
+    with bridge._results_cv:
+        bridge._result_ttl = 0
+        bridge._purge_results_locked()
+        assert not bridge._results
+        bridge._result_ttl = 120
+    assert _queue_result_operation(bridge, RID_A) == 200
+    assert _post_result(bridge, RID_A, "next") == 200
+    assert _get_result(bridge, RID_A, 0) == (200, "next")
+    expected = (2, 2 if outcome == "success" else 1, 0)
+    assert _counts(bridge) == expected
+    bridge.stop()
+    assert _counts(bridge) == expected
+    bridge.start()
+    assert _counts(bridge) == expected
+
+
+def test_only_successful_plain_enqueues_count_and_registration_gaps_survive(bridge):
+    """Only a registered operation can contribute to the consumption count."""
+    plain = "/queue?" + urllib.parse.urlencode({"t": TOKEN})
+    bridge._queue.maxsize = 1
+    assert _request(bridge, plain, "POST", "")[0] == 200
+    assert _request(bridge, plain, "POST", "noop();")[0] == 200
+    assert _request(bridge, plain, "POST", "again();")[0] == 503
+    assert _queue_result_operation(bridge, RID_A) == 503
+    assert not bridge._results
+    assert _counts(bridge) == (1, 0, 1)
+
+
+def test_capacity_eviction_does_not_reset_the_observed_history(bridge):
+    """Only one terminal slot fits, yet every first consumption is counted."""
+    bridge._max_result_items = 1
+    for rid in (RID_A, RID_B, RID_A):
+        assert _queue_result_operation(bridge, rid) == 200
+        assert _post_result(bridge, rid, "ok") == 200
+        assert _get_result(bridge, rid, 0) == (200, "ok")
+    assert len(bridge._results) == 1
+    assert _counts(bridge) == (3, 3, 0)
+
+
 def test_consumed_tombstones_do_not_exhaust_scale_capacity(bridge):
     """A consumed rid keeps its tombstone without holding a capacity slot.
 
