@@ -509,7 +509,8 @@ def test_supervisor_authenticates_before_binding_and_revokes_on_eof(
             raise EOFError()
         assert trial.parent.phase == "blocked" and not trial.file.exists()
         return
-    with auth.supervise(trial.order, trial.native) as parent:
+    monkeypatch.setattr(auth.receipt_native, "_invoke", trial.native)
+    with auth.supervise(trial.order) as parent:
         trial.parent = parent
         raw = trial.run()
         assert trial.reads[-1] == raw

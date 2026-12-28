@@ -25,6 +25,7 @@ def process(trial, monkeypatch):
     monkeypatch.setenv("UNRELATED_SECRET", PRIVATE)
     monkeypatch.setattr(native, "_storage", lambda scope: trial.storage)
     monkeypatch.setattr(native, "_host", lambda: None)
+    monkeypatch.setattr(native.status, "check_source", lambda sha: None)
 
     def run(command, **options):
         wire = options.pop("input")
@@ -74,7 +75,7 @@ def process(trial, monkeypatch):
         ),
     )
     trial.parent = auth._Authority(
-        trial.order, trial.directory, str(trial.directory), None
+        trial.order, trial.directory, str(trial.directory), native._invoke
     )
     trial.process_calls = calls
     return trial
@@ -185,10 +186,8 @@ def test_unconfirmed_child_exits_revoke_without_debug_output(
     assert not trial.file.exists() and trial.parent.phase == "blocked"
     assert trial.case.backend.wire.events.count("send") == 1 and not trial.case.events
     assert len(trial.process_calls) == int(fault not in ("timeout", "interrupted"))
-    assert (
-        trial.parent.failure.startswith("A1_NATIVE_")
-        and PRIVATE not in trial.parent.failure
-    )
+    expected = {"timeout": "TIMEOUT", "exit": "PROCESS", "interrupted": "PROCESS"}
+    assert trial.parent.failure == "A1_NATIVE_" + expected.get(fault, "ANSWER")
 
 
 def test_default_supervisor_never_invokes_a_reader_without_os_admission(
@@ -199,3 +198,98 @@ def test_default_supervisor_never_invokes_a_reader_without_os_admission(
     with pytest.raises(ValueError), auth.supervise(trial.order):
         pytest.fail("entered the supervisor without OS admission")
     assert not trial.calls and not trial.file.exists()
+
+
+def test_only_native_checkout_can_select_storage(tmp_path, monkeypatch):
+    """Derive a single private A1 directory and exclude redirected hosts."""
+    base = tmp_path / "SP2-qualification"
+    root = base / "SP3C-A1-82-private"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(native.status, "ROOT", base / "cisco-muejeje")
+    assert native._storage("sp3c-a1-82") == root
+    for alias in ("../sp3c-a1-82", "sp3c-a2-82", "SP3C-A1-82", "sp3c-a1-82/"):
+        with pytest.raises(ValueError):
+            native._storage(alias)
+    monkeypatch.setattr(native.status, "ROOT", base / "other")
+    with pytest.raises(ValueError):
+        native._storage("sp3c-a1-82")
+
+
+def test_host_admits_only_a_fixed_isolated_pipe(monkeypatch):
+    """Ambient credentials, console use and non-isolated entry must be refused."""
+    pipe = SimpleNamespace(isatty=lambda: False)
+    flags = SimpleNamespace(ignore_environment=1, no_user_site=1)
+    host = SimpleNamespace(
+        platform="win32",
+        argv=[native.__file__],
+        flags=flags,
+        dont_write_bytecode=True,
+        pycache_prefix=None,
+        stdin=pipe,
+        stdout=pipe,
+    )
+    monkeypatch.setattr(native, "sys", host)
+    monkeypatch.setattr(
+        native, "os", SimpleNamespace(environ={"SystemRoot": "Windows"})
+    )
+    native._host()
+    for attr, replacement in [
+        ("platform", "linux"),
+        ("argv", [native.__file__, "extra"]),
+        ("stdin", SimpleNamespace(isatty=lambda: True)),
+        ("stdout", SimpleNamespace(isatty=lambda: True)),
+        ("dont_write_bytecode", False),
+        ("pycache_prefix", PRIVATE),
+        ("flags", SimpleNamespace(ignore_environment=0, no_user_site=1)),
+        ("flags", SimpleNamespace(ignore_environment=1, no_user_site=0)),
+    ]:
+        with monkeypatch.context() as patch, pytest.raises(ValueError):
+            patch.setattr(host, attr, replacement)
+            native._host()
+    for key in ("PT_MCP_BRIDGE_TOKEN", "PYTHONPATH", "UNRELATED_SECRET"):
+        with monkeypatch.context() as patch, pytest.raises(ValueError):
+            patch.setitem(native.os.environ, key, PRIVATE)
+            native._host()
+
+
+def test_unconfirmed_source_never_reopens_the_database(process, monkeypatch):
+    """An unexpected OS or revision is a fixed stage, without private detail."""
+    message = native._request(process.order, b"+" * 32, "")
+
+    def refused(*_):
+        raise RuntimeError(PRIVATE)
+
+    monkeypatch.setattr(native.status, "check_source", refused)
+    monkeypatch.setattr(native, "_storage", lambda *_: pytest.fail("opened storage"))
+    assert native._verify(message) == (22, b"")
+
+
+def test_empty_private_frame_returns_only_a_fixed_stage(monkeypatch):
+    """Refuse empty stdin before source, identity or grant lookup."""
+    from io import BytesIO
+
+    output = BytesIO()
+    monkeypatch.setattr(native, "_host", lambda: None)
+    monkeypatch.setattr(
+        native,
+        "sys",
+        SimpleNamespace(
+            stdin=SimpleNamespace(buffer=BytesIO()),
+            stdout=SimpleNamespace(buffer=output),
+        ),
+    )
+    assert native._main() == 21 and not output.getvalue()
+
+
+def test_child_finishing_after_the_permit_expires_returns_no_report(
+    process, monkeypatch
+):
+    """Even an exact reply cannot cross the order's original deadline."""
+    trial = process
+    expires = trial.order.approval.expires_at
+    message = native._request(trial.order, b"+" * 32, "")
+    timestamps = iter((expires - 1, expires))
+    monkeypatch.setattr(native, "time", SimpleNamespace(time=lambda: next(timestamps)))
+    monkeypatch.setattr(auth, "read_native", lambda *_: PRIVATE)
+    assert native._verify(message) == (25, b"")

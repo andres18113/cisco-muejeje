@@ -34,7 +34,7 @@ from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight impor
 )
 from packet_tracer_mcp.infrastructure.persistence.mail_grant_store import _encode
 
-from . import broker, link
+from . import broker, link, receipt_native
 from . import receipt_status as reader
 from .receipt_native import read_native as _read_native
 from .receipt_session import ReceiptBinding, ReceiptLab, run_a1_receipt
@@ -163,6 +163,7 @@ class _Authority:
         self._ledger = order.approval.ledger
         self._deadline = time.monotonic() + (order.approval.expires_at - time.time())
         self._native = native
+        self.failure = ""
         self._policy = directory / "mail-access.json"
         self._directory = _private_directory(directory)
         require(not any(directory.iterdir()) and bool(windows_path))
@@ -266,7 +267,12 @@ class _Authority:
         require(not self._owned())
         _source(self._order)
         head = self._current()
-        raw = self._native(self._order, head, observation)
+        self._guard()
+        try:
+            raw = self._native(self._order, head, observation)
+        except receipt_native.NativeReadError as error:
+            self.failure = error.code
+            raise
         require(type(raw) is str and 0 < len(raw) <= 12288 and self._current() == head)
         self._guard()
         return raw
@@ -403,11 +409,13 @@ class _Authority:
                 self._remove()
                 if not isinstance(error, Exception):
                     raise
-        raise ValueError(_ERROR)
+        raise ValueError(self.failure or _ERROR)
 
 
 @contextmanager
-def supervise(order: ReceiptOrder, native: NativeReader) -> Iterator[_Authority]:
+def supervise(
+    order: ReceiptOrder, native: NativeReader | None = None
+) -> Iterator[_Authority]:
     """Give the approved OS owner one handler for its existing private pipe."""
     if sys.platform != "linux":
         raise ValueError(_ERROR)
@@ -425,6 +433,8 @@ def supervise(order: ReceiptOrder, native: NativeReader) -> Iterator[_Authority]
         windows = subprocess.check_output(
             ["wslpath", "-w", name], text=True, timeout=10
         ).strip()
+        if native is None:
+            native = receipt_native._invoke
         parent = _Authority(order, Path(name), windows, native)
         try:
             yield parent
