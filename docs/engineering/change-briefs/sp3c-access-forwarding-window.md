@@ -14,13 +14,17 @@ recovery, prior evidence and promotion of any service.
    per call for admission only. Check every nested call including pagination,
    auxiliary reads and extension clocks against its remaining allowance.
    Never round a timeout up. Verify a deterministic sweep at both sides of
-   each threshold, with delays inserted at every stage.
+   each threshold, with delays inserted at every stage. Preserve the first
+   read when a caller explicitly supplies a shorter invocation than both a
+   second and the group window and offers no extension. That read keeps the
+   caller's own hard cap. This exception never applies to a window's tail.
 2. A refused local dispatch consumes zero channel calls. Keep a partial read
    incomplete and attribute each sample and clock to its own phase. A spent
    window cannot open a late auxiliary read. A channel refusal still latches
    across samples and invocations. Never replay an uncertain command. Verify
    counts, retained history, reasons, and absence of any later call following
-   an ambiguous outcome.
+   an ambiguous outcome, whether the transport raises or returns no body.
+   Count an injected auxiliary in the same episode as the native clock.
 3. Preserve the earned extension only under the existing evidence and clock
    rules. A tail with no room for another sample may close the window without
    producing a new observation. A later incomplete or contradictory read
@@ -32,7 +36,7 @@ recovery, prior evidence and promotion of any service.
 
 ## Tasks
 
-- S1–S3. Reproduce the short grant with a deterministic terminal. Pending.
+- S1–S3. Reproduce the short grant with a deterministic terminal. `267569534c32`.
 - S1–S3. Enforce admission in the access observer and verify the correction. Pending.
 
 ## Log
@@ -52,3 +56,19 @@ recovery, prior evidence and promotion of any service.
   is 20 simulated seconds under a 45 s wall cap. Learning alone establishes
   neither an eligible group nor an observed transition. Offline verification
   cannot establish a Packet Tracer outcome.
+- The recovered tests reproduced the 1.474 ms grant on the base. The
+  initial run had 23 failures and 12 passing controls. The affected
+  baseline had 309 passes. Adding uncorrelated results and injected clocks
+  gave 38 failures and 12 passing controls. The ledger can return `None`
+  after a transport exception, and the earlier extension calculation did
+  not debit an injected window clock. Both require explicit accounting.
+- Existing caller caps of 30, 300 and 500 ms exercise nested deadlines
+  and optional clocks. They are retained, including the original product
+  gate tests. Trunk and routed observers retain their own dispatch rules.
+- A stalled terminal previously described a final failed read as both
+  late and out of calls. At the new floor its last poll stops at 11 of
+  16 calls, near 29.89 s, after six exhausted samples and 107 total calls.
+  Keep that workload and separately exercise both limits together with
+  two 16-call samples consuming exactly 15.5 s. A second regression
+  reproduced three incomplete extension reads incorrectly classified as
+  network measurements when the episode ran out of calls.

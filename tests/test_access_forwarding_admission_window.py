@@ -18,6 +18,9 @@ from packet_tracer_mcp.domain.enterprise.models.forwarding import (
 from packet_tracer_mcp.domain.enterprise.services.access_forwarding import (
     access_forwarding_admission,
 )
+from packet_tracer_mcp.infrastructure.execution.simulation_trace_runtime import (
+    SimulationStateObservation,
+)
 from tests.test_sample_episode_phase_boundaries import (
     PORTS,
     ControlledSwitchTerminal,
@@ -154,6 +157,8 @@ def test_extension_grants_cover_both_clocks_and_every_ios_step(ordinal: int) -> 
     assert not observation.sample_after_deadline
     assert not observation.sample_budget_exhausted
     assert observation.extension.outcome == "observer_incomplete"
+    assert observation.extension.clock_samples == len(terminal.clocks) - 1
+    assert "insufficient_dispatch_time" in observation.extension.failure_reason
 
 
 @pytest.mark.parametrize("ordinal", range(1, 12))
@@ -206,6 +211,42 @@ def test_a_partial_later_read_cannot_earn_an_extension() -> None:
     assert not access_forwarding_admission(observation).admitted
 
 
+@pytest.mark.parametrize("granted", [8, 9, 10])
+def test_an_extension_cut_by_the_episode_budget_measures_no_network_state(
+    granted: int,
+) -> None:
+    """Five window calls and two clocks leave an incomplete four-call read."""
+    terminal = _Terminal(forwards_at=None)
+    observation = _observe(
+        _runtime(terminal, terminal.clock),
+        max_samples=1,
+        extension_seconds=10.0,
+        episode_calls=granted,
+    )
+
+    assert observation.channel_calls == len(terminal.requests) == granted
+    assert observation.episode_budget_exhausted
+    assert observation.extension.stop_reason == "episode_call_budget_exhausted"
+    assert observation.extension.outcome == "observer_incomplete"
+    assert observation.sample_history[-1].channel_calls == granted - 7
+    assert not access_forwarding_admission(observation).admitted
+
+
+@pytest.mark.parametrize("parent", [0.03, 0.3, 0.5, 0.999])
+def test_a_short_invocation_without_an_offer_keeps_its_first_sample(
+    parent: float,
+) -> None:
+    """Preserve the caller's own limit without opening a second short sample."""
+    terminal = _Terminal(forwards_at=None)
+    observation = terminal.observe(remaining_seconds=parent, interval_seconds=0.0)
+
+    assert observation.samples == 1
+    assert observation.channel_calls == len(terminal.requests) == 4
+    assert max(timeout for _, timeout in terminal.requests) <= parent
+    assert not observation.extension.candidate
+    assert not access_forwarding_admission(observation).admitted
+
+
 def test_a_short_parent_window_does_not_borrow_from_the_offered_extension() -> None:
     """The smaller invocation allowance controls admission of the first query."""
     terminal = _Terminal()
@@ -214,4 +255,57 @@ def test_a_short_parent_window_does_not_borrow_from_the_offered_extension() -> N
     assert terminal.requests == []
     assert observation.deadline_scope == "invocation_remaining"
     assert not observation.extension.candidate
+    assert not access_forwarding_admission(observation).admitted
+
+
+@pytest.mark.parametrize("missing", range(1, 12))
+def test_uncorrelated_transport_result_also_stops_the_channel(missing: int) -> None:
+    """The ledger may report an unknown outcome as None instead of raising."""
+    terminal = _Terminal(forwards_at=0.06, cost=0.01)
+
+    def unanswered(js: str, timeout: float) -> str | None:
+        answer = terminal(js, timeout)
+        return None if len(terminal.requests) == missing else answer
+
+    runtime = _runtime(unanswered, terminal.clock)
+    observation = _observe(runtime, max_samples=1, extension_seconds=10.0)
+    next_observation = _observe(runtime)
+
+    assert len(terminal.requests) == observation.channel_calls == missing
+    assert not access_forwarding_admission(observation).admitted
+    assert not next_observation.samples
+    assert next_observation.episode_end_reason == "channel_refused:no_response"
+
+
+@pytest.mark.parametrize("phase", ["window", "baseline", "progress", "sample"])
+def test_injected_clock_shares_call_and_time_bounds(phase: str) -> None:
+    """An opaque reader cannot bypass the same admission and accounting."""
+    terminal = _Terminal(forwards_at=None, delays={4: 1.9} if phase == "window" else {})
+    clocks = []
+
+    def clock() -> SimulationStateObservation:
+        clocks.append(terminal.clock.now)
+        return SimulationStateObservation(
+            observed=True, simulation_mode=False, sim_time=0
+        )
+
+    runtime = _runtime(terminal, terminal.clock, simulation_time_observer=clock)
+    observation = _observe(
+        runtime,
+        max_samples=1,
+        deadline_seconds=2.0,
+        extension_seconds={
+            "window": 0.0,
+            "baseline": 0.1,
+            "progress": 4.0,
+            "sample": 0.999,
+        }[phase],
+        episode_calls=6 if phase == "progress" else READINESS_EPISODE_CALLS,
+    )
+
+    expected = {"window": 0, "baseline": 1, "progress": 2, "sample": 3}[phase]
+    assert len(clocks) == expected
+    assert observation.channel_calls == 4 + expected
+    assert observation.extension.clock_samples == max(0, expected - 1)
+    assert not observation.extension.samples
     assert not access_forwarding_admission(observation).admitted
