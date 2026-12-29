@@ -82,6 +82,20 @@ stdio child with no network listener. No changes to versions, packaging
 dependencies or activation. Check the installed entry point on a clean
 build and exercise the existing delivery policy tests.
 
+## Regression controls for the public path
+
+The full suite on 6338ce94 exposed a checkout import that changes the
+interpreter search path and new mutation families missing from the E9.5
+inventory. Use canonical package imports for the reviewed Python Qt driver
+and retain the native asset inventory, isolated launch and origin checks.
+Classify real dispatchers with their actual containment and evidence limits.
+Keep orchestration in application use cases and inject the existing runtimes.
+Preserve all structural rules, legacy identities and stop conditions. Check
+the original failing tests, private and public receipt paths, negative
+authority tests, SDK recovery from lost replies and installed wheel. Qualify
+the corrected operator on fresh labs with the same receipt and cleanup
+criteria. Keep observations bound to the revision that ran them.
+
 ## Boundaries
 
 Use a public, explicitly authorized product entry point. Keep grants,
