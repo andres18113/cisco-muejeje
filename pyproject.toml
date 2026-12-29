@@ -82,6 +82,7 @@ files = [
     "src/packet_tracer_mcp/adapters/cli/sp3a_fixtures.py",
     "src/packet_tracer_mcp/adapters/enterprise.py",
     "src/packet_tracer_mcp/adapters/mcp",
+    "src/packet_tracer_mcp/adapters/service_session.py",
     "src/packet_tracer_mcp/application/cp_scale_live/admission.py",
     "src/packet_tracer_mcp/application/cp_scale_live/contracts.py",
     "src/packet_tracer_mcp/application/cp_scale_live/process_identity.py",
