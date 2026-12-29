@@ -163,8 +163,13 @@ function cmAdmit(agent, paths, request, raw) {
         agent.state = "blocked";
         return;
     }
+    var start = Date.now();
     agent.pending = {
         path: paths.output,
         body: cmExecute(agent, request, raw, paths, marker)
     };
+    if (agent.panel) {
+        try { cmPanelRecord(agent, request, agent.pending.body, start); }
+        catch (unavailable) { /* The display cannot change a receipt. */ }
+    }
 }

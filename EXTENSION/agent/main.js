@@ -172,6 +172,12 @@ function main() {
         stage = "TIMER";
         cmAgent = agent;
         cmSchedule(agent);
+        if (typeof cmPanelOpen === "function") {
+            try { cmPanelOpen(agent); }
+            catch (unavailable) {
+                if (typeof dprint === "function") dprint("Agent panel unavailable.");
+            }
+        }
     } catch (error) {
         if (cmAgent) cleanUp();
         if (typeof dprint === "function") dprint("Agent startup failed at " + stage + ".");
@@ -183,6 +189,12 @@ function cleanUp() {
     var agent = cmAgent;
     cmAgent = null;
     agent.state = "stopped";
+    if (agent.panel) {
+        try { cmPanelClose(agent); }
+        catch (unavailable) {
+            if (typeof dprint === "function") dprint("Check the agent panel.");
+        }
+    }
     if (agent.timer !== null) clearTimeout(agent.timer);
     try { cmPublish(agent); } catch (unavailable) { /* Host freshness expires. */ }
 }

@@ -9,9 +9,9 @@ from zipfile import ZipFile, ZipInfo
 from packet_tracer_mcp.shared.utils import resolve_within
 
 if __package__:
-    from .build_agent import FILES, SOURCE, assemble
+    from .build_agent import FILES, PANEL, PANEL_FILES, SOURCE, assemble
 else:
-    from build_agent import FILES, SOURCE, assemble
+    from build_agent import FILES, PANEL, PANEL_FILES, SOURCE, assemble
 
 _ARCHIVE = "Cisco-Muejeje-agent-source.zip"
 
@@ -60,9 +60,11 @@ def _text(source: Path, filename: str) -> bytes:
     return data
 
 
-def package(output: Path, source: Path = SOURCE) -> Path:
+def package(output: Path, source: Path = SOURCE, *, panel: bool = False) -> Path:
     """Stage only declared inputs, then atomically replace the authoring ZIP."""
-    if output.resolve().is_relative_to(source.resolve()):
+    if output.resolve().is_relative_to(source.resolve()) or (
+        panel and output.resolve().is_relative_to(PANEL.resolve())
+    ):
         raise ValueError("Choose an output directory outside the source tree")
     destination = resolve_within(output, _ARCHIVE)
     if destination != output.resolve() / _ARCHIVE:
@@ -70,15 +72,22 @@ def package(output: Path, source: Path = SOURCE) -> Path:
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as work:
         stage = Path(work)
-        manifest = assemble(stage, source)
+        manifest = assemble(stage, source, panel=panel)
         assets = {
             "BUILD.md": _sheet(manifest),
             "README.md": _text(source, "README.md"),
             "main.js": (stage / "main.js").read_bytes(),
             "manifest.json": (stage / "manifest.json").read_bytes(),
         }
-        for name, row in zip(FILES, manifest["inputs"], strict=True):
-            data = _text(source, name)
+        names = list(FILES)
+        if panel:
+            names.extend("panel/" + name for name in PANEL_FILES)
+        for name, row in zip(names, manifest["inputs"], strict=True):
+            data = (
+                _text(PANEL, name[6:])
+                if name.startswith("panel/")
+                else _text(source, name)
+            )
             if hashlib.sha256(data).hexdigest() != row["sha256"]:
                 raise ValueError("Source changed during packaging")
             assets[(Path("source") / name).as_posix()] = data
@@ -98,7 +107,9 @@ def main() -> None:
     """Build the local authoring ZIP and report its digest."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("dist") / "agent")
-    archive = package(parser.parse_args().output)
+    parser.add_argument("--panel", action="store_true")
+    args = parser.parse_args()
+    archive = package(args.output, panel=args.panel)
     print(archive)
     print("SHA-256", hashlib.sha256(archive.read_bytes()).hexdigest())
 
