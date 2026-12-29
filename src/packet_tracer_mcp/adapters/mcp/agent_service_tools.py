@@ -77,7 +77,7 @@ def _matches(request: AgentRequest, body: object) -> bool:
 
 
 def _observe(agent: PacketTracerAgent, operation: str, **args: str) -> dict:
-    request = AgentRequest(operation, args)
+    request = AgentRequest(operation, dict(args))
     try:
         reply = agent.dispatch(request)
     except AgentError as exc:
@@ -95,14 +95,14 @@ def _observe(agent: PacketTracerAgent, operation: str, **args: str) -> dict:
 
 def _change(agent: PacketTracerAgent, operation: str, **args: str) -> dict:
     try:
-        reply = agent.dispatch(AgentRequest(operation, args))
+        reply = agent.dispatch(AgentRequest(operation, dict(args)))
     except AgentError as exc:
         return _refused(exc.code)
     report = _result(reply)
     if reply.outcome != "COMPLETED":
         return report
     flag = "present" if operation == "dns.add" else "enabled"
-    read = AgentRequest(_READBACK[operation], args)
+    read = AgentRequest(_READBACK[operation], dict(args))
     ack = reply.value
     if (
         reply.started is not True
@@ -116,7 +116,7 @@ def _change(agent: PacketTracerAgent, operation: str, **args: str) -> dict:
         report.update(outcome="UNKNOWN", code="INVALID_WRITE_RECEIPT", value=None)
         return report
     try:
-        observed = _read(agent, read)
+        observed, body = _read(agent, read)
         if (
             not _bound(observed)
             or observed.identity != reply.identity
@@ -124,9 +124,9 @@ def _change(agent: PacketTracerAgent, operation: str, **args: str) -> dict:
             or observed.key.op == reply.key.op
         ):
             raise AgentError("UNBOUND_OBSERVATION")
-        if not _matches(read, observed.value):
+        if not _matches(read, body):
             raise AgentError("INVALID_READBACK")
-        matched = observed.value[flag]
+        matched = body[flag]
         report.update(
             verified=matched,
             verification="VERIFIED" if matched else "CONTRADICTED",

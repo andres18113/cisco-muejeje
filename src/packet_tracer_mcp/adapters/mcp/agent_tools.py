@@ -58,7 +58,9 @@ def _result(reply: DispatchResult) -> dict:
     }
 
 
-def _read(agent: PacketTracerAgent, request: AgentRequest) -> DispatchResult:
+def _read(
+    agent: PacketTracerAgent, request: AgentRequest
+) -> tuple[DispatchResult, dict]:
     reply = agent.dispatch(request)
     if (
         reply.outcome != "COMPLETED"
@@ -67,7 +69,7 @@ def _read(agent: PacketTracerAgent, request: AgentRequest) -> DispatchResult:
         or not isinstance(reply.value, dict)
     ):
         raise AgentError(reply.code if reply.code != "OK" else "INVALID_READBACK")
-    return reply
+    return reply, reply.value
 
 
 def _infer(inventory: dict, names: tuple[str, str]) -> str:
@@ -143,7 +145,7 @@ def _checked_change(
         report.update(outcome="UNKNOWN", code="INVALID_WRITE_RECEIPT", value=None)
         return report
     try:
-        observed = _read(agent, read)
+        observed, inventory = _read(agent, read)
         report["observation_op"] = observed.key.op
         for first, second in ((prior, reply), (reply, observed)):
             if first and (
@@ -155,12 +157,18 @@ def _checked_change(
                 raise AgentError("UNBOUND_OBSERVATION")
         args = request.args
         if request.name == "link.create":
-            matched = _link_matches(observed.value, args)
+            matched = _link_matches(inventory, args)
         else:
-            cards = observed.value.get("modules")
+            cards = inventory.get("modules")
+            if (
+                prior is None
+                or not isinstance(prior.value, dict)
+                or not isinstance(reply.value, dict)
+            ):
+                raise AgentError("INVALID_MODULE_INVENTORY")
             power = prior.value["power"]
             if not isinstance(cards, list) or not isinstance(
-                observed.value.get("power"), bool
+                inventory.get("power"), bool
             ):
                 raise AgentError("INVALID_MODULE_INVENTORY")
             installed = [
@@ -173,7 +181,7 @@ def _checked_change(
                 and installed[0].get("model") == args["model"]
                 and type(installed[0].get("type")) is int
                 and installed[0]["type"] == reply.value["type"]
-                and observed.value["power"] is power
+                and inventory["power"] is power
             )
         report.update(
             verified=matched, verification="VERIFIED" if matched else "CONTRADICTED"
@@ -227,8 +235,8 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         cable = _ALIASES.get(cable_type.lower(), cable_type.lower())
         if not cable:
             try:
-                prior = _read(agent, read)
-                cable = _infer(prior.value, (device1, device2))
+                prior, inventory = _read(agent, read)
+                cable = _infer(inventory, (device1, device2))
             except AgentError as exc:
                 return _refused(exc.code)
         if cable not in PT_CONNECT_TYPE:
@@ -262,10 +270,10 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
             return _refused("POWER_CYCLE_REQUIRED")
         read = AgentRequest("module.observe", {"name": device_name})
         try:
-            prior = _read(agent, read)
+            prior, inventory = _read(agent, read)
         except AgentError as exc:
             return _refused(exc.code)
-        if not isinstance(prior.value.get("power"), bool):
+        if not isinstance(inventory.get("power"), bool):
             return _refused("POWER_UNOBSERVABLE")
         request = AgentRequest(
             "module.install",

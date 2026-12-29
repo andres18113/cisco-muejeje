@@ -65,7 +65,7 @@ def _ios(agent: PacketTracerAgent, operation: str, **args: object) -> dict:
             and reply.value is None
             and type(reply.code) is str
             and reply.code != "OK"
-            and re.fullmatch("[A-Z][A-Z0-9_]{0,63}", reply.code)
+            and re.fullmatch("[A-Z][A-Z0-9_]{0,63}", reply.code) is not None
             and (
                 type(reply.started) is bool
                 or (reply.outcome == "UNKNOWN" and reply.started is None)
