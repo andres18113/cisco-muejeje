@@ -537,6 +537,18 @@ router.setPower = setPower;
             assert.equal(power, true);
         }
     }
+    for (const path of ["", "0", "0/0", undefined]) {
+        const child = {...occupied(0), getSlotPath: () => path};
+        fault = () => ({board: {getModuleAt: i => i === 0 ? child : null}});
+        const count = changes.length;
+        boundary(addCard, install, 0, "SLOT_OCCUPIED");
+        assert.equal(changes.length, count);
+        added = serial.slice();
+        const after = readModules();
+        assert.deepEqual(after.modules[1], {slot: path === "0/0" ? path : null, type: 2, model: null});
+        assert.deepEqual(after.ports, stock.concat(serial));
+        added = [];
+    }
     router.getRootModule = originalRoot;
     added = serial.slice();
 }

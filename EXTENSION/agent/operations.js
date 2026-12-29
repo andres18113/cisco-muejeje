@@ -276,16 +276,20 @@ function cmRegistry(ipc, primitivesOnly) {
             requireFact(card, "MODULE_UNOBSERVABLE");
             var path = card.getSlotPath();
             // The stock board has no path. Use its own number, never its
-            // array index. A child still needs an explicit observable path.
+            // array index. An unlocated child still blocks installation.
             if (router && prefix === "" && path === "" && total === 1 &&
                     slots === 1 && result.slots[0].type === 18 &&
                     card.getModuleNumber() === 0 && card.getModuleType() === 18 &&
                     card.getPortCount() === 3) path = "0";
-            requireFact(label(path) && path.indexOf(prefix) === 0, "UNKNOWN_SLOT_PATH");
-            var index = Number(path.slice(prefix.length));
-            requireFact(integer(0, slots - 1)(index) && prefix + index === path &&
-                !seen[path], "UNKNOWN_SLOT_PATH");
-            seen[path] = true;
+            if (positions && (path === "" || path === "0" || path === undefined)) {
+                path = null;
+            } else {
+                requireFact(label(path) && path.indexOf(prefix) === 0, "UNKNOWN_SLOT_PATH");
+                var index = Number(path.slice(prefix.length));
+                requireFact(integer(0, slots - 1)(index) && prefix + index === path &&
+                    !seen[path], "UNKNOWN_SLOT_PATH");
+                seen[path] = true;
+            }
             type = card.getModuleType();
             var model = card.getModuleNameAsString();
             requireFact(validSlotType(type) && typeof model === "string", "MODULE_UNOBSERVABLE");
