@@ -7,14 +7,10 @@ import json
 import re
 from datetime import UTC, datetime
 from enum import Enum, StrEnum
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
 from ...models.plans import TopologyPlan
-
-if TYPE_CHECKING:
-    from .configuration_runtime import RuntimeConfigurationTarget
 
 
 class IdentityMethod(StrEnum):
@@ -44,6 +40,17 @@ class EnvironmentFingerprint(BaseModel):
     def semantic_hash(self) -> str:
         """Hash all recorded environment fields in canonical order."""
         return _digest(self.model_dump(mode="json"))
+
+
+class RuntimeConfigurationTarget(BaseModel):
+    """One device as the runtime actually reports it."""
+
+    device_name: str
+    model: str
+    interfaces: list[str] = Field(default_factory=list)
+    runtime_identifier: str = ""
+    runtime_identifier_stable: bool = False
+    runtime_fingerprint: str = ""
 
 
 class DeploymentBinding(BaseModel):

@@ -8,6 +8,7 @@ from enum import Enum, StrEnum
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from .deployment import EnvironmentFingerprint
+from .deployment import RuntimeConfigurationTarget as RuntimeConfigurationTarget
 from .evidence import EvidenceRecord
 from .execution import (
     ApplicationExecutionJournal,
@@ -196,17 +197,6 @@ class ConvergenceReport(BaseModel):
     #: details preserve the exact members and authority dimensions needed to
     #: audit a grouped decision without parsing a human message.
     details: dict[str, object] = Field(default_factory=dict)
-
-
-class RuntimeConfigurationTarget(BaseModel):
-    """One device as the runtime actually reports it."""
-
-    device_name: str
-    model: str
-    interfaces: list[str] = Field(default_factory=list)
-    runtime_identifier: str = ""
-    runtime_identifier_stable: bool = False
-    runtime_fingerprint: str = ""
 
 
 @dataclass(frozen=True)
