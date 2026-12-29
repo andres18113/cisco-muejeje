@@ -31,6 +31,14 @@ permissions and sealed records untouched. No publication.
    must produce zero effects. Uncertain changes quarantine the ledger without
    replay. Preserve the full successful create, connect, disconnect, delete
    and managed power lifecycle with new wrappers.
+7. Require clean process exit independently of operation success. Retain
+   the launch handle and process start time. Record the build, one owned
+   PC creation and readback, stopped heartbeat, unloading, discard and
+   normal exit. Require exit code zero and no matching application error,
+   crash report or new dump for that process. A hang, forced termination
+   or missing exit observation cannot pass. Repeat with a fresh authorized
+   instance before qualifying shutdown. A clean diagnostic alone cannot
+   qualify the installed module.
 
 ## Tasks
 
@@ -39,7 +47,8 @@ permissions and sealed records untouched. No publication.
 | 1.1.0 terminal recovery, qualification and cleanup | 1, 2 | Pending |
 | 1.2.0 opt-in integration and workload regressions | 3, 4 | Pending |
 | 2.0.0 replacement decision | 1–4 | Pending |
-| Diagnose wrapper lifetime and replace the lab ledger | 5, 6 | Pending |
+| Diagnose wrapper lifetime and replace the lab ledger | 5, 6 | 242a50cc |
+| Isolate the exit failure and qualify a clean shutdown | 7 | Pending |
 
 ## Log
 
@@ -337,3 +346,29 @@ bound ports after the inventory check, before dispatch. Both now pass.
 The live comparison requires an independently exported candidate, stopped
 V5, a new unsaved instance and the same single PC operation and readbacks
 as 35168. Verify process exit separately from operation success.
+
+#### Identity-only shutdown and Orca review
+
+The independent import of the 242a50cc candidate passed the operation
+checks in disposable PID 47256 on 27 December. Its stopped heartbeat
+preceded module removal and discard. Windows reported heap corruption at
+17:11:54 UTC, then exit code -1073740940. All 24 exception frames matched
+the earlier PC-only crash. Keep this candidate out of distribution.
+
+On 29 December two Codex reviewers, Claude Opus 5.6 High and a Grok
+call-site check examined the exported sources. A separate WSL Codex
+review covered integration. The simulated UUID counts depend on startup
+order. On the identical rename fixture, creation after observation made
+44 UUID reads in 142 calls. Direct creation made 57 in 172 calls. Both
+made one descriptor lookup and two serial reads. Five GC runs retained
+zero simulated registry wrappers. These observations do not isolate a
+native cause.
+
+Use the matched empty-workspace controls first. Keep file checks, timer,
+dialog, V5 stop and exit sequence identical. Only the second arm resolves
+the PC descriptor and reads its type and model. Both require zero devices
+and links before and after. The contrast tests the group of factory calls.
+Separate acquisition from getters if the outcomes differ. Preserve the
+production validation and never replay a possible creation. Stop on
+foreign state, missing custody or an ambiguous prior effect. Keep each
+failure record and require a fresh grant before the next process.
