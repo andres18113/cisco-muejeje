@@ -3,8 +3,6 @@
 import re
 from pathlib import Path
 
-import pytest
-
 from packet_tracer_mcp.domain.models.requests import TopologyRequest
 from packet_tracer_mcp.domain.services.orchestrator import plan_from_request
 from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
@@ -13,8 +11,11 @@ from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
 
 
 class TestDHCPFallback:
+    """Check static addressing when DHCP fails in a LAN."""
+
     def test_last_host_per_lan_is_static(self):
         # 1 router, 3 PCs, DHCP on → 2 DHCP + 1 estático (el de mayor IP)
+        """Keep one host reachable without a lease."""
         req = TopologyRequest(routers=1, pcs_per_lan=3, dhcp=True)
         plan, _ = plan_from_request(req)
         script = generate_executable_script(plan)
@@ -27,6 +28,7 @@ class TestDHCPFallback:
         assert "192.168.0.4" in script
 
     def test_two_lans_one_static_each(self):
+        """Reserve an independent fallback on each LAN."""
         req = TopologyRequest(routers=2, pcs_per_lan=2, dhcp=True, routing="static")
         plan, _ = plan_from_request(req)
         script = generate_executable_script(plan)
@@ -35,6 +37,7 @@ class TestDHCPFallback:
         assert len(static_calls) == 2
 
     def test_no_dhcp_all_static(self):
+        """Use static addresses throughout when DHCP is disabled."""
         req = TopologyRequest(routers=1, pcs_per_lan=3, dhcp=False)
         plan, _ = plan_from_request(req)
         script = generate_executable_script(plan)
@@ -43,17 +46,17 @@ class TestDHCPFallback:
 
 
 class TestReconcileWiring:
+    """Check the bridge hooks for deployment reconciliation."""
+
     def test_pt_live_deploy_has_reconcile(self):
+        """Run reconciliation for incomplete live deployments."""
         src = Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(encoding="utf-8")
         assert "Reconcile (fix F16)" in src
         assert "reconciled" in src
         assert "link_fail_objs" in src
 
     def test_lwadddevice_has_global_fallback(self):
-        """F16 root cause: lw.addDevice falla para Laptop-PT (type 17) → devuelve "" y no
-        crea nada. lwAddDevice cae al addDevice global (resuelve por nombre de modelo),
-        confiable. Verificado en vivo. Este guard evita perder el fallback. El helper vive
-        ahora en la extensión (installMcpHelpers), no en un patch inyectado."""
+        """Preserve the extension fallback to global addDevice for Laptop-PT when lw.addDevice returns an empty name."""
         js = Path("EXTENSION/script-engine/main.js").read_text(encoding="utf-8")
         assert "GLOBAL.lwAddDevice = function" in js
         assert "if (!ipc.network().getDevice(name))" in js

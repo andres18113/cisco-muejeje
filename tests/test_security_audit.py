@@ -44,18 +44,23 @@ def _by_code(result: dict, code: str) -> dict:
 
 
 class TestSecurityAuditBaseline:
+    """Check findings on common device baselines."""
+
     def test_hardened_device_is_clean(self):
+        """Keep hardened devices free of findings."""
         result = audit_security([_device()])
         assert result["secure"]
         assert result["findings"] == []
         assert result["devices_audited"] == 1
 
     def test_empty_topology(self):
+        """Handle a topology without devices."""
         result = audit_security([])
         assert result["devices_audited"] == 0
         assert result["findings"] == []
 
     def test_bare_device_reports_the_obvious_gaps(self):
+        """Report missing controls on an unconfigured device."""
         result = audit_security([_device(
             enable_secret_set=False,
             enable_secret_algo=None,
@@ -86,7 +91,10 @@ class TestSecurityAuditBaseline:
 
 
 class TestCredentialAlgorithms:
+    """Check severity across credential formats."""
+
     def test_reversible_user_credential_is_high(self):
+        """Flag reversible user credentials at high severity."""
         result = audit_security([_device(users=[{"name": "oper", "algo": "type7"}])])
         finding = _by_code(result, "USER_CREDENTIAL_REVERSIBLE")
         assert finding["severity"] == "high"
@@ -99,15 +107,18 @@ class TestCredentialAlgorithms:
         assert "USER_CREDENTIAL_REVERSIBLE" not in _codes(result)
 
     def test_md5_enable_secret_is_medium(self):
+        """Report an MD5 enable secret at medium severity."""
         result = audit_security([_device(enable_secret_algo="md5")])
         assert _by_code(result, "ENABLE_SECRET_WEAK_ALGO")["severity"] == "medium"
 
     def test_reversible_enable_secret_is_high(self):
+        """Flag a reversible enable secret at high severity."""
         result = audit_security([_device(enable_secret_algo="plaintext")])
         assert _by_code(result, "ENABLE_SECRET_REVERSIBLE")["severity"] == "high"
 
     @pytest.mark.parametrize("algo", ["scrypt", "pbkdf2"])
     def test_modern_hashes_raise_nothing(self, algo):
+        """Accept modern credential formats."""
         result = audit_security([_device(enable_secret_algo=algo, users=[{"name": "a", "algo": algo}])])
         assert result["findings"] == []
 
@@ -118,13 +129,17 @@ class TestCredentialAlgorithms:
 
 
 class TestConfigRegister:
+    """Check findings for startup configuration bypass."""
+
     def test_bypass_register_is_high(self):
+        """Report bypass at high severity."""
         result = audit_security([_device(config_register=CONFIG_REGISTER_BYPASS)])
         finding = _by_code(result, "CONFIG_REGISTER_BYPASS")
         assert finding["severity"] == "high"
         assert "0x2142" in finding["message"]
 
     def test_normal_register_is_silent(self):
+        """Accept the standard configuration register."""
         result = audit_security([_device(config_register=CONFIG_REGISTER_NORMAL)])
         assert "CONFIG_REGISTER_BYPASS" not in _codes(result)
 
@@ -135,7 +150,10 @@ class TestConfigRegister:
 
 
 class TestAggregation:
+    """Check the combined audit report."""
+
     def test_counts_and_ordering(self):
+        """Count and order findings by severity."""
         result = audit_security([
             _device(name="R1", enable_secret_set=False),          # high
             _device(name="R2", service_password_encryption=False),  # medium
@@ -154,9 +172,7 @@ class TestAggregation:
 
 
 class TestSecurityAuditReader:
-    """Guards sobre el JS que lee del bridge. Es un closure en register_tools, así
-    que se verifica por texto, igual que TestReconcileWiring en
-    test_live_reconcile.py."""
+    """Check the bridge reads used by the audit."""
 
     def _src(self) -> str:
         return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
@@ -186,7 +202,7 @@ class TestSecurityAuditReader:
         assert "typeof __d.getEnableSecret !== 'function'" in self._js()
 
     def test_user_enumeration_is_guarded(self):
-        """getUserEntryAt lanza 'out of bound' en vez de devolver null."""
+        """GetUserEntryAt lanza 'out of bound' en vez de devolver null."""
         js = self._js()
         assert "getUserPassCount()" in js
         assert "catch (__ue) {}" in js

@@ -26,8 +26,11 @@ def _dev(name: str = "R1", ports=None) -> dict:
 
 
 class TestNatModeLabel:
+    """Check NAT mode labels."""
+
     @pytest.mark.parametrize("raw,label", [(0, "none"), (1, "inside"), (2, "outside")])
     def test_known_modes(self, raw, label):
+        """Translate the known mode values."""
         assert nat_mode_label(raw) == label
 
     def test_unknown_mode_keeps_the_raw_value(self):
@@ -35,12 +38,16 @@ class TestNatModeLabel:
         assert nat_mode_label(7) == "unknown(7)"
 
     def test_none_is_not_confused_with_mode_zero(self):
+        """Distinguish unavailable mode data from zero."""
         assert nat_mode_label(None) == "unknown(None)"
         assert NAT_MODES[0] == "none"
 
 
 class TestSummarizePorts:
+    """Check how per-port observations are aggregated."""
+
     def test_counts(self):
+        """Count reported port states."""
         result = summarize_ports([_dev(ports=[
             _port(name="Gi0/0", up=True, linked=True),
             _port(name="Gi0/1", up=False, linked=False),
@@ -52,11 +59,13 @@ class TestSummarizePorts:
         assert result["ports_linked"] == 1
 
     def test_empty_input(self):
+        """Handle an empty inventory."""
         result = summarize_ports([])
         assert result["ports_total"] == 0
         assert result["anomalies"] == []
 
     def test_healthy_ports_raise_nothing(self):
+        """Keep healthy ports out of the findings."""
         assert summarize_ports([_dev()])["anomalies"] == []
 
     def test_linked_but_down_is_flagged(self):
@@ -69,6 +78,7 @@ class TestSummarizePorts:
         assert anomaly["port"] == "GigabitEthernet0/0"
 
     def test_protocol_down_is_flagged(self):
+        """Report a down line protocol."""
         result = summarize_ports([_dev(ports=[_port(up=True, protocol_up=False)])])
         assert result["anomalies"][0]["issue"] == "protocol_down"
 
@@ -88,6 +98,7 @@ class TestSummarizePorts:
         assert summarize_ports([_dev(ports=[port])])["anomalies"] == []
 
     def test_multiple_devices(self):
+        """Aggregate observations across devices."""
         result = summarize_ports([
             _dev("R1", [_port(up=False, linked=True)]),
             _dev("R2", [_port()]),
@@ -97,8 +108,7 @@ class TestSummarizePorts:
 
 
 class TestPhase1Readers:
-    """Guards sobre los lectores JS. Son closures en register_tools, así que se
-    verifican por texto, igual que TestReconcileWiring en test_live_reconcile.py."""
+    """Check the bridge scripts for port and VLAN reads."""
 
     def _src(self) -> str:
         return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
@@ -106,8 +116,7 @@ class TestPhase1Readers:
         )
 
     def test_port_getters_are_feature_detected(self):
-        """La superficie de Port cambia por modelo; un método ausente lanza y abre
-        un modal que congela el bridge."""
+        """Guard model-specific methods that may open a modal if unavailable."""
         src = self._src()
         for method in ("isProtocolUp", "getMacAddress", "getNatMode", "getAclInID", "getMtu"):
             assert f"typeof __p.{method} === 'function'" in src
@@ -131,6 +140,7 @@ class TestPhase1Readers:
         assert "typeof __d.isBooting === 'function'" in src
 
     def test_vlan_reader_guards_each_entry(self):
+        """Isolate failures while reading VLAN entries."""
         src = self._src()
         assert "getProcess('VlanManager')" in src
         assert "catch (__ve) {}" in src

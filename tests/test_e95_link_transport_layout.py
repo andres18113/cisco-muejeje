@@ -1,14 +1,16 @@
+"""Check evidence of link identity, transport health and device placement."""
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from packet_tracer_mcp.infrastructure.execution.topology_observation import (
+    LayoutApplicationStatus,
+    LayoutPoint,
     LinkEndpoint,
     LinkExpectation,
     LinkObservationStatus,
-    LayoutApplicationStatus,
-    LayoutPoint,
     assess_layout_application,
     build_exact_link_readback_js,
     parse_exact_link_readback,
@@ -45,6 +47,7 @@ def _link_payload(*, exact: bool, reason: str) -> str:
 
 
 def test_exact_link_js_reads_both_links_and_serializes_every_endpoint():
+    """Read both ends and encode the requested ports as data."""
     expectation = LinkExpectation(
         endpoint_a=LinkEndpoint("R1');globalThis.pwned=true;//", "Gi0/0"),
         endpoint_b=LinkEndpoint("SW1", "Gi0/1"),
@@ -66,6 +69,7 @@ def test_exact_link_js_reads_both_links_and_serializes_every_endpoint():
 
 
 def test_one_sided_or_wrong_peer_never_counts_as_exact_link_evidence():
+    """Require reciprocal evidence from the intended peers."""
     observation = parse_exact_link_readback(json.dumps({
         "exact": False,
         "reason": "ENDPOINT_MISMATCH",
@@ -83,6 +87,7 @@ def test_one_sided_or_wrong_peer_never_counts_as_exact_link_evidence():
 
 
 def test_matching_endpoints_from_distinct_link_objects_are_not_exact():
+    """Require both endpoints to refer to a single link."""
     endpoints = [
         {"device": "R1", "port": "GigabitEthernet0/0"},
         {"device": "SW1", "port": "GigabitEthernet0/1"},
@@ -103,6 +108,7 @@ def test_matching_endpoints_from_distinct_link_objects_are_not_exact():
 
 
 def test_link_convergence_waits_for_exact_current_readback():
+    """Poll until current evidence matches both ends."""
     replies = iter([
         _link_payload(exact=False, reason="NO_LINK"),
         _link_payload(exact=True, reason="EXACT"),
@@ -127,6 +133,7 @@ def test_link_convergence_waits_for_exact_current_readback():
 
 
 def test_link_convergence_rejects_an_exact_flag_for_the_wrong_peer_pair():
+    """Reject unrelated endpoints even when the exact flag is true."""
     wrong = json.dumps({
         "exact": True,
         "reason": "EXACT",
@@ -156,6 +163,7 @@ def test_link_convergence_rejects_an_exact_flag_for_the_wrong_peer_pair():
 
 
 def test_link_convergence_rejects_model_drift_when_model_identity_is_required():
+    """Compare the device model when the request specifies one."""
     expectation = LinkExpectation(
         endpoint_a=LinkEndpoint("R1", "GigabitEthernet0/0", "2911"),
         endpoint_b=LinkEndpoint("SW1", "GigabitEthernet0/1", "2960-24TT"),
@@ -189,6 +197,7 @@ def test_link_convergence_rejects_model_drift_when_model_identity_is_required():
 
 
 def test_link_convergence_has_a_hard_deadline():
+    """Stop polling at the convergence deadline."""
     now = [0.0]
 
     def clock() -> float:
@@ -213,6 +222,7 @@ def test_link_convergence_has_a_hard_deadline():
 
 
 def test_transport_health_separates_polling_from_command_roundtrip():
+    """Keep poll recency separate from command availability."""
     polling = TransportHealth(
         transport=TransportName.HTTP,
         transport_up=True,
@@ -235,6 +245,7 @@ def test_transport_health_separates_polling_from_command_roundtrip():
 
 
 def test_transport_health_distinguishes_local_transport_from_unresponsive():
+    """Distinguish transport availability from a responsive client."""
     transport_only = TransportHealth(
         transport=TransportName.HTTP,
         transport_up=True,
@@ -255,6 +266,7 @@ def test_transport_health_distinguishes_local_transport_from_unresponsive():
 
 
 def test_transport_selection_declares_fallback_but_forbids_silent_replay():
+    """Disclose fallback without replaying a mutation."""
     responsive_http = TransportHealth(
         transport=TransportName.HTTP,
         transport_up=True,
@@ -277,6 +289,7 @@ def test_transport_selection_declares_fallback_but_forbids_silent_replay():
 
 
 def test_degraded_http_selects_file_explicitly():
+    """Choose file transport explicitly after HTTP degradation."""
     degraded_http = TransportHealth(
         transport=TransportName.HTTP,
         transport_up=True,
@@ -297,6 +310,7 @@ def test_degraded_http_selects_file_explicitly():
 
 
 def test_layout_evidence_preserves_requested_ack_observation_and_tolerance():
+    """Report each stage of positioning and its tolerance."""
     evidence = assess_layout_application(
         LayoutPoint(200, 300),
         acknowledged=True,
@@ -312,6 +326,7 @@ def test_layout_evidence_preserves_requested_ack_observation_and_tolerance():
 
 
 def test_layout_drift_is_not_misreported_as_verified_position():
+    """Detect observed offsets beyond tolerance."""
     evidence = assess_layout_application(
         LayoutPoint(200, 300),
         acknowledged=True,
@@ -324,6 +339,7 @@ def test_layout_drift_is_not_misreported_as_verified_position():
 
 
 def test_layout_without_ack_remains_requested_even_if_a_coordinate_is_visible():
+    """Keep unacknowledged placement at the requested stage."""
     evidence = assess_layout_application(
         LayoutPoint(200, 300),
         acknowledged=False,
@@ -337,6 +353,7 @@ def test_layout_without_ack_remains_requested_even_if_a_coordinate_is_visible():
 
 
 def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
+    """Check the evidence and transport guards at each tool entry point."""
     source = Path(
         "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
     ).read_text(encoding="utf-8")
@@ -377,6 +394,7 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
 
 
 def test_explicit_channel_is_consumed_only_by_send_and_wait_helper():
+    """Pass an explicit channel to dispatch and keep preflight independent."""
     source = Path(
         "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
     ).read_text(encoding="utf-8")
@@ -401,7 +419,9 @@ class TestExactLinkIdentityUsesUuid:
 
     def _script(self):
         from packet_tracer_mcp.infrastructure.execution.topology_observation import (
-            LinkEndpoint, LinkExpectation, build_exact_link_readback_js,
+            LinkEndpoint,
+            LinkExpectation,
+            build_exact_link_readback_js,
         )
         return build_exact_link_readback_js(LinkExpectation(
             endpoint_a=LinkEndpoint("R1", "GigabitEthernet0/0"),
@@ -409,10 +429,12 @@ class TestExactLinkIdentityUsesUuid:
         ))
 
     def test_the_declared_identity_is_compared_before_object_identity(self):
+        """Prefer the declared link UUID to JavaScript reference identity."""
         script = self._script()
 
         assert "getObjectUuid" in script
         assert script.index("getObjectUuid") < script.index("__l1===__l2")
 
     def test_object_identity_remains_only_as_a_fallback(self):
+        """Compare references only when the UUID is unavailable."""
         assert "__l1===__l2" in self._script()

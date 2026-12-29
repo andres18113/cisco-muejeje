@@ -1,6 +1,8 @@
+"""Check storage and lookup of verified deployment manifests."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -17,11 +19,11 @@ from packet_tracer_mcp.domain.enterprise.services.topology_identity import (
     stamp_topology_hashes,
 )
 from packet_tracer_mcp.domain.models.plans import DevicePlan, TopologyPlan
+from packet_tracer_mcp.infrastructure.persistence import deployment_manifest_store
 from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
     DeploymentManifestStore,
     ManifestPersistenceError,
 )
-from packet_tracer_mcp.infrastructure.persistence import deployment_manifest_store
 
 
 def _manifest(
@@ -66,6 +68,7 @@ def _manifest(
 
 
 def test_verified_manifest_roundtrips_and_is_queryable_by_both_identities(tmp_path: Path):
+    """Read a saved manifest by either identity."""
     base_dir = tmp_path / "deployment-manifests"
     store = DeploymentManifestStore(base_dir)
     manifest = _manifest()
@@ -81,6 +84,7 @@ def test_verified_manifest_roundtrips_and_is_queryable_by_both_identities(tmp_pa
 
 
 def test_manifest_store_confines_untrusted_deployment_id_to_base_directory(tmp_path: Path):
+    """Keep every deployment under the configured storage root."""
     base_dir = tmp_path / "deployment-manifests"
     store = DeploymentManifestStore(base_dir)
     manifest = _manifest(deployment_id="../../outside\\CON")
@@ -95,14 +99,15 @@ def test_manifest_store_confines_untrusted_deployment_id_to_base_directory(tmp_p
 
 
 def test_same_semantics_from_new_runtime_session_is_append_only(tmp_path: Path):
+    """Retain an independent record for the new runtime session."""
     store = DeploymentManifestStore(tmp_path / "deployment-manifests")
     first = _manifest(
         runtime_identifier="runtime-session-one",
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
     second = _manifest(
         runtime_identifier="runtime-session-two",
-        created_at=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        created_at=datetime(2026, 1, 2, tzinfo=UTC),
     )
     assert first.semantic_hash == second.semantic_hash
 
@@ -119,6 +124,7 @@ def test_same_semantics_from_new_runtime_session_is_append_only(tmp_path: Path):
 
 
 def test_existing_content_addressed_record_is_never_silently_overwritten(tmp_path: Path):
+    """Preserve a conflicting record for investigation."""
     store = DeploymentManifestStore(tmp_path / "deployment-manifests")
     manifest = _manifest()
     path = store.save_verified(manifest)
@@ -134,6 +140,7 @@ def test_atomic_replace_failure_leaves_no_partial_record_or_temporary_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    """Clean up temporary files if replacement fails."""
     base_dir = tmp_path / "deployment-manifests"
     store = DeploymentManifestStore(base_dir)
 
@@ -150,6 +157,7 @@ def test_atomic_replace_failure_leaves_no_partial_record_or_temporary_file(
 
 
 def test_live_enterprise_deploy_persists_only_after_verified_manifest_exists():
+    """Require a verified manifest before persistence."""
     source = Path(
         "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
     ).read_text(encoding="utf-8")

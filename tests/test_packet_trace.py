@@ -43,6 +43,8 @@ def _frame(**overrides) -> dict:
 
 
 class TestTrafficTypeLabel:
+    """Check traffic labels for captured frames."""
+
     @pytest.mark.parametrize("raw,label", [(0, "ICMP"), (5, "ARP")])
     def test_measured_types(self, raw, label):
         """Solo 0 y 5 fueron observados contra PT real."""
@@ -55,7 +57,10 @@ class TestTrafficTypeLabel:
 
 
 class TestFrameStatus:
+    """Check flag precedence and blocking frame states."""
+
     def test_pending_when_nothing_is_set(self):
+        """Treat an unmarked frame as pending."""
         assert frame_status(_frame()) == "pending"
 
     @pytest.mark.parametrize("flag,status", [
@@ -70,6 +75,7 @@ class TestFrameStatus:
         ("sent", "sent"),
     ])
     def test_each_flag_maps_to_its_status(self, flag, status):
+        """Recognize the state associated with each flag."""
         assert frame_status(_frame(**{flag: True})) == status
 
     def test_failure_wins_over_success(self):
@@ -77,16 +83,21 @@ class TestFrameStatus:
         assert frame_status(_frame(sent=True, dropped=True)) == "dropped"
 
     def test_collision_wins_over_buffered(self):
+        """Prefer a collision when both flags are present."""
         assert frame_status(_frame(buffered=True, collided_on_link=True)) == "collided_on_link"
 
     def test_failure_statuses_are_the_ones_that_block(self):
+        """Limit blocking states to failures."""
         assert "sent" not in FAILURE_STATUSES
         assert "buffered" not in FAILURE_STATUSES
         assert "dropped" in FAILURE_STATUSES
 
 
 class TestSummarizeTrace:
+    """Check frame annotations and per-device totals."""
+
     def test_empty_trace(self):
+        """Summarize a capture without frames."""
         result = summarize_trace([])
         assert result["frames"] == 0
         assert result["clean"]
@@ -103,11 +114,13 @@ class TestSummarizeTrace:
         assert result["by_status"] == {"buffered": 1, "sent": 1}
 
     def test_status_is_written_back_onto_each_frame(self):
+        """Annotate every frame with its status."""
         frames = [_frame(sent=True)]
         summarize_trace(frames)
         assert frames[0]["status"] == "sent"
 
     def test_counts_group_by_device(self):
+        """Group frame counts by device."""
         result = summarize_trace([
             _frame(device="PC1", sent=True),
             _frame(device="SW1", sent=True),
@@ -129,10 +142,12 @@ class TestSummarizeTrace:
         assert "no matching route" in failure["reason"]
 
     def test_failure_without_decisions_does_not_crash(self):
+        """Handle a failed frame without routing decisions."""
         result = summarize_trace([_frame(dropped=True, decisions=[])])
         assert result["failures"][0]["reason"] == ""
 
     def test_missing_device_is_tolerated(self):
+        """Handle a frame without a device name."""
         result = summarize_trace([{"dropped": True}])
         assert result["by_device"] == {"?": 1}
 
@@ -175,6 +190,7 @@ class TestSimulationReaders:
         assert "__d.description" in src
 
     def test_step_refuses_to_act_in_realtime(self):
+        """Require simulation mode before stepping."""
         assert "if (!__s.isSimulationMode())" in self._src()
 
     def test_step_action_is_validated_before_reaching_js(self):

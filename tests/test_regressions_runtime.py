@@ -7,16 +7,19 @@ import shutil
 from pathlib import Path
 
 from packet_tracer_mcp.application.use_cases.fix_plan import fix_plan_uc
-from packet_tracer_mcp.domain.models.plans import DevicePlan, LinkPlan, TopologyPlan
+from packet_tracer_mcp.domain.models.plans import DevicePlan, TopologyPlan
 from packet_tracer_mcp.domain.models.requests import TopologyRequest
+from packet_tracer_mcp.domain.services.estimator import estimate_from_request
 from packet_tracer_mcp.domain.services.orchestrator import plan_from_request
 from packet_tracer_mcp.infrastructure.catalog.templates import list_templates
-from packet_tracer_mcp.infrastructure.generator.cli_config_generator import generate_pc_config
 from packet_tracer_mcp.infrastructure.execution.manual_executor import ManualExecutor
-from packet_tracer_mcp.domain.services.estimator import estimate_from_request
+from packet_tracer_mcp.infrastructure.generator.cli_config_generator import (
+    generate_pc_config,
+)
 
 
 def test_list_templates_returns_template_specs():
+    """List templates as structured specifications."""
     templates = list_templates()
     assert len(templates) > 0
     first = templates[0]
@@ -26,6 +29,7 @@ def test_list_templates_returns_template_specs():
 
 
 def test_manual_executor_respects_project_name_and_writes_metadata():
+    """Preserve the project name and write metadata to its directory."""
     req = TopologyRequest(routers=2, pcs_per_lan=2)
     plan, _ = plan_from_request(req)
 
@@ -50,6 +54,7 @@ def test_manual_executor_respects_project_name_and_writes_metadata():
 
 
 def test_static_routes_include_multihop_destinations():
+    """Route to destinations across intermediate hops."""
     req = TopologyRequest(routers=3, pcs_per_lan=1, routing="static")
     plan, _ = plan_from_request(req)
 
@@ -61,6 +66,7 @@ def test_static_routes_include_multihop_destinations():
 
 
 def test_first_host_ip_starts_at_dot_2():
+    """Reserve the gateway address for the router."""
     req = TopologyRequest(routers=1, pcs_per_lan=1)
     plan, _ = plan_from_request(req)
 
@@ -70,6 +76,7 @@ def test_first_host_ip_starts_at_dot_2():
 
 
 def test_fix_plan_uc_returns_structured_remaining_errors():
+    """Return unresolved validation errors in structured form."""
     plan = TopologyPlan(
         devices=[
             DevicePlan(name="R1", model="2911", category="router"),
@@ -84,6 +91,7 @@ def test_fix_plan_uc_returns_structured_remaining_errors():
 
 
 def test_estimate_from_request_counts_laptops_and_access_points():
+    """Include wireless endpoints in the estimate."""
     req = TopologyRequest(
         routers=2,
         pcs_per_lan=3,
@@ -100,6 +108,7 @@ def test_estimate_from_request_counts_laptops_and_access_points():
 
 
 def test_generate_pc_config_marks_static_hosts_as_static():
+    """Label static hosts in the generated configuration."""
     host = DevicePlan(
         name="PC1",
         model="PC-PT",
@@ -114,6 +123,7 @@ def test_generate_pc_config_marks_static_hosts_as_static():
 
 
 def test_generate_pc_config_marks_dhcp_hosts_as_dhcp():
+    """Label DHCP clients in the generated configuration."""
     host = DevicePlan(
         name="PC1",
         model="PC-PT",
@@ -143,9 +153,7 @@ def test_query_pt_devices_no_longer_calls_undefined_querytopology():
 
 
 def test_script_engine_defines_all_helpers():
-    """Los helpers que el deploy necesita los define la extensión (installMcpHelpers en
-    EXTENSION/script-engine/main.js), no ya el servidor por HTTP. Si falta uno, el deploy por el
-    canal de archivo (ventana cerrada) rompería."""
+    """Require the extension to install the helpers used by file deployments."""
     js = Path("EXTENSION/script-engine/main.js").read_text(encoding="utf-8")
     assert "function installMcpHelpers()" in js
     for fn in ("addModule", "lwAddDevice", "lwAddLink", "configurePcIp",
