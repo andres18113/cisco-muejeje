@@ -21,6 +21,16 @@ import importlib
 import pathlib
 
 import pytest
+from test_enterprise_reference_execution import _isolated_preflight
+from test_stage3a4_offline_adversarial_matrix import (
+    _QUALIFIED,
+    FINGERPRINT,
+    _bounded_intent,
+    _control_plane_intent,
+    _ForbiddenControlPlaneRuntime,
+    _GenericOrientationRuntime,
+    _GenericPhysicalRuntime,
+)
 
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
@@ -35,10 +45,9 @@ from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,
     EvidenceSource,
 )
-from packet_tracer_mcp.domain.enterprise.models.control_plane import (
-    ControlPlaneIntent,
-    DynamicRoutingIntent,
-    DynamicRoutingProtocol,
+from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    ConfigurationFailureCode,
+    RuntimeConfigurationTarget,
 )
 from packet_tracer_mcp.domain.enterprise.models.discovery import (
     CapabilityProbeResult,
@@ -48,16 +57,6 @@ from packet_tracer_mcp.domain.enterprise.models.discovery import (
     ProbeSession,
     ProbeSessionResult,
 )
-from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
-    ConfigurationFailureCode,
-    RuntimeConfigurationTarget,
-)
-from packet_tracer_mcp.domain.enterprise.services.hardware_planner import (
-    HardwarePlanningPolicy,
-)
-from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store import (
-    CapabilitySnapshotStore,
-)
 from packet_tracer_mcp.infrastructure.catalog.capability_providers import (
     ProbeCapabilityProvider,
     RuntimeCapabilityProvider,
@@ -65,17 +64,9 @@ from packet_tracer_mcp.infrastructure.catalog.capability_providers import (
 from packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
 )
-
-from test_stage3a4_offline_adversarial_matrix import (
-    FINGERPRINT,
-    _bounded_intent,
-    _control_plane_intent,
-    _ForbiddenControlPlaneRuntime,
-    _GenericOrientationRuntime,
-    _GenericPhysicalRuntime,
-    _QUALIFIED,
+from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store import (
+    CapabilitySnapshotStore,
 )
-from test_enterprise_reference_execution import _isolated_preflight
 
 MEASURED_VERSION = "9.0.1.0858"
 
@@ -101,13 +92,17 @@ def _probe(model: str, capability: str, *, version: str = MEASURED_VERSION):
 
 def _store(tmp_path, name: str, results, *, version: str = MEASURED_VERSION):
     store = CapabilitySnapshotStore(tmp_path / name)
-    store.save_runtime(CapabilitySnapshot(
-        packet_tracer_version=version,
-        session=ProbeSessionResult(
-            session=ProbeSession(session_id=f"hermetic-{name}", packet_tracer_version=version),
-            results=list(results),
-        ),
-    ))
+    store.save_runtime(
+        CapabilitySnapshot(
+            packet_tracer_version=version,
+            session=ProbeSessionResult(
+                session=ProbeSession(
+                    session_id=f"hermetic-{name}", packet_tracer_version=version
+                ),
+                results=list(results),
+            ),
+        )
+    )
     return store
 
 
@@ -115,7 +110,9 @@ def bounded_composition_inputs():
     """El intent acotado y su intent de plano de control, compuestos aparte."""
     intent = _bounded_intent()
     topology = compose_enterprise_reference(
-        intent, policy=_QUALIFIED, packet_tracer_version=MEASURED_VERSION,
+        intent,
+        policy=_QUALIFIED,
+        packet_tracer_version=MEASURED_VERSION,
     ).topology
     return intent, topology, _control_plane_intent(topology)
 
@@ -143,9 +140,12 @@ def _compose(store=None, *, capability_catalog=None):
 
 @pytest.fixture
 def measured_store(tmp_path):
-    return _store(tmp_path, "measured", [
-        _probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS
-    ])
+    """Supply evidence measured for the selected build."""
+    return _store(
+        tmp_path,
+        "measured",
+        [_probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS],
+    )
 
 
 @pytest.fixture
@@ -155,14 +155,16 @@ def empty_store(tmp_path):
 
 
 def composed_with_store():
-    """Helper compartido con `test_e95_e5_capability_authorization`."""
-    import tempfile
+    """Share the composition inputs with the E5 authorization checks."""
     import pathlib
+    import tempfile
 
     directory = pathlib.Path(tempfile.mkdtemp())
-    store = _store(directory, "measured", [
-        _probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS
-    ])
+    store = _store(
+        directory,
+        "measured",
+        [_probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS],
+    )
     return _compose(store, capability_catalog=_dynamic_catalog(store)), store
 
 
@@ -172,8 +174,10 @@ def composed_with_store():
 
 
 def test_measured_evidence_reaches_the_e5_capability_map(measured_store):
+    """Trace measured capabilities into E5 authorization."""
     composed = _compose(
-        measured_store, capability_catalog=_dynamic_catalog(measured_store),
+        measured_store,
+        capability_catalog=_dynamic_catalog(measured_store),
     )
 
     assert composed.capabilities["IE-2000"].supports_vlan is CapabilityStatus.SUPPORTED
@@ -183,11 +187,15 @@ def test_measured_evidence_reaches_the_e5_capability_map(measured_store):
 def test_a_provider_free_catalogue_authorizes_nothing(empty_store):
     """Declaracion estatica de catalogo != evidencia de capacidad runtime."""
     composed = _compose(
-        empty_store, capability_catalog=EnterpriseCapabilityAdapter(),
+        empty_store,
+        capability_catalog=EnterpriseCapabilityAdapter(),
     )
 
     for model, capability in BOUNDED_REQUIREMENTS:
-        assert getattr(composed.capabilities[model], capability) is CapabilityStatus.UNKNOWN
+        assert (
+            getattr(composed.capabilities[model], capability)
+            is CapabilityStatus.UNKNOWN
+        )
     assert composed.capabilities["IE-2000"].source == "packet_tracer_catalog"
 
 
@@ -205,37 +213,55 @@ def test_the_default_mutable_store_is_machine_state_and_tests_must_inject_it():
     # still reads `data/capabilities`, and the store honours one named
     # constant rather than a literal, so redirecting it is possible at all.
     source = (
-        pathlib.Path(__file__).resolve().parents[1] / "src" / "packet_tracer_mcp"
-        / "infrastructure" / "persistence" / "capability_snapshot_store.py"
+        pathlib.Path(__file__).resolve().parents[1]
+        / "src"
+        / "packet_tracer_mcp"
+        / "infrastructure"
+        / "persistence"
+        / "capability_snapshot_store.py"
     ).read_text(encoding="utf-8")
     assert 'DEFAULT_BASE_DIR = Path("data") / "capabilities"' in source
 
     from packet_tracer_mcp.infrastructure.persistence import (
         capability_snapshot_store,
     )
-    assert (
-        CapabilitySnapshotStore().base_dir
-        == pathlib.Path(capability_snapshot_store.DEFAULT_BASE_DIR)
+
+    assert CapabilitySnapshotStore().base_dir == pathlib.Path(
+        capability_snapshot_store.DEFAULT_BASE_DIR
     )
 
 
 def test_evidence_from_another_build_is_not_reused(tmp_path):
-    store = _store(tmp_path, "other-build", [
-        _probe(model, capability, version="9.0.2.0000")
-        for model, capability in BOUNDED_REQUIREMENTS
-    ], version="9.0.2.0000")
+    """Reject a measurement bound to a different build."""
+    store = _store(
+        tmp_path,
+        "other-build",
+        [
+            _probe(model, capability, version="9.0.2.0000")
+            for model, capability in BOUNDED_REQUIREMENTS
+        ],
+        version="9.0.2.0000",
+    )
 
     composed = _compose(store, capability_catalog=_dynamic_catalog(store))
 
     for model, capability in BOUNDED_REQUIREMENTS:
-        assert getattr(composed.capabilities[model], capability) is CapabilityStatus.UNKNOWN
+        assert (
+            getattr(composed.capabilities[model], capability)
+            is CapabilityStatus.UNKNOWN
+        )
 
 
 def test_evidence_for_another_model_is_not_reused(tmp_path):
-    store = _store(tmp_path, "other-model", [
-        _probe("2960-24TT", "supports_vlan"),
-        _probe("1941", "layer3"),
-    ])
+    """Isolate evidence by canonical model."""
+    store = _store(
+        tmp_path,
+        "other-model",
+        [
+            _probe("2960-24TT", "supports_vlan"),
+            _probe("1941", "layer3"),
+        ],
+    )
 
     composed = _compose(store, capability_catalog=_dynamic_catalog(store))
 
@@ -244,6 +270,7 @@ def test_evidence_for_another_model_is_not_reused(tmp_path):
 
 
 def test_the_capability_map_is_deterministic(measured_store):
+    """Compare complete E5 maps from repeated compositions."""
     catalog = _dynamic_catalog(measured_store)
     first = _compose(measured_store, capability_catalog=catalog).capabilities
     second = _compose(measured_store, capability_catalog=catalog).capabilities
@@ -257,7 +284,8 @@ def test_the_capability_map_is_deterministic(measured_store):
 def test_the_map_covers_every_deployed_model_and_never_omits_one(measured_store):
     """Un modelo ausente del mapa resolveria UNKNOWN, pero por accidente."""
     composed = _compose(
-        measured_store, capability_catalog=_dynamic_catalog(measured_store),
+        measured_store,
+        capability_catalog=_dynamic_catalog(measured_store),
     )
 
     assert set(composed.capabilities) == {
@@ -271,7 +299,10 @@ def test_the_map_covers_every_deployed_model_and_never_omits_one(measured_store)
 
 
 def _run(
-    *, store, physical=None, capability_catalog=_INJECT_PROVIDER_FREE_CATALOG,
+    *,
+    store,
+    physical=None,
+    capability_catalog=_INJECT_PROVIDER_FREE_CATALOG,
 ):
     intent = _bounded_intent()
     execution_catalog = (
@@ -345,7 +376,8 @@ class _ForbiddenMutationConfigurationRuntime:
 
 
 def test_default_execution_materializes_one_catalog_for_both_compositions(
-    empty_store, monkeypatch,
+    empty_store,
+    monkeypatch,
 ):
     """Rebuilding the default root can change evidence after deployment."""
     hardware_composition = importlib.import_module(
@@ -400,6 +432,7 @@ def test_default_execution_materializes_one_catalog_for_both_compositions(
 
 
 def test_an_unauthorized_e5_never_reaches_e9_and_never_mutates(empty_store):
+    """Block configuration mutations and every subsequent E9 action."""
     result, _physical = _run(store=empty_store)
 
     assert result.status is EnterpriseExecutionStatus.FAILED
@@ -413,6 +446,7 @@ def test_an_unauthorized_e5_never_reaches_e9_and_never_mutates(empty_store):
 
 
 def test_cleanup_still_runs_after_an_e5_capability_refusal(empty_store):
+    """Check cleanup after E5 refuses an unverified capability."""
     result, physical = _run(store=empty_store)
 
     assert result.cleanup_results
@@ -421,12 +455,14 @@ def test_cleanup_still_runs_after_an_e5_capability_refusal(empty_store):
 
 
 def test_an_e5_capability_refusal_preserves_the_e4_identity(empty_store):
+    """Keep the original topology identity on E5 refusal."""
     result, _physical = _run(store=empty_store)
 
     assert result.e4_identity_preserved is True
 
 
 def test_an_e5_capability_refusal_never_removes_foreign_objects(empty_store):
+    """Limit cleanup after E5 refusal to devices owned by the run."""
     result, physical = _run(store=empty_store)
 
     planned = {item.name for item in result.composition.topology.devices}

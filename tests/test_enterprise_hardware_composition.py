@@ -39,6 +39,7 @@ _MEASURED_MULTILAYER = "3650-24PS"
 
 @pytest.fixture(scope="module")
 def enterprise():
+    """Build a reference enterprise for the hardware planner."""
     return _design(_reference_planning_intent())
 
 
@@ -50,6 +51,8 @@ def _candidate(composition, model: str) -> HardwareCandidate:
 
 
 class TestTheProductionConsumerExists:
+    """Exercise the production hardware planner."""
+
     def test_the_composition_drives_the_real_hardware_planner(self, enterprise):
         """El consumidor produce un HardwarePlan real, no un contenedor vacio."""
         composition = plan_enterprise_hardware(enterprise)
@@ -63,6 +66,7 @@ class TestTheProductionConsumerExists:
         )
 
     def test_the_same_inputs_produce_an_identical_plan(self, enterprise):
+        """Compare repeated plans from identical inputs."""
         first = plan_enterprise_hardware(enterprise)
         second = plan_enterprise_hardware(enterprise)
 
@@ -70,7 +74,10 @@ class TestTheProductionConsumerExists:
 
 
 class TestEvidenceReachesEligibility:
+    """Inspect the evidence used to admit candidates."""
+
     def test_exact_version_evidence_reaches_the_candidates(self, enterprise, store):  # noqa: F811
+        """Carry the selected build's observations into candidate selection."""
         composition = plan_enterprise_hardware(
             enterprise,
             packet_tracer_version=MEASURED_VERSION,
@@ -91,6 +98,8 @@ class TestEvidenceReachesEligibility:
 
 
 class TestWhatMustNeverBePromoted:
+    """Check rejection of missing or contradictory observations."""
+
     def test_a_model_without_evidence_stays_unknown(self, enterprise, store):  # noqa: F811
         """Conectar providers no reparte capacidades a quien no fue medido."""
         composition = plan_enterprise_hardware(
@@ -108,6 +117,7 @@ class TestWhatMustNeverBePromoted:
             assert item.capabilities.layer3 is CapabilityStatus.UNKNOWN, item.model
 
     def test_a_version_mismatch_stays_unknown(self, enterprise, store):  # noqa: F811
+        """Leave capabilities unknown when build identities differ."""
         composition = plan_enterprise_hardware(
             enterprise,
             packet_tracer_version="9.0.2.0000",
@@ -118,19 +128,27 @@ class TestWhatMustNeverBePromoted:
             CapabilityStatus.UNKNOWN
         )
 
-    def test_evidence_is_never_redistributed_to_another_model(self, enterprise, tmp_path_factory):
+    def test_evidence_is_never_redistributed_to_another_model(
+        self, enterprise, tmp_path_factory
+    ):
         """Medir un modelo no habilita a su vecino de catalogo."""
-        store = _store_with(tmp_path_factory, "one-model-only", [
-            _probe_result(
-                _MEASURED_LAYER3, "layer3",
-                status=CapabilityStatus.SUPPORTED, verified=True,
-            ),
-        ])
+        measured = _store_with(
+            tmp_path_factory,
+            "one-model-only",
+            [
+                _probe_result(
+                    _MEASURED_LAYER3,
+                    "layer3",
+                    status=CapabilityStatus.SUPPORTED,
+                    verified=True,
+                ),
+            ],
+        )
 
         composition = plan_enterprise_hardware(
             enterprise,
             packet_tracer_version=MEASURED_VERSION,
-            capability_store=store,
+            capability_store=measured,
         )
 
         assert _candidate(composition, _MEASURED_LAYER3).capabilities.layer3 is (
@@ -140,23 +158,31 @@ class TestWhatMustNeverBePromoted:
             if item.model != _MEASURED_LAYER3:
                 assert item.capabilities.layer3 is CapabilityStatus.UNKNOWN, item.model
 
-    def test_a_measured_negative_survives_the_wiring(self, enterprise, tmp_path_factory):
+    def test_a_measured_negative_survives_the_wiring(
+        self, enterprise, tmp_path_factory
+    ):
         """Un hecho negativo medido llega intacto.
 
         Afirmar solo "no es SUPPORTED" tambien pasaria si quedara UNKNOWN, que
         seria perder la evidencia en vez de respetarla.
         """
-        store = _store_with(tmp_path_factory, "measured-negative", [
-            _probe_result(
-                _MEASURED_LAYER3, "layer3",
-                status=CapabilityStatus.UNSUPPORTED, verified=True,
-            ),
-        ])
+        measured = _store_with(
+            tmp_path_factory,
+            "measured-negative",
+            [
+                _probe_result(
+                    _MEASURED_LAYER3,
+                    "layer3",
+                    status=CapabilityStatus.UNSUPPORTED,
+                    verified=True,
+                ),
+            ],
+        )
 
         composition = plan_enterprise_hardware(
             enterprise,
             packet_tracer_version=MEASURED_VERSION,
-            capability_store=store,
+            capability_store=measured,
         )
 
         assert _candidate(composition, _MEASURED_LAYER3).capabilities.layer3 is (
@@ -165,6 +191,8 @@ class TestWhatMustNeverBePromoted:
 
 
 class TestTheProductionPathCannotFabricateEvidence:
+    """Protect the planner from model-specific authorization shortcuts."""
+
     def test_no_fixture_or_supported_shortcut_reaches_the_consumer(self):
         """El consumidor no puede inventar capacidades: solo compone fuentes."""
         source = (

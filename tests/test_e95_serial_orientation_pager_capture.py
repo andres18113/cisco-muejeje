@@ -23,17 +23,16 @@ import json
 
 import pytest
 
+from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+    compose_enterprise_reference,
+)
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
     execute_enterprise_reference,
 )
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
 from packet_tracer_mcp.application.use_cases.observe_serial_orientation import (
-    SerialControllerObservation,
     SerialOrientationObserver,
     SerialOrientationStatus,
 )
@@ -51,8 +50,8 @@ from packet_tracer_mcp.infrastructure.execution.serial_orientation_runtime impor
 from tests.test_e95_serial_orientation_observer import _manifest, _topology
 from tests.test_enterprise_reference_execution import _isolated_preflight
 from tests.test_stage3a4_offline_adversarial_matrix import (
-    FINGERPRINT,
     _QUALIFIED,
+    FINGERPRINT,
     _bounded_intent,
     _control_plane_intent,
     _ForbiddenControlPlaneRuntime,
@@ -65,10 +64,7 @@ _COMMAND = "show controllers Serial0/0/0"
 #: Forma medida en PT 9.0.1.0858 (Slice 2A y MEG-4 run 3): el DCE reporta su
 #: reloj, el DTE no tiene reloj propio. Los registros SCC posteriores son lo
 #: que empuja la salida mas alla de una pagina.
-_PAGE_HEAD = (
-    "Interface Serial0/0/0\n"
-    "Hardware is GT96K\n"
-)
+_PAGE_HEAD = "Interface Serial0/0/0\nHardware is GT96K\n"
 _PAGE_ROLE_DCE = "DCE V.35, clock rate 2000000\n"
 _PAGE_ROLE_DTE = "DTE V.35 TX and RX clocks detected\n"
 _PAGE_REGISTERS = (
@@ -148,10 +144,15 @@ class _PagedTerminal:
         self.output += self.pages[self.index] + self._tail()
 
     def _state(self) -> str:
-        return json.dumps({
-            "found": True, "booting": False, "terminal": True,
-            "prompt": self.prompt, "output": self.output,
-        })
+        return json.dumps(
+            {
+                "found": True,
+                "booting": False,
+                "terminal": True,
+                "prompt": self.prompt,
+                "output": self.output,
+            }
+        )
 
     def __call__(self, js: str, _timeout: float) -> str:
         self.sent.append(js)
@@ -170,10 +171,13 @@ class _PagedTerminal:
             self._emit_first_page()
             return json.dumps({"ok": True, "before": before})
         if "configuration_channel" in js:
-            return json.dumps({
-                "found": True, "configuration_channel": True,
-                "output": self.output,
-            })
+            return json.dumps(
+                {
+                    "found": True,
+                    "configuration_channel": True,
+                    "output": self.output,
+                }
+            )
         raise AssertionError(f"Unexpected terminal interaction: {js}")
 
 
@@ -233,7 +237,7 @@ class _RollingPagedTerminal(_PagedTerminal):
     def _advance(self) -> None:
         super()._advance()
         if len(self.output) > self.max_chars:
-            self.output = self.output[-self.max_chars:]
+            self.output = self.output[-self.max_chars :]
 
 
 class _AnsiPagedTerminal(_PagedTerminal):
@@ -245,7 +249,7 @@ class _AnsiPagedTerminal(_PagedTerminal):
     def _advance(self) -> None:
         if self.index >= len(self.pages) - 1:
             return
-        self.output = self.output[:-len(self.marker)]
+        self.output = self.output[: -len(self.marker)]
         self.index += 1
         self.output += self.pages[self.index] + self._tail()
 
@@ -262,7 +266,7 @@ class _SyslogPagedTerminal(_PagedTerminal):
     def _advance(self) -> None:
         if self.index >= len(self.pages) - 1:
             return
-        self.output = self.output[:-len(self.marker)]
+        self.output = self.output[: -len(self.marker)]
         self.index += 1
         self.output += self.pages[self.index] + self._tail()
 
@@ -275,7 +279,7 @@ class _TransitionalPagedTerminal(_PagedTerminal):
     def _advance(self) -> None:
         if self.index >= len(self.pages) - 1:
             return
-        self.output = self.output[:-len(_MORE)]
+        self.output = self.output[: -len(_MORE)]
         self.index += 1
         self.pending = self.pages[self.index] + self._tail()
 
@@ -327,7 +331,9 @@ class _SwitchedSessionTerminal(_PagedTerminal):
 
 def _executor(terminal, *, step: float = 0.5) -> ControlledIosExecutor:
     return ControlledIosExecutor(
-        terminal, clock=_FakeClock(step=step), sleeper=lambda _seconds: None,
+        terminal,
+        clock=_FakeClock(step=step),
+        sleeper=lambda _seconds: None,
     )
 
 
@@ -345,6 +351,7 @@ def _execute(terminal, *, step: float = 0.5):
 
 
 def test_a_single_page_controller_query_still_succeeds_without_continuation():
+    """Complete a one-page query without sending a continuation."""
     terminal = _PagedTerminal([_PAGE_HEAD + _PAGE_ROLE_DCE])
 
     result = _execute(terminal)
@@ -360,6 +367,7 @@ def test_a_single_page_controller_query_still_succeeds_without_continuation():
 
 
 def test_one_pager_boundary_is_continued_into_one_complete_logical_result():
+    """Join both pages into a single registered response."""
     terminal = _PagedTerminal([_PAGE_HEAD + _PAGE_ROLE_DCE, _PAGE_REGISTERS])
 
     result = _execute(terminal)
@@ -378,6 +386,7 @@ def test_one_pager_boundary_is_continued_into_one_complete_logical_result():
 
 
 def test_next_page_leading_dash_is_not_consumed_with_pager_marker():
+    """Preserve a leading dash on the next page when removing the marker."""
     terminal = _PagedTerminal(["first page\n", "-second page\n"])
 
     result = _execute(terminal)
@@ -388,6 +397,7 @@ def test_next_page_leading_dash_is_not_consumed_with_pager_marker():
 
 
 def test_ansi_decorated_pager_marker_enters_registered_capture():
+    """Recognize a pager marker wrapped in ANSI controls."""
     terminal = _AnsiPagedTerminal(["first page\n", "second page\n"])
 
     result = _execute(terminal)
@@ -401,6 +411,7 @@ def test_ansi_decorated_pager_marker_enters_registered_capture():
 
 
 def test_syslogs_after_pager_marker_still_enter_registered_capture():
+    """Handle unsolicited messages following a pager marker."""
     terminal = _SyslogPagedTerminal(["first page\n", "second page\n"])
 
     result = _execute(terminal)
@@ -413,6 +424,7 @@ def test_syslogs_after_pager_marker_still_enter_registered_capture():
 
 
 def test_pager_progress_waits_past_marker_erasure_for_complete_page():
+    """Wait for the full next page after the marker disappears."""
     terminal = _TransitionalPagedTerminal(["first page\n", "second page\n"])
 
     result = _execute(terminal)
@@ -425,6 +437,7 @@ def test_pager_progress_waits_past_marker_erasure_for_complete_page():
 
 
 def test_pager_progress_ignores_syslog_before_next_page():
+    """Distinguish unsolicited output from controller page progress."""
     terminal = _SyslogBeforePageTerminal(["first page\n", "second page\n"])
 
     result = _execute(terminal)
@@ -438,6 +451,7 @@ def test_pager_progress_ignores_syslog_before_next_page():
 
 
 def test_timed_out_syslog_only_growth_is_never_ingested_as_a_page():
+    """Reject a page containing only unsolicited messages."""
     terminal = _SyslogOnlyPagedTerminal(["first page\n", "second page\n"])
 
     result = _execute(terminal)
@@ -451,10 +465,8 @@ def test_timed_out_syslog_only_growth_is_never_ingested_as_a_page():
 
 
 def test_pager_capture_survives_combined_head_roll_and_marker_rewrite():
-    pages = [
-        f"PAGE-{index}\n" + chr(64 + index) * 500 + "\n"
-        for index in range(1, 5)
-    ]
+    """Reconstruct a page across history roll and marker redraw."""
+    pages = [f"PAGE-{index}\n" + chr(64 + index) * 500 + "\n" for index in range(1, 5)]
     terminal = _RollingPagedTerminal(pages, max_chars=1_200)
 
     result = _execute(terminal)
@@ -467,6 +479,7 @@ def test_pager_capture_survives_combined_head_roll_and_marker_rewrite():
 
 
 def test_multiple_pages_reconstruct_deterministically():
+    """Compare repeated captures of the same page sequence."""
     first = _execute(_PagedTerminal(_dce_pages()))
     second = _execute(_PagedTerminal(_dce_pages()))
 
@@ -517,6 +530,7 @@ def test_a_first_page_carrying_the_role_is_refused_when_the_capture_cannot_finis
 
 
 def test_a_page_that_never_arrives_fails_closed():
+    """Refuse an unfinished controller response."""
     terminal = _StallingTerminal(_dce_pages())
 
     result = _execute(terminal, step=1.0)
@@ -530,6 +544,7 @@ def test_a_page_that_never_arrives_fails_closed():
 
 
 def test_a_repeated_identical_page_fails_closed():
+    """Stop when a continuation repeats a page without progress."""
     terminal = _RepeatingTerminal(_dce_pages())
 
     result = _execute(terminal)
@@ -540,6 +555,7 @@ def test_a_repeated_identical_page_fails_closed():
 
 
 def test_the_bounded_page_limit_fails_closed():
+    """Reject a capture that exceeds the page budget."""
     terminal = _EndlessTerminal(_dce_pages())
 
     result = _execute(terminal)
@@ -551,6 +567,7 @@ def test_the_bounded_page_limit_fails_closed():
 
 
 def test_the_bounded_byte_limit_fails_closed():
+    """Reject a capture that exceeds the byte budget."""
     terminal = _EndlessTerminal(_dce_pages(), width=9000)
 
     result = _execute(terminal)
@@ -561,6 +578,7 @@ def test_the_bounded_byte_limit_fails_closed():
 
 
 def test_the_bounded_capture_deadline_fails_closed():
+    """Reject a capture that exceeds the time budget."""
     terminal = _EndlessTerminal(_dce_pages())
 
     result = _execute(terminal, step=10.0)
@@ -571,6 +589,7 @@ def test_the_bounded_capture_deadline_fails_closed():
 
 
 def test_a_continuation_key_that_is_not_confirmed_fails_closed():
+    """Stop when the terminal never confirms the continuation key."""
     terminal = _RefusingTerminal(_dce_pages())
 
     result = _execute(terminal)
@@ -580,6 +599,7 @@ def test_a_continuation_key_that_is_not_confirmed_fails_closed():
 
 
 def test_a_foreign_transcript_fails_closed():
+    """Discard output attributed to a different query."""
     terminal = _ForeignTranscriptTerminal(_dce_pages())
 
     result = _execute(terminal)
@@ -590,6 +610,7 @@ def test_a_foreign_transcript_fails_closed():
 
 
 def test_a_changed_terminal_session_fails_closed():
+    """Refuse evidence spanning different terminal sessions."""
     terminal = _SwitchedSessionTerminal(_dce_pages())
 
     result = _execute(terminal)
@@ -599,6 +620,7 @@ def test_a_changed_terminal_session_fails_closed():
 
 
 def test_a_capture_that_ends_without_a_prompt_is_ambiguous_and_fails_closed():
+    """Require a closing prompt before accepting the last page."""
     terminal = _PagedTerminal(_dce_pages(), final_tail="")
 
     result = _execute(terminal)
@@ -609,6 +631,7 @@ def test_a_capture_that_ends_without_a_prompt_is_ambiguous_and_fails_closed():
 
 
 def test_complete_output_for_another_interface_fails_closed():
+    """Check the reported interface against the expected endpoint."""
     pages = [
         _PAGE_HEAD.replace("Serial0/0/0", "Serial0/0/1") + _PAGE_ROLE_DCE,
         _PAGE_REGISTERS,
@@ -633,7 +656,8 @@ def test_an_unqualified_registered_query_is_never_continued():
     )
 
     result = _executor(terminal).execute(
-        "MCP-R1", OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+        "MCP-R1",
+        OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
     )
 
     assert result.truncated_by_pager
@@ -645,6 +669,7 @@ def test_an_unqualified_registered_query_is_never_continued():
 
 
 def test_the_registered_trunk_query_reaches_its_forwarding_vlan_section():
+    """Read through the last forwarding table of the registered trunk command."""
     terminal = _PagedTerminal(
         [
             (
@@ -665,7 +690,8 @@ def test_the_registered_trunk_query_reaches_its_forwarding_vlan_section():
     )
 
     result = _executor(terminal).execute(
-        "MCP-SW1", OperationalQueryId.SHOW_INTERFACES_TRUNK,
+        "MCP-SW1",
+        OperationalQueryId.SHOW_INTERFACES_TRUNK,
     )
 
     assert result.executed and result.output_complete
@@ -697,11 +723,15 @@ def _paged_orientation_runtime(pages_by_device: dict[str, list[str]]):
 
 
 def test_two_paged_endpoints_orient_one_serial_link():
+    """Combine two complete controller captures into a single oriented link."""
     topology = _topology()
     manifest = _manifest(topology)
-    runtime = _paged_orientation_runtime({
-        "MCP-R1": _dce_pages(), "MCP-R2": _dte_pages(),
-    })
+    runtime = _paged_orientation_runtime(
+        {
+            "MCP-R1": _dce_pages(),
+            "MCP-R2": _dte_pages(),
+        }
+    )
 
     result = SerialOrientationObserver(runtime).observe(topology, manifest)
 
@@ -716,6 +746,7 @@ def test_two_paged_endpoints_orient_one_serial_link():
 
 @pytest.mark.parametrize("role", [_PAGE_ROLE_DCE, _PAGE_ROLE_DTE])
 def test_two_paged_endpoints_of_the_same_role_fail_closed(role: str):
+    """Reject two endpoints claiming the same serial role."""
     topology = _topology()
     manifest = _manifest(topology)
     pages = [_PAGE_HEAD + role, _PAGE_REGISTERS, _PAGE_BUFFERS]
@@ -729,6 +760,7 @@ def test_two_paged_endpoints_of_the_same_role_fail_closed(role: str):
 
 
 def test_one_complete_endpoint_and_one_truncated_endpoint_fail_closed():
+    """Withhold orientation when only one endpoint is complete."""
     topology = _topology()
     manifest = _manifest(topology)
 
@@ -739,7 +771,8 @@ def test_one_complete_endpoint_and_one_truncated_endpoint_fail_closed():
         def observe_serial_controller(self, device_name: str, interface: str):
             self.calls.append((device_name, interface))
             terminal = (
-                _PagedTerminal(_dce_pages()) if device_name == "MCP-R1"
+                _PagedTerminal(_dce_pages())
+                if device_name == "MCP-R1"
                 else _StallingTerminal(_dte_pages())
             )
             step = 0.5 if device_name == "MCP-R1" else 1.0
@@ -786,6 +819,7 @@ class _ForbiddenConfigurationRuntime:
                 f"configuration.{name} must not be reached after a failed "
                 "serial orientation",
             )
+
         return _forbidden
 
 
@@ -806,7 +840,9 @@ class _PagerBlockedOrientationRuntime:
 def _run_with_blocked_orientation(*, preexisting: list[str] | None = None):
     intent = _bounded_intent()
     topology = compose_enterprise_reference(
-        intent, policy=_QUALIFIED, packet_tracer_version="9.0.1.0858",
+        intent,
+        policy=_QUALIFIED,
+        packet_tracer_version="9.0.1.0858",
     ).topology
     physical = _GenericPhysicalRuntime(preexisting=preexisting or [])
     physical.bind(topology)
@@ -829,6 +865,7 @@ def _run_with_blocked_orientation(*, preexisting: list[str] | None = None):
 
 
 def test_a_pager_blocked_orientation_stops_exactly_at_serial_orientation():
+    """Stop the execution at the unresolved serial link."""
     result, _physical, orientation = _run_with_blocked_orientation()
 
     assert result.status is EnterpriseExecutionStatus.FAILED
@@ -838,12 +875,14 @@ def test_a_pager_blocked_orientation_stops_exactly_at_serial_orientation():
 
 
 def test_a_pager_blocked_orientation_preserves_the_e4_identity():
+    """Preserve physical identity across a pager failure."""
     result, _physical, _orientation = _run_with_blocked_orientation()
 
     assert result.e4_identity_preserved is True
 
 
 def test_cleanup_still_runs_after_a_pager_blocked_orientation():
+    """Verify cleanup after a truncated controller query."""
     result, physical, _orientation = _run_with_blocked_orientation()
 
     assert result.cleanup_results
@@ -852,6 +891,7 @@ def test_cleanup_still_runs_after_a_pager_blocked_orientation():
 
 
 def test_a_pager_blocked_orientation_never_removes_foreign_objects():
+    """Protect unrelated devices during cleanup after a pager failure."""
     result, physical, _orientation = _run_with_blocked_orientation()
 
     assert result.composition is not None

@@ -23,6 +23,7 @@ Autorizar y funcionar son cosas distintas, y esa es la misma distincion que
 from __future__ import annotations
 
 import pytest
+from test_enterprise_reference_composition import _intent
 
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
@@ -36,6 +37,9 @@ from packet_tracer_mcp.domain.enterprise.models.control_plane import (
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
 )
+from packet_tracer_mcp.domain.enterprise.models.port_inventory import (
+    PortInventoryEvidenceTier,
+)
 from packet_tracer_mcp.domain.enterprise.models.security_plan import (
     SecurityCapabilityStatus,
 )
@@ -45,16 +49,13 @@ from packet_tracer_mcp.infrastructure.catalog.control_plane_capabilities import 
 from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
     backend_verified_port_inventory,
 )
-from packet_tracer_mcp.domain.enterprise.models.port_inventory import (
-    PortInventoryEvidenceTier,
-)
-
-from test_enterprise_reference_composition import _intent
 
 BUILD = "9.0.1.0858"
 FINGERPRINT = EnvironmentFingerprint(
-    backend="packet_tracer", backend_version=BUILD,
-    bridge_transport="file", extension_version="script-engine",
+    backend="packet_tracer",
+    backend_version=BUILD,
+    bridge_transport="file",
+    extension_version="script-engine",
     runtime_mode="logical-workspace",
 )
 
@@ -70,7 +71,10 @@ def _selected_models() -> set[str]:
 
 
 class TestTheShapeIsStillTheGovernedOne:
+    """Check the governed reference topology."""
+
     def test_the_reference_is_still_41_devices_and_41_links(self):
+        """Verify the measured counts of devices and links."""
         topology = _reference().topology
 
         assert len(topology.devices) == 41
@@ -82,7 +86,10 @@ class TestTheShapeIsStillTheGovernedOne:
 
 
 class TestThePortEvidenceGateNoLongerRefusesIt:
+    """Check port eligibility across the selected hardware."""
+
     def test_the_reference_draws_no_port_evidence_refusal(self):
+        """Require the reference to clear port evidence checks."""
         topology = _reference().topology
 
         errors = _port_evidence_errors(
@@ -94,6 +101,7 @@ class TestThePortEvidenceGateNoLongerRefusesIt:
         assert errors == []
 
     def test_every_selected_model_is_backend_verified_on_this_build(self):
+        """Bind device verification to the exact measured build."""
         for model in sorted(_selected_models()):
             resolution = backend_verified_port_inventory(model, backend_version=BUILD)
             assert resolution.tier is PortInventoryEvidenceTier.BACKEND_VERIFIED, model
@@ -106,7 +114,9 @@ class TestThePortEvidenceGateNoLongerRefusesIt:
         }
 
         carded = backend_verified_port_inventory(
-            "1941", backend_version=BUILD, installed_modules=["HWIC-2T@0/0"],
+            "1941",
+            backend_version=BUILD,
+            installed_modules=["HWIC-2T@0/0"],
         )
         bare = backend_verified_port_inventory("1941", backend_version=BUILD)
 
@@ -122,29 +132,42 @@ class TestThePortEvidenceGateNoLongerRefusesIt:
 
 
 class TestTheCapabilityGatesNoLongerRefuseIt:
-    @pytest.mark.parametrize("model,capability", [
-        ("1941", "layer3"),
-        ("2950T-24", "supports_vlan"),
-        ("IE-2000", "supports_vlan"),
-    ])
+    """Inspect capability evidence for the required reference actions."""
+
+    @pytest.mark.parametrize(
+        "model,capability",
+        [
+            ("1941", "layer3"),
+            ("2950T-24", "supports_vlan"),
+            ("IE-2000", "supports_vlan"),
+        ],
+    )
     def test_the_e5_capabilities_the_reference_requires_are_supported(
-        self, model, capability,
+        self,
+        model,
+        capability,
     ):
+        """Check the capabilities required by the configuration plan."""
         capabilities = _reference().capabilities
         profile = capabilities.get(model)
 
         assert profile is not None, model
         assert getattr(profile, capability).value == "supported"
 
-    @pytest.mark.parametrize("dimension", [
-        ControlPlaneCapabilityDimension.RIPV2_CONFIG,
-        ControlPlaneCapabilityDimension.ROUTING_PROCESS_STATE,
-        ControlPlaneCapabilityDimension.ROUTING_ROUTE_STATE,
-        ControlPlaneCapabilityDimension.ROUTING_BEHAVIOR,
-    ])
+    @pytest.mark.parametrize(
+        "dimension",
+        [
+            ControlPlaneCapabilityDimension.RIPV2_CONFIG,
+            ControlPlaneCapabilityDimension.ROUTING_PROCESS_STATE,
+            ControlPlaneCapabilityDimension.ROUTING_ROUTE_STATE,
+            ControlPlaneCapabilityDimension.ROUTING_BEHAVIOR,
+        ],
+    )
     def test_the_e9_dimensions_the_reference_requires_are_supported_on_1941(
-        self, dimension,
+        self,
+        dimension,
     ):
+        """Check routing requirements against the selected router profile."""
         profile = packet_tracer_control_plane_capabilities(BUILD)["1941"]
 
         assert profile.status(dimension) is SecurityCapabilityStatus.SUPPORTED
@@ -157,10 +180,13 @@ class TestTheCapabilityGatesNoLongerRefuseIt:
         assert "1941" in profile.evidence_source
 
     def test_a_model_with_no_measurement_still_gets_no_profile(self):
+        """Withhold profiles for devices lacking measurements."""
         assert "2901" not in packet_tracer_control_plane_capabilities(BUILD)
 
 
 class TestWhatThisDoesNotClaim:
+    """Limit the claims established by offline composition."""
+
     def test_the_reference_run_itself_is_not_asserted_here(self):
         """Autorizar no es funcionar, y nada de este archivo ejecuta la corrida.
 
@@ -186,6 +212,10 @@ class TestWhatThisDoesNotClaim:
     def test_unmeasured_models_stay_unknown_everywhere(self):
         """La cualificacion no se derramo sobre el resto del catalogo."""
         for model in ("2901", "2620XM", "Server-PT"):
-            assert backend_verified_port_inventory(
-                model, backend_version=BUILD,
-            ).tier is PortInventoryEvidenceTier.UNKNOWN
+            assert (
+                backend_verified_port_inventory(
+                    model,
+                    backend_version=BUILD,
+                ).tier
+                is PortInventoryEvidenceTier.UNKNOWN
+            )

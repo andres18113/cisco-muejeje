@@ -19,9 +19,6 @@ from __future__ import annotations
 import ast
 import pathlib
 
-from packet_tracer_mcp.domain.enterprise.services.hardware_planner import (
-    HardwarePlanningPolicy,
-)
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
@@ -34,7 +31,9 @@ from packet_tracer_mcp.domain.enterprise.models.control_plane import (
     DynamicRoutingProtocol,
 )
 from packet_tracer_mcp.domain.enterprise.models.deployment import EnvironmentFingerprint
-from packet_tracer_mcp.domain.enterprise.models.link_performance import TrafficFlowIntent
+from packet_tracer_mcp.domain.enterprise.models.link_performance import (
+    TrafficFlowIntent,
+)
 from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     MutationDisposition,
     PhysicalDeploymentFailureCode,
@@ -43,11 +42,13 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceDeviceObservation,
     PhysicalWorkspaceObservation,
 )
+from packet_tracer_mcp.domain.enterprise.services.hardware_planner import (
+    HardwarePlanningPolicy,
+)
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
     ImportIsolationState,
 )
-from tests.test_e95_serial_product_planning import _reference_planning_intent
 from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
 )
@@ -56,23 +57,30 @@ from tests.subprocess_harness import (
     checkout_venv_root,
     foreign_python,
 )
+from tests.test_e95_serial_product_planning import _reference_planning_intent
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 PACKAGE = REPO / "src" / "packet_tracer_mcp"
 
-FINGERPRINT = EnvironmentFingerprint(backend_version="9.0.1.0858", bridge_transport="file")
+FINGERPRINT = EnvironmentFingerprint(
+    backend_version="9.0.1.0858", bridge_transport="file"
+)
 
 
 def _intent():
-    return _reference_planning_intent().model_copy(update={
-        "address_space": "10.0.0.0/8",
-        "traffic_flows": [
-            TrafficFlowIntent(
-                id="flow/a-to-c", source_site_id="a",
-                destination_site_id="c", per_unit_bps=100_000,
-            ),
-        ],
-    })
+    return _reference_planning_intent().model_copy(
+        update={
+            "address_space": "10.0.0.0/8",
+            "traffic_flows": [
+                TrafficFlowIntent(
+                    id="flow/a-to-c",
+                    source_site_id="a",
+                    destination_site_id="c",
+                    per_unit_bps=100_000,
+                ),
+            ],
+        }
+    )
 
 
 def _bounded_intent():
@@ -85,7 +93,9 @@ def _bounded_intent():
     medido, de modo que el preflight de puertos deja pasar.
     """
     from packet_tracer_mcp.domain.enterprise.models.intent import (
-        EnterpriseIntent, SiteIntent, SiteType,
+        EnterpriseIntent,
+        SiteIntent,
+        SiteType,
     )
     from packet_tracer_mcp.domain.enterprise.models.requirements import (
         EndpointRequirement,
@@ -99,7 +109,8 @@ def _bounded_intent():
         internet_required=False,
         sites=[
             SiteIntent(
-                name="A", type=SiteType.HQ,
+                name="A",
+                type=SiteType.HQ,
                 endpoints=[EndpointRequirement(role=DeviceRole.USER_PC, count=2)],
             ),
         ],
@@ -121,8 +132,12 @@ def _control_plane_intent():
 class _RecordingPhysicalRuntime:
     """Registra toda llamada y puede fallar en `ensure_device` a pedido."""
 
-    def __init__(self, *, workspace: PhysicalWorkspaceObservation | None = None,
-                 fail_devices: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        workspace: PhysicalWorkspaceObservation | None = None,
+        fail_devices: bool = False,
+    ) -> None:
         self.calls: list[str] = []
         self.removed: list[str] = []
         self._fail_devices = fail_devices
@@ -146,7 +161,8 @@ class _RecordingPhysicalRuntime:
             target_id=device.name,
             target_kind=PhysicalObjectKind.DEVICE,
             disposition=(
-                MutationDisposition.FAILED if self._fail_devices
+                MutationDisposition.FAILED
+                if self._fail_devices
                 else MutationDisposition.APPLIED
             ),
             applied=not self._fail_devices,
@@ -166,6 +182,7 @@ class _RecordingPhysicalRuntime:
         def _unused(*args, **kwargs):
             self.calls.append(f"{name}")
             raise AssertionError(f"{name} must not be reached in this scenario")
+
         return _unused
 
 
@@ -178,6 +195,7 @@ class _ForbiddenRuntime:
     def __getattr__(self, name):
         def _forbidden(*args, **kwargs):
             raise AssertionError(f"{self._label}.{name} must not be reached")
+
         return _forbidden
 
 
@@ -200,16 +218,23 @@ _QUALIFIED = HardwarePlanningPolicy(preferred_router_model="2911")
 
 
 def _run(
-    physical, *, preflight, intent=None, policy=_QUALIFIED,
-    capability_store=None, packet_tracer_version="9.0.1.0858",
+    physical,
+    *,
+    preflight,
+    intent=None,
+    policy=_QUALIFIED,
+    capability_store=None,
+    packet_tracer_version="9.0.1.0858",
 ):
     return execute_enterprise_reference(
         intent or _intent(),
         _runtimes(physical),
         _control_plane_intent(),
-        environment_fingerprint=FINGERPRINT.model_copy(update={
-            "backend_version": packet_tracer_version,
-        }),
+        environment_fingerprint=FINGERPRINT.model_copy(
+            update={
+                "backend_version": packet_tracer_version,
+            }
+        ),
         import_preflight=preflight,
         packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
@@ -240,6 +265,8 @@ def _refusing_preflight() -> ImportIsolationPreflight:
 
 
 class TestAGateThatRefusesNeverLetsAMutationThrough:
+    """Exercise refusal before any physical change."""
+
     def test_a_failed_import_preflight_blocks_before_any_packet_tracer_call(self):
         """Ni siquiera el inventario de solo lectura llega a ejecutarse."""
         physical = _RecordingPhysicalRuntime()
@@ -254,13 +281,17 @@ class TestAGateThatRefusesNeverLetsAMutationThrough:
 
     def test_a_workspace_with_user_topology_hard_stops_without_mutating(self):
         """G3: inventariar no es permiso. Topologia semantica presente -> alto."""
-        physical = _RecordingPhysicalRuntime(workspace=PhysicalWorkspaceObservation(
-            devices=[
-                PhysicalWorkspaceDeviceObservation(
-                    name="StudentRouter0", model="2911", backend_managed=False,
-                ),
-            ],
-        ))
+        physical = _RecordingPhysicalRuntime(
+            workspace=PhysicalWorkspaceObservation(
+                devices=[
+                    PhysicalWorkspaceDeviceObservation(
+                        name="StudentRouter0",
+                        model="2911",
+                        backend_managed=False,
+                    ),
+                ],
+            )
+        )
 
         result = _run(physical, preflight=_isolated_preflight())
 
@@ -271,9 +302,13 @@ class TestAGateThatRefusesNeverLetsAMutationThrough:
         assert "Workspace is not empty" in " ".join(result.errors)
 
     def test_an_incomplete_inventory_blocks_rather_than_assuming_empty(self):
-        physical = _RecordingPhysicalRuntime(workspace=PhysicalWorkspaceObservation(
-            observed=False, message="bridge returned no inventory",
-        ))
+        """Block deployment when the inventory cannot establish emptiness."""
+        physical = _RecordingPhysicalRuntime(
+            workspace=PhysicalWorkspaceObservation(
+                observed=False,
+                message="bridge returned no inventory",
+            )
+        )
 
         result = _run(physical, preflight=_isolated_preflight())
 
@@ -292,6 +327,8 @@ class TestAGateThatRefusesNeverLetsAMutationThrough:
 
 
 class TestAFailedStageStopsTheRestAndStillCleansUp:
+    """Check failure boundaries and post-run cleanup."""
+
     def test_a_failed_physical_deployment_never_reaches_configuration(self):
         """Las etapas siguientes usan runtimes que fallan si alguien las toca."""
         physical = _RecordingPhysicalRuntime(fail_devices=True)
@@ -316,11 +353,16 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
         """
         physical = _RecordingPhysicalRuntime(fail_devices=True)
 
-        result = _run(physical, preflight=_isolated_preflight(), intent=_bounded_intent())
+        result = _run(
+            physical, preflight=_isolated_preflight(), intent=_bounded_intent()
+        )
 
         assert physical.removed, "cleanup must run after a failure"
         assert result.cleanup_results
-        assert "observe_workspace" in physical.calls[-1:] or result.final_inventory is not None
+        assert (
+            "observe_workspace" in physical.calls[-1:]
+            or result.final_inventory is not None
+        )
 
     def test_a_preflight_refusal_removes_nothing_at_all(self, tmp_path):
         """Lo planificado no es lo creado, y borrar por nombre seria mutar ajeno.
@@ -351,6 +393,7 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
         assert result.cleanup_results == []
 
     def test_cleanup_re_observes_instead_of_trusting_the_removal_calls(self):
+        """Verify removal through a fresh inventory."""
         physical = _RecordingPhysicalRuntime(fail_devices=True)
 
         result = _run(physical, preflight=_isolated_preflight())
@@ -360,6 +403,7 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
         assert physical.calls.count("observe_workspace") >= 2
 
     def test_cleanup_requires_two_independent_post_cleanup_observations(self):
+        """Require two independent empty-workspace readings."""
         physical = _RecordingPhysicalRuntime(fail_devices=True)
 
         result = _run(physical, preflight=_isolated_preflight())
@@ -371,6 +415,7 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
         assert result.cleanup_confirmed_twice is True
 
     def test_execution_reports_reached_stage_durations_and_counters(self):
+        """Check timing and counts for every reached execution stage."""
         physical = _RecordingPhysicalRuntime(fail_devices=True)
 
         result = _run(physical, preflight=_isolated_preflight())
@@ -391,6 +436,7 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
         assert all(item.item_count >= 0 for item in result.stage_metrics)
 
     def test_e4_identity_is_unchanged_across_the_whole_run(self):
+        """Compare physical identity before and after execution."""
         physical = _RecordingPhysicalRuntime(fail_devices=True)
 
         result = _run(physical, preflight=_isolated_preflight())
@@ -399,6 +445,8 @@ class TestAFailedStageStopsTheRestAndStillCleansUp:
 
 
 class TestCompositionFailsBeforeTouchingPacketTracer:
+    """Check planning failures before runtime contact."""
+
     def test_an_invalid_intent_blocks_at_compose_with_no_mutation(self):
         """La validacion E4 corta antes de desplegar, no durante."""
         physical = _RecordingPhysicalRuntime()
@@ -425,6 +473,8 @@ class TestCompositionFailsBeforeTouchingPacketTracer:
 
 
 class TestTheProductionNamespaceIsCanonical:
+    """Guard against duplicate package imports."""
+
     def test_no_production_module_imports_the_src_namespace(self):
         """Produccion opera sobre `packet_tracer_mcp.*`, nunca sobre `src.*`.
 
@@ -439,11 +489,15 @@ class TestTheProductionNamespaceIsCanonical:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     roots = {alias.name.split(".")[0] for alias in node.names}
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                elif (
+                    isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+                ):
                     roots = {node.module.split(".")[0]}
                 else:
                     continue
                 if "src" in roots:
                     offenders.append(f"{path.relative_to(PACKAGE)}:{node.lineno}")
 
-        assert offenders == [], f"production code importing the test namespace: {offenders}"
+        assert offenders == [], (
+            f"production code importing the test namespace: {offenders}"
+        )
