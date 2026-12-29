@@ -16,14 +16,10 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import ValidationError
 
 from ...application.use_cases.capability_discovery import CapabilityDiscoveryService
-from ...application.use_cases.deploy_enterprise_topology import (
-    EnterprisePhysicalTopologyDeployer,
-)
 from ...domain.enterprise.models.deployment import EnvironmentFingerprint
 from ...domain.enterprise.models.discovery import DetailLevel, ProbeLevel, ProbeRequest
 from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.intent import EnterpriseIntent
-from ...domain.models.plans import TopologyPlan
 from ...infrastructure.catalog.devices import ALL_MODELS, resolve_model
 from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
@@ -44,9 +40,6 @@ from ...infrastructure.execution.live_bridge import (
     correlated_http_dispatch,
     correlated_http_send_and_wait,
 )
-from ...infrastructure.execution.packet_tracer_physical_runtime import (
-    PacketTracerPhysicalTopologyRuntime,
-)
 from ...infrastructure.execution.probe_runtime import PacketTracerBridgeProbeRuntime
 from ...infrastructure.execution.product_channel import (
     fire_and_forget_guard,
@@ -63,11 +56,6 @@ from ...infrastructure.execution.simulation_trace_runtime import (
     simulation_mode_js,
     simulation_step_js,
 )
-from ...infrastructure.execution.topology_observation import (
-    LinkEndpoint,
-    LinkExpectation,
-    verify_exact_link_convergence,
-)
 from ...infrastructure.execution.transport_health import (
     TransportHealth,
     TransportName,
@@ -80,15 +68,8 @@ from ...infrastructure.execution.transport_outcome import (
     PostPhase,
 )
 from ...infrastructure.execution.typed_ping import TypedPingExecutor
-from ...infrastructure.generator.ptbuilder_generator import (
-    generate_executable_script,
-)
 from ...infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
-)
-from ...infrastructure.persistence.deployment_manifest_store import (
-    DeploymentManifestStore,
-    ManifestPersistenceError,
 )
 from ...shared.utils import (
     normalize_ip,
@@ -97,6 +78,7 @@ from ..enterprise import compose_enterprise_reference
 from .acl_tools import register_acl_tools
 from .canvas_tools import register_canvas_tools
 from .classic_transport import ClassicBridge
+from .deployment_tools import register_deployment_tools
 from .developer_tools import register_developer_tools
 from .flow_tools import register_flow_tools
 from .generation_tools import register_generation_tools
@@ -194,10 +176,6 @@ def register_tools(
 
     _BRIDGE_PORT = DEFAULT_PORT
     _BRIDGE_URL = f"http://127.0.0.1:{_BRIDGE_PORT}"
-
-    # Comandos por POST. Acotado para no acercarse al límite de cuerpo del bridge
-    # con topologías grandes, y para que el progreso sea visible en PT.
-    _DEPLOY_BATCH = 50
 
     # correlated_http_send_and_wait() vive en live_bridge.py para que la rama
     # HTTP tenga una sola implementacion de rid, espera y socket budget. Por el
@@ -547,286 +525,7 @@ def register_tools(
         select=_operation_transport_selection,
     )
 
-    @mcp.tool()
-    def pt_live_deploy(
-        plan_json: str,
-        command_delay: float = 0.0,
-        packet_tracer_version: str = "",
-        extension_version: str = "",
-    ) -> str:
-        """
-        Envia comandos directamente a Packet Tracer en tiempo real.
-
-        Requiere PT abierto con la extension MCP Control Center instalada. Con la
-        ventana abierta se usa HTTP; si la cerras, el canal por archivo (Script
-        Engine) toma el relevo. El bridge se inicia solo dentro del servidor MCP.
-
-        Parámetros:
-        - plan_json: JSON del plan (output de pt_plan_topology o pt_full_build)
-        - command_delay: retardo entre LOTES en segundos (default 0.0).
-          Los comandos ya no se envían de a uno: van en lotes que PT ejecuta en
-          un solo runCode, donde cada uno lleva su propio try/catch. Medido
-          contra PT 9.0, crear 10 dispositivos + enlaces + configurar IOS de
-          corrido tarda ~100 ms y la config queda aplicada. Subilo solo si tu
-          instalación se atraganta.
-        - packet_tracer_version: versión exacta observada, necesaria para emitir
-          un DeploymentManifest E9.5 verificable en planes enterprise v2.
-        - extension_version: versión del Control Center si está disponible.
-        """
-        if command_delay < 0.0:
-            command_delay = 0.0
-
-        # Requiere un canal a PT (HTTP con ventana abierta, o archivo con el
-        # Script Engine vivo). _check_bridge arranca el HTTP y aplica los patches
-        # por el canal correcto.
-        err = _check_bridge()
-        if err:
-            return err
-        transport_selection = _operation_transport_selection(
-            require_command_path=True,
-        )
-        if transport_selection.selected is None:
-            return "[ERROR] No hay un transporte seleccionable para el despliegue."
-        operation_channel = transport_selection.selected.value
-
-        plan = TopologyPlan.model_validate_json(plan_json)
-        if plan.hash_schema_version == "2":
-            if not plan.physical_topology_hash:
-                return (
-                    "[ERROR] El plan declara physical-topology-v2 pero no contiene "
-                    "physical_topology_hash; no se mutó Packet Tracer."
-                )
-            if not packet_tracer_version.strip():
-                return (
-                    "[ERROR] packet_tracer_version exacta es obligatoria para un "
-                    "despliegue enterprise v2; no se mutó Packet Tracer."
-                )
-
-            physical_runtime = PacketTracerPhysicalTopologyRuntime(
-                lambda script, timeout: _bridge_send_and_wait(
-                    script,
-                    timeout=timeout,
-                    channel=operation_channel,
-                ),
-            )
-            physical_result = EnterprisePhysicalTopologyDeployer(
-                physical_runtime,
-            ).deploy(
-                plan,
-                environment_fingerprint=EnvironmentFingerprint(
-                    backend="packet_tracer",
-                    backend_version=packet_tracer_version.strip(),
-                    bridge_transport=operation_channel,
-                    extension_version=extension_version.strip(),
-                    runtime_mode="logical-workspace",
-                ),
-            )
-            summary = physical_result.compact_summary()
-            if physical_result.manifest is None:
-                details = "; ".join(physical_result.errors)
-                return (
-                    "[ERROR] Despliegue físico enterprise v2 sin manifest verificable.\n"
-                    f"  Status: {summary['status']}\n"
-                    f"  Failure: {summary['failure_code']}\n"
-                    f"  Dirty state: {summary['dirty_state']}"
-                    + (f"\n  Details: {details}" if details else "")
-                )
-
-            try:
-                manifest_path = DeploymentManifestStore().save_verified(
-                    physical_result.manifest,
-                )
-            except ManifestPersistenceError as exc:
-                return (
-                    "[ERROR] El estado físico fue verificado, pero el "
-                    "DeploymentManifest no pudo persistirse de forma segura; "
-                    "E5-E9 permanecen bloqueados.\n"
-                    f"  Details: {exc}"
-                )
-            manifest = physical_result.manifest.compact_summary()
-            return (
-                "[OK] Topología física enterprise v2 desplegada y observada.\n"
-                f"  Transporte fijado: {operation_channel} (sin replay silencioso)\n"
-                f"  DeploymentManifest: bindings={manifest['binding_count']}, "
-                f"physical_hash={manifest['physical_topology_hash']}, "
-                f"semantic_hash={manifest['semantic_hash']}\n"
-                f"  Manifest path: {manifest_path}\n"
-                f"  Dirty state: {summary['dirty_state']}\n"
-                "  E5-E9 no fueron aplicados por esta operación física."
-            )
-
-        # Compatibility path for pre-E9.5 plans. It intentionally retains the
-        # historical combined physical/configuration behavior, emits no manifest,
-        # and must not be treated as the authoritative enterprise v2 path.
-        script = generate_executable_script(plan)
-        commands = [
-            line.strip()
-            for line in script.splitlines()
-            if line.strip() and not line.strip().startswith("//")
-        ]
-
-        # Enviar por lotes: antes era un POST y un sleep(>=1s) POR COMANDO, así
-        # que una topología de 40 comandos tardaba 40 segundos sin ninguna razón
-        # técnica. Cada comando conserva su propio guard dentro del lote.
-        sent = 0
-        for i in range(0, len(commands), _DEPLOY_BATCH):
-            chunk = commands[i : i + _DEPLOY_BATCH]
-            payload = "\n".join(_js_guard(c) for c in chunk)
-            if not _channel_send(payload, channel=operation_channel):
-                return (
-                    "[ERROR] Falló el envío por el transporte fijado "
-                    f"'{operation_channel}'. No se reejecutó el lote por "
-                    "otro canal porque su aplicación quedó ambigua."
-                )
-            sent += len(chunk)
-            if command_delay:
-                time.sleep(command_delay)
-
-        dev_ok = 0
-        dev_fail = []
-        for dev in plan.devices:
-            device_literal = json.dumps(dev.name)
-            js = (
-                "try {"
-                "  var d = ipc.network().getDevice(" + device_literal + ");"
-                "  reportResult(d ? 'OK' : 'MISSING');"
-                "} catch(e) { reportResult('MISSING'); }"
-            )
-            r = _bridge_send_and_wait(
-                js,
-                timeout=5.0,
-                channel=operation_channel,
-            )
-            if r == "OK":
-                dev_ok += 1
-            else:
-                dev_fail.append(dev.name)
-
-        def _verify_link(lnk):
-            expectation = LinkExpectation(
-                endpoint_a=LinkEndpoint(lnk.device_a, lnk.port_a),
-                endpoint_b=LinkEndpoint(lnk.device_b, lnk.port_b),
-            )
-            return verify_exact_link_convergence(
-                lambda script, timeout: _bridge_send_and_wait(
-                    script,
-                    timeout=timeout,
-                    channel=operation_channel,
-                ),
-                expectation,
-                timeout_seconds=4.0,
-            )
-
-        link_ok = 0
-        link_fail = []
-        link_fail_objs = []
-        for lnk in plan.links:
-            r = _verify_link(lnk)
-            if r.verified:
-                link_ok += 1
-            else:
-                link_fail.append(
-                    f"{lnk.device_a}:{lnk.port_a} <-> "
-                    f"{lnk.device_b}:{lnk.port_b} "
-                    f"({r.observation.status.value}, attempts={r.attempts})"
-                )
-                link_fail_objs.append(lnk)
-
-        # --- Reconcile (fix F16): re-encola los comandos de los items faltantes y re-verifica.
-        # pt_live_deploy a veces dropea silenciosamente algunos dispositivos (típicamente
-        # Laptop-PT). Reusamos los `commands` ya generados, filtrando los que referencian a
-        # los dispositivos/enlaces fallidos (su nombre aparece entre comillas en lwAddDevice,
-        # lwAddLink y configurePcIp/configureIosDevice).
-        reconciled = {"devices": [], "links": []}
-        if dev_fail or link_fail_objs:
-            names = set(dev_fail)
-            for lnk in link_fail_objs:
-                names.add(lnk.device_a)
-                names.add(lnk.device_b)
-            retry_cmds = [c for c in commands if any(f'"{n}"' in c for n in names)]
-            for cmd in retry_cmds:
-                if not _channel_send(
-                    _js_guard(cmd),
-                    channel=operation_channel,
-                ):
-                    return (
-                        "[ERROR] Falló el reconcile por el transporte fijado "
-                        f"'{operation_channel}'. No se intentó otro canal."
-                    )
-                time.sleep(command_delay)
-
-            # Re-verificar dispositivos fallidos
-            still_missing_dev = []
-            for name in dev_fail:
-                device_literal = json.dumps(name)
-                js = (
-                    "try {"
-                    "  var d = ipc.network().getDevice(" + device_literal + ");"
-                    "  reportResult(d ? 'OK' : 'MISSING');"
-                    "} catch(e) { reportResult('MISSING'); }"
-                )
-                if (
-                    _bridge_send_and_wait(
-                        js,
-                        timeout=5.0,
-                        channel=operation_channel,
-                    )
-                    == "OK"
-                ):
-                    dev_ok += 1
-                    reconciled["devices"].append(name)
-                else:
-                    still_missing_dev.append(name)
-            dev_fail = still_missing_dev
-
-            # Re-verificar links fallidos
-            still_failed_links = []
-            for lnk in link_fail_objs:
-                verification = _verify_link(lnk)
-                if verification.verified:
-                    link_ok += 1
-                    reconciled["links"].append(f"{lnk.device_a}:{lnk.port_a}")
-                else:
-                    still_failed_links.append(
-                        f"{lnk.device_a}:{lnk.port_a} <-> "
-                        f"{lnk.device_b}:{lnk.port_b} "
-                        f"({verification.observation.status.value}, "
-                        f"attempts={verification.attempts})"
-                    )
-            link_fail = still_failed_links
-
-        report = [
-            (
-                "[OK] Topología física desplegada y observada en Packet Tracer."
-                if not dev_fail and not link_fail
-                else "[ERROR] Despliegue físico incompleto; no se emitió manifest."
-            ),
-            f"  Transporte fijado: {operation_channel} (sin replay silencioso)",
-            f"  Comandos enviados: {sent}",
-            f"  Dispositivos: {dev_ok}/{len(plan.devices)} verificados",
-        ]
-        if reconciled["devices"] or reconciled["links"]:
-            report.append(
-                f"  [OK] Reconciliados: {len(reconciled['devices'])} dispositivo(s), "
-                f"{len(reconciled['links'])} enlace(s) re-agregados tras drop."
-            )
-        if dev_fail:
-            report.append(f"  FAILED devices: {', '.join(dev_fail)}")
-        report.append(f"  Enlaces: {link_ok}/{len(plan.links)} verificados")
-        if link_fail:
-            report.append("  FAILED links:")
-            for f in link_fail:
-                report.append(f"    - {f}")
-
-        if dev_fail or link_fail:
-            return "\n".join(report)
-
-        report.append(
-            "  [ADVERTENCIA] Ruta legacy combinada E4/E5; no se fabricó "
-            "DeploymentManifest y no es autoritativa para E9.5."
-        )
-
-        return "\n".join(report)
+    pt_live_deploy = register_deployment_tools(mcp, bridge, _channel_send=_channel_send)
 
     def _stale_client_message() -> str:
         """Mensaje para cuando PT llega al bridge pero lo rechazamos por token.

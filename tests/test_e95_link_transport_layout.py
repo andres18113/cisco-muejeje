@@ -358,6 +358,7 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
 
     from mcp.server.fastmcp import FastMCP
 
+    from packet_tracer_mcp.adapters.mcp import deployment_tools
     from packet_tracer_mcp.adapters.mcp.tool_registry import register_tools
 
     server = FastMCP("link-layout")
@@ -374,7 +375,11 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
     bridge_status = handler("pt_bridge_status")
     capability_probe = handler("pt_probe_capabilities")
     assert "verify_exact_link_convergence(" in add_link
-    assert "verify_exact_link_convergence(" in deploy
+    classic = getsource(deployment_tools._deploy_classic)
+    enterprise = getsource(deployment_tools._deploy_enterprise)
+    assert "verify_exact_link_convergence(" in classic
+    assert "request, expectation" in classic
+    assert "PacketTracerPhysicalTopologyRuntime(request)" in enterprise
     assert "channel=operation_channel" in add_link
     assert "channel=operation_channel" in deploy
     assert "require_command_path=True" in add_link
@@ -389,13 +394,15 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
     assert "_run_on_pinned_transport" in capability_probe
     assert "operation_channel=operation_channel" in capability_probe
     assert "require_command_path=True" in capability_probe
-    assert deploy.index('if plan.hash_schema_version == "2":') < deploy.index(
-        "script = generate_executable_script(plan)"
+    assert (
+        deploy.index('if plan.hash_schema_version == "2":')
+        < deploy.index("return _deploy_enterprise(")
+        < deploy.index("return _deploy_classic(")
     )
-    assert deploy.index("EnterprisePhysicalTopologyDeployer(") < deploy.index(
-        "script = generate_executable_script(plan)"
-    )
-    assert "E5-E9 no fueron aplicados por esta operación física" in deploy
+    assert "script = generate_executable_script(plan)" in classic
+    assert "generate_executable_script(" not in enterprise + deploy
+    assert "EnterprisePhysicalTopologyDeployer(" in enterprise
+    assert "E5-E9 no fueron aplicados por esta operación física" in enterprise
 
 
 def test_explicit_channel_is_consumed_only_by_send_and_wait_helper():

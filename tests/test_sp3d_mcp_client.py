@@ -22,7 +22,11 @@ from test_stage3a4_offline_adversarial_matrix import (
 )
 
 from packet_tracer_mcp.adapters.cli.sp2_public_qualification import sp2_public_contract
-from packet_tracer_mcp.adapters.mcp import service_tools, tool_registry
+from packet_tracer_mcp.adapters.mcp import (
+    deployment_tools,
+    service_tools,
+    tool_registry,
+)
 from packet_tracer_mcp.adapters.mcp.public_surface import PublicMcpSurface
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
@@ -237,7 +241,7 @@ def _deploy_file(monkeypatch, tmp_path, contract, missing=None):
         return reading if model != missing else reading.model_copy(update={"ports": []})
 
     monkeypatch.setattr(
-        tool_registry,
+        deployment_tools,
         "EnterprisePhysicalTopologyDeployer",
         partial(EnterprisePhysicalTopologyDeployer, port_inventory=inventory_for),
     )
@@ -245,9 +249,9 @@ def _deploy_file(monkeypatch, tmp_path, contract, missing=None):
     physical = Physical().bind(contract.topology)
     monkeypatch.setattr(bridge, "send_and_wait", health)
     monkeypatch.setattr(
-        tool_registry, "PacketTracerPhysicalTopologyRuntime", lambda _: physical
+        deployment_tools, "PacketTracerPhysicalTopologyRuntime", lambda _: physical
     )
-    monkeypatch.setattr(tool_registry, "DeploymentManifestStore", lambda: store)
+    monkeypatch.setattr(deployment_tools, "DeploymentManifestStore", lambda: store)
     arguments = {
         "plan_json": contract.topology.model_dump_json(),
         "packet_tracer_version": dhcp.BUILD,

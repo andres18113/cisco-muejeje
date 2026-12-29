@@ -321,6 +321,11 @@ CONTAINED_MUTATION_FAMILIES = {
         "containment": "Only explicitly requested options or descriptions invoke setters.",
         "ceiling": "Observed settings cover the active session alone.",
     },
+    "mcp_live_deploy": {
+        "owner": "adapters/mcp/deployment_tools.py",
+        "containment": "Pin one responsive transport before either deployment path.",
+        "ceiling": "Legacy reconciliation issues no verified deployment manifest.",
+    },
     "mcp_session": {
         "owner": "adapters/mcp/tool_registry.py",
         "containment": "MCP submissions share one session and honor explicit channels.",
@@ -620,6 +625,7 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     assert "adapters/mcp/acl_tools.py" in dispatching
     assert "adapters/mcp/module_tools.py" in dispatching
     assert "_channel_send" in dispatching["adapters/mcp/tool_registry.py"]
+    assert "_channel_send" in dispatching["adapters/mcp/deployment_tools.py"]
     assert "send_guarded" in dispatching["adapters/mcp/developer_tools.py"]
     assert {"simulation_mode_js", "simulation_step_js"} <= dispatching[
         "adapters/mcp/simulation_tools.py"

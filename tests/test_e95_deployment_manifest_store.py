@@ -158,14 +158,11 @@ def test_atomic_replace_failure_leaves_no_partial_record_or_temporary_file(
 
 def test_live_enterprise_deploy_persists_only_after_verified_manifest_exists():
     """Require a verified manifest before persistence."""
-    source = Path(
-        "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
-    ).read_text(encoding="utf-8")
-    live_deploy = source[source.index("    def pt_live_deploy("):]
-    enterprise_path = live_deploy[:live_deploy.index(
-        "        # Compatibility path for pre-E9.5 plans."
-    )]
+    from inspect import getsource
 
+    from packet_tracer_mcp.adapters.mcp.deployment_tools import _deploy_enterprise
+
+    enterprise_path = getsource(_deploy_enterprise)
     missing_guard = enterprise_path.index("if physical_result.manifest is None:")
     missing_return = enterprise_path.index("return (", missing_guard)
     persist = enterprise_path.index(
