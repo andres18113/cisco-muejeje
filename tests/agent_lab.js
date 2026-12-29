@@ -246,6 +246,29 @@ for (const tamper of [
     assert.equal(calls, 0);
 }
 
+// CP-SCALE stock pairs. The 3560 is a multilayer switch, not type 1.
+for (const [type, model] of [[0, "2811"], [16, "3560-24PS"]]) {
+    const f = mock();
+    const spec = {...a, name: "Lab-" + model, type, model};
+    let calls = 0;
+    f.ipc.hardwareFactory = () => { ++calls; throw Error("unexpected factory"); };
+    for (const other of [0, 1, 8, 9, 16]) {
+        if (other !== type) f.refuse("create", {...spec, type: other}, "MODEL_UNAVAILABLE");
+    }
+    for (const other of [model + " ", "3650-24PS", "3560-24ps", "2801"]) {
+        f.refuse("create", {...spec, model: other}, "MODEL_UNAVAILABLE");
+    }
+    f.app.getVersion = () => "9.0.1";
+    f.refuse("create", spec, "MODEL_UNAVAILABLE");
+    f.app.getVersion = () => "9.0.1.0858";
+    assert.deepEqual(f.run("create", spec), {created: true, name: spec.name, type, model});
+    assert.deepEqual(f.run("observe").devices, [spec]);
+    f.run("delete", {name: spec.name});
+    assert.equal(f.run("observe").state, "EMPTY");
+    assert.deepEqual(f.trace, ["add", "rename", "remove"]);
+    assert.equal(calls, 0);
+}
+
 // A guard may gather IPC facts before the native call. Recheck the bound
 // context after that gathering, so a switched file gets no effect.
 for (const action of ["create", "delete", "connect"]) {
