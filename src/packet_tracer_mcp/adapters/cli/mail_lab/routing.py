@@ -6,7 +6,7 @@ import json
 import math
 import re
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from time import monotonic, sleep
 from typing import Any, Protocol
 
@@ -41,6 +41,7 @@ from packet_tracer_mcp.domain.enterprise.models.service_plan import (
 from packet_tracer_mcp.domain.enterprise.services.service_access_readiness import (
     derive_access_readiness_plan,
 )
+from packet_tracer_mcp.domain.models.typed_ping import TypedPingResult
 from packet_tracer_mcp.infrastructure.execution.command_dispatch import terminal_is_idle
 from packet_tracer_mcp.infrastructure.execution.endpoint_address_observer import (
     PacketTracerEndpointAddressObserver,
@@ -184,6 +185,125 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict:
     return result
 
 
+def _decode_reply(
+    raw: str | None, js: str, *, dispatch: bool, ping: bool
+) -> tuple[str, dict[str, Any]]:
+    """Validate one wire reply without advancing the probe or its pending action."""
+    if type(raw) is not str:
+        raise Refused("routing_missing_reply")
+    data = json.loads(raw, object_pairs_hook=_unique)
+    require(type(data) is dict and data, "routing_invalid_reply")
+    if js == simulation_state_js():
+        require(data.get("mode") is False, "routing_simulation_mode")
+    if dispatch and not ping:
+        require(
+            data.get("ok") is True
+            or (
+                data.get("ok") is False
+                and data.get("reason") in ("prompt_changed", "transcript_changed")
+            ),
+            "routing_ios_dispatch",
+        )
+    return raw, data
+
+
+@dataclass
+class _PingWindow:
+    """Track the prompt and statistics for a single attributable measurement."""
+
+    source: str
+    target: str
+    names: set[str]
+    before: str | None = field(default=None, init=False)
+    stats: bool = field(default=False, init=False)
+
+    def check_command(self, js: str) -> None:
+        """Permit one exact command followed only by terminal reads."""
+        if self.before is None:
+            require(
+                js == diagnostic_start_js(self.source, "ping " + self.target),
+                "routing_ping_command",
+            )
+        else:
+            require("enterCommand(" not in js, "routing_ping_repeat")
+
+    def observe(self, data: dict[str, Any]) -> None:
+        """Bind the original prompt and retain statistics seen in any later read."""
+        if self.before is None:
+            snapshot = data.get("snapshot")
+            self.before = data.get("before")
+            require(
+                data.get("started") is True
+                and data.get("blocked") == ""
+                and data.get("terminal_kind") == "command_prompt"
+                and type(self.before) is str
+                and terminal_is_idle(self.before)
+                and type(snapshot) is dict
+                and _dispatch_snapshot(snapshot) is not None
+                and snapshot["device_count"] == len(self.names)
+                and {d[0] for d in snapshot["devices"]} == self.names,
+                "routing_ping_snapshot",
+            )
+        else:
+            output = data.get("output")
+            require(
+                data.get("found") is True and type(output) is str,
+                "routing_ping_read",
+            )
+            delta = extract_terminal_command_window(
+                self.before, data["output"], "ping " + self.target
+            )
+            self.stats |= bool(
+                re.search(r"packets:\s*sent|success rate is", delta.output, re.I)
+            )
+
+    def startup(self, result: TypedPingResult, data: dict[str, Any]) -> bool:
+        """Reject ambiguous identity before distinguishing startup from a measurement."""
+        identity = (
+            result.device_identity_provenance == "confirmed_unique"
+            and result.device_identity_evidence == _DELTA
+            and result.device_identity_candidate_evidence == _DELTA
+            and result.observed_device_name == self.source
+            and data.get("owner_candidates") == 1
+            and data.get("owner_candidate_names") == [self.source]
+        )
+        startup = (
+            result.fresh_output_observed is False
+            and result.failure_reason
+            in ("no_fresh_ping_result", "current_ping_echo_not_observed")
+            and not self.stats
+            and (
+                identity
+                or (
+                    result.device_identity_provenance == "not_observed"
+                    and data.get("owner_candidates") == 0
+                    and data.get("owner_candidate_names") == []
+                    and data.get("owner_name") == ""
+                    and data.get("owner_evidence") == "none"
+                    and data.get("owner_candidate_evidence") == "none"
+                )
+            )
+        )
+        require(
+            result.attempts == 1
+            and data.get("configuration_channel") is True
+            and type(data.get("device_count")) is int
+            and data["device_count"] == len(self.names)
+            and type(data.get("owner_candidates")) is int
+            and data.get("owner_refusal") == "none"
+            and (
+                startup
+                or (
+                    identity
+                    and result.fresh_output_observed is True
+                    and result.dispatched_destination == self.target
+                )
+            ),
+            "routing_ping_attribution",
+        )
+        return startup
+
+
 class _Probe:
     """Keep a terminal reservation until independently reading its returned prompt."""
 
@@ -264,23 +384,7 @@ class _Probe:
                 else self.wire.send_and_wait(js, timeout)
             )
             self.check()
-            if type(raw) is not str:
-                raise Refused("routing_missing_reply")
-            data = json.loads(raw, object_pairs_hook=_unique)
-            require(type(data) is dict and data, "routing_invalid_reply")
-            if js == simulation_state_js():
-                require(data.get("mode") is False, "routing_simulation_mode")
-            if dispatch and not ping:
-                require(
-                    data.get("ok") is True
-                    or (
-                        data.get("ok") is False
-                        and data.get("reason")
-                        in ("prompt_changed", "transcript_changed")
-                    ),
-                    "routing_ios_dispatch",
-                )
-            self.last = data
+            raw, self.last = _decode_reply(raw, js, dispatch=dispatch, ping=ping)
             return raw
         except Exception as exc:
             # Some observers catch their reader's exceptions. Never dispatch again.
@@ -372,47 +476,12 @@ class _Probe:
 
     def ping(self, source: str, target: str) -> bool:
         """Return False only for a settled, statistic-free terminal startup."""
-        before: str | None = None
-        stats = False
+        window = _PingWindow(source, target, self.names)
 
         def read(js: str, timeout: float) -> str:
-            nonlocal before, stats
-            if before is None:
-                require(
-                    js == diagnostic_start_js(source, "ping " + target),
-                    "routing_ping_command",
-                )
-            else:
-                require("enterCommand(" not in js, "routing_ping_repeat")
+            window.check_command(js)
             raw = self.read(js, timeout, ping=True)
-            data = self.last
-            if before is None:
-                snapshot = data.get("snapshot")
-                before = data.get("before")
-                require(
-                    data.get("started") is True
-                    and data.get("blocked") == ""
-                    and data.get("terminal_kind") == "command_prompt"
-                    and type(before) is str
-                    and terminal_is_idle(before)
-                    and type(snapshot) is dict
-                    and _dispatch_snapshot(snapshot) is not None
-                    and snapshot["device_count"] == len(self.names)
-                    and {d[0] for d in snapshot["devices"]} == self.names,
-                    "routing_ping_snapshot",
-                )
-            else:
-                output = data.get("output")
-                require(
-                    data.get("found") is True and type(output) is str,
-                    "routing_ping_read",
-                )
-                delta = extract_terminal_command_window(
-                    before, data["output"], "ping " + target
-                )
-                stats |= bool(
-                    re.search(r"packets:\s*sent|success rate is", delta.output, re.I)
-                )
+            window.observe(self.last)
             return raw
 
         result = TypedPingExecutor(
@@ -423,51 +492,10 @@ class _Probe:
             sleeper=self.pause,
         ).ping(source, target)
         data = self.last
-        identity = (
-            result.device_identity_provenance == "confirmed_unique"
-            and result.device_identity_evidence == _DELTA
-            and result.device_identity_candidate_evidence == _DELTA
-            and result.observed_device_name == source
-            and data.get("owner_candidates") == 1
-            and data.get("owner_candidate_names") == [source]
-        )
-        startup = (
-            result.fresh_output_observed is False
-            and result.failure_reason
-            in ("no_fresh_ping_result", "current_ping_echo_not_observed")
-            and not stats
-            and (
-                identity
-                or (
-                    result.device_identity_provenance == "not_observed"
-                    and data.get("owner_candidates") == 0
-                    and data.get("owner_candidate_names") == []
-                    and data.get("owner_name") == ""
-                    and data.get("owner_evidence") == "none"
-                    and data.get("owner_candidate_evidence") == "none"
-                )
-            )
-        )
-        require(
-            result.attempts == 1
-            and data.get("configuration_channel") is True
-            and type(data.get("device_count")) is int
-            and data["device_count"] == len(self.names)
-            and type(data.get("owner_candidates")) is int
-            and data.get("owner_refusal") == "none"
-            and (
-                startup
-                or (
-                    identity
-                    and result.fresh_output_observed is True
-                    and result.dispatched_destination == target
-                )
-            ),
-            "routing_ping_attribution",
-        )
+        startup = window.startup(result, data)
         require(
             TypedPingExecutor(self.read)._terminal_returned_to_prompt(source)
-            and self.last.get("output") == data["output"] != before,
+            and self.last.get("output") == data["output"] != window.before,
             "routing_ping_prompt",
         )
         self.settle()
