@@ -85,6 +85,12 @@ installation. Receipt counts include reads.
 | `771de0bf` | `a95345f3` | 9024 | 33 | Independent repeat of the same power and serial port checks |
 | `d53c829f` | `f17f245a` | 44952 | 29/29 | 2811 type 0 with 3 ports, 3560-24PS type 16 with 27 ports, PC-PT type 8, link and IPv4 readback |
 | `85960bd7` | `bd99fcfd` | 23616 | 9/9 | 3650-24PS type 16 with 29 ports |
+| `85960bd7` | `bd99fcfd` | 23576 | 9/9 | 7960 type 12 with PC, Switch and Vlan1, one create and no cables |
+
+The phone trial used the same archived export and the host at `78c123cf`.
+The global inventory had one phone and no power distribution device.
+The requested position was (480, 120) and the observation was (454, 100).
+The compatibility report records the mismatch separately from creation.
 
 For each listed import, both observers recorded Packet Tracer exit code
 zero. The helper exited zero and the 60-second follow-up found no associated
@@ -96,7 +102,7 @@ at `fe75aed6` ran offline. These trials do not qualify a combined build.
 
 In separate panel tests on `fe75aed6` and `78c123cf`, the engine reached
 ready and recorded `CREATE` with the existing permissions. The latter
-import of `4d459208` exposed a callable method, but creation failed
+import of `4d459208` failed during method lookup or creation
 before an ID or HTML assignment was observed. Neither trial showed a
 usable window. Both exited cleanly without processing requests.
 
@@ -111,7 +117,7 @@ effect. It counts each link once by the models at its two ends.
 | Stock creation | 191 of 314 devices reach entry | 104 PC-PT, 69 phones, 11 3560-24PS, 3 3650-24PS, 3 2811 and 1 2960-24TT still require a full deployment together. |
 | Link prerequisites | Both models admitted for 191 of 219 pairs | Verify free ports, cable, both peers and operation on the intended build. The other 28 pairs need 17 access points, 8 printers and 3 laptops. |
 | Multilayer branch | 19 links touch three 3650-24PS switches | MLS3 and MLS4 provide access, MLS7 distribution. The 19 comprise 5 infrastructure links, 12 phone links and 2 access point links. |
-| Voice | 69 instances of 7960 reach the type 12 guard | Native phone creation, PoE, voice VLANs, registration and calls remain unqualified on the agent. |
+| Voice | 69 instances of 7960 reach the type 12 guard | One native creation produced the expected stock inventory. PoE, voice VLANs, registration and calls remain unqualified on the agent. |
 | WAN | Three serial pairs pass the model check | Each 2811 needs NM-4A/S at root slot `1`, which the agent refuses. Require all four ports `Serial1/0` through `Serial1/3` even though only the first two carry links. |
 
 The 123 blocked devices include the 28 access points, printers and laptops

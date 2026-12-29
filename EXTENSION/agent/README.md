@@ -82,7 +82,7 @@ pairs. These are admission rules. Confirm each native result independently.
 | 1 | 2960-24TT | Stock creation |
 | 8 | PC-PT | Stock creation and separate IPv4 readback |
 | 9 | Server-PT | Stock creation and a subset of service settings |
-| 12 | 7960 | Experimental candidate. Native creation, PoE and voice remain unqualified. |
+| 12 | 7960 | One stock creation on `bd99fcfd`, with PC, Switch and Vlan1. PoE and voice remain unqualified. |
 | 16 | 3560-24PS, 3650-24PS | Separate native imports observed 27 and 29 ports respectively. |
 
 The agent resolves the public alias `3650` to `3650-24PS` type 16.
