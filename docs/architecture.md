@@ -34,8 +34,9 @@ the measurement tables nor a backend. Shared code has no dependencies
 on any of those layers.
 
 `tests/test_module_boundaries.py` checks the edges, including local imports
-and type guards, without an exception list. See the [original review](engineering/change-briefs/module-dependency-boundaries.md)
-and the [SP-5 changes and Python migration](engineering/change-briefs/sp3-architecture.md#python-callers).
+and type guards, without an exception list. See the [original review](engineering/change-briefs/module-dependency-boundaries.md),
+the [SP-5 comparison](engineering/change-briefs/sp3-architecture.md#sp-5-architecture-result)
+and the [Python migration](engineering/change-briefs/sp3-architecture.md#python-callers).
 
 ## Enterprise E4 path
 

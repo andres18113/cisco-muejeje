@@ -22,6 +22,10 @@ history is the detailed record.
 - Kept public MCP names and inputs stable while separating registration,
   mail evidence, routing, voice and configuration responsibilities.
   Service records under conflicting keys now fail before dispatch.
+- Stop configuration after a transport interruption, preserve earlier batch
+  results and block automatic reuse of uncertain DHCP effects. Reject
+  ambiguous STP evidence and withhold causal claims outside an observed
+  acquisition window.
 - Python callers using the default enterprise catalog should import the
   wired functions from `packet_tracer_mcp.adapters.enterprise`. Direct
   application use cases require explicit dependencies. The two CP-SCALE

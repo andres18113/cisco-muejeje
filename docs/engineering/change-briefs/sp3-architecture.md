@@ -1,5 +1,93 @@
 # Architecture and delivery alongside SP-3
 
+## SP-5 architecture result
+
+The dependency checks now pass without a list of exceptions. The default
+MCP tools keep their names, order, descriptions and input schemas. Direct
+Python integrations should read the [migration notes](#python-callers).
+The [distribution check](server-pt-sp5-distribution.md) exercises both
+installed servers. These are offline results. The [mail observations](../../reference/server-pt/evidence/public-mail/README.md)
+retain their original Packet Tracer revision and coverage.
+
+### Comparison with the two baselines
+
+The same scanner in `tests/test_module_boundaries.py` examined each source
+tree, including imports inside functions and type guards. Count each
+importing and imported module pair once. A cycle here means a strongly
+connected group of modules. The SP-5 measurement uses `4c54bdf3`.
+
+| Dependency | Original brief `d16ad679` | Merged SP-3 `9226942b` | SP-5 |
+| --- | ---: | ---: | ---: |
+| Application to infrastructure | 52 | 38 | 0 |
+| Infrastructure to application outside ports | 41 | 37 | 0 |
+| Infrastructure to application ports | 12 | 16 | 41 |
+| Infrastructure to application in total | 53 | 53 | 41 |
+| Cyclic groups | 3 | 3 | 0 |
+
+The adapters bind concrete implementations. Ports expose the decisions,
+records and operations needed on both sides. They import no use cases.
+The three cycles involved CP-SCALE checkpoints, deployment targets and
+discovery safety. The guard checks for cycles even across deferred imports.
+Its scope is Python source. It cannot establish runtime behavior.
+
+The spans below run from the definition line to the last AST node, inclusive.
+The 4,916-line measurement for `register_tools` came between the first two
+columns, after the ACL extraction. A dash indicates an absent definition.
+
+| Definition | Original | SP-3 | SP-5 | Responsibility separated |
+| --- | ---: | ---: | ---: | --- |
+| `PositiveVoiceSliceQualifier` | 2,586 | 2,586 | 611 | Slice planning, STP, acquisition, observations and cleanup |
+| `ControlPlaneCompiler` | 2,163 | 2,163 | 393 | Protocol planners and failure scenarios |
+| `register_tools` | 5,358 | 4,552 | 118 | Families share the original channel and registry |
+| `PacketTracerEnterpriseConfigurationRuntime` | 3,894 | 4,091 | 582 | Dispatch, typed readers and convergence |
+| `register_module_tools` | — | 342 | 11 | Catalog, validation, payloads and handlers |
+| `_Probe` | — | 290 | 198 | Reply decoding and bounded ping samples |
+| `HttpCustody` | — | 241 | 170 | Listener identity and retirement by generation |
+| `MailReceiptStore` | — | 206 | 141 | Receipt coding, history and reservation policy |
+| `apply_enterprise_services` | 877 | 903 | 211 | Admission, capability resolution and outcome projection |
+
+### What the offline comparisons established
+
+- The 64 enterprise and 65 developer tool inventories matched in order.
+  Both produced the same 482 command comparisons per surface. Separate
+  comparisons covered 488 module cases, 218 artifact replies with 86 files,
+  both channels and 28 deployment cases per surface.
+- The control-plane review compared 769 observations, including one-shot
+  iterators. The runtime extraction matched 13 public signatures and 1,832
+  synthetic episodes before the explicit interruption corrections. The
+  CP-SCALE writers retained the bytes of 15 artifacts.
+- All 23 service scenarios matched after admission extraction, with clocks
+  and test nonces controlled. The interruption correction then changed
+  one expected case. A dropped channel still stopped services after one
+  configuration batch. Its diagnostic is now bounded, unsubmitted actions
+  are identified and the session failure is explicit.
+- The synthetic DHCP product sent twice across two invocations after a
+  malformed native reply. After correction the durable result records the
+  uncertain effect and refuses reuse. Each of four missing, malformed or
+  interrupted reply cases produced one submission across both invocations.
+- Voice fault tests covered 109 interruption points, late and contradictory
+  samples and missing Realtime evidence. All six causal comparisons require
+  an observed acquisition window. These changes do not qualify new devices.
+
+### Remaining priorities
+
+Keep the behavior checks with each boundary. A transport implementation
+that raises an opaque exception without a partial report still cannot say
+which operation reached a device. The application stops and reports a
+session failure. Third-party runtimes should provide the typed interruption
+when the prefix and in-flight batch are known.
+
+The number of definitions spanning at least 200 lines changed from 73
+functions and 75 classes in merged SP-3 to 60 functions and 77 classes.
+Five extracted classes cross that size in new paths. They own the slice
+plan, experiment selection, foundation readings and the two forwarding
+observers. Further work should start with the legacy `ServiceCompiler`
+(2,676 lines) and `ConfigurationApplicator` (1,837 lines) when changes to
+service planning or phase handling require it. Preserve dependency order
+and interruption tests when splitting either one.
+
+## Original scope
+
 Base `d16ad679a23b3ef73b425461b8aa975aaab1bf18` on
 `feature/server-pt-sp3-mail`. Risk L. The maintainer checkout has an
 unrelated untracked `typescript`. SP-3C.1 was the first mail task. See the
