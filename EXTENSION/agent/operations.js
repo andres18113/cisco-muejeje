@@ -71,7 +71,7 @@ function cmRegistry(ipc, primitivesOnly) {
             }
             try { return handler(args, enter); }
             catch (failure) {
-                if (mutates && !started && failure instanceof GuardFailure) {
+                if ((mutates || handler === observeModules) && !started && failure instanceof GuardFailure) {
                     throw new Refusal(failure.code);
                 }
                 throw failure;
@@ -248,6 +248,10 @@ function cmRegistry(ipc, primitivesOnly) {
         return d;
     }
 
+    function validSlotType(type) {
+        return integer(0, 32)(type) || type === 2000;
+    }
+
     // Module array indices are not physical slot numbers. Read the paths
     // and scalar facts directly, never through hardware descriptors.
     function inventoryLevel(parent, prefix, result) {
@@ -257,7 +261,7 @@ function cmRegistry(ipc, primitivesOnly) {
         var i, type;
         for (i = 0; i < slots; ++i) {
             type = parent.getSlotTypeAt(i);
-            requireFact(integer(0, 19)(type), "MODULE_UNOBSERVABLE");
+            requireFact(validSlotType(type), "MODULE_UNOBSERVABLE");
             result.slots.push({slot: prefix + i, type: type});
         }
         var seen = {};
@@ -272,7 +276,7 @@ function cmRegistry(ipc, primitivesOnly) {
             seen[path] = true;
             type = card.getModuleType();
             var model = card.getModuleNameAsString();
-            requireFact(integer(0, 19)(type) && typeof model === "string", "MODULE_UNOBSERVABLE");
+            requireFact(validSlotType(type) && typeof model === "string", "MODULE_UNOBSERVABLE");
             if (/^(none|null)?$/i.test(model)) model = null;
             requireFact(model === null || label(model), "MODULE_UNOBSERVABLE");
             result.modules.push({slot: path, type: type, model: model});
@@ -309,6 +313,10 @@ function cmRegistry(ipc, primitivesOnly) {
         return result;
     }
 
+    function observeModules(args) {
+        return moduleInventory(exactDevice(args.name));
+    }
+
     function hardwareTarget(name) {
         return primitivesOnly ? exactDevice(name) : api.assertOwned(name);
     }
@@ -333,8 +341,11 @@ function cmRegistry(ipc, primitivesOnly) {
             before.slots[0].type === 18 && before.onboardPorts === 3,
             "MODULE_TYPE_UNSUPPORTED");
         requireFact(before.modules.length === 1, "SLOT_OCCUPIED");
-        var target = before.slots[1];
-        requireFact(target && target.slot === args.slot, "SLOT_MISSING");
+        var target;
+        for (var i = 0; i < before.slots.length; ++i) {
+            if (before.slots[i].slot === args.slot) target = before.slots[i];
+        }
+        requireFact(target, "SLOT_MISSING");
         requireFact(target.type === 2, "MODULE_TYPE_UNSUPPORTED");
 
         // MEG-4 on 9.0.1.0858 exposed only the onboard module even after
@@ -361,12 +372,9 @@ function cmRegistry(ipc, primitivesOnly) {
             d.setPower(true);
             requireFact(d.getPower() === true, "POWER_RESTORE_UNCONFIRMED");
         }
-        var after = moduleInventory(hardwareTarget(args.name), true);
-        requireFact(after.power && ipc.network().getLinkCount() === 0 &&
-            sameHardware(before, after) &&
-            JSON.stringify(after.ports.sort()) === JSON.stringify(stock.concat(serial).sort()),
-            "INSTALL_UNCONFIRMED");
-        return {applied: true, port_effect: true};
+        // Ports can appear late. The host compares independent observations
+        // after boot before it can verify the expansion.
+        return {applied: true, power_restored: true};
     }
 
     var commands = {
@@ -513,8 +521,7 @@ function cmRegistry(ipc, primitivesOnly) {
     }
 
     var registry = {
-        "module.observe": operation(false, {name: label},
-            function (args) { return moduleInventory(exactDevice(args.name)); }),
+        "module.observe": operation(false, {name: label}, observeModules),
         "module.install": operation(true, {
             name: label, model: label,
             slot: function (v) {

@@ -551,7 +551,7 @@ for (const scenario of ["success", "replace", "ambiguous"]) {
         assert.equal(entered, 1);
         assert.deepEqual(f.trace, ["add", "rename", false, "attempt", true]);
     } else {
-        assert.deepEqual(JSON.parse(JSON.stringify(call())), {applied: true, port_effect: true});
+        assert.deepEqual(JSON.parse(JSON.stringify(call())), {applied: true, power_restored: true});
         assert.throws(call);
         assert.equal(entered, 1);
         assert.deepEqual(f.trace, ["add", "rename", false, ["0/0", 2, "HWIC-2T"], true]);

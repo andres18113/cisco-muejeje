@@ -269,6 +269,15 @@ _BEFORE_EFFECT["lab.disconnect"] = {"LAB_LINK_MISMATCH"}
 for _op, _reasons in _BEFORE_EFFECT.items():
     _BEFORE_EFFECT[_op] = _reasons | _LAB_GUARDS
 
+# This reader reports its own typed guards only. Do not accept write guards.
+_BEFORE_EFFECT["module.observe"] = {
+    "DEVICE_MISSING",
+    "POWER_UNOBSERVABLE",
+    "INVALID_COUNT",
+    "MODULE_UNOBSERVABLE",
+    "UNKNOWN_SLOT_PATH",
+}
+
 
 def receipt(
     doc: dict, key: RequestKey, name: str, body: str, identity: AgentIdentity

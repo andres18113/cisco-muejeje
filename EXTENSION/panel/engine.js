@@ -33,7 +33,9 @@ function cmPanelRecord(agent, request, body, start) {
 
 function cmPanelOpen(agent) {
     var view = webViewManager.createWebView("Muejeje", "about:blank", 880, 590);
-    var id = view.getWebViewId();
+    var id;
+    try { id = view.getWebViewId(); }
+    finally { if (!id) view.close(); }
     if (!id) throw new Error("Panel unavailable");
     agent.panel = {id: id, count: 0, events: [], devices: null, links: null, ports: null};
     view.setHtml(CM_PANEL_HTML);

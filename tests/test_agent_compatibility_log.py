@@ -283,7 +283,7 @@ def _hardware():
         _Event(
             "module.install",
             request,
-            dict(applied=True, port_effect=True),
+            dict(applied=True, power_restored=True),
             "COMPLETED",
             "OK",
         ),
@@ -307,6 +307,14 @@ def _hardware():
         "foreign",
         "bad_boot",
         "bad_slot",
+        "old_ack",
+        "extra_ack",
+        "lost_power",
+        "missing_ports",
+        "boot_pending",
+        "bad_type",
+        "bad_boot_inventory",
+        "drift_during_boot",
     ],
 )
 def test_module_effect_has_no_placement_claim(archive, fault):
@@ -325,7 +333,23 @@ def test_module_effect_has_no_placement_claim(archive, fault):
     if fault == "model":
         events[-1].value["devices"][0]["model"] = "1941"
     if fault == "ack":
-        events[-4].value["port_effect"] = 1
+        events[-4].value["power_restored"] = 1
+    if fault == "old_ack":
+        events[-4].value = dict(applied=True, port_effect=True)
+    if fault == "extra_ack":
+        events[-4].value["port_effect"] = True
+    if fault == "lost_power":
+        events[-4].value["power_restored"] = False
+    if fault == "missing_ports":
+        events[-2].value["ports"] = events[-5].value["ports"]
+    if fault == "boot_pending":
+        events[-2].value["booting"] = True
+    if fault == "bad_type":
+        events[-2].value["slots"].append(dict(slot="0/2", type=33))
+    if fault == "bad_boot_inventory":
+        events[-3].value["slots"][1]["type"] = 1
+    if fault == "drift_during_boot":
+        events[-3].value["slots"].append(dict(slot="0/2", type=2))
     if fault == "foreign":
         events = events[5:]
     if fault == "bad_boot":
@@ -341,6 +365,27 @@ def test_module_effect_has_no_placement_claim(archive, fault):
     assert record["result"] != "OBSERVED"
     assert record["devices"] == [dict(device=1, model="2911")]
     assert (record["port_effect"] == "OBSERVED") is (fault == "none")
+
+
+@pytest.mark.parametrize("slot_type", [0, 19, 20, 32, 2000])
+@pytest.mark.parametrize("serial_count", [0, 1, 2])
+def test_serial_ports_can_appear_late_during_boot(archive, slot_type, serial_count):
+    """Transient inventories give no port evidence until a stable read and a fresh topology."""
+    events = _hardware()
+    for event in events:
+        if event.name == "module.observe":
+            event.value["slots"].append(dict(slot="0/1", type=slot_type))
+    events[-3].value["ports"] = events[-2].value["ports"][: 4 + serial_count]
+    for i, event in enumerate(events, 2):
+        _write(archive, i, event.name, event.args, event.value)
+    records = report(archive)["records"]
+    install = next(r for r in records if r["operation"] == "module.install")
+    assert install["port_effect"] == "OBSERVED"
+    assert install["power_restored"] is True
+    assert install["added_ports"] == ["Serial0/0/0", "Serial0/0/1"]
+    assert install["result"] == "PARTIAL"
+    assert install["identity"] == install["placement"] == "UNOBSERVABLE"
+    assert records[-3]["result"] == "PARTIAL"
 
 
 def test_cli_hides_private_data(archive, monkeypatch, capsys):

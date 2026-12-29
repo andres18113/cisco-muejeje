@@ -43,3 +43,9 @@ c.cleanUp();
 c.cleanUp();
 assert.deepEqual(calls,["html","show","closed"]);
 assert.equal(JSON.parse(c.cmPanelStatus()).state,"stopped");
+
+w.getWebViewId = () => "";
+w.close = () => calls.push("direct close");
+assert.throws(() => c.cmPanelOpen(agent), /Panel unavailable/);
+assert.equal(agent.panel, null);
+assert.equal(calls.at(-1), "direct close");

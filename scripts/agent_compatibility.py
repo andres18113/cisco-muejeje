@@ -246,7 +246,7 @@ def _hardware(events: list[_Event], index: int, pt: str) -> str:
     target = {"name": change.args["name"]}
     if change.args["slot"] != "0/0" or change.args["model"] != "HWIC-2T":
         return "UNOBSERVABLE"
-    if change.value != {"applied": True, "port_effect": True} or not all(
+    if change.value != {"applied": True, "power_restored": True} or not all(
         v is True for v in change.value.values()
     ):
         return "CONTRADICTED"
@@ -255,11 +255,16 @@ def _hardware(events: list[_Event], index: int, pt: str) -> str:
     for direction, ports in ((-1, stock), (1, expanded)):
         j = index + direction
         observations = []
+        board = None
         while 0 <= j < len(events) and events[j].name == "module.observe":
             state = events[j]
             if state.args != target or not state.value:
                 return "PARTIAL"
-            _board(state.value, ports)
+            # Boot-time serial ports may still be absent. The stable observation
+            # and subsequent topology must both show the complete measured set.
+            current_board = _board(state.value, ports)
+            _require(board is None or current_board == board)
+            board = current_board
             observations.append(state.value)
             j += direction
             if direction == 1 and not state.value["booting"]:

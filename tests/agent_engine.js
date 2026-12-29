@@ -67,6 +67,15 @@ function fixture(withReadback = true) {
                     return {created: true};
                 }
             },
+            "module.observe": {
+                mutates: false,
+                validate: () => true,
+                refusalCode(error) { return error === refusal ? "UNKNOWN_SLOT_PATH" : null; },
+                run() {
+                    if (f.fault === "foreign") throw new Error("UNKNOWN_SLOT_PATH");
+                    throw refusal;
+                }
+            },
             "topology.observe": {
                 mutates: false,
                 validate: a => Object.keys(a).length === 0,
@@ -224,6 +233,16 @@ for (const fail of ["/out/", "/mark/"]) {
     const f = fixture();
     f.result = {data: "a".repeat(1048576)};
     assert.equal(f.send("topology.observe").code, "RESULT_TOO_LARGE");
+}
+{
+    const f = fixture();
+    const rejected = f.send("module.observe");
+    assert.equal(rejected.started, true);
+    assert.equal(rejected.outcome, "REFUSED");
+    assert.equal(rejected.code, "UNKNOWN_SLOT_PATH");
+    f.fault = "foreign";
+    assert.equal(f.send("module.observe").code, "HANDLER_FAILED");
+    assert.equal(f.send("topology.observe").outcome, "COMPLETED");
 }
 {
     // A typed precondition failed inside the handler before its first native mutation.

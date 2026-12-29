@@ -421,21 +421,28 @@ def test_typed_operations(name, valid, invalid):
 
 
 @pytest.mark.parametrize(
-    "code", ["HANDLER_FAILED", "RESULT_NOT_SERIALIZABLE", "RESULT_TOO_LARGE"]
+    ("outcome", "code"),
+    [
+        ("UNKNOWN", "HANDLER_FAILED"),
+        ("UNKNOWN", "RESULT_NOT_SERIALIZABLE"),
+        ("UNKNOWN", "RESULT_TOO_LARGE"),
+        ("REFUSED", "UNKNOWN_SLOT_PATH"),
+        ("REFUSED", "MODULE_UNOBSERVABLE"),
+    ],
 )
-def test_bound_read_error_releases_controller(peer, tmp_path, code):
+def test_bound_read_error_releases_controller(peer, tmp_path, outcome, code):
     """A known failed observation cannot permanently consume the dispatch slot."""
     path = peer.folder / "engine.json"
     identity = json.loads(path.read_text(encoding="utf-8-sig"))
     identity["capabilities"].append("module.observe")
     path.write_text(json.dumps(identity), encoding="utf-8")
     peer.outcomes["module.observe"] = dict(
-        outcome="UNKNOWN", code=code, value=None, started=True
+        outcome=outcome, code=code, value=None, started=True
     )
     client = MailboxAgent(BUILD, tmp_path, timeout=0.3)
     result = client.dispatch(AgentRequest("module.observe", {"name": "NOPE"}))
     assert (result.outcome, result.started, result.code, result.value) == (
-        "UNKNOWN",
+        outcome,
         True,
         code,
         None,

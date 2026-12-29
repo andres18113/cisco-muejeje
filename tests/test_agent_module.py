@@ -51,7 +51,11 @@ def _modules(ports):
         "onboardPorts": 3,
         "modules": [{"slot": "0", "type": 18, "model": None}],
         "ports": ports.copy(),
-        "slots": [{"slot": "0", "type": 18}, {"slot": "0/0", "type": 2}],
+        "slots": [
+            {"slot": str(i), "type": code}
+            for i, code in enumerate([18, 29, 30, 32, 2000])
+        ]
+        + [{"slot": "0/0", "type": 2}],
     }
 
 
@@ -67,7 +71,7 @@ def evidence():
     values = [
         _topology(_BASE),
         _modules(_BASE),
-        {"applied": True, "port_effect": True},
+        {"applied": True, "power_restored": True},
         _modules(_BASE + _SERIAL),
         _topology(_BASE + _SERIAL),
     ]
@@ -192,6 +196,30 @@ def test_no_verified_effect_without_fresh_complete_delta(tools, evidence, fault)
     assert [c.args[0].name for c in agent.dispatch.call_args_list].count(_WRITE) == 1
 
 
+@pytest.mark.parametrize("code", [-1, False, 33, 2001, "29"])
+def test_invalid_root_slot_type(tools, evidence, code):
+    """Unsupported types in other root slots invalidate the entire inventory."""
+    evidence[1].value["slots"][1]["type"] = code
+    assert _run(*tools, evidence)["outcome"] == "NOT_SUBMITTED"
+
+
+@pytest.mark.parametrize(
+    "ack",
+    [
+        dict(applied=True, port_effect=True),
+        dict(applied=True, power_restored=False),
+        dict(applied=True, power_restored=1),
+        dict(applied=True, power_restored=True, port_effect=True),
+    ],
+)
+def test_require_exact_power_receipt(tools, evidence, ack):
+    """An obsolete or ambiguous write acknowledgement stops without replay."""
+    evidence[2] = replace(evidence[2], value=ack)
+    result = _run(*tools, evidence)
+    assert result["outcome"] == "UNKNOWN" and result["code"] == "INVALID_WRITE_RECEIPT"
+    assert tools[0].dispatch.call_count == 3
+
+
 @pytest.mark.parametrize("position", range(5))
 @pytest.mark.parametrize("field", ["session", "seq", "op", "identity"])
 def test_unbound_receipts_never_verify(tools, evidence, position, field):
@@ -231,7 +259,8 @@ def test_bounded_boot_observations(tools, evidence, index, monkeypatch):
     sleeps = []
     monkeypatch.setattr(agent_module.time, "sleep", sleeps.append)
     item = evidence[index]
-    evidence.insert(index, replace(item, value=dict(item.value, booting=True)))
+    pending = dict(item.value, booting=True, ports=[] if index == 1 else _BASE)
+    evidence.insert(index, replace(item, value=pending))
     agent, server = tools
     result = _run(agent, server, _renumber(evidence))
     assert result["verified"] and sleeps == [1]
@@ -272,6 +301,26 @@ def test_boot_uncertainty_blocks_promotion(tools, evidence, index, reason, monke
         index == 3
     )
     assert agent.dispatch.call_count <= index + 4
+
+
+@pytest.mark.parametrize("elapsed", [119, 120, 121])
+def test_boot_respects_elapsed_time_even_if_scheduler_is_late(
+    tools, evidence, elapsed, monkeypatch
+):
+    """Never start a read after the 120 second deadline, even on oversleep."""
+    from packet_tracer_mcp.application import agent_module
+
+    now = [0]
+    monkeypatch.setattr(agent_module.time, "monotonic", lambda: now[-1])
+    monkeypatch.setattr(agent_module.time, "sleep", lambda _: now.append(elapsed))
+    pending = dict(evidence[3].value, booting=True, ports=_BASE + _SERIAL[:1])
+    evidence.insert(3, replace(evidence[3], value=pending))
+    result = _run(*tools, _renumber(evidence))
+    if elapsed < 120:
+        assert result["verified"]
+    else:
+        assert not result["verified"] and result["observation_code"] == "BOOT_PENDING"
+        assert tools[0].dispatch.call_count == 4
 
 
 def test_insufficient_receipt_space_refuses_before_change(tools, evidence):

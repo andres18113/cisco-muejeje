@@ -52,7 +52,10 @@ On the stock 9.0.1.0858 lab build, creation accepts only 2911 (0),
 the target installation. The preflight no longer consults the native device
 factory because even a read-only lookup reproduced a shutdown crash.
 Do not use this catalog as proof of availability on a modified installation.
-Module installation returns MODULE_INSTALL_UNAVAILABLE before entry.
+The experimental hardware path is limited to a newly created, owned,
+unlinked stock 2911 and HWIC-2T in 0/0, with explicit power-cycle consent.
+The host checks power, boot completion and the exact two new serial ports.
+Card identity and physical placement remain unobservable.
 Keep the existing default backend for workloads outside this lab scope.
 
 1. Protect the source manifest and independently recorded .pts SHA-256
@@ -300,9 +303,10 @@ ios.hostname. None is qualified for production by these offline tests.
   getModuleType(), getSlotCount(), getSlotTypeAt(slot) and getDescriptor().
   class_hardware_factory.html and class_module_factory.html provide modules()
   and getDescriptor(type,model). class_module_descriptor.html supplies getType()
-  and getModel(). These references describe Cisco's API. In this build
-  module.install refuses the request before a factory lookup, slot change
-  or power cycle. The power_cycle flag cannot enable installation.
+  and getModel(). These references describe Cisco's API. This build uses
+  scalar inventory and a fixed request without factory or descriptor calls.
+  Acknowledgement alone cannot establish a port change. Do not retry after
+  a lost response, a boot timeout or a failed restoration of power.
 - class_cisco_device.html documents getConsoleLine(), getIpcTerminalLine(),
   enterCommand(string,string), getHostName() and setHostName(string).
   class_terminal_line.html provides getPrompt(), getOwnerDevice(), getMode()

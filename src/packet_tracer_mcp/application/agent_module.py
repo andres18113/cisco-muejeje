@@ -23,7 +23,7 @@ _READ = "module.observe"
 _TOPOLOGY = "topology.observe"
 _WRITE = "module.install"
 _SLOT = "0/0"
-_BOOT_LIMIT = 45
+_BOOT_LIMIT = 120
 _INVALID = "INVALID_MODULE_INVENTORY"
 
 
@@ -43,7 +43,7 @@ def _slot(row: object, nested: bool = False) -> str:
         or not re.fullmatch(pattern, path)
         or any(int(part) > 255 for part in path.split("/"))
         or type(row.get("type")) is not int
-        or not 0 <= row["type"] <= 19
+        or not (0 <= row["type"] <= 32 or row["type"] == 2000)
     ):
         raise AgentError(_INVALID)
     return path
@@ -81,7 +81,12 @@ def _board(value: dict, ports: set[str]) -> tuple[dict, dict]:
     names = value.get("ports")
     if type(names) is not list or not all(_label(item) for item in names):
         raise AgentError(_INVALID)
-    _ensure(len(names) == len(ports) and set(names) == ports, "INVENTORY_DRIFT")
+    # Ports may be published incrementally during boot. Only an idle read
+    # with the complete inventory can prove the stock or expanded state.
+    observed = set(names)
+    _ensure(len(names) == len(observed) and observed <= ports, "INVENTORY_DRIFT")
+    if not value["booting"]:
+        _ensure(observed == ports, "INVENTORY_DRIFT")
     return board.copy(), slots
 
 
@@ -248,7 +253,9 @@ def install_hwic(agent: PacketTracerAgent, device: str, *, power_cycle: bool) ->
         def observe(ports: set[str], *, reserve: int) -> dict:
             deadline = time.monotonic() + _BOOT_LIMIT
             first = None
-            for _ in range(_BOOT_LIMIT + 1):
+            for _ in range(_BOOT_LIMIT):
+                if time.monotonic() >= deadline:
+                    break
                 _ensure(evidence[-1]["seq"] < 10000 - reserve, "INSUFFICIENT_SEQUENCE")
                 state = request(_READ, name=device)
                 board = _board(state, ports)
@@ -271,9 +278,9 @@ def install_hwic(agent: PacketTracerAgent, device: str, *, power_cycle: bool) ->
             _WRITE, name=device, slot=_SLOT, model=HWIC_2T.name, power_cycle=True
         )
         _ensure(
-            ack.keys() == {"applied", "port_effect"}
+            ack.keys() == {"applied", "power_restored"}
             and ack["applied"] is True
-            and ack["port_effect"] is True,
+            and ack["power_restored"] is True,
             "INVALID_WRITE_RECEIPT",
         )
         report.update(outcome="COMPLETED", code="OK", value=ack)
