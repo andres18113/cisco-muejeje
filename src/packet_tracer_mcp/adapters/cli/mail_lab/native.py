@@ -200,15 +200,20 @@ def _start(git, raw):
         and pulse.quiet(),
         "release_unconfirmed",
     )
-    commit(
-        "release",
-        dict(
-            normal_exit=code == 0,
-            helpers_absent=True,
-            desktop_absent=True,
-            claim_released=True,
-        ),
+    closure = dict(
+        normal_exit=code == 0,
+        helpers_absent=True,
+        desktop_absent=True,
+        claim_released=True,
     )
+    # Preserve the broker verdict on Windows even if the SDK connection is lost now.
+    with (workdir(grant.job) / "broker.json").open("xb") as output:
+        output.write(
+            canonical({"approval": grant.identity, "exit": code, "release": closure})
+        )
+        output.flush()
+        os.fsync(output.fileno())
+    commit("release", closure)
     return code
 
 

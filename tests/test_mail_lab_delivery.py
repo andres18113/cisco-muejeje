@@ -447,7 +447,8 @@ def _install_session(monkeypatch, lab):
         record("durable", {"record_sha256": "5" * 64})
         return lab, "5" * 64
 
-    def routes(f, wire, managed, reserve, record):
+    def routes(f, wire, managed, reserve, record, *, leased):
+        assert bool(leased) == lab.grant.limit.dhcp
         for i, _ in enumerate(f.clients):
             record("routing_ping", {"pc": i, "state": "reachable"})
         return dict(
@@ -533,3 +534,32 @@ def test_witnessed_session_and_independent_crosschecks(monkeypatch, tmp_path, pr
             "clients"
         ][1]["gateway"] = "0.0.0.0"
         assert not verdict.complete(lab.grant, events, out)
+
+
+def test_unsettled_pair_ports_never_submit_and_restore_cleanly(monkeypatch, tmp_path):
+    """No amount of elapsed setup time proves a working switch path."""
+    lab = _Lab(monkeypatch, tmp_path)
+    _install_session(monkeypatch, lab)
+
+    def listening(*a, **kw):
+        raise Refused("routing_forwarding")
+
+    monkeypatch.setattr(session, "verify_routes", listening)
+    out = session.run(
+        lab.grant,
+        lab.guard,
+        time.monotonic() + 600,
+        {"pid": 8192, "document_handle": 1, "log_handle": 2},
+        3,
+        tmp_path,
+        lab.log,
+    )
+    assert not lab.sent
+    assert not any(
+        k == "reserve" and d["effect"].startswith("send-") for k, d in lab.events
+    )
+    assert [d["reason"] for k, d in lab.events if k == "failure"] == [
+        "routing_forwarding"
+    ]
+    assert out["restorations"] == 2 and out["http_closed"] is True
+    assert not verdict.complete(lab.grant, lab.events, out)

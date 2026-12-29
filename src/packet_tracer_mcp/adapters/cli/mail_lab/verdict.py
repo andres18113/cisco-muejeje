@@ -150,20 +150,19 @@ def _complete(grant, events, out):
         expected.append("process-answer")
     if canonical(expected) != canonical(trace):
         return False
-    if n in (6, 9, 20):
-        routes = out["routes"]
-        if not (
-            routes["ip_reachability"]
-            is routes["bidirectional_paths"]
-            is routes["vlan_forwarding"]
-            is True
-            and routes["clients"] == routes["pings"] == n
-            and [
-                d["pc"]
-                for k, d in events
-                if k == "routing_ping" and d["state"] == "reachable"
-            ]
-            == list(range(n))
-        ):
-            return False
+    routes = out["routes"]
+    if not (
+        routes["ip_reachability"]
+        is routes["bidirectional_paths"]
+        is routes["vlan_forwarding"]
+        is True
+        and routes["clients"] == routes["pings"] == n
+        and [
+            d["pc"]
+            for k, d in events
+            if k == "routing_ping" and d["state"] == "reachable"
+        ]
+        == list(range(n))
+    ):
+        return False
     return not grant.limit.dhcp or _leases(f, events, out, phases)

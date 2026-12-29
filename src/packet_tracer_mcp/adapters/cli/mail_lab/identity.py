@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ from packet_tracer_mcp.infrastructure.execution.bridge_token import token_path
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
+from packet_tracer_mcp.infrastructure.execution.live_bridge import DEFAULT_PORT
 from packet_tracer_mcp.infrastructure.execution.mail_lab import access, graph
 from packet_tracer_mcp.infrastructure.execution.mail_lab.pulse import Pulse
 
@@ -64,6 +66,7 @@ def _files() -> str:
                 "scripts/sp3",
                 "pyproject.toml",
                 "uv.lock",
+                "docs/engineering/change-briefs/sp3-public-flow.md",
             ],
             cwd=ROOT,
             timeout=10,
@@ -133,6 +136,11 @@ def validate(grant: Approval) -> None:
 
 def preflight(*, locked=False) -> Pulse:
     """Prove host quiescence before taking ownership or starting the owned process."""
+    # Never serve a probe. An occupied listener or command port fails before launch.
+    for port in (DEFAULT_PORT, 44961):
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.bind(("127.0.0.1", port))
     pulse = Pulse(ROOT, access.principal())
     state = census()
     require(

@@ -96,7 +96,10 @@ def _layout(f: Sp3aFixture):
     require(type(f) is Sp3aFixture, "routing_fixture")
     size = len(f.clients)
     job = f.manifest.deployment_id.removeprefix("qualification/exchange-")
-    require(size in (6, 9, 20) and re.fullmatch("[0-9a-f]{32}", job), "routing_profile")
+    require(
+        size in (2, 3, 6, 9, 20) and re.fullmatch("[0-9a-f]{32}", job),
+        "routing_profile",
+    )
     expected = mail_exchange_fixture(size, job)
     manifest = f.manifest.model_copy(
         update={"created_at": expected.manifest.created_at}
@@ -121,7 +124,7 @@ def _layout(f: Sp3aFixture):
             (p.client_device_id, p.host_device_id): p for p in paths.values()
         },
     )
-    access, routed, hops = {6: (2, 3, [1]), 9: (4, 9, [1, 2, 3]), 20: (1, 0, [])}[size]
+    access, routed, hops = {6: (2, 3, [1]), 9: (4, 9, [1, 2, 3])}.get(size, (1, 0, []))
     require(
         not issues
         and not plan.unplaced
@@ -194,6 +197,7 @@ class _Probe:
             isinstance(self.channel, PacketTracerHttpTransport), "routing_transport"
         )
         self.bridge, self.port = self.channel._bridge, self.channel.port
+        self.leased: dict[str, str] = {}
         self.effects = 0
         self.pending = self.stopped = False
         self.last: dict[str, Any] = {}
@@ -360,7 +364,7 @@ class _Probe:
                 and actual.fresh_evidence is True
                 and actual.runtime_device_name == name
                 and actual.interface == expected.interface
-                and actual.ipv4 == expected.ipv4
+                and actual.ipv4 == self.leased.get(name, expected.ipv4)
                 and actual.netmask == expected.netmask,
                 "routing_address",
             )
@@ -478,10 +482,22 @@ def verify_routes(
     managed: _Managed,
     reserve: _Reserve,
     record: _Record,
+    *,
+    leased: dict[str, str] | None = None,
 ) -> dict:
     """Require every planned access path and a fresh positive ping from each PC."""
     plan, expectations = _layout(f)
     probe = _Probe(f, wire, managed, reserve)
+    if len(f.clients) == 3:
+        require(
+            leased is not None
+            and set(leased) == set(f.clients)
+            and len(set(leased.values())) == len(f.clients),
+            "routing_lease_scope",
+        )
+        probe.leased = dict(leased or {})
+    else:
+        require(not leased, "unexpected_leases")
     report = {
         "clients": len(f.clients),
         "access_groups": len(plan.requirements),

@@ -227,13 +227,19 @@ def _phase(grant, f, wire, workspace, directory, launch, ticks, reserve, commit,
     workspace.check()
     wire.pending = False
     leases("accounts_configured")
-    routes = {}
-    if n in (6, 9, 20):
-        stage("routes")
-        routes = verify_routes(
-            f, wire, tuple(deployed.backend_managed_devices), reserve, record
-        )
-        require(routes.get("pings") == n and not wire.pending, "routes_unconfirmed")
+    stage("routes")
+    leases_by_pc = (
+        {row["client"]: row["ipv4"] for row in samples[-1]} if samples else None
+    )
+    routes = verify_routes(
+        f,
+        wire,
+        tuple(deployed.backend_managed_devices),
+        reserve,
+        record,
+        leased=leases_by_pc,
+    )
+    require(routes.get("pings") == n and not wire.pending, "routes_unconfirmed")
     stage("exchange")
     result = deliver(
         plan, f, accounts, resolver, wire, reserve, target, qt, leases, commit, record

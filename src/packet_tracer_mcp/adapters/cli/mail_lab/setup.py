@@ -194,6 +194,45 @@ def manifest_for(f, fixed):
     )
 
 
+def _lan20_exclusions(f):
+    """Exclude unused distribution links only for a proven same-switch LAN."""
+    from packet_tracer_mcp.domain.enterprise.models.configuration import (
+        ConfigureAccessPort,
+        ConfigureHostname,
+        ConfigureSvi,
+        ConfigureTrunk,
+        CreateVlan,
+    )
+
+    if len(f.clients) != 20:
+        return set()
+    actions = f.configuration_plan.actions
+    ports = [a for a in actions if isinstance(a, ConfigureAccessPort)]
+    access = {(a.device_name, a.data_vlan_id) for a in ports}
+    require(len(access) == 1 and len(ports) == len(f.clients) + 1, "local_access_scope")
+    switch, vlan = next(iter(access))
+    links = {(e.device_a, e.port_a, e.device_b) for e in f.topology.links}
+    require(
+        {
+            peer
+            for owner, port, peer in links
+            if owner == switch and port in {a.interface for a in ports}
+        }
+        == {f.mail_host, *f.clients},
+        "local_access_paths",
+    )
+    return {
+        a.id
+        for a in actions
+        if isinstance(a, (ConfigureHostname, ConfigureTrunk))
+        or (
+            isinstance(a, (ConfigureSvi, CreateVlan))
+            and a.device_name != switch
+            and a.vlan_id == vlan
+        )
+    }
+
+
 def axes(result, f, save):
     """Explain the product's bounded partial outcome at the configuration layer."""
     from packet_tracer_mcp.domain.enterprise.models.configuration import (
@@ -248,13 +287,18 @@ def axes(result, f, save):
         "e5_coverage",
     )
     omitted = set(result.e5_effect_scope.excluded)
+    local = _lan20_exclusions(f)
+    require(not local or omitted == local, "local_e5_coverage")
     routes = []
     for key, action in plan.items():
         row = actions[key]
         read = readings[key]
         if key in omitted:
             require(
-                isinstance(action, (ConfigureHostname, ConfigureStaticRoute))
+                (
+                    key in local
+                    or isinstance(action, (ConfigureHostname, ConfigureStaticRoute))
+                )
                 and row.status is read.status is status.SKIPPED
                 and row.failure_code.value == "out_of_scope",
                 "unexpected E5 omission",

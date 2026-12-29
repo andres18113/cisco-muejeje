@@ -205,7 +205,7 @@ class _Lab:
 
 
 @pytest.mark.parametrize(
-    ("size", "access", "routers"), [(6, 2, 1), (9, 4, 3), (20, 1, 0)]
+    ("size", "access", "routers"), [(2, 1, 0), (6, 2, 1), (9, 4, 3), (20, 1, 0)]
 )
 def test_all_clients_and_all_forwarding_groups_are_observed(
     monkeypatch, size, access, routers
@@ -307,3 +307,35 @@ def test_a_second_measurement_requires_a_changed_and_settled_prompt(
             lab.run()
         assert lab.pings == [sites.clients[0]]
         assert lab.pending
+
+
+def test_dhcp_routes_require_the_fresh_lease_instead_of_old_static_addresses(
+    monkeypatch,
+):
+    """Accept reordered allocation only when every freshly measured PC matches."""
+    f = mail_exchange_fixture(3, "c" * 32)
+    lab = _Lab(f, monkeypatch)
+    with pytest.raises(Refused, match="routing_lease_scope"):
+        lab.run()
+    names = f.clients
+    ips = {a.device_name: a.ipv4 for a in lab.getters.values()}
+    leased = dict(zip(names, [ips[n] for n in reversed(names)], strict=True))
+    for key, pc in list(lab.getters.items()):
+        if pc.device_name in leased:
+            lab.getters[key] = pc.model_copy(update={"ipv4": leased[pc.device_name]})
+    reserve = Reservations(lab.record, lab.guard)
+    report = routing.verify_routes(
+        f, lab, (_POWER,), reserve, lab.record, leased=leased
+    )
+    assert report["pings"] == 3 and tuple(lab.pings) == names
+    changed = _Lab(f, monkeypatch)
+    with pytest.raises(Refused, match="routing_address"):
+        routing.verify_routes(
+            f,
+            changed,
+            (_POWER,),
+            Reservations(changed.record, changed.guard),
+            changed.record,
+            leased=leased,
+        )
+    assert not changed.pings and not changed.pending

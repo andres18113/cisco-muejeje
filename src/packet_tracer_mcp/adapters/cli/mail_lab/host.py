@@ -23,6 +23,7 @@ from packet_tracer_mcp.application.use_cases.mail_flow import (
 from packet_tracer_mcp.shared.utils import resolve_within
 
 from .history import MAX_RECORD, MailFlowHistory
+from .verdict import complete as evidence_complete
 
 
 def _frame(stream: BinaryIO, deadline: float) -> bytes | None:
@@ -175,6 +176,7 @@ class MailFlowHost:
     def _launch(self) -> dict:
         grant = self.approval
         seen = set()
+        events = []
         remaining = grant.expires - time.time()
         require(remaining > 0, "expired")
         deadline = time.monotonic() + min(remaining, grant.limit.seconds + 120)
@@ -264,6 +266,7 @@ class MailFlowHost:
                         )
                         closure = data
                     self._history.append(event, data)
+                    events.append((event, data))
                     ack = digest(frame).encode("ascii") + b"\n"
                     left = deadline - time.monotonic()
                     require(
@@ -285,20 +288,19 @@ class MailFlowHost:
                 birth and outcome and exited and closure.get("normal_exit") is True,
                 "incomplete_worker",
             )
-        return _result(grant, seen, code, outcome, closure, error)
+        return _result(grant, events, code, outcome, closure, error)
 
 
 def _result(
-    grant: Approval, seen: set[str], code: int, outcome: dict, closure: dict, error: str
+    grant: Approval,
+    events: list[tuple[str, dict]],
+    code: int,
+    outcome: dict,
+    closure: dict,
+    error: str,
 ) -> dict:
     """Require positive terminal facts independently of subprocess return status."""
-    profile = grant.limit
-    n = len(profile.sites)
-    plan = profile.plan(grant.job)
-    rows = outcome.get("messages", [])
-    expected = [(op.index, op.sender, op.recipient) for op in plan.messages()]
-    pairs = [(r.get("index"), r.get("from"), r.get("to")) for r in rows]
-    recipients = {to for _, _, to in expected}
+    plan = grant.limit.plan(grant.job)
     complete = (
         code == 0
         and not error
@@ -311,18 +313,7 @@ def _result(
                 "claim_released",
             )
         )
-        and outcome.get("restorations") == 2
-        and outcome.get("http_closed") is True
-        and outcome.get("configured") == n
-        and outcome.get("mailboxes") == len(recipients)
-        and (not profile.dhcp or outcome.get("dhcp") == "VERIFIED")
-        and pairs == expected
-        and len(expected) == plan.count
-        and all(
-            r.get("delivery") == r.get("client_receipt") == "VERIFIED" for r in rows
-        )
-        and {f"send-{i}" for i, _, _ in expected} <= seen
-        and {f"pc-{i}-receive" for i in recipients} <= seen
+        and evidence_complete(grant, events, outcome)
     )
     return {
         "status": "VERIFIED" if complete else "STOPPED",
