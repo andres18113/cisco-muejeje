@@ -8,8 +8,6 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
-from itertools import pairwise
 from math import isfinite
 from time import monotonic, sleep
 from typing import Any
@@ -53,36 +51,47 @@ from ...domain.enterprise.models.execution import (
     TransitionFact,
 )
 from ...domain.enterprise.models.forwarding import (
-    AccessForwardingExtension,
     AccessForwardingObservation,
-    AccessForwardingRow,
-    AccessForwardingSampleEvidence,
 )
 from ...domain.enterprise.models.routed_forwarding import (
-    DeviceForwardingReading,
-    ObservedInterface,
     RoutedForwardingObservation,
     RoutedForwardingRound,
-)
-from ...domain.enterprise.services.access_forwarding import (
-    CAUSE_AUXILIARY_READ_AFTER_DEADLINE,
-    CAUSE_EPISODE_WINDOW_ENDED,
-    CAUSE_SAMPLE_AFTER_DEADLINE,
-    CAUSE_SAMPLE_BUDGET_EXHAUSTED,
-    FORWARDING_STATES,
 )
 from ...domain.enterprise.services.trunk_continuity import (
     TrunkContinuityObservation,
     TrunkContinuityRound,
-    TrunkPortReading,
-    TrunkSwitchReading,
 )
 from ...shared.utils import same_interface_name
 from ..generator.configuration_renderer import PacketTracerIosRenderer
+from .access_forwarding_observer import (
+    AccessForwardingBounds,
+    AccessForwardingObserver,
+    requested_interfaces,
+)
+from .bounded_terminal_channel import (
+    INSUFFICIENT_DISPATCH_TIME,
+    AccessSampleTiming,
+    BoundedTerminalChannel,
+)
 from .configuration_runtime import PacketTracerConfigurationRuntime
 from .device_lifecycle import StateConvergenceWaiter
 from .endpoint_address_observer import PacketTracerEndpointAddressObserver
 from .endpoint_dhcp_mode_observer import PacketTracerEndpointDhcpModeObserver
+from .forwarding_evidence import (
+    access_forwarding_extension_budget as access_forwarding_extension_budget,
+)
+from .forwarding_evidence import (
+    routed_reading,
+    spanning_tree_interface_rows,
+    spanning_tree_sample_is_authoritative,
+    spanning_tree_vlan_instance,
+)
+from .forwarding_rounds import (
+    BoundedForwardingReader,
+    RoundBounds,
+    observe_routed_rounds,
+    observe_trunk_rounds,
+)
 from .ios_terminal import (
     ControlledIosExecutor,
     DeviceIdentityProvenance,
@@ -96,18 +105,12 @@ from .ios_terminal import (
     parse_show_ip_interface_brief,
     parse_show_ip_interface_helpers,
     parse_show_ip_route,
-    parse_show_spanning_tree,
 )
 from .runtime_inventory import normalize_runtime_inventory
 from .simulation_time_convergence import (
-    PVST_LISTENING_SIMULATION_PROGRESS_WALL_CAP_SECONDS,
-    PVST_SIMULATION_PROGRESS_WALL_CAP_SECONDS,
     BoundedPvstLearningExtension,
     SimulationTimeConvergenceResult,
-    SimulationTimeConvergenceWaiter,
-    classify_extension_stop_reason,
     pvst_learning_progress_target_ms,
-    pvst_listening_progress_target_ms,
 )
 from .simulation_trace_runtime import (
     SimulationStateObservation,
@@ -164,108 +167,9 @@ ACCESS_FORWARDING_INTERVAL_SECONDS = 1.0
 #: continuation or cancellation. A sample that needs more is returned as
 #: incomplete rather than being allowed to spend an unbounded ledger.
 ACCESS_FORWARDING_SAMPLE_CALLS = 6
-#: Admission only. Four ordinary calls prepare the session, issue the show,
-#: read its output and attribute it. A pager or a slow answer can still take
-#: longer, so each individual dispatch checks its own grant as well.
-_ACCESS_CALL_SECONDS = 0.25
-_ACCESS_SAMPLE_SECONDS = 4 * _ACCESS_CALL_SECONDS
-_INSUFFICIENT_DISPATCH_TIME = "insufficient_dispatch_time"
-
-
-def spanning_tree_sample_is_authoritative(
-    show: IosCommandResult, device_name: str
-) -> bool:
-    """Whether one registered STP sample may be read as evidence at all.
-
-    Execution, freshness, completeness and source identity are the four
-    dimensions the registered reader already separates. All four must hold
-    before any row of the output means anything, and this is the one place
-    that decides it for every STP consumer of this runtime.
-    """
-    return _attributed_read(show, device_name)
-
-
-def _attributed_read(show: IosCommandResult, device_name: str) -> bool:
-    """Check the registered read independently of any query-specific rows."""
-    return bool(
-        show.executed
-        and show.fresh_output_observed
-        and show.output_complete
-        and show.observed_device_name == device_name
-        and show.device_identity_provenance
-        == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
-    )
-
-
-def spanning_tree_vlan_instance(output: str, vlan_id: int):
-    """Return the parsed instance of one VLAN, or None when it is absent."""
-    return next(
-        (item for item in parse_show_spanning_tree(output) if item.vlan_id == vlan_id),
-        None,
-    )
-
-
-def spanning_tree_interface_rows(instance, interface: str) -> tuple:
-    """Return every row of one instance that names the requested interface.
-
-    More than one row is an ambiguity the caller has to see: collapsing it to
-    the first match would turn two contradictory rows into one state.
-    """
-    return tuple(
-        item
-        for item in instance.interfaces
-        if same_interface_name(item.interface, interface)
-    )
-
-
-def _access_forwarding_row(instance, interface: str) -> AccessForwardingRow:
-    """Project one requested interface into its neutral observation row."""
-    rows = spanning_tree_interface_rows(instance, interface)
-    first = rows[0] if len(rows) == 1 else None
-    return AccessForwardingRow(
-        interface=interface,
-        matches=len(rows),
-        state=str(first.state).upper() if first is not None else "",
-        role=str(first.role) if first is not None else "",
-    )
-
-
-#: The PVST states a port passes through on its way to forwarding. `BLK` is
-#: deliberately absent: a blocked port may stay blocked, so it earns nothing.
-_TRANSITIONAL_STP_STATES = frozenset({"LIS", "LRN"})
-
-
-def access_forwarding_extension_budget(
-    rows: Sequence[AccessForwardingRow],
-    forward_delay_seconds: object,
-) -> tuple[float, float] | None:
-    """Return the (simulation ms, wall cap) one transitional sample earns.
-
-    Every requested port must resolve to exactly one row whose state is
-    `LIS`, `LRN` or forwarding, at least one port must still be `LIS` or
-    `LRN`, and the instance must report the qualified forward delay.
-    `LRN` alone earns the qualified learning budget; any `LIS` earns the
-    listening-plus-learning budget. Anything else earns nothing.
-    """
-    if not rows:
-        return None
-    states = []
-    for row in rows:
-        state = str(row.state).upper()
-        if row.matches != 1 or (
-            state not in _TRANSITIONAL_STP_STATES and state not in FORWARDING_STATES
-        ):
-            return None
-        states.append(state)
-    if not _TRANSITIONAL_STP_STATES.intersection(states):
-        return None
-    if "LIS" in states:
-        target = pvst_listening_progress_target_ms(forward_delay_seconds)
-        cap = PVST_LISTENING_SIMULATION_PROGRESS_WALL_CAP_SECONDS
-    else:
-        target = pvst_learning_progress_target_ms(forward_delay_seconds)
-        cap = PVST_SIMULATION_PROGRESS_WALL_CAP_SECONDS
-    return None if target is None else (target, cap)
+#: Established import names for collaborators that now own these definitions.
+_AccessSampleTiming = AccessSampleTiming
+_routed_reading = routed_reading
 
 
 def voice_access_learning_extension_is_authorized(
@@ -385,177 +289,6 @@ MEASURED_ADMIN_OP_MODES = {
 CAPTURE_TEXT_LIMIT = 16_000
 
 
-@dataclass
-class _AccessSampleTiming:
-    """Budget one kind of registered readiness read in this episode alone."""
-
-    seconds: float = _ACCESS_SAMPLE_SECONDS
-    after_prompt: float = 0.0
-    ordinary_peak: float = _ACCESS_SAMPLE_SECONDS
-    starts: list[float] = dataclass_field(default_factory=list)
-
-    def admit(self, now: float, remaining: float) -> bool:
-        """After the first call, leave room for the previously measured show."""
-        if len(self.starts) == 1 and remaining < self.after_prompt:
-            return False
-        self.starts.append(now)
-        return True
-
-    def completed(self, end: float) -> None:
-        """Use only real, monotonic observations of the registered query."""
-        if len(self.starts) < 4:
-            return
-        times = [*self.starts, end]
-        if not all(isfinite(t) for t in times) or any(
-            later < earlier for earlier, later in pairwise(times)
-        ):
-            return
-        elapsed = end - times[0]
-        if not isfinite(elapsed) or elapsed <= 0:
-            return
-        # A dialogue or paged read can cost more than a normal sample.
-        # Only a four-call cycle identifies the show and sets a lasting floor.
-        if len(self.starts) == 4:
-            self.ordinary_peak = max(self.ordinary_peak, elapsed)
-            self.after_prompt = max(self.after_prompt, end - times[1])
-        self.seconds = max(self.ordinary_peak, elapsed)
-
-
-class _BoundedTerminalChannel:
-    """Carry a per-sample call budget and the remaining deadline into the I/O.
-
-    A registered IOS query expands into several channel calls that its caller
-    cannot see, so a deadline checked between calls caps nothing. This channel
-    sits underneath the executor: it caps each call's timeout by the time the
-    sample has left, and refuses past the sample's call budget. A refusal is
-    returned as "no answer", which the executor already models, so the sample
-    ends as an unobserved one instead of an unbounded one.
-
-    `remaining_seconds` is the port the executor bounds its nested waits with,
-    and it reports the EFFECTIVE allowance rather than the clock alone. Time
-    left on a channel that can no longer dispatch is not allowance: a waiter
-    that kept polling it would spin, because nothing it asks can change the
-    answer. So it is zero once the call budget is spent, once the deadline has
-    passed, and once the channel underneath has stopped granting calls at all.
-    Only the access observer sets an admission floor. Other observers share
-    the terminal and its quarantine, but keep their own dispatch policy.
-    """
-
-    def __init__(
-        self,
-        send_and_wait: Callable[[str, float], str | None],
-        clock: Callable[[], float],
-        sleeper: Callable[[float], None],
-    ) -> None:
-        """Wrap one channel; nothing is bounded until a sample opens."""
-        self._send_and_wait = send_and_wait
-        self._clock = clock
-        self._sleeper = sleeper
-        self._remaining = 0
-        self._deadline: float | None = None
-        self._access_minimum: float | None = None
-        self._timing: _AccessSampleTiming | None = None
-        self.calls = 0
-        self.exhausted = False
-        self.short_grant = False
-        #: Whether the channel underneath refused terminally. It is a fact
-        #: about the invocation's own allowance, not about one sample, so it
-        #: survives the next `open()` instead of being asked again per sample.
-        self.stopped = False
-        self.stop_reason = ""
-
-    def open(
-        self,
-        *,
-        calls: int,
-        deadline: float | None,
-        access_minimum: float | None = None,
-        timing: _AccessSampleTiming | None = None,
-    ) -> None:
-        """Open one sample. An explicit zero preserves a short access invocation."""
-        self._remaining = int(calls)
-        self._deadline = deadline
-        self._access_minimum = access_minimum
-        self._timing = timing
-        if timing is not None:
-            timing.starts.clear()
-        self.exhausted = False
-        self.short_grant = False
-
-    def _grant(self, timeout: float, *, dispatch: bool = False) -> float:
-        """Remember a refusal at the decision point, even inside a polling loop."""
-        now = self._clock()
-        remaining = (
-            max(0.0, self._deadline - now)
-            if self._deadline is not None
-            else float("inf")
-        )
-        allowed = min(timeout, remaining)
-        if (
-            self.short_grant
-            or allowed < (self._access_minimum or 0.0)
-            or (
-                dispatch
-                and self._timing is not None
-                and not self._timing.admit(now, remaining)
-            )
-        ):
-            self.short_grant = True
-            return 0.0
-        return allowed
-
-    def remaining_seconds(self) -> float:
-        """Return the allowance a nested waiter may still spend polling."""
-        if self.stopped or self._remaining <= 0:
-            return 0.0
-        return self._grant(float("inf"))
-
-    def sleep(self, seconds: float) -> None:
-        """Bound an executor wait by the same absolute sample deadline."""
-        remaining = self.remaining_seconds()
-        if remaining > 0:
-            self._sleeper(min(seconds, remaining))
-
-    def admit_call(self, timeout: float) -> float:
-        """Charge only a usable grant, including an injected clock read."""
-        if self.stopped or self._remaining <= 0:
-            self.exhausted = True
-            return 0.0
-        allowed = self._grant(float(timeout), dispatch=True)
-        if allowed <= 0:
-            self.exhausted = not self.short_grant
-            return 0.0
-        self._remaining -= 1
-        self.calls += 1
-        return allowed
-
-    def __call__(self, script: str, timeout: float) -> str | None:
-        """Dispatch one call, or refuse it because the sample is spent."""
-        allowed = self.admit_call(timeout)
-        if not allowed:
-            return None
-        try:
-            answer = self._send_and_wait(script, allowed)
-        except Exception as exc:
-            # The channel underneath refused or failed this dispatch. Whatever
-            # its type -- and this layer deliberately does not know the
-            # application's -- the caller that owns the budget has stopped
-            # granting calls, so the answer is the "no answer" the executor
-            # already models and the channel stops offering more. The type is
-            # kept so the episode can report which boundary ended it.
-            self.stopped = True
-            self.stop_reason = f"channel_refused:{type(exc).__name__}"
-            self.exhausted = True
-            return None
-        if answer is None and self._access_minimum is not None:
-            # Ledgered transports can return an unknown outcome without
-            # raising. Keep optional unobserved clock data distinct from
-            # call exhaustion, but never dispatch again on this channel.
-            self.stopped = True
-            self.stop_reason = "channel_refused:no_response"
-        return answer
-
-
 class PacketTracerEnterpriseConfigurationRuntime:
     """Usa los canales oficiales existentes; no expone IOS/JS arbitrario."""
 
@@ -637,9 +370,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         # auxiliary state reads through its own bounded channel. Other queries keep the
         # unbounded channel and the executor it always used, and this one
         # keeps its own pager quarantine across a run's observations.
-        self._forwarding_channel = _BoundedTerminalChannel(
-            send_and_wait, clock, sleeper
-        )
+        self._forwarding_channel = BoundedTerminalChannel(send_and_wait, clock, sleeper)
         self._forwarding_ios = ControlledIosExecutor(
             self._forwarding_channel,
             clock=clock,
@@ -1069,619 +800,36 @@ class PacketTracerEnterpriseConfigurationRuntime:
         that shows every port forwarding converges it, and only then is the
         wall window's closing not charged against the authorizing sample.
         """
-        requested = tuple(dict.fromkeys(str(item) for item in interfaces if item))
-        if (
-            isinstance(max_samples, bool)
-            or not isinstance(max_samples, int)
-            or max_samples < 0
-        ):
-            raise ValueError("access forwarding max_samples must be a non-negative int")
-        numeric_bounds = (deadline_seconds, interval_seconds, extension_seconds)
-        if remaining_seconds is not None:
-            numeric_bounds += (remaining_seconds,)
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not isfinite(float(value))
-            or float(value) < 0
-            for value in numeric_bounds
-        ):
-            raise ValueError(
-                "access forwarding time bounds must be finite and non-negative"
-            )
-        if isinstance(sample_calls, bool) or not isinstance(sample_calls, int):
-            raise ValueError("access forwarding sample_calls must be an int")
-        if sample_calls < 1:
-            raise ValueError("access forwarding sample_calls must be positive")
-        if episode_calls is not None and (
-            isinstance(episode_calls, bool)
-            or not isinstance(episode_calls, int)
-            or episode_calls < 1
-        ):
-            raise ValueError("access forwarding episode_calls must be a positive int")
-        ceiling = max_samples
-        group_window = float(deadline_seconds)
-        parent_window = (
-            float(remaining_seconds) if remaining_seconds is not None else float("inf")
-        )
-        deadline_window = min(group_window, parent_window)
-        deadline_scope = (
-            "group"
-            if group_window < parent_window
-            else "invocation_remaining"
-            if parent_window < group_window
-            else "group_equals_remaining"
-        )
-        interval = float(interval_seconds)
-        # A caller may explicitly cap its entire invocation below one
-        # ordinary sample, without offering any extension. Preserve that
-        # first bounded observation. A normal window's tail, or an offer to
-        # borrow from a later phase, never qualifies for this exception.
-        short_invocation = (
-            parent_window < min(group_window, _ACCESS_SAMPLE_SECONDS)
-            and not extension_seconds
-        )
-        call_minimum = 0.0 if short_invocation else _ACCESS_CALL_SECONDS
-        timing = _AccessSampleTiming()
-        started = self._clock()
-        deadline = started + deadline_window
-        samples = 0
-        self._forwarding_channel.calls = 0
-        # Two budget facts, deliberately not one. The first describes the
-        # sample a decision will read; the second only says that something,
-        # somewhere in this episode, ended on its budget.
-        sample_budget_exhausted = False
-        episode_budget_exhausted = False
-        sample_after_deadline = False
-        episode_end_reason = ""
-        show: IosCommandResult | None = None
-        rows: tuple[AccessForwardingRow, ...] = ()
-        history: list[AccessForwardingSampleEvidence] = []
-        vlan_present = False
-        authoritative = False
-        # The most recent authoritative window sample's rows and forward
-        # delay, and whether a later sample failed for a reason other than the
-        # window's own deadline. Only these decide an extension.
-        window_evidence: tuple[tuple[AccessForwardingRow, ...], object] | None = None
-        window_contradicted = False
-        while samples < ceiling:
-            if self._forwarding_channel.stopped:
-                # Nothing below will answer again, so polling for it is not
-                # patience, it is a spin. The reason the channel gave is kept.
-                episode_end_reason = self._forwarding_channel.stop_reason
-                break
-            remaining = deadline - self._clock()
-            if remaining <= 0 or (
-                remaining < timing.seconds and (samples or not short_invocation)
-            ):
-                # A too-short tail provides no new evidence. Close it on
-                # the original boundary before starting an earned extension.
-                if remaining > 0 and samples:
-                    self._sleeper(remaining)
-                    # A coarse clock can wake just shy of the boundary.
-                    # Require progress and never loop on a stalled clock.
-                    tail = deadline - self._clock()
-                    if 0 < tail < remaining:
-                        self._sleeper(tail)
-                episode_end_reason = (
-                    "deadline"
-                    if self._clock() >= deadline
-                    else _INSUFFICIENT_DISPATCH_TIME
-                )
-                break
-            granted = sample_calls
-            if episode_calls is not None:
-                left = episode_calls - self._forwarding_channel.calls
-                if left <= 0:
-                    # The episode's allowance is spent. Starting a sample that
-                    # can dispatch nothing would only record an exhaustion.
-                    episode_budget_exhausted = True
-                    episode_end_reason = "episode_call_budget_exhausted"
-                    break
-                granted = min(sample_calls, left)
-            # The bound travels with the call, not around it: each nested
-            # dispatch is capped by the time this observation has left and
-            # refused past the sample's own call budget.
-            self._forwarding_channel.open(
-                calls=granted,
-                deadline=deadline,
-                access_minimum=call_minimum,
-                timing=timing,
-            )
-            calls_before = self._forwarding_channel.calls
-            show = self._forwarding_ios.execute(
-                device_name,
-                OperationalQueryId.SHOW_SPANNING_TREE,
-            )
-            samples += 1
-            # This sample's own exhaustion replaces the previous sample's: it
-            # is the one whose rows the admission is about. The episode keeps
-            # the fact that an exhaustion happened, under its own name.
-            sample_budget_exhausted = self._forwarding_channel.exhausted
-            episode_budget_exhausted = (
-                episode_budget_exhausted or sample_budget_exhausted
-            )
-            # An answer that arrived after the bounded window is late evidence
-            # about this sample, not authority. It is kept and it grants nothing.
-            finished = self._clock()
-            sample_after_deadline = finished >= deadline
-            authoritative = spanning_tree_sample_is_authoritative(show, device_name)
-            vlan_present = False
-            rows = ()
-            instance = None
-            if authoritative:
-                instance = spanning_tree_vlan_instance(show.output, vlan_id)
-                vlan_present = instance is not None
-                if instance is not None:
-                    rows = tuple(
-                        _access_forwarding_row(instance, interface)
-                        for interface in requested
-                    )
-            delay = instance.forward_delay_seconds if instance is not None else None
-            if authoritative and not sample_after_deadline:
-                if (
-                    not sample_budget_exhausted
-                    and rows
-                    and all(row.matches == 1 for row in rows)
-                ):
-                    timing.completed(finished)
-                window_evidence = (rows, delay)
-                window_contradicted = False
-            elif authoritative:
-                # A late complete read seeds nothing; one that has left the
-                # transitional path contradicts what came before it.
-                if access_forwarding_extension_budget(rows, delay) is None:
-                    window_contradicted = True
-            elif not (
-                sample_after_deadline
-                and not (
-                    show.executed
-                    and show.fresh_output_observed
-                    and show.output_complete
-                )
-            ):
-                # Only an incomplete read that the window's own deadline cut
-                # is not a contradiction; any other failed read is.
-                window_contradicted = True
-            history.append(
-                AccessForwardingSampleEvidence(
-                    elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-                    rows=rows,
-                    executed=show.executed,
-                    fresh_output_observed=show.fresh_output_observed,
-                    output_complete=show.output_complete,
-                    observed_device_name=show.observed_device_name,
-                    device_identity_provenance=show.device_identity_provenance,
-                    vlan_present=vlan_present,
-                    channel_calls=self._forwarding_channel.calls - calls_before,
-                    sample_budget_exhausted=sample_budget_exhausted,
-                    deadline_reached=sample_after_deadline,
-                )
-            )
-            if self._forwarding_channel.stopped:
-                episode_end_reason = self._forwarding_channel.stop_reason
-                break
-            if not sample_after_deadline and self._forwarding_channel.short_grant:
-                episode_end_reason = _INSUFFICIENT_DISPATCH_TIME
-                break
-            if rows and all(
-                item.matches == 1 and str(item.state).upper() in FORWARDING_STATES
-                for item in rows
-            ):
-                episode_end_reason = "all_requested_interfaces_observed_forwarding"
-                break
-            if samples >= ceiling:
-                episode_end_reason = "max_samples_reached"
-                break
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                episode_end_reason = "deadline"
-                break
-            self._sleeper(min(interval, remaining))
-        if not episode_end_reason:
-            episode_end_reason = (
-                "max_samples_reached" if ceiling else "no_sample_requested"
-            )
-        auxiliary_budget_exhausted = False
-        auxiliary_read_after_deadline = False
-        simulation_time = "not_sampled"
-        if self._forwarding_channel.stopped:
-            simulation_time = "not_sampled_channel_refused"
-        elif (
-            samples
-            and episode_calls is not None
-            and self._forwarding_channel.calls >= episode_calls
-        ):
-            simulation_time = "not_sampled_call_budget"
-        elif (
-            samples
-            and episode_end_reason != _INSUFFICIENT_DISPATCH_TIME
-            and self._clock() < deadline
-        ):
-            # The default reader performs one bridge call over the same bounded
-            # channel. An injected reader is an opaque auxiliary call; it is
-            # charged here and its elapsed time is checked before permission.
-            # Both facts belong to the auxiliary read, never to the sample.
-            self._forwarding_channel.open(
-                calls=1, deadline=deadline, access_minimum=call_minimum
-            )
-            simulation_time = self._simulation_time_text()
-            if self._forwarding_channel.short_grant:
-                episode_end_reason = _INSUFFICIENT_DISPATCH_TIME
-                simulation_time = "not_sampled_deadline"
-            elif self._forwarding_channel.stopped:
-                episode_end_reason = self._forwarding_channel.stop_reason
-            auxiliary_budget_exhausted = self._forwarding_channel.exhausted
-            auxiliary_read_after_deadline = (
-                not self._forwarding_channel.short_grant and self._clock() >= deadline
-            )
-        elif samples:
-            simulation_time = "not_sampled_deadline"
-        # Nothing about an extension is recorded unless one was a candidate:
-        # the offer derives from the caller's remaining time, and a run that
-        # never needed it must record the same facts as any equivalent run.
-        extension = AccessForwardingExtension()
-        budget = (
-            access_forwarding_extension_budget(*window_evidence)
-            if (
-                extension_seconds > 0
-                and window_evidence is not None
-                and not window_contradicted
-                and episode_end_reason in {"deadline", "max_samples_reached"}
-                and not self._forwarding_channel.stopped
-                and not (
-                    episode_calls is not None
-                    and self._forwarding_channel.calls >= episode_calls
-                )
-            )
-            else None
-        )
-        if budget is not None:
-            target_ms, state_cap = budget
-            # The offer is anchored to this episode's start, so a window read
-            # that overran the window shortens the extension instead of
-            # pushing it later; and it never passes the caller's own
-            # invocation allowance, whatever the offer says.
-            now = self._clock()
-            cap = min(
-                state_cap,
-                float(extension_seconds),
-                started + deadline_window + float(extension_seconds) - now,
-                started + parent_window - now,
-            )
-            if cap <= 0:
-                budget = None
-        if budget is not None:
-            extension_deadline = now + cap
-            latest: dict[str, Any] = {"samples": 0}
-            clock_readings: list[float] = []
-            clock_calls = 0
-
-            def calls_left() -> int | None:
-                if episode_calls is None:
-                    return None
-                return episode_calls - self._forwarding_channel.calls
-
-            def read_clock() -> SimulationStateObservation:
-                # One counted call on the same bounded channel; a spent
-                # episode ends the extension as an unreadable clock.
-                nonlocal clock_calls
-                left = calls_left()
-                if left is not None and left <= 0:
-                    latest["episode_budget_exhausted"] = True
-                    raise RuntimeError("episode_call_budget_exhausted")
-                self._forwarding_channel.open(
-                    calls=1,
-                    deadline=extension_deadline,
-                    access_minimum=_ACCESS_CALL_SECONDS,
-                )
-                before = self._forwarding_channel.calls
-                try:
-                    reading = self._read_forwarding_clock()
-                finally:
-                    clock_calls += self._forwarding_channel.calls - before
-                value = getattr(reading, "sim_time", None)
-                if (
-                    getattr(reading, "observed", False)
-                    and isinstance(value, (int, float))
-                    and not isinstance(value, bool)
-                ):
-                    clock_readings.append(float(value))
-                return reading
-
-            def incomplete(reason: str) -> dict[str, object]:
-                # A local refusal is not a measured change of switch state.
-                latest["stop_reason"] = reason
-                return {
-                    "configuration_channel": False,
-                    "continuation_authorized": False,
-                    "failure_reason": reason,
-                }
-
-            def inspect() -> dict[str, object]:
-                if (
-                    len(clock_readings) > 1
-                    and clock_readings[-1] - clock_readings[0] >= target_ms
-                ):
-                    # The protocol budget was already spent when this round's
-                    # clock was read, so no read is opened; the waiter closes
-                    # on the spent budget.
-                    return {
-                        "configuration_channel": False,
-                        "continuation_authorized": True,
-                        "failure_reason": "simulation_progress_spent_before_read",
-                    }
-                left = calls_left()
-                if left is not None and left <= 0:
-                    latest["episode_budget_exhausted"] = True
-                    return incomplete("episode_call_budget_exhausted")
-                remaining = extension_deadline - self._clock()
-                if remaining <= 0:
-                    return incomplete("wall_clock_safety_cap")
-                if remaining < timing.seconds:
-                    return incomplete(_INSUFFICIENT_DISPATCH_TIME)
-                granted = sample_calls if left is None else min(sample_calls, left)
-                self._forwarding_channel.open(
-                    calls=granted,
-                    deadline=extension_deadline,
-                    access_minimum=_ACCESS_CALL_SECONDS,
-                    timing=timing,
-                )
-                calls_before = self._forwarding_channel.calls
-                read = self._forwarding_ios.execute(
-                    device_name,
-                    OperationalQueryId.SHOW_SPANNING_TREE,
-                )
-                exhausted = self._forwarding_channel.exhausted
-                finished = self._clock()
-                late = finished >= extension_deadline
-                read_authoritative = spanning_tree_sample_is_authoritative(
-                    read, device_name
-                )
-                read_rows: tuple[AccessForwardingRow, ...] = ()
-                present = False
-                delay = None
-                if read_authoritative:
-                    found = spanning_tree_vlan_instance(read.output, vlan_id)
-                    present = found is not None
-                    if found is not None:
-                        delay = found.forward_delay_seconds
-                        read_rows = tuple(
-                            _access_forwarding_row(found, interface)
-                            for interface in requested
-                        )
-                history.append(
-                    AccessForwardingSampleEvidence(
-                        elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-                        rows=read_rows,
-                        executed=read.executed,
-                        fresh_output_observed=read.fresh_output_observed,
-                        output_complete=read.output_complete,
-                        observed_device_name=read.observed_device_name,
-                        device_identity_provenance=read.device_identity_provenance,
-                        vlan_present=present,
-                        channel_calls=self._forwarding_channel.calls - calls_before,
-                        sample_budget_exhausted=exhausted,
-                        deadline_reached=late,
-                        phase="extension",
-                    )
-                )
-                timely = read_authoritative and not late and not exhausted
-                if timely and read_rows and all(row.matches == 1 for row in read_rows):
-                    timing.completed(finished)
-                converged = (
-                    timely
-                    and bool(read_rows)
-                    and all(
-                        row.matches == 1 and str(row.state).upper() in FORWARDING_STATES
-                        for row in read_rows
-                    )
-                )
-                latest.update(
-                    {
-                        "show": read,
-                        "rows": read_rows,
-                        "vlan_present": present,
-                        "authoritative": read_authoritative,
-                        "exhausted": exhausted,
-                        "late": late,
-                        "converged": converged,
-                        "samples": latest["samples"] + 1,
-                    }
-                )
-                if self._forwarding_channel.stopped:
-                    return incomplete(self._forwarding_channel.stop_reason)
-                if exhausted:
-                    return incomplete(
-                        "episode_call_budget_exhausted"
-                        if calls_left() == 0
-                        else CAUSE_SAMPLE_BUDGET_EXHAUSTED
-                    )
-                if late:
-                    # A read that ended at or after the boundary is the
-                    # observer running out of time, not a network answer, so
-                    # the waiter is left to close on its own wall cap.
-                    return {
-                        "configuration_channel": False,
-                        "continuation_authorized": True,
-                        "failure_reason": "extension_read_after_boundary",
-                    }
-                if self._forwarding_channel.short_grant:
-                    return incomplete(_INSUFFICIENT_DISPATCH_TIME)
-                return {
-                    "configuration_channel": converged,
-                    "continuation_authorized": converged
-                    or (
-                        timely
-                        and access_forwarding_extension_budget(read_rows, delay)
-                        is not None
-                    ),
-                    "failure_reason": read.failure_reason,
-                }
-
-            # The waiter is the one simulation-time contract Trunk and Voice
-            # use; it is built here with this observer's own clock and
-            # ledger-capped sleeper instead of the process defaults.
-            result = SimulationTimeConvergenceWaiter(
-                inspect,
-                observe_simulation_state=read_clock,
-                required_simulation_progress_ms=target_ms,
-                max_wall_seconds=cap,
-                interval_seconds=interval,
-                clock=self._clock,
-                sleeper=self._sleeper,
-            ).wait()
-            extension_samples = int(latest["samples"])
-            if extension_samples:
-                show = latest["show"]
-                rows = latest["rows"]
-                vlan_present = bool(latest["vlan_present"])
-                authoritative = bool(latest["authoritative"])
-                sample_budget_exhausted = bool(latest["exhausted"])
-                sample_after_deadline = bool(latest["late"])
-                episode_budget_exhausted = (
-                    episode_budget_exhausted or sample_budget_exhausted
-                )
-                samples += extension_samples
-            if latest.get("episode_budget_exhausted"):
-                episode_budget_exhausted = True
-            converged = bool(result.converged and latest.get("converged"))
-            stop_reason = latest.get("stop_reason", result.stop_reason)
-            extension = AccessForwardingExtension(
-                candidate=True,
-                target_ms=target_ms,
-                wall_cap_seconds=cap,
-                allowance_seconds=float(extension_seconds),
-                authorized=result.simulation_start_ms is not None,
-                simulation_start_ms=result.simulation_start_ms,
-                simulation_end_ms=result.simulation_end_ms,
-                simulation_progress_ms=result.simulation_progress_ms,
-                clock_samples=clock_calls,
-                samples=extension_samples,
-                stop_reason=stop_reason,
-                outcome=classify_extension_stop_reason(stop_reason).value,
-                failure_reason=result.failure_reason,
-                converged=converged,
-            )
-            episode_end_reason = (
-                "all_requested_interfaces_observed_forwarding"
-                if converged
-                else f"extension:{stop_reason}"
-            )
-        # The window is closed when a boundary closed it, and the boundary that
-        # did is the one reported. The order is most specific first: this
-        # sample's own lateness, then the auxiliary read's overrun, then the
-        # window simply ending. An episode that stopped for any other reason
-        # while the window was still open closes nothing. A converged
-        # extension's authorizing read was timely inside its own granted
-        # boundary, so the wall window's closing is not charged against it.
-        deadline_cause = ""
-        if extension.converged:
-            pass
-        elif sample_after_deadline:
-            deadline_cause = CAUSE_SAMPLE_AFTER_DEADLINE
-        elif auxiliary_read_after_deadline:
-            deadline_cause = CAUSE_AUXILIARY_READ_AFTER_DEADLINE
-        elif (
-            episode_end_reason == _INSUFFICIENT_DISPATCH_TIME
-            or self._clock() >= deadline
-        ):
-            deadline_cause = CAUSE_EPISODE_WINDOW_ENDED
-        return AccessForwardingObservation(
-            switch_name=device_name,
-            vlan_id=vlan_id,
-            requested_interfaces=requested,
-            rows=rows,
-            executed=bool(show is not None and show.executed),
-            fresh_output_observed=bool(show is not None and show.fresh_output_observed),
-            output_complete=bool(show is not None and show.output_complete),
-            observed_device_name=(show.observed_device_name if show else ""),
-            device_identity_provenance=(
-                show.device_identity_provenance if show else ""
+        return AccessForwardingObserver(
+            self._forwarding_channel,
+            self._forwarding_ios,
+            clock=self._clock,
+            sleeper=self._sleeper,
+            read_simulation_state=self._read_forwarding_clock,
+            describe_simulation_time=self._simulation_time_text,
+        ).observe(
+            device_name,
+            vlan_id,
+            requested_interfaces(interfaces),
+            AccessForwardingBounds.resolve(
+                max_samples=max_samples,
+                deadline_seconds=deadline_seconds,
+                interval_seconds=interval_seconds,
+                sample_calls=sample_calls,
+                remaining_seconds=remaining_seconds,
+                episode_calls=episode_calls,
+                extension_seconds=extension_seconds,
             ),
-            vlan_present=vlan_present,
-            samples=samples,
-            sample_history=tuple(history),
-            max_samples=ceiling,
-            deadline_seconds=deadline_window,
-            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-            deadline_reached=bool(deadline_cause),
-            deadline_cause=deadline_cause,
-            deadline_scope=deadline_scope,
-            sample_call_budget=sample_calls,
-            channel_calls=self._forwarding_channel.calls,
-            sample_budget_exhausted=sample_budget_exhausted,
-            sample_after_deadline=sample_after_deadline,
-            episode_budget_exhausted=episode_budget_exhausted,
-            episode_end_reason=episode_end_reason,
-            auxiliary_budget_exhausted=auxiliary_budget_exhausted,
-            auxiliary_read_after_deadline=auxiliary_read_after_deadline,
-            simulation_time=simulation_time,
-            failure_reason=(
-                _INSUFFICIENT_DISPATCH_TIME
-                if episode_end_reason == _INSUFFICIENT_DISPATCH_TIME
-                else CAUSE_SAMPLE_BUDGET_EXHAUSTED
-                if sample_budget_exhausted and not authoritative
-                else (
-                    (show.failure_reason if show is not None else "no_sample_taken")
-                    or ("" if authoritative else "stp_sample_not_authoritative")
-                )
-            ),
-            extension=extension,
         )
 
-    def _forwarding_read(
-        self,
-        name: str,
-        query: OperationalQueryId,
-        *,
-        calls: int,
-        deadline: float,
-        timing: _AccessSampleTiming | None,
-        in_progress: bool,
-    ) -> tuple[IosCommandResult, int, str]:
-        """Admit one trunk or routed query and retain any local or channel stop.
-
-        Only an explicitly shorter caller window can omit the timing floor
-        for its first round. Every dispatch still observes the absolute cap.
-        """
-        channel = self._forwarding_channel
-        channel.open(
-            calls=calls,
-            deadline=deadline,
-            access_minimum=_ACCESS_CALL_SECONDS if timing is not None else 0.0,
-            timing=timing,
+    def _forwarding_reader(self) -> BoundedForwardingReader:
+        """Bind the bounded channel to this runtime's current clock."""
+        return BoundedForwardingReader(
+            self._forwarding_channel,
+            self._forwarding_ios,
+            clock=self._clock,
+            sleeper=self._sleeper,
         )
-        remaining = deadline - self._clock()
-        if timing is not None and remaining < timing.seconds:
-            # Keep an in-progress window's actual deadline verdict without
-            # opening a terminal session merely to run out its last fraction.
-            if in_progress and remaining > 0:
-                self._sleeper(remaining)
-            denied = IosCommandResult(
-                name, query, executed=False, failure_reason=_INSUFFICIENT_DISPATCH_TIME
-            )
-            reason = (
-                "deadline" if self._clock() >= deadline else _INSUFFICIENT_DISPATCH_TIME
-            )
-            return denied, 0, reason
-        before = channel.calls
-        show = self._forwarding_ios.execute(name, query)
-        spent = channel.calls - before
-        finished = self._clock()
-        if channel.stopped:
-            return show, spent, channel.stop_reason
-        if finished >= deadline:
-            return show, spent, "deadline"
-        if channel.short_grant:
-            return show, spent, _INSUFFICIENT_DISPATCH_TIME
-        if (
-            timing is not None
-            and not channel.exhausted
-            and _attributed_read(show, name)
-        ):
-            timing.completed(finished)
-        return show, spent, ""
 
     def observe_trunk_continuity(
         self,
@@ -1712,118 +860,21 @@ class PacketTracerEnterpriseConfigurationRuntime:
         together: a reading may spend up to `sample_calls` but never more than
         is left, and no reading starts once nothing is left.
         """
-        if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
-            raise ValueError("trunk continuity max_rounds must be an int")
-        if sample_calls < 1:
-            raise ValueError("trunk continuity sample_calls must be positive")
-        if episode_calls is not None and (
-            isinstance(episode_calls, bool)
-            or not isinstance(episode_calls, int)
-            or episode_calls < 1
-        ):
-            raise ValueError("trunk continuity episode_calls must be a positive int")
-        requested = tuple((str(name), tuple(ports)) for name, ports in switches)
-        window = min(float(deadline_seconds), float(remaining_seconds))
-        short = window < min(float(deadline_seconds), _ACCESS_SAMPLE_SECONDS)
-        timing = _AccessSampleTiming()
-        started = self._clock()
-        deadline = started + window
-        rounds: list[TrunkContinuityRound] = []
-        calls = 0
-        end_reason = ""
-        while len(rounds) < max_rounds:
-            if self._forwarding_channel.stopped:
-                end_reason = self._forwarding_channel.stop_reason
-                break
-            if self._clock() >= deadline:
-                end_reason = "deadline"
-                break
-            readings: list[TrunkSwitchReading] = []
-            allowance_spent = False
-            for name, ports in requested:
-                if self._forwarding_channel.stopped or self._clock() >= deadline:
-                    break
-                granted = sample_calls
-                if episode_calls is not None:
-                    left = episode_calls - calls
-                    if left <= 0:
-                        allowance_spent = True
-                        break
-                    granted = min(sample_calls, left)
-                show, spent, end_reason = self._forwarding_read(
-                    name,
-                    OperationalQueryId.SHOW_INTERFACES_TRUNK,
-                    calls=granted,
-                    deadline=deadline,
-                    timing=None if short and not rounds else timing,
-                    in_progress=calls > 0,
-                )
-                calls += spent
-                if end_reason and not spent and not readings:
-                    break
-                rows = (
-                    parse_show_interfaces_trunk(show.output)
-                    if show.executed and show.output_complete
-                    else []
-                )
-                readings.append(
-                    TrunkSwitchReading(
-                        switch_name=name,
-                        executed=show.executed,
-                        fresh_output_observed=show.fresh_output_observed,
-                        output_complete=show.output_complete,
-                        observed_device_name=show.observed_device_name,
-                        device_identity_provenance=show.device_identity_provenance,
-                        ports=tuple(
-                            _trunk_port_reading(rows, port, self._same_interface)
-                            for port in ports
-                        ),
-                        channel_calls=spent,
-                        call_budget_exhausted=self._forwarding_channel.exhausted,
-                        after_deadline=self._clock() >= deadline,
-                        failure_reason=show.failure_reason,
-                    )
-                )
-                if end_reason:
-                    break
-            if end_reason and not readings:
-                break
-            round_ = TrunkContinuityRound(
-                index=len(rounds),
-                elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-                readings=tuple(readings),
-                complete=not end_reason and len(readings) == len(requested),
-            )
-            rounds.append(round_)
-            if end_reason:
-                break
-            if round_.complete and settled(round_):
-                end_reason = "required_pairs_joined"
-                break
-            if allowance_spent or (
-                episode_calls is not None and calls >= episode_calls
-            ):
-                end_reason = "episode_call_budget_exhausted"
-                break
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                end_reason = "deadline"
-                break
-            if len(rounds) < max_rounds:
-                self._sleeper(min(float(interval_seconds), remaining))
-        if not end_reason:
-            end_reason = "max_rounds_reached"
-        closed = self._clock() >= deadline
-        return TrunkContinuityObservation(
-            vlan_id=vlan_id,
-            switch_names=tuple(name for name, _ in requested),
-            rounds=tuple(rounds),
-            deadline_seconds=window,
-            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-            deadline_reached=closed,
-            deadline_cause="continuity_window_ended" if closed else "",
-            episode_end_reason=end_reason,
-            channel_calls=calls,
+        bounds = RoundBounds.resolve(
+            "trunk continuity",
+            max_rounds=max_rounds,
+            deadline_seconds=deadline_seconds,
+            remaining_seconds=remaining_seconds,
+            interval_seconds=interval_seconds,
+            sample_calls=sample_calls,
+            episode_calls=episode_calls,
+        )
+        return observe_trunk_rounds(
+            self._forwarding_reader(),
+            tuple((str(name), tuple(ports)) for name, ports in switches),
+            vlan_id,
+            bounds,
+            settled,
         )
 
     def observe_routed_forwarding(
@@ -1851,128 +902,20 @@ class PacketTracerEnterpriseConfigurationRuntime:
         fresh, complete and attributed, the reading is kept and is not
         authoritative.
         """
-        if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
-            raise ValueError("routed forwarding max_rounds must be an int")
-        if sample_calls < 1:
-            raise ValueError("routed forwarding sample_calls must be positive")
-        if episode_calls is not None and (
-            isinstance(episode_calls, bool)
-            or not isinstance(episode_calls, int)
-            or episode_calls < 1
-        ):
-            raise ValueError("routed forwarding episode_calls must be a positive int")
-        requested = tuple(str(name) for name in devices)
-        window = min(float(deadline_seconds), float(remaining_seconds))
-        short = window < min(float(deadline_seconds), _ACCESS_SAMPLE_SECONDS)
-        queries = (
-            OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
-            OperationalQueryId.SHOW_IP_ROUTE,
+        bounds = RoundBounds.resolve(
+            "routed forwarding",
+            max_rounds=max_rounds,
+            deadline_seconds=deadline_seconds,
+            remaining_seconds=remaining_seconds,
+            interval_seconds=interval_seconds,
+            sample_calls=sample_calls,
+            episode_calls=episode_calls,
         )
-        timings = {query: _AccessSampleTiming() for query in queries}
-        started = self._clock()
-        deadline = started + window
-        rounds: list[RoutedForwardingRound] = []
-        calls = 0
-        end_reason = ""
-        while len(rounds) < max_rounds:
-            if self._forwarding_channel.stopped:
-                end_reason = self._forwarding_channel.stop_reason
-                break
-            if self._clock() >= deadline:
-                end_reason = "deadline"
-                break
-            readings: list[DeviceForwardingReading] = []
-            allowance_spent = False
-            for name in requested:
-                if self._forwarding_channel.stopped or self._clock() >= deadline:
-                    break
-                results = []
-                spent_here = 0
-                exhausted = False
-                for query in queries:
-                    granted = sample_calls
-                    if episode_calls is not None:
-                        left = episode_calls - calls
-                        if left <= 0:
-                            allowance_spent = True
-                            break
-                        granted = min(sample_calls, left)
-                    show, spent, end_reason = self._forwarding_read(
-                        name,
-                        query,
-                        calls=granted,
-                        deadline=deadline,
-                        timing=None if short and not rounds else timings[query],
-                        in_progress=calls > 0,
-                    )
-                    results.append(show)
-                    calls += spent
-                    spent_here += spent
-                    exhausted = exhausted or self._forwarding_channel.exhausted
-                    if end_reason:
-                        break
-                if end_reason and not spent_here:
-                    break
-                if end_reason and len(results) == 1:
-                    results.append(
-                        IosCommandResult(
-                            name,
-                            OperationalQueryId.SHOW_IP_ROUTE,
-                            executed=False,
-                            failure_reason=end_reason,
-                        )
-                    )
-                if len(results) != 2:
-                    break
-                readings.append(
-                    _routed_reading(
-                        name,
-                        results[0],
-                        results[1],
-                        channel_calls=spent_here,
-                        exhausted=exhausted,
-                        after_deadline=self._clock() >= deadline,
-                    )
-                )
-                if end_reason:
-                    break
-            if end_reason and not readings:
-                break
-            round_ = RoutedForwardingRound(
-                index=len(rounds),
-                elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-                readings=tuple(readings),
-                complete=not end_reason and len(readings) == len(requested),
-            )
-            rounds.append(round_)
-            if end_reason:
-                break
-            if round_.complete and settled(round_):
-                end_reason = "required_paths_forwarding"
-                break
-            if allowance_spent or (
-                episode_calls is not None and calls >= episode_calls
-            ):
-                end_reason = "episode_call_budget_exhausted"
-                break
-            remaining = deadline - self._clock()
-            if remaining <= 0:
-                end_reason = "deadline"
-                break
-            if len(rounds) < max_rounds:
-                self._sleeper(min(float(interval_seconds), remaining))
-        if not end_reason:
-            end_reason = "max_rounds_reached"
-        closed = self._clock() >= deadline
-        return RoutedForwardingObservation(
-            device_names=requested,
-            rounds=tuple(rounds),
-            deadline_seconds=window,
-            elapsed_ms=int(max(0.0, self._clock() - started) * 1000),
-            deadline_reached=closed,
-            deadline_cause="routed_window_ended" if closed else "",
-            episode_end_reason=end_reason,
-            channel_calls=calls,
+        return observe_routed_rounds(
+            self._forwarding_reader(),
+            tuple(str(name) for name in devices),
+            bounds,
+            settled,
         )
 
     def capture_routed_text(
@@ -2088,7 +1031,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 return reading
         return SimulationStateObservation(
             observed=False,
-            message=channel.stop_reason or _INSUFFICIENT_DISPATCH_TIME,
+            message=channel.stop_reason or INSUFFICIENT_DISPATCH_TIME,
         )
 
     def _simulation_time_text(self) -> str:
@@ -4673,84 +3616,6 @@ def _relay_read_stage(show: IosCommandResult) -> str:
         if show.failure_reason.startswith(prefix):
             return stage
     return "other"
-
-
-def _routed_reading(
-    device_name: str,
-    interfaces: IosCommandResult,
-    routes: IosCommandResult,
-    *,
-    channel_calls: int,
-    exhausted: bool,
-    after_deadline: bool,
-) -> DeviceForwardingReading:
-    """Combine one router's two registered reads into one reading."""
-    both = (interfaces, routes)
-    names = {item.observed_device_name for item in both}
-    provenances = {item.device_identity_provenance for item in both}
-    complete = all(item.output_complete for item in both)
-    return DeviceForwardingReading(
-        device_name=device_name,
-        executed=all(item.executed for item in both),
-        fresh_output_observed=all(item.fresh_output_observed for item in both),
-        output_complete=complete,
-        observed_device_name=next(iter(names)) if len(names) == 1 else "",
-        device_identity_provenance=(
-            next(iter(provenances)) if len(provenances) == 1 else "disagreeing"
-        ),
-        route_table=(
-            parse_show_ip_route(routes.output)
-            if routes.executed and routes.output_complete
-            else None
-        ),
-        interfaces=(
-            tuple(
-                ObservedInterface(
-                    name=row.interface,
-                    ipv4=row.ip_address,
-                    status=row.status,
-                    protocol=row.protocol,
-                )
-                for row in parse_show_ip_interface_brief(interfaces.output)
-            )
-            if interfaces.executed and interfaces.output_complete
-            else ()
-        ),
-        channel_calls=channel_calls,
-        call_budget_exhausted=exhausted,
-        after_deadline=after_deadline,
-        failure_reason=interfaces.failure_reason or routes.failure_reason,
-    )
-
-
-def _trunk_port_reading(
-    rows: Sequence[Any],
-    interface: str,
-    same: Callable[[str, str], bool],
-) -> TrunkPortReading:
-    """Keep what one trunk table says about one requested interface."""
-    matching = [row for row in rows if same(row.interface, interface)]
-    row = matching[0] if len(matching) == 1 else None
-    return TrunkPortReading(
-        interface=interface,
-        matches=len(matching),
-        status=str(row.status) if row is not None else "",
-        allowed_vlans=(
-            tuple(row.allowed_vlans)
-            if row is not None and row.allowed_vlans is not None
-            else None
-        ),
-        active_vlans=(
-            tuple(row.active_vlans)
-            if row is not None and row.active_vlans is not None
-            else None
-        ),
-        forwarding_vlans=(
-            tuple(row.forwarding_vlans)
-            if row is not None and row.forwarding_vlans is not None
-            else None
-        ),
-    )
 
 
 def _field_status(value: object, read, matches) -> FieldVerificationStatus:
