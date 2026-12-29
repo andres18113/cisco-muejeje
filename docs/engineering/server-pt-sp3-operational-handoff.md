@@ -241,7 +241,9 @@ For the exact mail candidate check `receipt.py` and its `snapshot` function.
    and graph. It left the zero-port managed power device alone. That
    recovery cannot run against a different lab.
 5. Preserve [fixed transport boundaries](../architecture/enterprise-services.md#one-deployment-and-fixed-transports).
-   Authenticated HTTP carries mail secrets. Qualified native DHCP,
+   Authenticated HTTP carries mail secrets. The separate public
+   [`dhcp3` profile](change-briefs/sp3-public-flow.md) binds the entire
+   lab to authenticated HTTP. The standard SP-2 DHCP catalog,
    opt-in `nslookup` and new SP-4 web checks use file transport.
    Coordinate separate invocations in a deployment when needed. Never
    switch a running invocation or place mail credentials in file IPC.

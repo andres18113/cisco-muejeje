@@ -171,6 +171,14 @@ Use server IPs for the mail lab. The mail compiler supplies those IPs to
 SMTP and POP3, so this case needs no native name lookup. Legacy DNS and
 HTTP retain their existing rules.
 
+The dedicated [public mail host](../reference/server-pt/public-mail.md)
+owns a separate, bounded workflow. Its `dhcp3` profile drives the SP-2
+pool and enable actions through a guarded runtime between E5 and E6.
+Configuration, lease reads and mail share one authenticated HTTP
+transport throughout the job. The standard SP-2 catalog entries retain their
+file requirement. The DNS and gateway observations here are lease options.
+This profile does not exercise name resolution or DHCP renewal.
+
 ### When a workload also requires native DNS
 
 Today a mixed required plan cannot be admitted. Even two ordinary executions
@@ -247,12 +255,23 @@ written `in_progress` in the same evaluation before the effect and becomes
 `completed` or `unknown`; a foreign claim refuses, this operation's own claim
 reports the earlier effect as unknown, and product code never resets one. The
 claim bounds duplicates only within one evaluation, an inference the HTTP
-channel has not qualified. Message operations stay UNKNOWN.
+channel has not qualified. Message operations in this catalog stay UNKNOWN.
 [SP-3A](../engineering/change-briefs/server-pt-sp3a.md) scopes P07 setup and
 non-secret readback to a required configuration pair on the measured
 build over authenticated HTTP. This path creates no message or claim. Secret-bearing actions are admitted only on the authenticated
 HTTP channel, after every reference resolved, and every resolved value is
 redacted from runtime rows in raw, JSON-escaped and URL-encoded form.
+
+### Public mail exchange profiles
+
+`pt-mcp-mail` owns the [qualified exchanges](../reference/server-pt/evidence/public-mail/README.md)
+in separate, approved labs. It pins each planned envelope and reserves its
+send before dispatch. It compares the server and PC mailboxes before and
+after each send, drives one Qt Receive per recipient and checks the exact
+destination mailbox again after closing the dialog. Every directed message
+needs a unique matching copy with the expected sender, recipient, subject
+and body. This result is scoped to those profiles. It grants no authority
+to the generic E6 send or event observers.
 
 ## Server-PT DHCP under the event fallback
 
@@ -410,7 +429,9 @@ conservative baseline for `Server-PT`:
 | TFTP enable | supported | supported | transfer unobservable |
 | TFTP file publication | unknown | unknown | unobservable |
 | SMTP/POP3 enable, accounts, clients | P07 configuration scope | P07 non-secret state | UNKNOWN |
-| SMTP send, POP3 retrieval | unknown | unknown | gated by the event fallback |
+| Generic E6 SMTP send, POP3 retrieval | unknown | unknown | gated by the event fallback |
+| [Public mail profiles](../reference/server-pt/public-mail.md) | scoped SMTP and Qt Receive | server and PC mailboxes | [Verified delivery and receipt](../reference/server-pt/evidence/public-mail/README.md) |
+| Public mail `dhcp3` | SP-2 pool and client mode | client and server lease rows | Stable bindings before and after the exchange |
 | Scoped native Server-PT DHCP `state_only` | supported within the exact policy above | full physical policy read-back | two stable attributed clients in episodes 9/10; cold dependent HTTP observed |
 | Generic/named Server-PT DHCP | unknown | unknown | unknown |
 | Explicit DHCP acquisition/renewal | unknown | unknown | causal and renewal proof unmeasured |
