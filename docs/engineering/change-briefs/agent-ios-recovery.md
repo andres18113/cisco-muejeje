@@ -48,7 +48,7 @@ permissions and sealed records untouched. No publication.
 | 1.2.0 opt-in integration and workload regressions | 3, 4 | Pending |
 | 2.0.0 replacement decision | 1–4 | Pending |
 | Diagnose wrapper lifetime and replace the lab ledger | 5, 6 | 242a50cc |
-| Isolate the exit failure and qualify a clean shutdown | 7 | Pending |
+| Isolate the exit failure and qualify a clean shutdown | 7 | d6fee0ab and a242f917 |
 
 ## Log
 
@@ -439,3 +439,49 @@ time across these APIs on Windows when available. Compare full metadata,
 including each API's ctime, before and after the read within that API.
 Preserve all identity, link, path and digest checks. Exercise both
 stable timestamps and changes during verification before lab use.
+
+#### Native verification on 29 December 2026
+
+The official editor exported the On Demand 1.1.0 module from d6fee0ab.
+Controller a242f917 used the same JavaScript and an isolated Windows
+editable installation. All 758 files under src, scripts and EXTENSION/agent
+matched the WSL checkout. The Windows regression failed on the old
+installation check and passed with the fix. Each new import checked the
+artifact, metadata and stored main.js against the assembled source with
+only CRLF normalization. Granted Application, File Operations, Get Network
+Info and Change Network Info. V5 started as usual and was stopped only
+in each disposable process.
+
+| Process | Work | Receipts | Exit and helper | Delayed fault check |
+| --- | --- | --- | --- | --- |
+| 23760 | Original PC case | 12/12 | 0 and 0 | Clear at 68 s |
+| 2020 | Fresh repeat | 12/12 | 0 and 0 | Clear at 68 s |
+| 55308 | Four stock models | 60/60 | 0 and 0 | Clear at 68 s |
+
+Both original runs created CM-LAB-PC1 once at sequence 7. The requested
+coordinates were (320, 120) and the observed coordinates (297, 102).
+Each final topology contained one PC and zero links. Input then closed
+without deleting the PC, as in the reproducer. The workload created all
+four models, connected the PC and switch, set static addresses on the PC
+and server and compared both endpoints with a separate batch observation.
+It disconnected and deleted the four owned devices. The lab was empty.
+The last two network observations contained only Cisco's portless type 45
+power device, unchanged since switch creation, and zero links.
+
+For each run the supervisor checked the stopped heartbeat, empty queues, removal of the
+temporary registration, original inventory, discard and ordinary close.
+Both observers retained the same process and recorded zero. The delayed
+checks covered the Application log and local dump locations. These results
+qualify the original shutdown case and the listed workload on this host.
+They do not isolate a Cisco destructor, establish startup without V5,
+qualify all IOS or scale scenarios, or authorize a release or default switch.
+
+Separate authoring sessions 36708 and 54972 produced byte-identical
+26,970-byte files, identical permission lists and identical authored
+source readback. All three qualifying runs used new processes to import
+the original file. Reproducibility applies to these exports with this
+installed editor. Keep binary and diagnostic evidence private.
+
+- Artifact SHA-256 `1f0c4902aaf1ce3a4588d196dfffe7b80499dd3f05a1bd541abf0b2408cc2c35`
+- Assembled source SHA-256 `0478e00ad07aed90875d95502b3b708fe7fbb220292cafb97b6957f1bfacb83f`
+- Build `19d6b4e59da9ba2f0a2ae0dcac01c8c3528e51737bca887bc886913507a821f4`

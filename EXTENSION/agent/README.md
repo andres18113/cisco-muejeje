@@ -267,8 +267,9 @@ native validation in the target runtime. No code from PTBuilder was imported.
 | class_hardware_factory.html, class_device_factory.html, class_device_descriptor.html | devices(), getDescriptor(type,model), getModel(), getType() |
 
 The existing MCP topology and export tools establish display requirements for
-port labels and antenna links. The descriptor traversal in poe_delivery_runtime.py
-demonstrates the observed pattern for checking (type, model) before changes.
+port labels and antenna links. The first-party creation path uses the four stock pairs
+listed above and checks the live result after creation. The factory
+references in the table are for the shutdown investigation only.
 
 The initial operation set covers topology.observe, device.create, link.create,
 endpoint.static and endpoint.dhcp. Each caller must validate arguments and check
@@ -299,11 +300,9 @@ ios.hostname. None is qualified for production by these offline tests.
   getModuleType(), getSlotCount(), getSlotTypeAt(slot) and getDescriptor().
   class_hardware_factory.html and class_module_factory.html provide modules()
   and getDescriptor(type,model). class_module_descriptor.html supplies getType()
-  and getModel(). The module handler looks up the exact model against the slot's
-  allowed type. Accept only a vacant root slot with a canonical index. Refuse
-  occupancy ambiguity and partial observations. Power cycling may lose unsaved
-  changes. The caller must authorize power_cycle=true. No hot swapping, boot
-  skipping, nested installation, removal or inferred module equivalence.
+  and getModel(). These references describe Cisco's API. In this build
+  module.install refuses the request before a factory lookup, slot change
+  or power cycle. The power_cycle flag cannot enable installation.
 - class_cisco_device.html documents getConsoleLine(), getIpcTerminalLine(),
   enterCommand(string,string), getHostName() and setHostName(string).
   class_terminal_line.html provides getPrompt(), getOwnerDevice(), getMode()
