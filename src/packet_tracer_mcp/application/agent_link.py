@@ -1,4 +1,6 @@
-"""Validate serial media against the port catalog and a fresh topology."""
+"""Verify exact link endpoints and validate serial media against the catalog."""
+
+from ipaddress import IPv4Address, IPv4Network
 
 from ..domain.catalog.modules import ALL_MODULES
 from ..shared.constants import PT_DEVICE_TYPE
@@ -49,3 +51,39 @@ def check_serial_ports(
             for side in ("a", "b")
         ):
             raise AgentError("PORT_NOT_FREE")
+
+
+def _port_name(raw: str) -> str:
+    """Strip only the optional IPv4/netmask suffix emitted by describePort."""
+    name, separator, suffix = raw.partition("=")
+    if separator:
+        address, _, mask = suffix.partition("/")
+        try:
+            ip = IPv4Address(address)
+            network = IPv4Network((ip, mask), strict=False)
+        except ValueError as exc:
+            raise AgentError("INVALID_PORT_BINDING") from exc
+        if ip.is_unspecified or str(network.netmask) != mask:
+            raise AgentError("INVALID_PORT_BINDING")
+    return name
+
+
+def link_matches(inventory: dict, args: dict) -> bool:
+    """Require one unambiguous native binding for each requested endpoint."""
+    devices, links = _inventory(inventory)
+    requested = ((args["device_a"], args["port_a"]), (args["device_b"], args["port_b"]))
+    for name, port in requested:
+        if name not in devices:
+            return False
+        ports = [_port_name(raw) for raw in devices[name]["ports"]]
+        if ports.count(port) != 1:
+            return False
+
+    matches = 0
+    for item in links:
+        peers = ((item["device_a"], item["port_a"]), (item["device_b"], item["port_b"]))
+        if peers in (requested, requested[::-1]):
+            matches += 1
+        elif any(peer in requested for peer in peers):
+            return False
+    return matches == 1

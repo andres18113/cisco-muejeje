@@ -6,7 +6,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictInt, StrictStr
 
 from ...application.agent_device import create_device
-from ...application.agent_link import check_serial_ports, serial_pair
+from ...application.agent_link import check_serial_ports, link_matches, serial_pair
 from ...application.agent_module import install_hwic, root_cards
 from ...application.ports.packet_tracer_agent import (
     AgentError,
@@ -97,32 +97,12 @@ def _infer(inventory: dict, names: tuple[str, str]) -> str:
     return infer_cable(*categories)
 
 
-def _link_matches(inventory: dict, args: dict) -> bool:
-    links = inventory.get("links")
-    if not isinstance(links, list):
-        raise AgentError("INVALID_LINKS")
-    requested = ((args["device_a"], args["port_a"]), (args["device_b"], args["port_b"]))
-    matches = 0
-    for item in links:
-        if not isinstance(item, dict):
-            raise AgentError("INVALID_LINK")
-        peers = (
-            (item.get("device_a"), item.get("port_a")),
-            (item.get("device_b"), item.get("port_b")),
-        )
-        if peers in (requested, requested[::-1]):
-            matches += 1
-        elif any(peer in requested for peer in peers):
-            return False
-    return matches == 1
-
-
 def _acknowledged(request: AgentRequest, reply: DispatchResult) -> bool:
     ack = reply.value
     if reply.started is not True or reply.code != "OK" or not isinstance(ack, dict):
         return False
     if request.name == "link.create":
-        return ack.get("created") is True
+        return ack.keys() == {"created"} and ack["created"] is True
     return (
         ack.get("installed") is True
         and ack.get("model") == request.args["model"]
@@ -161,7 +141,7 @@ def _checked_change(
                 raise AgentError("UNBOUND_OBSERVATION")
         args = request.args
         if request.name == "link.create":
-            matched = _link_matches(inventory, args)
+            matched = link_matches(inventory, args)
         else:
             if (
                 prior is None

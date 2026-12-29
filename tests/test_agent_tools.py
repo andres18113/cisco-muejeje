@@ -84,7 +84,19 @@ def test_link_requires_matching_fresh_observation(tools, peer, session, expected
     link = {"device_a": "PC", "port_a": peer, "device_b": "SW", "port_b": "Fa1"}
     agent.dispatch.side_effect = [
         _reply(1, {"created": True}),
-        _reply(2, {"links": [link]}, session=session),
+        _reply(
+            2,
+            {
+                "devices": [
+                    dict(name="SW", type=1, model="2960-24TT", x=0, y=0, ports=["Fa1"]),
+                    dict(
+                        name="PC", type=8, model="PC-PT", x=1, y=1, ports=["Fa0", "Fa1"]
+                    ),
+                ],
+                "links": [link],
+            },
+            session=session,
+        ),
     ]
     result = _call(server, "pt_add_link", "SW", "Fa1", "PC", "Fa0", "straight")
     assert result["verified"] is expected
