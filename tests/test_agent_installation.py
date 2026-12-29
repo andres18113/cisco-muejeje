@@ -268,3 +268,27 @@ def test_descriptor_metadata_must_stay_stable(install, monkeypatch):
     monkeypatch.setattr(os, "fstat", changed)
     with pytest.raises(AgentError, match="INSTALL_FILE_CHANGED"):
         install.verify(_ID, _PIN)
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("mode", ["headless", "embedded", "resource"])
+def test_registered_script_cannot_establish_an_external_page(
+    install, tmp_path, ending, mode
+):
+    """Even without manifest metadata, a resource script needs separate custody."""
+    from scripts.build_agent import assemble
+
+    stage = tmp_path / "stage"
+    manifest = assemble(
+        stage, panel=mode == "embedded", panel_resource=mode == "resource"
+    )
+    install.registered_source.write_bytes(
+        (stage / "main.js").read_bytes().replace(b"\n", ending)
+    )
+    identity = replace(_ID, build=manifest["build"])
+    bound = replace(install, build=identity.build)
+    if mode == "resource":
+        with pytest.raises(AgentError, match="INSTALL_EXTERNAL_INTERFACE"):
+            bound.verify(identity, manifest["source_sha256"])
+    else:
+        bound.verify(identity, manifest["source_sha256"])

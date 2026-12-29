@@ -95,6 +95,7 @@ def test_resource_is_local_and_independently_pinned(tmp_path):
     del manifest["interface"]
     (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert not verify_loaded(stage, loaded)
+    assert not verify_loaded(stage, loaded, interface=interface)
 
 
 def test_resource_kit_is_separate_and_reproducible(tmp_path):
@@ -151,3 +152,61 @@ def test_interface_change_updates_build_and_cannot_mix_staging_modes(
     shutil.copyfile(stage / "main.js", loaded)
     assert not verify_loaded(stage, loaded, interface=old)
     assert not verify_loaded(stage, loaded, interface=tmp_path / "missing.htm")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "renamed",
+        "wrong_id",
+        "crlf_html",
+        "crlf_js",
+        "build",
+        "input",
+        "missing",
+        "crossed_html",
+        "crossed_script",
+    ],
+)
+def test_resource_readback_rejects_mixed_inputs(tmp_path, fault):
+    """The staged resource ID, input digest, build and exported bytes must agree."""
+    stage = tmp_path / "stage"
+    manifest = assemble(stage, panel_resource=True)
+    page = stage / "Interface0.htm"
+    exported = tmp_path / "export.htm"
+    script = tmp_path / "export.js"
+    shutil.copyfile(page, exported)
+    shutil.copyfile(stage / "main.js", script)
+    if fault == "renamed":
+        page.rename(stage / "Interface1.htm")
+    elif fault == "wrong_id":
+        manifest["interface"]["file"] = "Interface1.htm"
+    elif fault in {"crlf_html", "crlf_js"}:
+        file = exported if fault == "crlf_html" else script
+        file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))
+    elif fault == "build":
+        manifest["build"] = assemble(tmp_path / "other", panel=True)["build"]
+    elif fault == "input":
+        item = next(i for i in manifest["inputs"] if i["file"] == "panel/index.html")
+        item["sha256"] = "f" * 64
+    elif fault == "crossed_html":
+        # Even a matching page, exported page and sidecar must agree with the JS pin.
+        edited = page.read_bytes() + b" "
+        page.write_bytes(edited)
+        exported.write_bytes(edited)
+        digest = hashlib.sha256(edited).hexdigest()
+        manifest["interface"]["sha256"] = digest
+        for item in manifest["inputs"]:
+            if item["file"] == "panel/index.html":
+                item["sha256"] = digest
+    elif fault == "crossed_script":
+        # A complete single-script kit mixed into a two-file staging directory.
+        single = tmp_path / "single"
+        manifest = assemble(single)
+        shutil.copyfile(single / "main.js", stage / "main.js")
+        shutil.copyfile(single / "main.js", script)
+    elif fault == "missing":
+        exported.unlink()
+    (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert not verify_loaded(stage, script, interface=exported)
+    assert not verify_loaded(stage, script)

@@ -274,3 +274,14 @@ Preserve idle duty, full validation, claim and receipt semantics, one
 outstanding request, per-operation admission and independent reads.
 The panel is read-only by reviewed code. Keep network changes and control
 requests out of the view. Test the panel separately from expansion.
+
+For the separate `Interface0.htm` experiment, restrict the controller to
+observation. The script pin covers a declaration of the expected page hash.
+It cannot establish the page installed by Cisco. Refuse operation mode for
+a manifest declaring a separate interface and refuse a registered script
+declaring the resource at the single-script installation check. Preserve
+the existing single-script and embedded modes. Compare both editor exports
+against the trusted local build with exact bytes and inspect the registered
+resource ID separately. A missing, renamed or mismatched resource requires
+stopping qualification and checking the selected package. No installation
+claim follows from a successful read-only handshake.

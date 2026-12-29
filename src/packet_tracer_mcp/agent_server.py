@@ -174,6 +174,8 @@ def server_from_args(
         parser.error("Unsupported or incomplete agent manifest")
     installation = None
     if args.operations:
+        if "interface" in manifest:
+            parser.error("A separate custom interface supports observation only")
         if (
             manifest["version"] != "1.1.0"
             or not args.artifact

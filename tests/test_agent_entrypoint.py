@@ -124,3 +124,30 @@ def test_operations_require_complete_pins_and_explicit_opt_in(tmp_path, monkeypa
     names = {tool.name for tool in asyncio.run(instance.list_tools())}
     assert _PLANNING | _OBSERVATION | {"pt_lab_create", "pt_lab_reconcile"} <= names
     assert names.isdisjoint({"pt_send_raw", "pt_live_deploy", "pt_bridge_status"})
+
+
+def test_resource_panel_only_allows_observation(tmp_path, monkeypatch):
+    """An external resource cannot be established by the script-only controller."""
+    from packet_tracer_mcp.agent_server import server_from_args
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assemble(tmp_path, panel_resource=True)
+    base = ["--manifest", str(tmp_path / "manifest.json")]
+    reader = server_from_args(base)
+    assert {t.name for t in asyncio.run(reader.list_tools())} == _OBSERVATION
+    with pytest.raises(SystemExit) as refused:
+        server_from_args(
+            [
+                *base,
+                "--operations",
+                "--artifact",
+                str(tmp_path / "candidate.pts"),
+                "--artifact-sha256",
+                "f" * 64,
+                "--registered-source",
+                str(tmp_path / "main.js"),
+                "--session",
+                "a" * 32,
+            ]
+        )
+    assert refused.value.code == 2

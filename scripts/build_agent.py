@@ -116,13 +116,26 @@ def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) 
     if not _digest(loaded.read_bytes()) == expected["source_sha256"] == _digest(script):
         return False
     if _PIN not in script:
-        return "interface" not in expected and interface is None
+        return (
+            "interface" not in expected
+            and interface is None
+            and not (output / INTERFACE).exists()
+        )
     staged = resolve_within(output, INTERFACE)
     if interface is None or not interface.is_file() or not staged.is_file():
         return False
     digest = _digest(staged.read_bytes())
+    header, _, body = script.partition(b"\n")
+    build = _digest(body)
+    inputs = expected.get("inputs")
+    if not isinstance(inputs, list) or not all(isinstance(row, dict) for row in inputs):
+        return False
+    pages = [row for row in inputs if row.get("file") == "panel/index.html"]
     return (
-        expected.get("interface") == {"file": INTERFACE, "sha256": digest}
+        expected.get("build") == build
+        and header == b'var CM_BUILD = "' + build.encode("ascii") + b'";'
+        and pages == [{"file": "panel/index.html", "sha256": digest}]
+        and expected.get("interface") == {"file": INTERFACE, "sha256": digest}
         and _PIN + json.dumps(digest).encode("ascii") + b";" in script
         and not loaded.samefile(main)
         and not interface.samefile(staged)
