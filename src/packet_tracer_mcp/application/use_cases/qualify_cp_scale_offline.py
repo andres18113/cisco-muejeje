@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -65,7 +67,8 @@ from ...domain.enterprise.services.traffic_attribution import (
 )
 from ...domain.models.plans import TopologyPlan
 from ...measurements.link_mode_capabilities import PT_2911_HWIC2T_SERIAL_CLOCK
-from ...shared.utils import resolve_within, safe_name_component
+from ...shared.utils import safe_name_component
+from ..ports.cp_scale_artifacts import CPScaleArtifact, CPScaleArtifactWriter
 from .compile_configuration import compile_enterprise_configuration
 from .compile_control_plane import compile_enterprise_control_plane
 from .compile_enterprise import compile_enterprise_topology
@@ -349,13 +352,24 @@ def qualify_cp_scale_offline(
 
 
 def write_cp_scale_offline_artifacts(
+    writer: CPScaleArtifactWriter,
+    /,
     qualification: CPScaleOfflineQualification,
     base_dir: Path,
     run_name: str = "offline",
 ) -> Path:
-    """Persist full ignored evidence under a path-confined run directory."""
-    run_dir = resolve_within(base_dir, safe_name_component(run_name, "offline"))
-    run_dir.mkdir(parents=True, exist_ok=True)
+    """Publish all available offline plans followed by their summary."""
+    return writer(
+        base_dir,
+        run_name,
+        fallback="offline",
+        artifacts=_offline_artifacts(qualification),
+    )
+
+
+def _offline_artifacts(
+    qualification: CPScaleOfflineQualification,
+) -> Iterator[CPScaleArtifact]:
     payloads: dict[str, object] = {
         "intent.json": qualification.intent,
         "enterprise.json": qualification.enterprise,
@@ -369,21 +383,20 @@ def write_cp_scale_offline_artifacts(
         "summary.json": qualification.compact_summary(),
     }
     for filename, payload in payloads.items():
-        if payload is None:
-            continue
-        target = resolve_within(run_dir, safe_name_component(filename, "artifact.json"))
-        serialized = (
-            payload.model_dump(mode="json")
-            if isinstance(payload, BaseModel)
-            else payload
-        )
-        target.write_text(
-            json.dumps(
-                serialized, indent=2, sort_keys=True, ensure_ascii=False, default=str
-            ),
-            encoding="utf-8",
-        )
-    return run_dir
+        if payload is not None:
+            yield CPScaleArtifact(
+                safe_name_component(filename, "artifact.json"),
+                partial(_offline_json, payload),
+            )
+
+
+def _offline_json(payload: object) -> str:
+    serialized = (
+        payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
+    )
+    return json.dumps(
+        serialized, indent=2, sort_keys=True, ensure_ascii=False, default=str
+    )
 
 
 def _metric(

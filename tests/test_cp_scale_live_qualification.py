@@ -6,7 +6,10 @@ import json
 import subprocess
 from pathlib import Path
 
-from packet_tracer_mcp.adapters.enterprise import qualify_cp_scale_progressive
+from packet_tracer_mcp.adapters.enterprise import (
+    qualify_cp_scale_progressive,
+    write_cp_scale_live_artifacts,
+)
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     EnterpriseReferenceComposition,
 )
@@ -21,7 +24,6 @@ from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
     CPScalePreparedPoint,
     CPScaleRepositoryState,
     canonical_stage_workspace_error,
-    write_cp_scale_live_artifacts,
 )
 from packet_tracer_mcp.domain.enterprise.models.compilation import (
     EnterpriseCompileSummary,

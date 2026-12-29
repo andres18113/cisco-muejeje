@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
+from functools import partial
 from pathlib import Path
 from typing import SupportsIndex, SupportsInt, TypeGuard
 
@@ -61,13 +62,13 @@ from ...domain.enterprise.scenarios.cp_scale import CPScalePoint, cp_scale_inten
 from ...domain.enterprise.services.convergence import classify_extension_stop_reason
 from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
 from ...domain.models.plans import TopologyPlan
-from ...shared.utils import resolve_within, safe_name_component
 from ..ports.cp_scale_archive import (
     CPScaleEvidenceArchive as CPScaleEvidenceArchive,
 )
 from ..ports.cp_scale_archive import (
     cp_scale_evidence_json,
 )
+from ..ports.cp_scale_artifacts import CPScaleArtifact, CPScaleArtifactWriter
 from ..ports.cp_scale_qualification import (
     CanonicalMutationReplayAudit,
     CanonicalMutationSurfaceAudit,
@@ -1698,25 +1699,30 @@ def canonical_cp_scale_voice_evidence(
 
 
 def write_cp_scale_live_artifacts(
+    writer: CPScaleArtifactWriter,
+    /,
     qualification: CPScaleLiveQualification,
     base_dir: Path,
     run_name: str,
 ) -> Path:
-    """Write full typed live results beneath a path-confined evidence directory."""
-    run_dir = resolve_within(base_dir, safe_name_component(run_name, "live"))
-    run_dir.mkdir(parents=True, exist_ok=True)
-    summary = resolve_within(run_dir, "summary.json")
-    summary.write_text(
-        json.dumps(qualification.compact_summary(), indent=2, sort_keys=True),
-        encoding="utf-8",
+    """Publish the live summary first, then each point in observation order."""
+    return writer(
+        base_dir, run_name, fallback="live", artifacts=_live_artifacts(qualification)
+    )
+
+
+def _live_artifacts(
+    qualification: CPScaleLiveQualification,
+) -> Iterator[CPScaleArtifact]:
+    yield CPScaleArtifact(
+        "summary.json",
+        lambda: json.dumps(qualification.compact_summary(), indent=2, sort_keys=True),
     )
     for point in qualification.points:
-        target = resolve_within(run_dir, f"point-{point.point.value.casefold()}.json")
-        target.write_text(
-            cp_scale_evidence_json(point),
-            encoding="utf-8",
+        yield CPScaleArtifact(
+            f"point-{point.point.value.casefold()}.json",
+            partial(cp_scale_evidence_json, point),
         )
-    return run_dir
 
 
 def _default_preparer(
