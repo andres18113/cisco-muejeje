@@ -97,6 +97,7 @@ function mock(wrap = lifetime().wrap) {
         getMainNetwork: () => net, getWorkspace: () => workspace
     };
     const app = {
+        getVersion: () => "9.0.1.0858",
         getActiveFile: () => file, getSessionId: () => "PT-session", getActiveWorkspace: () => workspace
     };
     const ipc = {
@@ -127,7 +128,7 @@ function mock(wrap = lifetime().wrap) {
         assert.equal(starts, 0);
         assert.deepEqual(trace, before);
     }
-    return {app, ipc, file, workspace, logical, net, devices, links, device, trace, op, run, refuse, api};
+    return {ops, app, ipc, file, workspace, logical, net, devices, links, device, trace, op, run, refuse, api};
 }
 
 {
@@ -229,6 +230,19 @@ for (const tamper of [
     assert(!f.trace.includes("remove"));
 }
 
+{
+    const f = mock();
+    let calls = 0;
+    f.ipc.hardwareFactory = () => { ++calls; throw Error("unexpected factory"); };
+    f.refuse("create", {...a, type: 9}, "MODEL_UNAVAILABLE");
+    f.refuse("create", {...a, model: "pc-pt"}, "MODEL_UNAVAILABLE");
+    f.app.getVersion = () => "9.0.1";
+    f.refuse("create", a, "MODEL_UNAVAILABLE");
+    f.app.getVersion = () => "9.0.1.0858";
+    assert.equal(f.run("create", a).created, true);
+    assert.equal(calls, 0);
+}
+
 // A guard may gather IPC facts before the native call. Recheck the bound
 // context after that gathering, so a switched file gets no effect.
 for (const action of ["create", "delete", "connect"]) {
@@ -238,8 +252,7 @@ for (const action of ["create", "delete", "connect"]) {
     const switchFile = () => { f.app.getActiveFile = () => ({...f.file}); };
     if (action === "create") {
         args = b;
-        const factory = f.ipc.hardwareFactory;
-        f.ipc.hardwareFactory = () => { switchFile(); return factory(); };
+        f.app.getVersion = () => { switchFile(); return "9.0.1.0858"; };
     } else if (action === "delete") {
         f.devices[0].getPortCount = () => { switchFile(); return 2; };
     } else {
@@ -476,4 +489,16 @@ for (const side of [0, 1]) {
     const ports = f.devices[side].ports;
     ports[1 - side].getObjectUuid = () => clock.uuid(ports[side]);
     f.refuse("connect", {...edge, port_a:"Eth1", port_b:"Eth0"}, "LAB_LINK_MISMATCH");
+}
+
+{
+    const f = mock();
+    f.run("create", a);
+    const install = f.ops["module.install"];
+    const args = {name: a.name, slot: "0", model: "HWIC-2T", power_cycle: true};
+    assert(install.validate(args));
+    let entered = false;
+    assert.throws(() => install.run(args, () => { entered = true; }),
+        error => install.refusalCode(error) === "MODULE_INSTALL_UNAVAILABLE");
+    assert.equal(entered, false);
 }

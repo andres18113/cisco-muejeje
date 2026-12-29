@@ -172,12 +172,18 @@ function cmRegistry(ipc, primitivesOnly) {
         return result;
     }
 
+    // Use only stock pairs observed on this build. The factory can crash at exit.
+    function qualifiedDevice(type, model) {
+        return (type === 0 && model === "2911") ||
+            (type === 1 && model === "2960-24TT") ||
+            (type === 8 && model === "PC-PT") ||
+            (type === 9 && model === "Server-PT");
+    }
+
     function createDevice(args, enter) {
-        requireFact(args.model !== "Power Distribution Device", "MODEL_UNAVAILABLE");
+        requireFact(qualifiedDevice(args.type, args.model) &&
+            ipc.appWindow().getVersion() === "9.0.1.0858", "MODEL_UNAVAILABLE");
         var net = ipc.network();
-        var descriptor = ipc.hardwareFactory().devices().getDescriptor(args.type, args.model);
-        requireFact(descriptor && descriptor.getType() === args.type &&
-            descriptor.getModel() === args.model, "MODEL_UNAVAILABLE");
 
         // Never rename a pre-existing object if an add returns a stale name.
         var total = count(net.getDeviceCount());
@@ -504,6 +510,8 @@ function cmRegistry(ipc, primitivesOnly) {
         var run = op.run;
         var guard = operation(true, {}, function (args, enter) {
             api.assertOwned(args.name);
+            // The module factory shares the unsafe native hardware path.
+            requireFact(name !== "module.install", "MODULE_INSTALL_UNAVAILABLE");
             return run(args, function () {
                 api.assertOwned(args.name);
                 enter();

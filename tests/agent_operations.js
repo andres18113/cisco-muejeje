@@ -53,13 +53,14 @@ const workspace = {
         return true;
     }
 };
-const descriptor = {getType: () => 8, getModel: () => "PC-PT"};
+let version = "9.0.1.0858";
+let factoryCalls = 0;
 const moduleFactory = {getDescriptor: () => ({getType: () => 2, getModel: () => "HWIC-2T"})};
 assert.throws(() => scope.cmOperations({}), /cmLab/);
 const ops = scope.cmRegistry({
     network: () => network,
-    appWindow: () => ({getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace})}),
-    hardwareFactory: () => ({modules: () => moduleFactory, devices: () => ({getDescriptor: () => descriptor})})
+    appWindow: () => ({getVersion: () => version, getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace})}),
+    hardwareFactory: () => { ++factoryCalls; return {modules: () => moduleFactory}; }
 }, true);
 const create = {type: 8, model: "PC-PT", x: -1.25, y: 0, name: 'Lab "東京"'};
 const pair = {device_a: create.name, port_a: "Eth1", device_b: "other", port_b: "Eth0", cable: 8100};
@@ -95,9 +96,27 @@ for (const patch of [{type: "8"}, {type: 41}, {type: -1}, {type: 1.2}, {model: "
     {name: "\u0000"}, {name: "a\n"}, {x: Infinity}, {y: 100001}]) {
     assert.equal(maker.validate({...create, ...patch}), false);
 }
-assert.throws(() => maker.run({...create, model: "other"}));
+// Risk L. The W1 build and exact type/model pair must match before entry.
+for (const bad of ["9.0.1", "9.0.1.0859", null, undefined, new String("9.0.1.0858")]) {
+    version = bad;
+    boundary(maker, create, 0, "MODEL_UNAVAILABLE");
+}
+version = "9.0.1.0858";
+for (const [type, model] of [[0, "2911"], [1, "2960-24TT"], [8, "PC-PT"], [9, "Server-PT"]]) {
+    for (const other of [0, 1, 8, 9]) {
+        if (other !== type) boundary(maker, {...create, type: other, model}, 0, "MODEL_UNAVAILABLE");
+    }
+    for (const invalid of [model + " ", model.toLowerCase() + "x", "__proto__", "other"]) {
+        boundary(maker, {...create, type, model: invalid}, 0, "MODEL_UNAVAILABLE");
+    }
+    // Stop at entry to verify acceptance without adding to the shared inventory.
+    const stop = new Error("entered");
+    assert.throws(() => maker.run({...create, type, model}, () => { throw stop; }), e => e === stop);
+}
+assert.equal(factoryCalls, 0);
 assert.deepEqual(effects, []);
 assert.equal(maker.run(create).created, true);
+assert.equal(factoryCalls, 0);
 assert.throws(() => maker.run(create));
 assert.deepEqual(effects, ["add", "rename"]);
 assert.deepEqual(observe().devices, [{...create, ports: ["Eth0=192.0.2.3/255.255.255.0", "Eth1"]}]);

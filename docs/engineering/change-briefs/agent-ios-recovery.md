@@ -409,3 +409,20 @@ a device, queried device UUID or serial, or used the mailbox. This is not
 the earlier heap error code. Separate factory acquisition from descriptor
 reads. Keep type and model preflight before dispatch and fresh device
 validation after creation. Verify any mitigation on the installed agent.
+
+The acquisition-only arm (45488) also produced PASS then 0xC0000005.
+Requesting the device factory without any descriptor (17984) produced
+PASS then event 4357, 0xC0000374 at ntdll.dll+0x112f75. Continuous
+process sampling failed during the crash after inventory restoration.
+Both retained handles reported the failure. This implicates the factory
+path without establishing the precise IPC object or destructor.
+
+For this opt-in lab build restrict device admission to the four previously
+observed W1 type/model pairs on 9.0.1.0858. Check all mismatches and unknown
+versions before entry, preserve the live ownership, model, identity and
+placement checks, and never fall back to a different type. The static list
+cannot establish availability on modified installations. Use only the known
+stock lab. Refuse module installation before any hardware access. The
+enterprise backend is unchanged. Claude Opus 5.6 High reviewed the bounded
+catalog and required explicit refusal for module installation. Require
+independent import and repeated clean exit before claiming a mitigation.

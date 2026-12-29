@@ -41,11 +41,19 @@ uncertain. No automatic channel fallback is attempted.
 ### Controlled installation for 1.1.0
 
 The default interface is read-only. The candidate adds lab-scoped device
-and link creation and deletion, endpoint addressing, module installation,
+and link creation and deletion, endpoint addressing,
 fixed IOS changes and a subset of Server-PT settings. Use only a new empty
 unsaved lab under exclusive control. A power cycle can lose unsaved changes.
 The module refuses writes to pre-existing devices. No general CLI, mail
 credentials or automatic recovery of partially applied changes are supported.
+
+On the stock 9.0.1.0858 lab build, creation accepts only 2911 (0),
+2960-24TT (1), PC-PT (8) and Server-PT (9). These pairs were observed on
+the target installation. The preflight no longer consults the native device
+factory because even a read-only lookup reproduced a shutdown crash.
+Do not use this catalog as proof of availability on a modified installation.
+Module installation returns MODULE_INSTALL_UNAVAILABLE before entry.
+Keep the existing default backend for workloads outside this lab scope.
 
 1. Protect the source manifest and independently recorded .pts SHA-256
    outside the mailbox. Inspect the registered On Demand module with all
@@ -274,7 +282,7 @@ replace hardware.
 
 ## Additional bounded module and IOS capabilities
 
-The extended registry also supplies module.observe, module.install, ios.query and
+The extended registry also supplies module.observe, ios.query and
 ios.hostname. None is qualified for production by these offline tests.
 
 - class_device.html documents getRootModule(), getDescriptor(), getPower(),
