@@ -7,7 +7,6 @@ from shutil import copyfile, copytree
 
 import pytest
 
-from packet_tracer_mcp.application.ports import sp2_capacity_campaign as pins
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_CAPACITY_CLIENTS,
     SP2_MIXED_CLIENT_KINDS,
@@ -19,6 +18,7 @@ from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_parent import (
     PARENT_ARCHIVE,
     capacity_parent_refusal,
 )
+from packet_tracer_mcp.measurements import sp2_capacity_campaign as pins
 
 _HISTORY = (
     Path(__file__).resolve().parents[1] / history.PUBLIC_HISTORY / "e10" / "store"

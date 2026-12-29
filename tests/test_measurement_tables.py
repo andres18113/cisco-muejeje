@@ -23,17 +23,75 @@ TABLES = {
         "capability_snapshot_hash",
     ),
 }
+READER_IMPORTS = {
+    "ios_output": {"from __future__ import annotations", "import re"},
+    "access_list_readback": {
+        "from __future__ import annotations",
+        "import re",
+        "from dataclasses import dataclass",
+        "from .ios_output import normalize_terminal_output",
+    },
+    "dhcp_lease_scan": {
+        "import re",
+        "from collections.abc import Mapping",
+        "from dataclasses import dataclass",
+        "from ipaddress import IPv4Address",
+        "from math import isfinite",
+        "from ..domain.enterprise.services.dhcp_lease_evidence import normalized_mac",
+    },
+    "sp2_capacity_campaign": {
+        "from __future__ import annotations",
+        "from ..domain.enterprise.models.server_pt_campaign import "
+        "CampaignAllowance, ExecutionPurpose, ServerPtCampaign",
+        "from ..domain.enterprise.services.sp2_capacity_parent_evidence import "
+        "ParentRequirement",
+    },
+}
+FORBIDDEN_BUILTINS = {
+    "__import__",
+    "breakpoint",
+    "compile",
+    "eval",
+    "exec",
+    "input",
+    "open",
+    "print",
+}
+FORBIDDEN_METHODS = {
+    "getcwd",
+    "getenv",
+    "import_module",
+    "monotonic",
+    "now",
+    "open",
+    "perf_counter",
+    "read_bytes",
+    "read_text",
+    "time",
+    "today",
+    "utcnow",
+    "write_bytes",
+    "write_text",
+}
 
 
 def test_measurements_are_static():
-    """Keep direct I/O and environment choices out of the reference tables."""
+    """Only reviewed readers may import their own extra dependencies."""
     folder = Path(measurements.__file__).parent
-    assert {p.stem for p in folder.rglob("*.py")} == {"__init__", *TABLES}
+    assert TABLES.keys().isdisjoint(READER_IMPORTS)
+    expected = {"__init__", *TABLES, *READER_IMPORTS}
+    assert set(folder.rglob("*.py")) == {folder / f"{name}.py" for name in expected}
     for path in folder.glob("*.py"):
+        imports = set()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
+            if path.stem in READER_IMPORTS and isinstance(
+                node, (ast.Import, ast.ImportFrom)
+            ):
+                imports.add(ast.unparse(node))
+            elif isinstance(node, ast.Import):
                 assert {a.name for a in node.names} <= {"json", "hashlib"}
-            if isinstance(node, ast.ImportFrom):
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module is not None
                 if node.level:
                     assert node.level == 2 and node.module.startswith(
                         "domain.enterprise.models."
@@ -41,15 +99,12 @@ def test_measurements_are_static():
                 else:
                     assert node.module in {"__future__", "collections.abc"}
             if isinstance(node, ast.Call):
-                assert not (
-                    isinstance(node.func, ast.Name)
-                    and node.func.id in {"open", "__import__", "eval", "exec", "input"}
-                )
-                assert not (
-                    isinstance(node.func, ast.Attribute)
-                    and node.func.attr
-                    in {"read_text", "read_bytes", "open", "now", "today", "time"}
-                )
+                if isinstance(node.func, ast.Name):
+                    assert node.func.id not in FORBIDDEN_BUILTINS, path.name
+                elif isinstance(node.func, ast.Attribute):
+                    assert node.func.attr not in FORBIDDEN_METHODS, path.name
+        if path.stem in READER_IMPORTS:
+            assert imports == READER_IMPORTS[path.stem], path.name
 
 
 @pytest.mark.parametrize("table", TABLES)

@@ -6,12 +6,12 @@ and the archive readers in the infrastructure are both held to them.
 
 from __future__ import annotations
 
-from ...domain.enterprise.models.server_pt_campaign import (
+from ..domain.enterprise.models.server_pt_campaign import (
     CampaignAllowance,
     ExecutionPurpose,
     ServerPtCampaign,
 )
-from ...domain.enterprise.services.sp2_capacity_parent_evidence import (
+from ..domain.enterprise.services.sp2_capacity_parent_evidence import (
     ParentRequirement,
 )
 

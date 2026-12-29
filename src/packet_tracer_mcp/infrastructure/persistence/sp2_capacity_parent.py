@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ...application.ports import sp2_capacity_campaign as campaigns
 from ...application.ports.packet_tracer_windows import PT_WINDOW_SIGNATURES
 from ...domain.enterprise.models.service_qualification import QualificationRecord
 from ...domain.enterprise.models.service_run_record import ServiceRunRecord
@@ -19,6 +18,7 @@ from ...domain.enterprise.services.sp2_capacity_parent_evidence import (
     verify_parent_retirement,
     verify_parent_settlement,
 )
+from ...measurements import sp2_capacity_campaign as campaigns
 from ...shared.utils import resolve_within
 from .sp2_capacity_history import (
     LOCAL_ARCHIVE,

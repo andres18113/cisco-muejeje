@@ -8,7 +8,6 @@ import stat
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-from ...application.ports import sp2_capacity_campaign as campaigns
 from ...domain.enterprise.services.sp2_capacity_stopped_evidence import (
     evidence_digest,
     evidence_object,
@@ -17,6 +16,7 @@ from ...domain.enterprise.services.sp2_capacity_stopped_evidence import (
     verify_restored_stop,
     verify_stopped_attempt,
 )
+from ...measurements import sp2_capacity_campaign as campaigns
 from ...shared.utils import resolve_within, safe_name_component
 
 _ARCHIVE = Path("data/services/sp2-evidence-archive/e13")

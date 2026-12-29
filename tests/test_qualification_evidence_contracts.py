@@ -12,7 +12,6 @@ import pytest
 from test_module_boundaries import _edges
 
 from packet_tracer_mcp.application.ports import (
-    access_list_readback,
     ios_query,
     observer_discovery,
 )
@@ -30,6 +29,7 @@ from packet_tracer_mcp.infrastructure.execution import (
 from packet_tracer_mcp.infrastructure.execution.command_dispatch import (
     DispatchClassification,
 )
+from packet_tracer_mcp.measurements import access_list_readback, ios_output
 
 _PASSES = (
     qualify_access_port_readback,
@@ -47,6 +47,8 @@ _SHARED = {
         "IosSessionState",
         "OperationalQueryId",
         "PagerContinuation",
+    ),
+    ios_output: (
         "ios_rejection_reason",
         "is_ios_syslog",
         "normalize_terminal_output",
@@ -60,6 +62,7 @@ _SHARED = {
 }
 _ADAPTER = {
     ios_query: ios_terminal,
+    ios_output: ios_terminal,
     access_list_readback: security_ios,
     observer_discovery: access_port_probe,
 }
@@ -116,6 +119,8 @@ def test_ios_text_and_dispatch_stay_with_the_adapter():
     for contract in _SHARED:
         for name in ("_COMMANDS", "_QUALIFICATION_COMMANDS", "ControlledIosExecutor"):
             assert not hasattr(contract, name)
+    for reader in _SHARED[ios_output]:
+        assert not hasattr(ios_query, reader)
     known = {*ios_terminal._COMMANDS, *ios_terminal._INTERFACE_COMMANDS}
     assert known == set(ios_query.OperationalQueryId)
     assert set(ios_terminal._QUALIFICATION_COMMANDS) == set(
@@ -204,7 +209,7 @@ def test_command_support_needs_every_fact_about_the_capture():
 )
 def test_a_rejection_is_told_apart_from_console_noise(output, reason):
     """Syslog and a bare marker are not answers, and other wording still rejects."""
-    assert ios_query.ios_rejection_reason(output) == reason
+    assert ios_output.ios_rejection_reason(output) == reason
 
 
 def test_an_unreadable_header_never_lends_its_rows_to_the_previous_list():

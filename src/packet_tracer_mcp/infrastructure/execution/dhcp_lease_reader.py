@@ -1,13 +1,13 @@
 """Expose the native scan script and the original lease reader imports."""
 
-from ...application.ports.dhcp_lease_scan import (
+from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
+from ...measurements.dhcp_lease_scan import (
     INDEX_END_SEMANTICS,
     READER_CONTRACT,
     LeaseReaderContext,
     decode_scan,
     reader_context,
 )
-from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
 
 __all__ = [
     "INDEX_END_SEMANTICS",

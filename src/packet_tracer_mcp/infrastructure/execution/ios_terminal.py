@@ -19,17 +19,19 @@ from ...application.ports.ios_query import (
     IosSessionState,
     OperationalQueryId,
     PagerContinuation,
-    ios_rejection_reason,
-    normalize_terminal_output,
 )
 from ...application.ports.ios_query import NamedStrEnum as _NamedStrEnum
-from ...application.ports.ios_query import (
-    is_ios_syslog as is_ios_syslog,
-)
 from ...domain.enterprise.models.discovery import DeviceInitializationResult
 from ...domain.enterprise.models.routed_forwarding import (
     ObservedRoute,
     RouteTableReading,
+)
+from ...measurements.ios_output import (
+    ios_rejection_reason,
+    normalize_terminal_output,
+)
+from ...measurements.ios_output import (
+    is_ios_syslog as is_ios_syslog,
 )
 from .command_dispatch import (
     PAGER_GUARD_JS as _PAGER_GUARD_JS,

@@ -20,8 +20,8 @@ from ...domain.enterprise.models.server_pt_campaign import (
     ServerPtCampaign,
 )
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
+from ...measurements.sp2_capacity_campaign import SP2_CAMPAIGN
 from ..ports.server_pt_commissioning import C31_CAMPAIGN_ID, C31_CHARTER_SHA256
-from ..ports.sp2_capacity_campaign import SP2_CAMPAIGN
 from . import sp2_registered_acceptance as registered
 from . import sp4_acceptance as live
 from . import sp4_measurement as sp4

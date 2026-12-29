@@ -14,7 +14,7 @@ from ...domain.enterprise.models.service_qualification import (
     StageDefinition,
     stage_definition,
 )
-from ..ports.sp2_capacity_campaign import (
+from ...measurements.sp2_capacity_campaign import (
     BUILD,
     CAPACITY_CAMPAIGN_IDS,
     CONSOLE_CAMPAIGN_ID,

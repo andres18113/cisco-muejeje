@@ -8,7 +8,7 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ...application.ports.sp2_capacity_campaign import SP2_CAMPAIGN
+from ...measurements.sp2_capacity_campaign import SP2_CAMPAIGN
 from ...shared.utils import resolve_within
 
 E10_MANIFEST_SHA256 = "055fadc591055c6b89b2846eaa6d114bb5e866ce93104b2dee2876942b5f223a"

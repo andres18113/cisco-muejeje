@@ -72,7 +72,7 @@ from ...domain.enterprise.models.security_plan import (
     SecurityPhase,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan
-from ..ports.access_list_readback import (
+from ...measurements.access_list_readback import (
     AccessListRuleRow,
     parse_show_access_lists,
 )

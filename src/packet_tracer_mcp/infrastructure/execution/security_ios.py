@@ -5,13 +5,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from ...application.ports.access_list_readback import (
+from ...measurements.access_list_readback import (
     AccessListRuleRow as AccessListRuleRow,
 )
-from ...application.ports.access_list_readback import (
+from ...measurements.access_list_readback import (
     parse_show_access_lists as parse_show_access_lists,
 )
-from ...application.ports.ios_query import normalize_terminal_output
+from ...measurements.ios_output import normalize_terminal_output
 
 
 @dataclass(frozen=True)

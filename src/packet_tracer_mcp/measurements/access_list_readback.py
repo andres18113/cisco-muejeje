@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .ios_query import normalize_terminal_output
+from .ios_output import normalize_terminal_output
 
 
 @dataclass(frozen=True)

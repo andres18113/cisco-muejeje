@@ -11,7 +11,6 @@ from test_module_boundaries import _edges
 from test_sp2_capacity_restored_parent import CENSUS, CLOSING, RESULT, _records
 
 from packet_tracer_mcp.application.ports import packet_tracer_windows as windows
-from packet_tracer_mcp.application.ports import sp2_capacity_campaign as contract
 from packet_tracer_mcp.application.use_cases import (
     server_pt_campaign,
     server_pt_campaign_ledger,
@@ -33,6 +32,7 @@ from packet_tracer_mcp.domain.enterprise.services.sp2_capacity_stopped_evidence 
 from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_history import (
     SealedArchive,
 )
+from packet_tracer_mcp.measurements import sp2_capacity_campaign as contract
 
 REQUIRED = contract.PARENT_REQUIREMENT
 ATTEMPT = "a" * 32
@@ -132,7 +132,9 @@ def test_the_readers_reach_no_application_code_except_contracts():
             pending.extend(graph[module])
     assert {name for name in reached if name.startswith("application")} == {
         "application.ports.packet_tracer_windows",
-        "application.ports.sp2_capacity_campaign",
+    }
+    assert {name for name in reached if name.startswith("measurements")} == {
+        "measurements.sp2_capacity_campaign",
     }
     assert {n for n in reached if n.startswith("infrastructure")} == {
         *readers,
@@ -141,10 +143,11 @@ def test_the_readers_reach_no_application_code_except_contracts():
 
 
 def test_application_and_readers_share_one_set_of_facts():
-    """Old import paths expose the contract's objects, not copies."""
+    """Application and archive readers share the original campaign records."""
     for name in vars(contract):
         if name.isupper() and hasattr(sp2_capacity_successor, name):
             assert getattr(sp2_capacity_successor, name) is getattr(contract, name)
+    assert sp2_capacity_successor.stopped_parent_pin is contract.stopped_parent_pin
     assert server_pt_campaign.SP2_CAMPAIGN is REQUIRED.campaign is contract.SP2_CAMPAIGN
     assert server_pt_campaign_ledger.SP2_ALLOWANCE is REQUIRED.allowance
     assert (

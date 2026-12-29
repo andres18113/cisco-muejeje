@@ -18,18 +18,34 @@ from packet_tracer_mcp.infrastructure.execution import dhcp_lease_reader as read
 def test_reader_and_public_acceptance_share_the_same_port_contract():
     """Keep imports compatible without parallel implementations or subclasses."""
     from packet_tracer_mcp.application.ports import dhcp_lease_scan as scan
+    from packet_tracer_mcp.measurements import dhcp_lease_scan as measured
 
-    assert reader.LeaseReaderContext is scan.LeaseReaderContext
+    assert (
+        reader.LeaseReaderContext
+        is scan.LeaseReaderContext
+        is measured.LeaseReaderContext
+    )
     assert (
         acceptance.LeaseReaderContext
         is replay.LeaseReaderContext
         is scan.LeaseReaderContext
     )
-    assert reader.reader_context is scan.reader_context
-    assert replay.decode_scan is reader.decode_scan is scan.decode_scan
-    assert reader.INDEX_END_SEMANTICS == scan.INDEX_END_SEMANTICS
-    assert reader.READER_CONTRACT == scan.READER_CONTRACT
+    assert reader.reader_context is scan.reader_context is measured.reader_context
+    assert reader.normalized_mac is scan.normalized_mac is measured.normalized_mac
+    assert (
+        replay.decode_scan
+        is reader.decode_scan
+        is scan.decode_scan
+        is measured.decode_scan
+    )
+    assert (
+        reader.INDEX_END_SEMANTICS
+        == scan.INDEX_END_SEMANTICS
+        == measured.INDEX_END_SEMANTICS
+    )
+    assert reader.READER_CONTRACT == scan.READER_CONTRACT == measured.READER_CONTRACT
     assert not hasattr(scan, "LEASE_SCAN_SCRIPT")
+    assert not hasattr(measured, "LEASE_SCAN_SCRIPT")
 
 
 def _entry(index, kind):
@@ -127,6 +143,7 @@ def test_duration_requires_a_finite_nonnegative_native_number(duration, accepted
         macAddress_type="string",
         leaseTime_type="number",
         port_type="string",
+        extra="raw-only",
     )
     scan = {
         "window": 3,
@@ -137,11 +154,18 @@ def test_duration_requires_a_finite_nonnegative_native_number(duration, accepted
         ],
     }
     decoded = reader.decode_scan(scan, None)
+    assert decoded["entries"][0]["row"]["extra"] == "raw-only"
     assert decoded["first_end_index"] == 1
     assert decoded["confirming_index"] == 2
     assert decoded["scan_error"] == ("" if accepted else "lease_row_malformed")
     assert decoded["termination"] == ("null" if accepted else "error")
     if accepted:
+        assert set(decoded["rows"][0]) == {
+            "ipAddress",
+            "macAddress",
+            "leaseTime",
+            "port",
+        }
         assert decoded["rows"][0]["leaseTime"] is duration
     else:
         assert decoded["rows"] == []

@@ -45,7 +45,7 @@ from ...domain.enterprise.services.server_pt_campaign_ledger import (
     records_of_kind,
     unsettled_phases,
 )
-from ..ports.sp2_capacity_campaign import SP2_ALLOWANCE
+from ...measurements.sp2_capacity_campaign import SP2_ALLOWANCE
 from . import sp2_capacity_successor as capacity_successor
 from . import sp2_registered_acceptance as registered
 from . import sp4_acceptance as live

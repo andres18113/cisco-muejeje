@@ -50,12 +50,14 @@ from ...domain.enterprise.models.voice_plan import (
     VoicePhase,
 )
 from ...domain.models.plans import DevicePlan
-from ..ports.ios_query import (
-    IosCommandResult,
-    OperationalQueryId,
+from ...measurements.ios_output import (
     ios_rejection_reason,
     is_ios_syslog,
     normalize_terminal_output,
+)
+from ..ports.ios_query import (
+    IosCommandResult,
+    OperationalQueryId,
 )
 from ..ports.observer_discovery import DeviceObserverDiscovery
 

@@ -13,7 +13,6 @@ from packet_tracer_mcp.adapters.cli import (
     server_pt_commissioning,
     service_qualification,
 )
-from packet_tracer_mcp.application.ports import sp2_capacity_campaign as contract
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
@@ -48,6 +47,7 @@ from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store 
 from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_history import (
     PUBLIC_HISTORY,
 )
+from packet_tracer_mcp.measurements import sp2_capacity_campaign as contract
 
 _NOW = datetime(2026, 12, 12, 15, tzinfo=UTC)
 _ATTEMPT = "915df2672db5ab218bc1a621cd34b13f"

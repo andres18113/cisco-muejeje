@@ -25,11 +25,11 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan
+from ...measurements.ios_output import ios_rejection_reason
 from ..ports.ios_query import (
     DeviceIdentityProvenance,
     IosCommandResult,
     IosQualificationQueryId,
-    ios_rejection_reason,
 )
 
 QUALIFICATION_PREFIX = "MCP-DHCPPOOLQ-"
