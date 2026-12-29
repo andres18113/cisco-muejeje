@@ -18,7 +18,7 @@ class SecretUnavailable(LookupError):
     """Raised when a reference cannot be resolved; it never carries a value.
 
     `reason` is the typed category a caller acts on: `invalid_reference`,
-    `not_set` or `too_short`. The message names the reference, which is an
+    `not_set`, `reference_collision` or `too_short`. The message names the reference, which is an
     opaque identifier, and nothing else.
     """
 

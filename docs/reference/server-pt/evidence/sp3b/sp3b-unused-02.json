@@ -1,0 +1,1083 @@
+{
+  "manifest": [
+    "e0622dd229f287961a453e7ea2ae30321cda88c3661012686720a31d5879f621  address-0.json",
+    "2fa1f2a3a5128e8445f4dccd23c15abf96d5ddb0dbe629ff70304cac4298b235  address-1.json",
+    "35ad9a652f7bbe72d7c48f094a8144b73e14f18eee8229a26fabcd703948ea26  address-2.json",
+    "fdcd4f33d741bb5d25324eda7d2ec16186be6134690015ba83f474dd45e43935  baseline-unreachable.json",
+    "503326b1cb09991ddcfefa538b704e2987291b2cd0a86c6e207ecdbf8e3a8600  baseline.json",
+    "df0bd32a39be041a5e3b86f18c91d0383fc035d7aed28c6f213d8d4463228b6c  charge.json",
+    "65c54dc531e67f2bd7f855d8e321ca460c9055ded7b57ba1035f5a35b6566bab  close.json",
+    "4c9c97460711c83781ad0f5d422122953c7d1762171d63517455c0490fcff258  closing.json",
+    "81d196957d156dd8153d62ee33811dcd851436b362979bd59aced2db7b6fdce7  created-process.json",
+    "8864924e9a209d334834a29cd1576af0e15ea91c09d1e1c14669be0999df6052  delivery-unreachable.json",
+    "32c2cb42146644c7a42bdcd13a3d1d31bec79008aa6140b1707cb5dbab202c23  device-0.json",
+    "bf24ed4c83fd087ce8ee552e1eb037012a3b90e7e09bd4e63df7e98fbc3cc565  device-1.json",
+    "e58c8521b5b264ca2915cc48a70f0dd58b952c0dc81a1c6a9a1a68cad1527244  device-2.json",
+    "785289e453c1de10b52169e78f54494ee642ddae3b7904b21c3ad78c8ba3ae2a  device-3.json",
+    "d296f14ca36df3ed965aea2629184ac8344ba0adb449cbd5744e5ddb02ee48df  dispatch-unreachable.json",
+    "0e7239e8283ea63cd50ad5afc548bd8fe82e86fbec46c56b4c3bf5df6d0e284b  durable.json",
+    "6698870310c2242c62dac2a7b2f09109301323db457307f0712395556d03e6ce  finished.json",
+    "12a92fce64fd3c8979b3a764459119a3502efca7637f31455411b0d3dfb5145b  forwarding-50.json",
+    "397940021c1b52b5bf693c62ca23f6449bbf7eff2219b8b4a0b27a6d3bd8bd27  gateways-0.json",
+    "397940021c1b52b5bf693c62ca23f6449bbf7eff2219b8b4a0b27a6d3bd8bd27  gateways-1.json",
+    "dc40c440c14fc6afff3ca2ca379a01fe678cc075abc42c348d1ceda1f8311df2  invoke.json",
+    "51845ce0653f8ef471cf3d74ac83323c4dadd9218345da44466257299b195bee  lab-result.json",
+    "d944f930bcdc27d1de1d694dcf5c28c76589f274d257ec6656c87e4b30696b94  launch-census.json",
+    "8f5af623bd8b25b6d1fc4cc43ebf8d22c142bafc4f4ebabc3c76510bda4a5b4b  launch.json",
+    "2e21f1396ec6b9824e6b293ac278462817cf6aa5b20daf8b587b88ab5ca5e24f  link-0.json",
+    "cb8a7e71560254ede9c64e8b46a522d5897d49f91f65c78049c8a7237762258e  link-1.json",
+    "7b6fda2ce9cc3f62c93476f586b3e0f80361c53d2bcdd4990dd98d4d0c605567  link-2.json",
+    "a840a11caedfb801732a6a0db35c3eb2d1f12cd4f728e6c629f024de0a50af13  message-db2883b6e1c0018acb2f1fc50649e0b4.json",
+    "c3b449c01d413e41ff9836239bbe59ba7811f78b6c0b74dc9cff89222d85eb5a  native-start-process.json",
+    "9742170d2fa116913747b0fdd70b024205d491b7a4a73eb0f8223627b7052087  observed-0.json",
+    "9742170d2fa116913747b0fdd70b024205d491b7a4a73eb0f8223627b7052087  observed-1.json",
+    "d0546501da3eb58da1877348d11e0907639f014f98b4f9d9790909440b8522d5  opening.json",
+    "1cd1dab7f70e7a30b412ec9bce5f01760c043ebd90526b27dbcdd160c0aecfc5  owned-save-prompt.json",
+    "3a20d1750e4c66c64954488120127264497eb9f433aab15187d95f852914b627  plan-unreachable.json",
+    "3461b666c8c6aa708e424d241463e0f174ac101a1ff9e24c0845d223fb9b988c  post-unreachable-1.json",
+    "fa9d1acb500ebf2a7851fb139af68994a3edc2a56d6974d854343761971d2e36  post-unreachable-2.json",
+    "d1b25076d42cdec987a15add0c7b534f67a56740b314831709eb2251570a9edb  post-unreachable-3.json",
+    "5869d73d3928dde01e69cbc1245c97b06d1223388055b0410f680a5bf91c41e0  post-unreachable-4.json",
+    "e6e53ba5c0fbc2cba4a964d6e7d078a6bfa4914622f4075555a23d024656634d  post-unreachable-5.json",
+    "3eb9f610be6cf01974f70735e14e3494ca62dc314a5a420fc3e63c18cca64407  post-unreachable-6.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  pre-open-census.json",
+    "8ac554a7ff9f839cd0bf93825901e6ab00b795c35424f2c232bf20be2aa2d53d  product.json",
+    "d2c0e8dcf68803e939320b0b0017d2496bb2d632bdb2e1792f3e979a4b935b06  removed-0.json",
+    "f63a882a0e8dbd45800a64781d48bc3307f515231d986bd817b55b906a3bc68c  removed-1.json",
+    "2dae8f19f46b36907db603ff85641fd1bb7e4bbe74df4c154bb45d15da086ab4  removed-2.json",
+    "386350f793194946e430bb52445799d2603009a0c7d8b8b5efe62620a8cae4c9  removed-3.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-1.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-2.json",
+    "7ef3c270860a4282d6504264dc98a4f8433fc4fd5171930c3a9a80e3e5a4b1dd  retirement-census.json",
+    "70b0cbb076b383587068a3ef4ae4280280ce521edd7db152ee4da0b9fd9e482c  retirement.json",
+    "2de0bcc5115e8fc9899f7714f5bb14b066b4fb87bf5bfccea89d4b4919a1175f  routes.json",
+    "a840a11caedfb801732a6a0db35c3eb2d1f12cd4f728e6c629f024de0a50af13  sender-7a7f1c8a9d3d35eaacf357ecf0fa1ab96c338dd16d40bf790c1f5b58199382e5.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  start-process.stderr",
+    "6cc4cabdf56e56636fd8a3438b03e94ff7da98a9e1fbb97c9b5c2cc4f6241f80  start-process.stdout",
+    "f1571f46058866cb59ab8ddd3a378d690f12b19df1b0fa548222d188bfd5f5f0  started.json",
+    "de223ef6c5bf57b1beaa14f37833706d17ec9f3b45311e685c6197da26fa7630  verification.json"
+  ],
+  "native": {
+    "address-0": {
+      "device": "HQ-DEFAULT-SERVER-01",
+      "expected_ipv4": "10.87.0.2",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-1": {
+      "device": "HQ-DEFAULT-PC-01",
+      "expected_ipv4": "10.87.0.3",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-2": {
+      "device": "HQ-DEFAULT-PC-02",
+      "expected_ipv4": "10.87.0.4",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "baseline": {
+      "build": "9.0.1.0858",
+      "safe": true,
+      "transport": "http"
+    },
+    "baseline-unreachable": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "823a3faf5a651d5bf97d6b40510d879ce28732aef1eb1bfe8f0aeefa3b820cb0",
+      "challenge": "4b3694a73706c12e6ec86f1807e62e76",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 0,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "closing": {
+      "attempt_id": "5634cff38591d4d1c9e7db157514f3f5",
+      "closed_at_utc": "2026-12-26T15:48:54.221703+00:00",
+      "controls_complete": true,
+      "elapsed_seconds": 179.169389,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "VERIFIED",
+      "outcome_scope": "qualification procedure and retirement only",
+      "release_findings": [],
+      "retired": true,
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    },
+    "delivery-unreachable": {
+      "authentication": "UNKNOWN",
+      "client_receipt": "UNOBSERVABLE",
+      "delivery": "INCONCLUSIVE",
+      "operation": "sp3b-db2883b6e1c0018acb2f1fc50649e0b4",
+      "post_count": 6,
+      "seconds_after_submission": [
+        2.302962000016123,
+        3.852953499997966,
+        5.348423199960962,
+        6.876009100000374,
+        8.435587599989958,
+        9.958834899938665
+      ]
+    },
+    "device-0": {
+      "changed": true,
+      "model": "Server-PT",
+      "name": "HQ-DEFAULT-SERVER-01"
+    },
+    "device-1": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-DEFAULT-PC-01"
+    },
+    "device-2": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-DEFAULT-PC-02"
+    },
+    "device-3": {
+      "changed": true,
+      "model": "IE-2000",
+      "name": "HQ-DEFAULT-ACCESS-SW-01"
+    },
+    "dispatch-unreachable": {
+      "receipt": {
+        "attempted": true,
+        "channel_accepted": true,
+        "correlated": true,
+        "reason": "native_return",
+        "returned": true,
+        "status": "VERIFIED"
+      },
+      "requests": [
+        {
+          "message_ref": "msg/db2883b6e1c0018acb2f1fc50649e0b4",
+          "nonce": "db2883b6e1c0018acb2f1fc50649e0b4",
+          "operation": "sp3b-db2883b6e1c0018acb2f1fc50649e0b4",
+          "sender_pc": "HQ-DEFAULT-PC-01"
+        }
+      ],
+      "seconds": 0.7597438999218866,
+      "withheld": false
+    },
+    "durable": {
+      "catalog_sha256": "dc5a9361b09ca1e1d77c8cb4b6d900ef73f7d0ef89b5d5f7c3c07d8033907b0b",
+      "checks": 4,
+      "record_sha256": "1eb4c1d177e7ef124777afbad0012ca3f2afdf605d42220d0cccc69e5afb9c4a"
+    },
+    "finished": {
+      "at": "2026-12-26T15:48:01.837920+00:00",
+      "controls_complete": true,
+      "restored": true
+    },
+    "forwarding-50": {
+      "forwarding": {
+        "admitted": true,
+        "auxiliary_budget_exhausted": false,
+        "auxiliary_read_after_deadline": false,
+        "causes": [],
+        "channel_calls": 37,
+        "deadline_cause": "",
+        "deadline_reached": false,
+        "deadline_scope": "group",
+        "deadline_seconds": 120.0,
+        "device_identity_provenance": "confirmed_unique",
+        "dimension": "NONE",
+        "elapsed_ms": 36047,
+        "episode_budget_exhausted": false,
+        "episode_end_reason": "all_requested_interfaces_observed_forwarding",
+        "executed": true,
+        "extension": {
+          "allowance_seconds": 0.0,
+          "authorized": false,
+          "candidate": false,
+          "clock": "none",
+          "clock_samples": 0,
+          "converged": false,
+          "failure_reason": "",
+          "outcome": "",
+          "samples": 0,
+          "simulation_end_ms": null,
+          "simulation_progress_ms": 0.0,
+          "simulation_start_ms": null,
+          "stop_reason": "not_authorized",
+          "target_ms": null,
+          "wall_cap_seconds": 0.0
+        },
+        "failure_reason": "",
+        "forwarding_interfaces": [
+          "FastEthernet1/1",
+          "FastEthernet1/2",
+          "FastEthernet1/3"
+        ],
+        "fresh_output_observed": true,
+        "light_status_is_auxiliary": true,
+        "lights": [],
+        "max_samples": 120,
+        "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+        "output_complete": true,
+        "requested_interfaces": [
+          "FastEthernet1/1",
+          "FastEthernet1/2",
+          "FastEthernet1/3"
+        ],
+        "rows": [
+          {
+            "interface": "FastEthernet1/1",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet1/2",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet1/3",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          }
+        ],
+        "sample_after_deadline": false,
+        "sample_budget_exhausted": false,
+        "sample_call_budget": 16,
+        "sample_history": [
+          {
+            "channel_calls": 8,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 6028,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 10148,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 14268,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LIS"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 18717,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 22877,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 27029,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 31154,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "LRN"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          },
+          {
+            "channel_calls": 4,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 35266,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-DEFAULT-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet1/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet1/2",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet1/3",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          }
+        ],
+        "samples": 8,
+        "simulation_time": "sim_time:93071;frames:0",
+        "switch": "HQ-DEFAULT-ACCESS-SW-01",
+        "vlan_id": 50,
+        "vlan_present": true
+      }
+    },
+    "gateways-0": {
+      "readings": [
+        {
+          "device": "HQ-DEFAULT-SERVER-01",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-01",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-02",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        }
+      ]
+    },
+    "gateways-1": {
+      "readings": [
+        {
+          "device": "HQ-DEFAULT-SERVER-01",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-01",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-02",
+          "gateway": "10.87.0.1",
+          "status": "VERIFIED"
+        }
+      ]
+    },
+    "lab-result": {
+      "account_scripts": 2,
+      "calls": 108,
+      "controls_complete": true,
+      "forbidden_denied": 0,
+      "password_scripts": 2,
+      "restored": true,
+      "seconds_by_phase": {
+        "baseline": 2.317,
+        "cleanup": 10.566,
+        "deploy": 14.137,
+        "fixture": 0.331,
+        "poll": 2.234,
+        "poll-guard": 0.712,
+        "public": 19.753,
+        "qualification": 46.852,
+        "readback": 3.945
+      },
+      "send_attempts": [
+        {
+          "message_ref": "msg/db2883b6e1c0018acb2f1fc50649e0b4",
+          "nonce": "db2883b6e1c0018acb2f1fc50649e0b4",
+          "operation": "sp3b-db2883b6e1c0018acb2f1fc50649e0b4",
+          "sender_pc": "HQ-DEFAULT-PC-01"
+        }
+      ],
+      "untouched": false
+    },
+    "link-0": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-PC-01",
+      "changed": true,
+      "port_a": "FastEthernet1/1",
+      "port_b": "FastEthernet0"
+    },
+    "link-1": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-PC-02",
+      "changed": true,
+      "port_a": "FastEthernet1/2",
+      "port_b": "FastEthernet0"
+    },
+    "link-2": {
+      "a": "HQ-DEFAULT-ACCESS-SW-01",
+      "b": "HQ-DEFAULT-SERVER-01",
+      "changed": true,
+      "port_a": "FastEthernet1/3",
+      "port_b": "FastEthernet0"
+    },
+    "observed-0": {
+      "all_empty": true,
+      "clients": [
+        true,
+        true
+      ],
+      "domain": true,
+      "expected_domain": "sp3a-a1-d7431b9123c4.lab.example",
+      "gateways": [
+        true,
+        true,
+        true
+      ],
+      "host": "HQ-DEFAULT-SERVER-01",
+      "order": [
+        {
+          "device": "HQ-DEFAULT-PC-01",
+          "display": "user01",
+          "ip": "10.87.0.2",
+          "mail": "user01@sp3a-a1-d7431b9123c4.lab.example",
+          "user": "user01"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-02",
+          "display": "user02",
+          "ip": "10.87.0.2",
+          "mail": "user02@sp3a-a1-d7431b9123c4.lab.example",
+          "user": "user02"
+        }
+      ],
+      "pop": true,
+      "smtp": true,
+      "users": [
+        true,
+        true
+      ]
+    },
+    "observed-1": {
+      "all_empty": true,
+      "clients": [
+        true,
+        true
+      ],
+      "domain": true,
+      "expected_domain": "sp3a-a1-d7431b9123c4.lab.example",
+      "gateways": [
+        true,
+        true,
+        true
+      ],
+      "host": "HQ-DEFAULT-SERVER-01",
+      "order": [
+        {
+          "device": "HQ-DEFAULT-PC-01",
+          "display": "user01",
+          "ip": "10.87.0.2",
+          "mail": "user01@sp3a-a1-d7431b9123c4.lab.example",
+          "user": "user01"
+        },
+        {
+          "device": "HQ-DEFAULT-PC-02",
+          "display": "user02",
+          "ip": "10.87.0.2",
+          "mail": "user02@sp3a-a1-d7431b9123c4.lab.example",
+          "user": "user02"
+        }
+      ],
+      "pop": true,
+      "smtp": true,
+      "users": [
+        true,
+        true
+      ]
+    },
+    "opening": {
+      "attempt_id": "5634cff38591d4d1c9e7db157514f3f5",
+      "authorization": "SP3B-UNUSED-02/unused/afdead1ea7119684890b6906e8e8fc34285167c5",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "launch_reservation_sha256": "26cb93e1e1ff11ded74bcc3556a436ce681c3b5e676943e0a46cad508a7e24dc",
+      "launcher_sha256": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "max_seconds": 1800,
+      "opened_at_utc": "2026-12-26T15:45:54.387641+00:00",
+      "reserve_seconds": 300,
+      "review_sha256": "48cb19ce85ffa208dfec7a12926b9c73ecdf04f73594b84ee2f35f9c87061b23",
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "target": "unused"
+    },
+    "post-unreachable-1": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "ec52f087954ae1d729a340473808b708bded16a1112af46bf49e45eddde7d982",
+      "challenge": "761066e86b633cc6824592d758180a69",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 1,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-unreachable-2": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "aa5e0e799e1efb8182f45be06d43406cbd213e4dfcbf277a485674b164bad801",
+      "challenge": "378265b45fb34e7718b6780340d90c19",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 2,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-unreachable-3": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "f06cafa9e56a4933e65cca660a0cc15818591ef1b0f14dc4716f8a7e39ed48f3",
+      "challenge": "6b4e9de14cfec53036e4729bcbc6ba0e",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 3,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-unreachable-4": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "64ff324de8a5246ee13eef7344efff4a57dd7263685454d207e6f65dbaa19040",
+      "challenge": "c877d3c32318d450704076ea46648aac",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 4,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-unreachable-5": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "0c86e4e7b1ec344bd12378edc05421c4e16e789d0edd1281a66866ec5b105774",
+      "challenge": "9499f37b3bd6f0850c42763b806d69d4",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 5,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-unreachable-6": {
+      "accounts": [
+        "user01",
+        "user02"
+      ],
+      "binding": "dd2c796402078c1cb36ebcc5fdcbaaf732424efe7f9a4e5ec5518971360066bc",
+      "challenge": "d2b3f598a875f7bd6dd08dac587ee54e",
+      "configured_sender": "user01",
+      "configured_server": "10.87.0.2",
+      "counts": [
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user02",
+      "sequence": 6,
+      "server_name": "HQ-DEFAULT-SERVER-01",
+      "smtp_enabled": true
+    },
+    "removed-0": {
+      "name": "HQ-DEFAULT-ACCESS-SW-01",
+      "removed": true
+    },
+    "removed-1": {
+      "name": "HQ-DEFAULT-PC-02",
+      "removed": true
+    },
+    "removed-2": {
+      "name": "HQ-DEFAULT-PC-01",
+      "removed": true
+    },
+    "removed-3": {
+      "name": "HQ-DEFAULT-SERVER-01",
+      "removed": true
+    },
+    "restored-1": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "restored-2": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "routes": {
+      "excluded": [
+        "cfg/hostname/2d6e648a55005ba7"
+      ],
+      "required": [],
+      "verified": []
+    },
+    "verification": {
+      "approved": true,
+      "base_sha": "61a44fd31a4b15eb53279523d651b7d0e65fdbe4",
+      "base_tree": "2a2d6c634b30a5148801c8de967824238f83c841",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "checks": {
+        "gate": {
+          "exit": 0,
+          "sha256": "57d94c97c6d0a6ddfe10fe4b4d282a9c6a7978146a754fdaea761e1ffa46b284"
+        },
+        "linux": {
+          "exit": 0,
+          "sha256": "5acb8649e8411ef0729441634e8e0f7ccf1172728745f2bc58e42eb39941c758"
+        },
+        "probes": {
+          "exit": 0,
+          "sha256": "c7597a3336fb51ec6e94a1ab2dad6d894cc5e959258989a1ecfa611991bd9ced"
+        },
+        "windows": {
+          "exit": 0,
+          "sha256": "8f68c4007fce937344b4157f87f74516fe24c5aa225623bb30d508885dd9422f"
+        }
+      },
+      "files": {
+        "awake.py": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe",
+        "docs/engineering/change-briefs/server-pt-sp3b.md": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+        "lab.py": "74a658601876b60bd68c33abd69cc5d4b136c897847f8bd485152fbc5b43a168",
+        "receipt.py": "249edfbf737068ef085964c1284181e01c36bbd75f110449de7d9e0ac3775bb6",
+        "run.py": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+        "scope.md": "17bc62bacb545874ab9c70df9e69548f177e8e3e7779c98ae1aee50304e16e77",
+        "sp3b.py": "f24d45d25cccaca55c3c24c84069e90a73a7313dca2268dd3b681a9a25fedf14",
+        "test_lab.py": "915cb6a7b0acbe727a34dd48de70930707ce0ea1b7b1e3afb789b847b792e6c5",
+        "test_public.py": "88bccf8394c1542ab5475116529c542c714a3b08b1338f0f4776d504370ff042",
+        "test_retire.py": "960629bf7b83d08c4e341a4eca104579616405b6222964480409be1b1ea0e169",
+        "test_send_gate.py": "7a13ad6a740f3ef995b2a98ecf5bb41bf8522d87a8429000a6d947a249ee3e15"
+      },
+      "launcher": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "review_sha256": "48cb19ce85ffa208dfec7a12926b9c73ecdf04f73594b84ee2f35f9c87061b23",
+      "scope": "SP3B-UNUSED-02",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "target": "unused",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "wrapper": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe"
+    }
+  },
+  "plan_projection": {
+    "plan-unreachable": {
+      "action": {
+        "action_type": "send_mail_message",
+        "apply_dependencies": [],
+        "compensation_available": false,
+        "critical": true,
+        "depends_on": [],
+        "host_device_id": "endpoint/hq/default/user_pc/001",
+        "host_device_name": "HQ-DEFAULT-PC-01",
+        "host_model": "PC-PT",
+        "id": "sp3b-db2883b6e1c0018acb2f1fc50649e0b4",
+        "inverse_action_id": "",
+        "message_ref": "msg/db2883b6e1c0018acb2f1fc50649e0b4",
+        "nonce": "db2883b6e1c0018acb2f1fc50649e0b4",
+        "operation": "execute_once",
+        "phase": 50,
+        "recipient_mail_id": "user02@sp3a-a1-d7431b9123c4.lab.example",
+        "recipient_username": "user02",
+        "required_capability": "service_smtp_application",
+        "sender_mail_id": "user01@sp3a-a1-d7431b9123c4.lab.example",
+        "service_id": "service/hq/sp3a-smtp",
+        "service_type": "smtp",
+        "site_id": "hq",
+        "smtp_server": "10.87.0.5",
+        "verification_dependencies": []
+      },
+      "body_sha256": "a4bc6b600fadca97781e8455838e22020212ff5059b80e9c534c19c439d99125",
+      "build": "9.0.1.0858",
+      "channel": "http",
+      "depends_on": [
+        "product",
+        "durable",
+        "observed-0",
+        "observed-1"
+      ],
+      "deployment": "qualification/sp3b-unused-02",
+      "manifest_hash": "d3c6ad087e83be07c34b352c5eee60380a7f369abd5c8b72f3d23c524f482cd6",
+      "scope": "SP3B-UNUSED-02",
+      "server": "HQ-DEFAULT-SERVER-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "subject_sha256": "a4bc6b600fadca97781e8455838e22020212ff5059b80e9c534c19c439d99125",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    }
+  },
+  "product_projection": {
+    "actions": [
+      {
+        "action_id": "svc/enable-pop3/69c2f1ab1f1c2454",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "reasserted",
+        "transition": "unchanged"
+      },
+      {
+        "action_id": "svc/enable-smtp/d07113133a3604be",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/65f79ebbfd9707c9",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/6e40e6b95d8dea2a",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/0e4670c2f89fce81",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/08f81d8495969aa2",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      }
+    ],
+    "checks": [
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/28d4a970ae1e5ae5",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-pop3",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/e62744a0a96d09d7",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/17bbd0206a7d360b",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/c3ca5de033603d32",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      }
+    ],
+    "deployment_id": "qualification/sp3b-unused-02",
+    "e5_effect_uncertain": false,
+    "handler": "pt_apply_enterprise_services",
+    "packet_tracer_version": "9.0.1.0858",
+    "record_sha256": "1eb4c1d177e7ef124777afbad0012ca3f2afdf605d42220d0cccc69e5afb9c4a",
+    "refusal_code": "none",
+    "run_id": "2026-12-26T15-46-40Z-3d7b7c62",
+    "service_semantic_hash": "39c7f36a3bdd5578ccd5e1c79ee3329dde2d15164e87a025dbf34e713b7e15d4",
+    "template_sha256": "19da1f9051b0853cee8f1c678aa23e9ca4963c855d271f6e57e6d0e259628701",
+    "transport": "http"
+  }
+}

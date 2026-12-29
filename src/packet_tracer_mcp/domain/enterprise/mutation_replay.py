@@ -210,7 +210,7 @@ _PHYSICAL_ENTRYPOINT = (
     "packet_tracer_mcp.infrastructure.execution.packet_tracer_physical_runtime."
     "PacketTracerPhysicalTopologyRuntime."
 )
-_LEGACY_ACL_ENTRYPOINT = "packet_tracer_mcp.adapters.mcp.tool_registry.pt_apply_acl"
+_LEGACY_ACL_ENTRYPOINT = "packet_tracer_mcp.adapters.mcp.acl_tools.pt_apply_acl"
 
 _DECLARATIVE = (
     ReplayContainment.DECLARATIVE_REAPPLICATION,

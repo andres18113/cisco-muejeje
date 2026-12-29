@@ -1,0 +1,128 @@
+{
+  "campaign": "SP3C-A1-28",
+  "attempt_id": "2a9846239f4493c2af6678c732cabc87",
+  "source": {
+    "commit": "37acec7decf9e7b6b5909b6b8ec9ad574e91686a",
+    "tree": "19c4e2db9e59e74b76680c07bb606faac319ee22",
+    "operator_inventory_sha256": "b40442e3bc2084cdcd71f8e441471b307dc0199b836e1a8f3410875f99296117"
+  },
+  "environment": {
+    "platform": "Windows",
+    "desktop": "isolated non-input",
+    "packet_tracer": "9.0.1.0858",
+    "mode": "Realtime",
+    "topology": "A1 local, one Server-PT and two PC-PT, direct private server address",
+    "loaded_extension_hash": "UNKNOWN"
+  },
+  "authorization": {
+    "review_job": "400ea9c3-96e7-4349-ad01-8291ceeace9a",
+    "review_sha256": "732ed548eb8d2d551e0e1b49bf79b0b2aa148c45150c44d7ae383298fe5d7e20",
+    "launch_reservation_sha256": "b6c49be68dbdcbbad3c8e1739cae8d891a4d1c3c6d84c9d938e86615b78f53a5",
+    "authority": "OS issuer, one witnessed send, separate single-use Save and Receive reservations"
+  },
+  "opened": "2026-12-27T21:19:13.547178+00:00",
+  "closed": "2026-12-27T21:21:54.136782+00:00",
+  "elapsed_seconds": 156.795663,
+  "transports": {
+    "configuration": "MCP in memory",
+    "mail": "MCP over loopback HTTPS",
+    "packet_tracer": "authenticated HTTP",
+    "client": "guarded native GUI and independent PC mailbox reader"
+  },
+  "configuration": {
+    "tool": "pt_apply_enterprise_services",
+    "public_outcome": "PARTIAL",
+    "mode": "state_only",
+    "run_id": "2026-12-27T21-19-48Z-b36b5b9e",
+    "record_sha256": "894bbbc02e83adaf3c486e92b7323985b1fe4ad2d7b7d03b0e9ed84e50fc90ec",
+    "explanation": "Four credential states remain partial. Two independent readbacks matched the planned server, accounts, clients and addresses."
+  },
+  "request": {
+    "tool": "pt_request_mail",
+    "mode": "dispatch_and_observe",
+    "sender": "HQ-DEFAULT-PC-01",
+    "recipient": "HQ-DEFAULT-PC-02",
+    "operation_id": "28af60e7-5268-4f69-8d3c-56ff9fe3ad56",
+    "message_ref": "1f83dac6ff3bacf1ee6cfc803edad6899e3d0419114318ba563d7dbea2223c8b",
+    "evidence_sha256": "f44d671c8d233b138d81909c3a1efcfa1ed4ca5bcc93ecc90469c7df4cbc2cd7",
+    "authentication": "UNKNOWN",
+    "baseline": "VERIFIED",
+    "dispatch": "VERIFIED",
+    "server_copy": "VERIFIED",
+    "delivery": "VERIFIED",
+    "client_receipt": "UNOBSERVABLE"
+  },
+  "status": {
+    "tool": "pt_mail_status",
+    "before_private_retrieval": true,
+    "identical_bytes": true,
+    "unchanged_witness": true
+  },
+  "private_observation": {
+    "server_recipient_exact_counts": [
+      0,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0
+    ],
+    "client_states": [
+      "empty",
+      "empty",
+      "empty",
+      "empty",
+      "exact",
+      "exact"
+    ],
+    "exact_match": "Sender, recipient, subject and body. One new copy persisted after closing the dialog.",
+    "scope": "Empty inbox, single operation only. No public POP3 or separate authentication qualification."
+  },
+  "cleanup": {
+    "baseline_restored": true,
+    "native_exit_code": 0,
+    "desktop_released": true,
+    "pending": [],
+    "lock_present": false,
+    "retained_send_reservation": true
+  },
+  "private_record_sha256": {
+    "opening": "a18d42d45be3061a122aa0543990110f3362d6519789e686cc0b0a6e2bf652d7",
+    "verification": "f09220270cd6f85e75c9c7c30b631bb563307e5d1c6665eeb52f24665e74381e",
+    "launch": "cd1c5aa9e8f878e057ce24051bd57b05adab85270c94c9f828547ec8948afc15",
+    "created-process": "3d58c87aace9533d5927532b463a3e470e541ef1f2760b6542a990232b351482",
+    "configuration": "c4d8e1ecf17d99d216ce3a3bea6a47ae8b8dbce166947fee5b04b26b0e2776c1",
+    "durable": "b22c14931c5b602d211e49153c6e8b2656f8cfd568d35633889dc73e6e81719e",
+    "observed-0": "c935a5f7aca86e2d533e1a098dc14623884f849023a50fdaed2948aa8418a677",
+    "observed-1": "c935a5f7aca86e2d533e1a098dc14623884f849023a50fdaed2948aa8418a677",
+    "request": "089b581912d83ef7efbbe8d4c82c40df2223317b0fb6d3fd08bd87328350d66a",
+    "lookup": "96f1e24d80306ba24fb27314d0478f83d92a89a7683a571fa88c1ebfa77c9a6a",
+    "smtp-delivery": "4d2bb6554d1c2f3fb98353afb9b9f164225d0afb9cb5713a6d1c9b908f0b8bdd",
+    "mail-order": "3044c43e966a97e035d2e6f8d55a584853753f201b05da4ccec5bdbe3e80e625",
+    "mail-save": "e4d7dd765df3c756a9b9d18fe39e6cd9d7fae1eff284013d02780cd2d457cfba",
+    "mail-baseline": "e4d7dd765df3c756a9b9d18fe39e6cd9d7fae1eff284013d02780cd2d457cfba",
+    "mail-fetched": "69eb73b57689c2c2257b98fa8e0c2d15ff23874d4df5d97195463382a58e336f",
+    "workspace": "05f30e95c1e50c8a3f5ab69150bcb05deb53d7fcec8b25b73fa786133f33e3d2",
+    "observer-result": "a44c804219243908e791f8d57326f9617cf8a2c35586dd754fc8a93ecd7d937f",
+    "lab-result": "82c3cd78ad3a8383de35e6487ee52f8e6045cbc2caaca3f40cc8c323f6957f36",
+    "native-exit": "5204c04f7db4095b3fc6ceefa1bcf2aad30d1c58f7ab764d9ea72d9aedb5e7ec",
+    "native-handle": "34af492961a1ab4ade913c28193064d1821c16175c6a0f82350d4d5bf897d950",
+    "retirement": "6abfe18779340bd0f82249fbb3df4599752c3cb7bb1ad8e78d810cb0fa3b579e",
+    "web-exit": "691786771c31c1d09b0ee0fb9e409757968dca7fcecf8d585c1b172a59e6eb21",
+    "closing": "d2eb8cde3ee64de80c3175d36c5484265fc001245050f52113c0881827da991d",
+    "mail-census-0": "6603eca83ffe5c63c8d6764c8a967a77c0d7d5c7e9094ec7a95ebc281a5557b1",
+    "mail-census-1": "7ea46b69b7f5633e6e3a8b9492be70f5a0c8a796e4396b3bf1245615eb0447ad",
+    "mail-census-2": "1296c278166e03398f13c5f879fd5033814b929069d57c4c3c6548b60866d2d8",
+    "mail-census-3": "65d15fbcc645cf01b8e44a62e7c4d11baa1dfc61bf350cc0ef3662744d71d0c7",
+    "mail-census-4": "60044a1c84c0d6e8476fd8afd4de9d87b3424c1665c1a81dd18969cbbb625972",
+    "mail-census-5": "1f6c6e4b7098cfc40411fb54db6ccbf098d8c2fc45b9c1141e5106d7271dec8b",
+    "mail-census-6": "698f55863e9228d94ebf337b4ee6f76fc2f6f242025a6f9871362832dda2ae9a",
+    "client-copy-0": "67a044d2994a1ec89d1e038b1e55660133fa5b21aee2ca1bf635146d8401b740",
+    "client-copy-1": "5619830c08b5a36df70ce3e7ba5dfe22898eb29a60419e8977bc120f26312d56",
+    "client-copy-2": "060351fbe4e3d211f4c634c37f77474c59451cb639c1266d7599837175d42b66",
+    "client-copy-3": "078597d26c07ce04eef9d6769103619bf9ff9a3b008cfe3a179f4f50855de7d0",
+    "client-copy-4": "d77225d49dcadcb760d0ff32cd185e0d5dc27bc4c00bdbd902b60f840930ab1f",
+    "client-copy-5": "97ffd3b3b9d56730141649fb7d94e201744fb7fc919fcaf3d88a4878062ffabf"
+  }
+}

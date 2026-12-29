@@ -18,9 +18,6 @@ _ORDER = ("shared", "domain", "application", "infrastructure", "adapters")
 
 #: Use cases that name a concrete backend instead of a port.
 _APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.apply_acl": {
-        "infrastructure.generator.acl_cli_generator",
-    },
     "application.use_cases.apply_control_plane": {
         "infrastructure.catalog.control_plane_capabilities",
     },
@@ -29,9 +26,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.apply_hardening": {
         "infrastructure.generator.hardening_cli_generator",
-    },
-    "application.use_cases.apply_interface_tuning": {
-        "infrastructure.generator.interface_tuning_cli_generator",
     },
     "application.use_cases.apply_nat": {
         "infrastructure.generator.nat_cli_generator",
@@ -48,15 +42,7 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.compile_configuration": {
         "infrastructure.catalog.link_mode_capabilities",
     },
-    "application.use_cases.compose_cp_scale_canonical": {
-        "infrastructure.catalog.control_plane_capabilities",
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.catalog.enterprise_topology",
-        "infrastructure.catalog.voice_capabilities",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
     "application.use_cases.compose_enterprise_reference": {
-        "infrastructure.catalog.enterprise_capabilities",
         "infrastructure.catalog.enterprise_topology",
         "infrastructure.persistence.capability_snapshot_store",
     },
@@ -122,18 +108,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
         "infrastructure.persistence.deployment_manifest_store",
         "infrastructure.persistence.server_pt_commissioning_store",
     },
-    "application.use_cases.setup_server_pt_commissioning": {
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.catalog.measured_port_inventories",
-        "infrastructure.persistence.deployment_manifest_store",
-        "infrastructure.persistence.server_pt_commissioning_store",
-    },
-    "application.use_cases.sp2_public_acceptance": {
-        "infrastructure.execution.dhcp_lease_reader",
-    },
-    "application.use_cases.sp2_public_dhcp_evidence": {
-        "infrastructure.execution.dhcp_lease_reader",
-    },
 }
 
 #: Backends that depend on application code other than its ports.
@@ -154,8 +128,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.execution.cp_scale_live_backend": {
         "application.cp_scale_live.checkpoint",
         "application.cp_scale_live.errors",
-        "application.use_cases.capability_discovery",
-        "application.use_cases.compose_cp_scale_canonical",
         "application.use_cases.qualify_cp_scale_live",
     },
     "infrastructure.execution.cp_scale_live_preflight": {
@@ -178,7 +150,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.observation.cp_scale_live": {
         "application.cp_scale_live.contracts",
-        "application.cp_scale_live.forwarding_stage",
         "application.use_cases.compose_cp_scale_canonical",
         "application.use_cases.observe_serial_orientation",
     },
@@ -190,7 +161,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.persistence.cp_scale_live": {
         "application.cp_scale_live.run_contracts",
-        "application.use_cases.qualify_cp_scale_live",
     },
     "infrastructure.persistence.cp_scale_run_evidence": {
         "application.cp_scale_live",

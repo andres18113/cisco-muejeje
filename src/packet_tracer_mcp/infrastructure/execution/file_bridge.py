@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import stat
 import time
 from enum import Enum, StrEnum
 from pathlib import Path
@@ -187,10 +188,16 @@ class FileBridge:
         """
         alive = self.dir / "alive.txt"
         try:
-            age = time.time() - alive.stat().st_mtime
+            pulse = alive.lstat()
         except OSError:
             return False
-        return age < HEARTBEAT_FRESH_S
+        return (
+            stat.S_ISREG(pulse.st_mode)
+            and pulse.st_nlink == 1
+            and not getattr(pulse, "st_file_attributes", 0)
+            & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            and 0 <= time.time() - pulse.st_mtime < HEARTBEAT_FRESH_S
+        )
 
     # -- envío ----------------------------------------------------------
 

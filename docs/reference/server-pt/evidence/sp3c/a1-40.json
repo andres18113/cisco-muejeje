@@ -1,0 +1,148 @@
+{
+  "campaign": "SP3C-A1-40",
+  "cleanup": {
+    "bridge_closed": true,
+    "desktop_absent": true,
+    "devices_removed": 4,
+    "drained": true,
+    "lock_present": false,
+    "native_exit_code": 0,
+    "outcome": "VERIFIED",
+    "released": true,
+    "restoration_samples": 2,
+    "web_helpers": 0
+  },
+  "configuration": {
+    "accounts": 2,
+    "devices": 4,
+    "mode": "state_only",
+    "public_result": "PARTIAL",
+    "readback": "VERIFIED",
+    "record_sha256": "4f49c933d25469cca4581d75b8b07414c6f4624a19086dc23a55784b54f76595",
+    "run_id": "2026-12-28T22-11-07Z-6fc023cd"
+  },
+  "distinct_readings": 20,
+  "environment": {
+    "isolated": true,
+    "packet_tracer": "9.0.1.0858",
+    "review_job": "d42fbaa0-3357-4e09-85c4-c97500c074b6",
+    "review_sha256": "abc3776da17ff07d762c673c31dbb9cfb59634b36453e5cd22fd3686726cdba3",
+    "source_sha": "0c96134b59403d4fcd9b49c88bee80b43e822791",
+    "source_tree": "b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78",
+    "transport": "http",
+    "windows_inventory_sha256": "795c7ed88ee1573b1267a27be3920a94a4d2fb56ff9452088633f7e13a95cd93"
+  },
+  "first_unchanged": true,
+  "operations": [
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dialog": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "generic_ui_scan": "INCONCLUSIVE",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 4,
+      "mode": "dispatch_and_observe",
+      "operation_id": "7644e781-f1c4-46eb-abdb-434da62186f5",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "91fcfb72eaf5ab84fac0928f50e25a24232e630c034f0eeac6fc075722b2a32a",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "HQ-DEFAULT-PC-02",
+      "request_sha256": "23d7815f14a55cde65ccce43278ccc90d5be101c373b612f28a8319ccb9c33c2",
+      "scoped_email_button": "VERIFIED",
+      "sender_pc": "HQ-DEFAULT-PC-01",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "f6a371a2bdec084a365c7365262ce11c8840fe59bb6b916344e8f3e00e80ee24"
+    },
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dialog": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "generic_ui_scan": "INCONCLUSIVE",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 4,
+      "mode": "dispatch_and_observe",
+      "operation_id": "5a9cabf9-2c6d-4af7-89cc-fbf645cbea00",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "2ca483ca9621cb500da52169ddce09074873f0fd0c4528a1fa6e5aea8c39217d",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "HQ-DEFAULT-PC-01",
+      "request_sha256": "140814b08d2934c148342814168ff44cc9e3fe4fc75597b9e9379b4925f0c6a4",
+      "scoped_email_button": "VERIFIED",
+      "sender_pc": "HQ-DEFAULT-PC-02",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "7bb9eb71282e781f907bedfc8a115e9f597de63d5a394316d03f44857d12a8dc"
+    }
+  ],
+  "private_files": 111,
+  "private_inventory_sha256": "9ed0737a8149563ddaef8abbb03250e562e794c8159034fd659b9309b16fd3ea",
+  "private_record_sha256": {
+    "closing": "02c5598e02cc943a3e293087df4c7c0ba0453da07629bbf56eca56a2bdcd8227",
+    "configuration": "1ac077281e12d17f8324a16a18f3e0ae06a0e1221a0acb840c1a0dbe10367f7f",
+    "forward-inspect-workspace": "7ada56247d62edfc206d3e9e3141932f69f3a4133b1f7b4a4907ca83f6bbb451",
+    "forward-proof": "7d14478cc7cd529b5a0d5e54a7ff322caf405806c8d342055fbfe6e2fced9648",
+    "forward-request": "8c01139b54ce751e7fe8dba564760efca8f8903f7ba236f603f1e0caed378a7b",
+    "forward-status": "c2a7d64d51e04dd8f285ff49c458fe1da321de263ecc42d7b7c4b4e0a343bc20",
+    "forward-visit-workspace": "71a3abd927e6675977815d60fe1a556618541dd1275bb726e14114ccb0ac57f0",
+    "http-stop": "1f0974a8d06c05dca6818425d068b69f0df37fee372190a531152f7c81f2b1c1",
+    "native-exit": "e6a6d219ca0edbe3eabc6aea87bd292ef0a961dd50a790f09ad8ed7549990f5a",
+    "paired": "2974d43f93acce37129b4aedeb928e004b6f9571f1fb102cb6e3ad51ac4092b8",
+    "prior-status": "c2a7d64d51e04dd8f285ff49c458fe1da321de263ecc42d7b7c4b4e0a343bc20",
+    "release-intent": "b22b4e94e4868238572d895642dfd4ad85d9ed405eab89f84edeeca33b83d26a",
+    "reply-inspect-workspace": "01a6b3a28daed60760ab67a7f53052f6d9ac648ade5756b395ab68a4425b2286",
+    "reply-proof": "695ed647da21b76b5e62a98e6c5381c2c79ac57eb99c009b46a29603429670b0",
+    "reply-request": "65df5528bc36583999ee26c860b350a9077301c9d93c2229fa77c9891e2967b4",
+    "reply-status": "cf9759af457b75025b5c3e083a629cc0b8add0e861d9f4d026475143de8f9162",
+    "reply-visit-workspace": "8d8d4a756e5431c8e1741ee54eecf3897bd39a723c7eb0407ddc5740b6d73c83",
+    "restored-1": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "restored-2": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "verification": "15cdfbea9aaaa4fa6bb5f95eb2d0a3a68a8074ac582a895a3afa7d6dd2f0e500",
+    "web-exit": "5094d854d41dfc366cd45bf3698de57ac1b48a1dc773c98fb8decdbf32d221a5",
+    "worker-terminal": "e2804ade939d7050b5c1ff8a957d2dd436a41c209395056371930c0598fe9198"
+  },
+  "witness": {
+    "distinct_heads": 9,
+    "history_sha256": "b75bbcfdb64ac69a6f812b140cb4f9ccb21e6e58d30ede95c9c9bac5bfdb32dc"
+  }
+}

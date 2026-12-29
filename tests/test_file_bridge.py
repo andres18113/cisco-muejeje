@@ -169,3 +169,49 @@ def test_no_partial_reads_under_concurrency(bridge_dir):
             assert r == str(len(payload)), "lectura parcial detectada"
     finally:
         se.stop()
+
+
+@pytest.mark.parametrize(
+    "seconds,valid",
+    [
+        (0, True),
+        (0.5, True),
+        (HEARTBEAT_FRESH_S - 0.01, True),
+        (HEARTBEAT_FRESH_S, False),
+        (HEARTBEAT_FRESH_S + 1, False),
+        (-0.01, False),
+        (-86400, False),
+    ],
+)
+def test_heartbeat_age_is_bounded_on_both_sides(tmp_path, monkeypatch, seconds, valid):
+    """Only a current or recent pulse can establish liveness."""
+    alive = tmp_path / "alive.txt"
+    alive.write_bytes(b"pulse")
+    at = alive.stat().st_mtime
+    monkeypatch.setattr(time, "time", lambda: at + seconds)
+    assert FileBridge(tmp_path).pt_alive() is valid
+    assert alive.read_bytes() == b"pulse"
+
+
+@pytest.mark.parametrize("variant", ["directory", "hardlink", "symlink", "missing"])
+def test_foreign_heartbeat_cannot_admit_an_effect(tmp_path, monkeypatch, variant):
+    """A redirected or nonregular pulse never establishes a fresh engine."""
+    import os
+
+    alive = tmp_path / "alive.txt"
+    other = tmp_path / "other"
+    other.write_bytes(b"pulse")
+    if variant == "directory":
+        alive.mkdir()
+    if variant == "hardlink":
+        os.link(other, alive)
+    if variant == "symlink":
+        try:
+            alive.symlink_to(other)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            pytest.skip("Creating Windows symlinks requires additional privileges")
+    monkeypatch.setattr(time, "time", lambda: other.stat().st_mtime + 1)
+    assert FileBridge(tmp_path).pt_alive() is False
+    assert other.read_bytes() == b"pulse"

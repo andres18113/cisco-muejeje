@@ -588,3 +588,45 @@ def test_every_pair_keeps_a_row_when_blocked(tmp_path, pop3):
     assert len(_rows(result, ServiceVerificationKind.SMTP_DELIVERED)) == 2
     expected = 2 if pop3 else 0
     assert len(_rows(result, ServiceVerificationKind.POP3_RETRIEVE)) == expected
+
+
+@pytest.mark.parametrize("protocol", ["smtp", "pop3"])
+@pytest.mark.parametrize("required", [True, False])
+def test_mail_state_only_never_reaches_candidate_dispatch(tmp_path, protocol, required):
+    """Even a candidate grant must refuse unsupported mail modes before E5."""
+    payload = _mail_payload(required=required)
+    for service in payload["sites"][0]["services"]:
+        if service["service_type"] == protocol:
+            service["verification_mode"] = "state_only"
+    trial = _Run(tmp_path, payload)
+    result = trial.run(capability_catalog=_candidate_catalog)
+    assert result.refusal_code is ServiceEntryRefusal.COMPOSITION_FAILED
+    assert (
+        "Mail state_only requires one matched SMTP and POP3 pair"
+        in result.blocked_reason
+    )
+    assert trial.configuration.applied == []
+    assert trial.services.applied == []
+    assert trial.engine.scripts == []
+    assert trial.nonces == []
+
+
+@pytest.mark.parametrize("change", ["transport", "build", "run_id", "executed_sha"])
+def test_mismatched_mail_configuration_record_refused_before_e5(tmp_path, change):
+    """The measured binding cannot silently authorize a different scope."""
+    payload = _mail_payload()
+    for service in payload["sites"][0]["services"][-2:]:
+        service["verification_mode"] = "state_only"
+
+    def foreign(build):
+        records = packet_tracer_service_capabilities(
+            build, mail_configuration_channel="http"
+        )
+        key = "PC-PT:configure_email_client"
+        records[key] = records[key].model_copy(update={change: "foreign"})
+        return records
+
+    trial = _Run(tmp_path, payload)
+    result = trial.run(capability_catalog=foreign)
+    assert result.refusal_code is ServiceEntryRefusal.CAPABILITY_UNKNOWN
+    assert not (trial.configuration.applied or trial.engine.scripts or trial.nonces)

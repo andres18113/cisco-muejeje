@@ -20,13 +20,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  # Every main push needs its own before..HEAD comparison.
+  group: tests-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   pytest:
     if: >-
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'push'
+      || github.event_name == 'workflow_dispatch'
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     needs: checks
     runs-on: ${{ matrix.os }}
@@ -37,9 +39,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two legs cover both systems and both supported Python bounds.
+        # Main gets one Linux leg, ready PRs two systems, full dispatch four legs.
         include: >-
-          ${{ fromJSON(inputs.full_matrix
+          ${{ fromJSON(github.event_name == 'push'
+          && '[{"os":"ubuntu-latest","python-version":"3.11"}]'
+          || inputs.full_matrix
           && '[{"os":"windows-latest","python-version":"3.11"},
           {"os":"windows-latest","python-version":"3.13"},
           {"os":"ubuntu-latest","python-version":"3.11"},
@@ -58,32 +62,25 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: uv.lock
 
-      # setup-python bootstraps the environment; governed commands run in the
-      # virtual environment owned by this checkout.
-      - name: Create checkout-local environment
-        run: python -m venv .venv
-
-      - name: Install (Windows)
-        if: runner.os == 'Windows'
+      - name: Install locked test dependencies
         run: |
-          .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -m pip install -e ".[test,quality]"
-
-      - name: Install (Ubuntu)
-        if: runner.os == 'Linux'
-        run: |
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[test,quality]"
+          python -m pip install uv==0.13.15
+          uv sync --locked --python "${{ matrix.python-version }}" --extra test --extra quality
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
-        run: .\.venv\Scripts\python.exe -m pytest -q -rs -n auto --dist worksteal
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ("p" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+          if (Test-Path -LiteralPath $base) { throw "Test directory already exists" }
+          .\.venv\Scripts\python.exe -m pytest -q -rs -n auto --dist worksteal --basetemp $base
 
       - name: Run tests (Ubuntu)
         if: runner.os == 'Linux'
-        run: .venv/bin/python -m pytest -q -rs -n auto --dist worksteal
+        run: >-
+          .venv/bin/python -m pytest -q -rs -n auto --dist worksteal
+          --cov=packet_tracer_mcp --cov-branch --cov-report=term
 
   # One job, because every job is billed as at least one whole minute.
   checks:
@@ -99,15 +96,15 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: uv.lock
 
-      - name: Create checkout-local environment
-        run: python -m venv .venv
-
-      - name: Install quality and documentation tools
+      - name: Install locked quality and documentation tools
         run: |
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -e ".[quality,docs]"
+          python -m pip install uv==0.13.15
+          uv sync --locked --python 3.13 --extra quality --extra docs
+
+      - name: Check the typed ACL, tuning and mail scan boundaries
+        run: .venv/bin/python -m mypy
 
       - name: Resolve comparison base
         id: comparison
@@ -138,6 +135,26 @@ jobs:
           .venv/bin/python scripts/quality_gate.py \
             --base "${{ steps.comparison.outputs.ref }}" \
             --delivery-commit "$GITHUB_SHA"
+
+      - name: Build distribution wheel
+        run: uv build --wheel
+
+      - name: Exercise the installed wheel outside the checkout
+        env:
+          PT_MCP_BRIDGE_TOKEN: ci-wheel-test-only-0123456789-0123456789
+        run: |
+          UV_PROJECT_ENVIRONMENT="$(mktemp -d "$RUNNER_TEMP/pt-wheel.XXXXXXXX")"
+          export UV_PROJECT_ENVIRONMENT
+          bin="$UV_PROJECT_ENVIRONMENT/bin"
+          uv sync --locked --no-install-project --no-default-groups --python 3.13
+          sha256sum dist/*.whl
+          uv pip install --no-deps --python "$bin/python" dist/*.whl
+          uv pip check --python "$bin/python"
+          cd "$RUNNER_TEMP"
+          "$bin/python" -I -m packet_tracer_mcp --help
+          "$bin/pt-mcp" --help
+          "$bin/pt-mcp-mail" --help
+          "$bin/python" -I "$GITHUB_WORKSPACE/scripts/wheel_smoke.py"
 
       - name: Check whitespace
         run: git diff --check "${{ steps.comparison.outputs.ref }}...HEAD"

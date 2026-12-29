@@ -52,10 +52,12 @@ def _safe_id(value: str) -> str:
 
 def _write_once(path: Path, payload: bytes) -> None:
     """Publish complete bytes by exclusive link; an existing record wins."""
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    temporary = path.with_name(f".{uuid4().hex}.tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Only the writer that opened the file exclusively owns its cleanup.
+    stream = temporary.open("xb")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with temporary.open("xb") as stream:
+        with stream:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())

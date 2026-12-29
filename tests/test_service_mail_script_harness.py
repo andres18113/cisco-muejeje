@@ -141,6 +141,19 @@ const deliver = (to, mail) => {
   }
 };
 const serverProcess = (dev, name) => {
+  // A single SP-3A batch can also enable and populate these existing services.
+  if (name === 'DnsServer' || name === 'HttpServer') {
+    if (!dev[name]) { dev[name] = {enabled: false, entries: {}}; }
+    const state = dev[name];
+    return {
+      isEnabled: () => state.enabled,
+      setEnable: (v) => { state.enabled = !!v; },
+      getARecordWithAddress: (host, ip) => state.entries[host] === ip,
+      addARecordToNameServerDb: (host, ip) => { state.entries[host] = ip; return true; },
+      getPage: (path) => state.entries[path] || '',
+      setPageContents: (path, text) => { state.entries[path] = text; },
+    };
+  }
   if (name === 'SmtpServer') {
     return {
       isEnabled: () => { guard('smtp.isEnabled'); return dev.smtp.enabled; },
@@ -209,7 +222,7 @@ const clientProcess = (dev, name, receiver) => {
         if (S.send_throws_after_effect) {
           throw new Error('stub failure after send: ' + String(password));
         }
-        return true;
+        return Object.prototype.hasOwnProperty.call(S, 'smtp_return') ? S.smtp_return : true;
       },
       cancelSend: () => forbid('cancelSend'),
     }),
@@ -838,6 +851,19 @@ def test_a_nonce_message_with_other_fields_contradicts_the_pair():
 
     assert row.observation is ObservationFact.CONTRADICTED
     assert row.cause == "nonce_message_fields_mismatch"
+
+
+@pytest.mark.parametrize(("prefix", "suffix"), [("", "0"), ("other ", ""), ("", "\n")])
+def test_body_containing_the_marker_is_not_the_exact_message(prefix, suffix):
+    """Keep a longer nonce or a quoted copy out of supporting delivery evidence."""
+    _needs_node()
+    engine = _MailEngine()
+    body = prefix + mail_message_text("n0nce1") + suffix
+    _seed_account(engine, "user2", [_mail("n0nce1", content=body)])
+    row = _runtime(engine).verify(_delivered())
+    assert row.observation is ObservationFact.CONTRADICTED
+    assert row.cause == "nonce_message_fields_mismatch"
+    assert row.observed["matches"] == 0
 
 
 def test_a_missing_message_is_unknown_at_the_deadline_never_failed():

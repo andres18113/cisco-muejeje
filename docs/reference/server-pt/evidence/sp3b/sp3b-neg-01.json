@@ -1,0 +1,2147 @@
+{
+  "manifest": [
+    "87605ab752e3ac447f830439fdb32967bddc9ccb8926f9a53c5f96d0d521e101  address-0.json",
+    "b302fbc5517a9fd525c8294542cc730429a6a4ce0f0ab3b9a2ade33914ec1982  address-1.json",
+    "6cab92aff40298e43bb758ab87c263f94b83ac9d923cdf2d8083b053652767df  address-2.json",
+    "1c26d562f3197580da1c5736c6a5af6b8e6acba46e5fd25040f2c68c101bc172  address-3.json",
+    "aa1efc58a9c795fd388a7889ecdc655effbe21a179adfdfea0780d02bc06c883  address-4.json",
+    "5286f0ce261bf1bf322d06056ea348518cd54585176e21a41cf74cbbfa196605  address-5.json",
+    "cc00b6b03299a2ab132d4ec409fca9fe8d81483b84815dcbb84ad166a2f46716  address-6.json",
+    "13339bfa8caca2e7717409547d354776b62aeec14a705e7181fd8e00e873af81  baseline-missing-recipient.json",
+    "622b62b8043bcc2464f7d789d747b2a25d86ecf8c5c597cc72f5ff158516500e  baseline-missing-sender.json",
+    "9624564dbcb3210ce1e05a3e2092ab02f723bfdf740cc66a47659c8bb79d19f5  baseline-wrong-credential.json",
+    "503326b1cb09991ddcfefa538b704e2987291b2cd0a86c6e207ecdbf8e3a8600  baseline.json",
+    "48cf5a6dd728f1c2a67b7f6aa8b46d2e9564a1db42f2bff4884536d259bab2ad  charge.json",
+    "bcb919d003cc413b6982f94f74b2cfcfb3fe0e2d171cc198b848a7659be27f2e  close.json",
+    "341b2b4a5122b354752aa0e00439534e18c5b064830089c0a579b7b658ce10c7  closing.json",
+    "f5b69e318af850e2821727302d2eed44baadb6d441f05e7be5ab58d01bc32d44  created-process.json",
+    "b361293c387dbcff90bb6bd3f765472f344e37c7acf700eeb1786187650393a8  delivery-missing-recipient.json",
+    "33ae6c5c04c988db12e6756b5510197e25bcf4d389b0f6664b8840818bc0a8b5  delivery-missing-sender.json",
+    "49a325f28f746edd25039db55a172a342f0ff7c87d7983cfcc9d6309161f0246  delivery-wrong-credential.json",
+    "a88f264ae92f743afd329d7700a7c4f55ae2fac6ae85dc1957f889ce55dfa9cc  device-0.json",
+    "a1b0ab5543b1cbaeb8b8c27a01b5d7e68110c4b05669c90f91e77104ac9eefbb  device-1.json",
+    "cac07745746bd4d3f90a82738462c58a81aeda8bcdcfe311af004ff561e36239  device-2.json",
+    "030901fede472f3faa46ce54272f947e2004b9ea2590111a8d602581230d974f  device-3.json",
+    "59d51961e458f32022ac7d1b885ae4fcedcec3813f1259a52c428b4f3c91dfd0  device-4.json",
+    "b7e7052e1da6e94b47485e7340a1c8baad20862ed0a40d220d8554f242fc3498  device-5.json",
+    "f0d1eb3349b890783f4b9f52170974cebdbebc39180829ab6590d29cfff66859  device-6.json",
+    "1bfe8a57d002ba50086f296d018ab2c3e527454ab8ab65d83b53c12b18839ac6  device-7.json",
+    "9ec1cffdef8a5e4b724cde20a51981dd25cf41cea491f294886f489e015b28ec  device-8.json",
+    "49fa48f1badf9cd333b3b68a7f01288cdbfcb7d41052cce393bc8d0434d40c71  dispatch-missing-recipient.json",
+    "a871c3d44f9c9f407823ec06bf03a1414ac8eb8ddec98d6ab216ddcc06ad8f2d  dispatch-missing-sender.json",
+    "b567ef837da0e7b89fe461d6e669b5f82695ecf8a3266606c923014ae225ce36  dispatch-wrong-credential.json",
+    "cd24dbeaf27540b5040d08c6b60e38f1c1db007c65d6a8de45f75bc1f4da407d  durable.json",
+    "2044670d195564dd46d0e7ed292c14c48f9e58ff2590fd5c419d0649f17e1f72  finished.json",
+    "343e3ac584515750a5ad7cb69787dd15570031d149e4442906467f1804eab925  forwarding-10.json",
+    "a0dab9e243b9e52583bd871adff7ea154f1b952ce39349417cad13748c387767  forwarding-50.json",
+    "61a80cd3c7c783e5baac5c84bd6109539275f125acc5018ad8ca543ffa9c9220  gateways-0.json",
+    "61a80cd3c7c783e5baac5c84bd6109539275f125acc5018ad8ca543ffa9c9220  gateways-1.json",
+    "f8940c0d994850f2ffbae8c5e416b2011401368a217745c35a51c02e30ee9710  invoke.json",
+    "77010395995714c825726709cb3b4249ebfab527fd02bf8f5d1a32b8e1f65d06  lab-error.json",
+    "d1c3fdf376f45cf64b38f17c42831fec28d308d7428eabc3232303ea31236dbd  lab-result.json",
+    "c27d59d621821c770396ceeb2b8defd0620f47ffe49f9b938aeea483662ff30c  launch-census.json",
+    "b8266b7dbf8f87fd4943f656d72436c2a85054cac88db4b1f34966c499c626c1  launch.json",
+    "1918597b6d272dc6aaa634dd57d03aef6990e12fb41ee12b5545294e349eb74f  link-0.json",
+    "ce24aafc2b9fd067cf2a9ae4dc664c604ad7753782e0227d3c829add1e1e7f47  link-1.json",
+    "17b488dd0f17ab6bea6b366953f65e48ec60cbe782ccbeeada04ea4de669567c  link-2.json",
+    "01cf6e5fdbb10056e31cbfa4142dbcebf70aba9d763819c94ec5b798f058bc33  link-3.json",
+    "6797a630ea536d049d2ee2ff06c508ffb7b7abe62adbeaf0f64aaddba1a11318  link-4.json",
+    "f1bcef8a189c769c7e38c0df8d3289cdb8a39c094af2addd93d7795f07934945  link-5.json",
+    "2115c6b1bcb67821fbf4d0bfd7fbe11b693cefbfdc07cdfb85393cc1527487a9  link-6.json",
+    "5b708f85de80fcaa093d42011bb4da51941e8727346360ee9f4d41f6ce61ecf1  link-7.json",
+    "d8dc20d41795ca6d522b3235a569ca109aee6fba211470699ea62d92d2eef960  message-2b3baf08a997a9ef2c8a8f164d6ac86d.json",
+    "df7d32e90ef8c981355670ecde5c8a239e70700464c243fd4d8ae8f5a46ee6bc  message-8c80ccd0c68a5d1537b2b60ae40460e1.json",
+    "26d71e9c8efd5c8bc6ddfb4cb5cad467dadff38ade54645bb8729266ce0c5a2d  message-d5987ccce74ed6fba9c7113efe840a4f.json",
+    "e737f830b251664d5f39ee56c6228512ee3a00151a28e54d267890906361554b  native-start-process.json",
+    "eb264fdf1db33b64a02b1c604c7844708e248e6bd4326b4ce8482edc8cc0e6b5  observed-0.json",
+    "eb264fdf1db33b64a02b1c604c7844708e248e6bd4326b4ce8482edc8cc0e6b5  observed-1.json",
+    "2829a7c81fcd345ed3a5cda02a29974f33e6f9e7482592b003869a8ae4b8ac9f  opening.json",
+    "90079241fc56855dcff2e5851d20c25b458bf9bec6b517d890bb951f9c6d62d9  owned-save-prompt.json",
+    "b3b964735be1a5b788c0ddae8edf6e61bf7f050b7b6e20a17ea8444165f63663  plan-missing-recipient.json",
+    "59759750c7bd047648d06622192fc1107a7a682ac2eb98ed94a589a17e06f98f  plan-missing-sender.json",
+    "55bc78df11b4af8ef2f18bfc4e045ec9fdaac0bba82da567953787f938e6f876  plan-wrong-credential.json",
+    "56655990d0dc3e1751629719b3dbaa987f6b4a435ab9d8ffddbe0e8703817cbf  post-missing-recipient-1.json",
+    "2fccbccea2ea21da51b66391c3ebc55bb63d4bbf36758261fc037ced40e68d1b  post-missing-recipient-2.json",
+    "59f4ccbcc7301c64cc9ce88d425b2986e50bec94d013de0d2be6323dea9382ba  post-missing-recipient-3.json",
+    "cd52063716cbacd400b240f65b6a89f590fe08cbb604c81efcc8d13f15263589  post-missing-recipient-4.json",
+    "b22249f7d8ee4f75ce7845c3b98e5571537e5175e418437109fa948488ea4a33  post-missing-recipient-5.json",
+    "f9b14a314caa04aeeb43e8864890aed90b2fcb8f611df42fab3782de7b309600  post-missing-recipient-6.json",
+    "fa1259f7af87571e5f7d7353eb7343b10a6187922aae184b140ea03d2c720d0f  post-missing-sender-1.json",
+    "3be06fd3c4e6570a091b32c605861e2a66b3459091a5e9bb9c07c57be376a542  post-missing-sender-2.json",
+    "35af1b300684e81756864190323ea4272d7c2bda32af85e3e5317fa9c168b44f  post-missing-sender-3.json",
+    "ff65aa21d87af280ed56e4ee268334c2b210c9e95299f889a1abd55e0afda63a  post-missing-sender-4.json",
+    "9a2aceece61772b820fb44b5063e44a56fbc47d32f9b71ff1e8387140a04e583  post-missing-sender-5.json",
+    "d72df1493877fe2743d3658cf002f4f86e0a99167dc713db49f1930690f08c38  post-missing-sender-6.json",
+    "feb1ad38f4db512165b84db0aa89e6777e059bcda944e1daa4081dbca2ea7e2f  post-wrong-credential-1.json",
+    "d974ef94b9680fdd57964a695d45c57993a22bc3599f77f471c3757bcd3e9522  post-wrong-credential-2.json",
+    "27dd796bb7331b7552ea478a572f4c354526f450d4c1d6022f787af53dd9b9d2  post-wrong-credential-3.json",
+    "ad2e1cc668a3c2b86503329324e3aea707eef8a80e5000f723957a9517dc811f  post-wrong-credential-4.json",
+    "efeb5ca6b7768c86d47aca304853502b6fd9d371c289a122e6fa482f01dfacbb  post-wrong-credential-5.json",
+    "fe28f2530b856549dbd96f745faec4450425b6c05da8c0407889a0f4d37d1e69  post-wrong-credential-6.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  pre-open-census.json",
+    "766f9e1b208ad829b6703328852491e7e34214c622be0bd2c6fb9e104bbd04a5  product.json",
+    "429041ea116c9fcf4df9780382549c5065103c7ec8fa2a26f92b80c92e7b94b4  removed-0.json",
+    "b2188e2a7eea08190666fce94cc575d0873f208551a4ee6603ccbb0bcce243dc  removed-1.json",
+    "53f169486b4cf1a1f3ab632c3934a55a0a3bdecc51673b37afd916f20e6206ec  removed-2.json",
+    "02520080a2d5b5b64a25418d3b7a68827e7f1a1c6a3eadf54fd304e2ee89326c  removed-3.json",
+    "13bc9bc6fe88cacf69e0b7c074f7f576d457ab7cda167b7a08d470a00c7185ec  removed-4.json",
+    "5326977a4799a2924a3d83e4005488c4f3f2c9ed17b872be27334fcd7afd43f1  removed-5.json",
+    "4a7111d14650426eba88606a8fdc0de498fe5ba2cada5fab9e7ec8a20b98f880  removed-6.json",
+    "8f7b6709f4c18d6460a25858845f7e5b1edae293e00a05f791080157feec5a3c  removed-7.json",
+    "9321f927d30b4bf0def2f358c42c52d89f6dcccb1dfb63d3faaaf54008d1ceb7  removed-8.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-1.json",
+    "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0  restored-2.json",
+    "e419a75769f20229ce4352ce3098851a7ac78a42f19deae1408dc2353cacca09  retirement-census.json",
+    "6adc7b01fb1469e1210ca4a0668e79cce3390d3d4a55eb504862786e182ed7ec  retirement.json",
+    "6c1fb4c181f0dcb56a4018dc0e22e909e3b5cd2225bbde72cdf473630276d6ca  routes.json",
+    "df7d32e90ef8c981355670ecde5c8a239e70700464c243fd4d8ae8f5a46ee6bc  sender-9c8779514846649669709877d198c76fa1595f96afea63066653396b5a25808d.json",
+    "d8dc20d41795ca6d522b3235a569ca109aee6fba211470699ea62d92d2eef960  sender-c0b75dc380bd59e29aa645eda568e81d0a87f100628d2b89b4d10ca87a1dce56.json",
+    "26d71e9c8efd5c8bc6ddfb4cb5cad467dadff38ade54645bb8729266ce0c5a2d  sender-f595b7de4df8c1ee30f2ed48a599e2618f0cee34630ad6b8c8cf27ad4290f4a2.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  start-process.stderr",
+    "3d1573d64d14ce8aa13a72701cccc4532a2142d48c34df31b6569bca986fb33e  start-process.stdout",
+    "c2e2233a3f401703cfe15b93279b8f3d2792029d2853d99813557fcbffe76bba  started.json",
+    "12e5de254ff9f977023c48154c47351f536111f61f1cdae9f59ddfa5996714b9  verification.json"
+  ],
+  "native": {
+    "address-0": {
+      "device": "HQ-HQ-A-LAB-SERVER-01",
+      "expected_ipv4": "10.124.0.10",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-1": {
+      "device": "HQ-HQ-A-LAB-PC-01",
+      "expected_ipv4": "10.124.0.2",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-2": {
+      "device": "HQ-HQ-A-LAB-PC-02",
+      "expected_ipv4": "10.124.0.3",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-3": {
+      "device": "HQ-HQ-A-LAB-PC-03",
+      "expected_ipv4": "10.124.0.4",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-4": {
+      "device": "HQ-HQ-A-LAB-PC-04",
+      "expected_ipv4": "10.124.0.11",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-5": {
+      "device": "HQ-HQ-A-LAB-PC-05",
+      "expected_ipv4": "10.124.0.12",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "address-6": {
+      "device": "HQ-HQ-A-LAB-PC-06",
+      "expected_ipv4": "10.124.0.13",
+      "expected_netmask": "255.255.255.248",
+      "interface": "FastEthernet0",
+      "matched": true
+    },
+    "baseline": {
+      "build": "9.0.1.0858",
+      "safe": true,
+      "transport": "http"
+    },
+    "baseline-missing-recipient": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "c73653009d26947f8e747ec3842c4fdcfbe600153d6a90165effd59645dd02a0",
+      "challenge": "e16b5fe82c0ffa1c3372e2d7abd42d0a",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 0,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "baseline-missing-sender": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "d755695da1a451eea54747d37e3a11c183a4ea7a5e63f885e2519141ed0838b9",
+      "challenge": "2f32bacb1080c324c01ebf27b35a10f4",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 0,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "baseline-wrong-credential": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "da20e12d30018d645b11c8cb28233b491f64aa2c743c7c7bff137f897afe799f",
+      "challenge": "5caccd3f72d7d6fa896054d02f94fbf5",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 0,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "closing": {
+      "attempt_id": "717ff71670a3f8d391ac289412bba58e",
+      "closed_at_utc": "2026-12-26T15:38:32.631715+00:00",
+      "controls_complete": false,
+      "elapsed_seconds": 244.647103,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "INCONCLUSIVE",
+      "outcome_scope": "qualification procedure and retirement only",
+      "release_findings": [],
+      "retired": true,
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    },
+    "delivery-missing-recipient": {
+      "authentication": "UNKNOWN",
+      "client_receipt": "UNOBSERVABLE",
+      "delivery": "FAILED",
+      "operation": "sp3b-2b3baf08a997a9ef2c8a8f164d6ac86d",
+      "post_count": 6,
+      "seconds_after_submission": [
+        2.313715000054799,
+        3.8518479999620467,
+        5.3382838000543416,
+        6.897277000010945,
+        8.343165299971588,
+        9.798398799961433
+      ]
+    },
+    "delivery-missing-sender": {
+      "authentication": "UNKNOWN",
+      "client_receipt": "UNOBSERVABLE",
+      "delivery": "INCONCLUSIVE",
+      "operation": "sp3b-d5987ccce74ed6fba9c7113efe840a4f",
+      "post_count": 6,
+      "seconds_after_submission": [
+        2.25062359997537,
+        3.809887900017202,
+        5.341534100007266,
+        6.847278899978846,
+        8.381602499983273,
+        9.882933099986985
+      ]
+    },
+    "delivery-wrong-credential": {
+      "authentication": "UNKNOWN",
+      "client_receipt": "UNOBSERVABLE",
+      "delivery": "INCONCLUSIVE",
+      "operation": "sp3b-8c80ccd0c68a5d1537b2b60ae40460e1",
+      "post_count": 6,
+      "seconds_after_submission": [
+        2.222094999975525,
+        3.7284508000593632,
+        5.207815499976277,
+        6.773235299973749,
+        8.24938120006118,
+        9.743473600014113
+      ]
+    },
+    "device-0": {
+      "changed": true,
+      "model": "Server-PT",
+      "name": "HQ-HQ-A-LAB-SERVER-01"
+    },
+    "device-1": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-01"
+    },
+    "device-2": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-02"
+    },
+    "device-3": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-03"
+    },
+    "device-4": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-04"
+    },
+    "device-5": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-05"
+    },
+    "device-6": {
+      "changed": true,
+      "model": "PC-PT",
+      "name": "HQ-HQ-A-LAB-PC-06"
+    },
+    "device-7": {
+      "changed": true,
+      "model": "1941",
+      "name": "HQ-EDGE-RTR-01"
+    },
+    "device-8": {
+      "changed": true,
+      "model": "2960-24TT",
+      "name": "HQ-LAB-ACCESS-SW-01"
+    },
+    "dispatch-missing-recipient": {
+      "receipt": {
+        "attempted": true,
+        "channel_accepted": true,
+        "correlated": true,
+        "reason": "native_return",
+        "returned": true,
+        "status": "VERIFIED"
+      },
+      "requests": [
+        {
+          "message_ref": "msg/2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "nonce": "2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "operation": "sp3b-2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "sender_pc": "HQ-HQ-A-LAB-PC-03"
+        }
+      ],
+      "seconds": 0.7837428000057116,
+      "withheld": false
+    },
+    "dispatch-missing-sender": {
+      "receipt": {
+        "attempted": true,
+        "channel_accepted": true,
+        "correlated": true,
+        "reason": "native_return",
+        "returned": true,
+        "status": "VERIFIED"
+      },
+      "requests": [
+        {
+          "message_ref": "msg/d5987ccce74ed6fba9c7113efe840a4f",
+          "nonce": "d5987ccce74ed6fba9c7113efe840a4f",
+          "operation": "sp3b-d5987ccce74ed6fba9c7113efe840a4f",
+          "sender_pc": "HQ-HQ-A-LAB-PC-02"
+        }
+      ],
+      "seconds": 0.7335917999735102,
+      "withheld": false
+    },
+    "dispatch-wrong-credential": {
+      "receipt": {
+        "attempted": true,
+        "channel_accepted": true,
+        "correlated": true,
+        "reason": "native_return",
+        "returned": true,
+        "status": "VERIFIED"
+      },
+      "requests": [
+        {
+          "message_ref": "msg/8c80ccd0c68a5d1537b2b60ae40460e1",
+          "nonce": "8c80ccd0c68a5d1537b2b60ae40460e1",
+          "operation": "sp3b-8c80ccd0c68a5d1537b2b60ae40460e1",
+          "sender_pc": "HQ-HQ-A-LAB-PC-01"
+        }
+      ],
+      "seconds": 0.7045240000588819,
+      "withheld": false
+    },
+    "durable": {
+      "catalog_sha256": "dc5a9361b09ca1e1d77c8cb4b6d900ef73f7d0ef89b5d5f7c3c07d8033907b0b",
+      "checks": 8,
+      "record_sha256": "28616e41fc9fadb7b62c0f23e827ecc26a38a014c01a6e0ad7473e74083fd99d"
+    },
+    "finished": {
+      "at": "2026-12-26T15:37:45.226850+00:00",
+      "controls_complete": false,
+      "restored": true
+    },
+    "forwarding-10": {
+      "forwarding": {
+        "admitted": true,
+        "auxiliary_budget_exhausted": false,
+        "auxiliary_read_after_deadline": false,
+        "causes": [],
+        "channel_calls": 8,
+        "deadline_cause": "",
+        "deadline_reached": false,
+        "deadline_scope": "group",
+        "deadline_seconds": 120.0,
+        "device_identity_provenance": "confirmed_unique",
+        "dimension": "NONE",
+        "elapsed_ms": 5904,
+        "episode_budget_exhausted": false,
+        "episode_end_reason": "all_requested_interfaces_observed_forwarding",
+        "executed": true,
+        "extension": {
+          "allowance_seconds": 0.0,
+          "authorized": false,
+          "candidate": false,
+          "clock": "none",
+          "clock_samples": 0,
+          "converged": false,
+          "failure_reason": "",
+          "outcome": "",
+          "samples": 0,
+          "simulation_end_ms": null,
+          "simulation_progress_ms": 0.0,
+          "simulation_start_ms": null,
+          "stop_reason": "not_authorized",
+          "target_ms": null,
+          "wall_cap_seconds": 0.0
+        },
+        "failure_reason": "",
+        "forwarding_interfaces": [
+          "FastEthernet0/1",
+          "FastEthernet0/10",
+          "FastEthernet0/11",
+          "GigabitEthernet0/1"
+        ],
+        "fresh_output_observed": true,
+        "light_status_is_auxiliary": true,
+        "lights": [],
+        "max_samples": 120,
+        "observed_device_name": "HQ-LAB-ACCESS-SW-01",
+        "output_complete": true,
+        "requested_interfaces": [
+          "FastEthernet0/1",
+          "FastEthernet0/10",
+          "FastEthernet0/11",
+          "GigabitEthernet0/1"
+        ],
+        "rows": [
+          {
+            "interface": "FastEthernet0/1",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet0/10",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet0/11",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "GigabitEthernet0/1",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          }
+        ],
+        "sample_after_deadline": false,
+        "sample_budget_exhausted": false,
+        "sample_call_budget": 16,
+        "sample_history": [
+          {
+            "channel_calls": 7,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 5165,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-LAB-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet0/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet0/10",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet0/11",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "GigabitEthernet0/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          }
+        ],
+        "samples": 1,
+        "simulation_time": "sim_time:132394;frames:0",
+        "switch": "HQ-LAB-ACCESS-SW-01",
+        "vlan_id": 10,
+        "vlan_present": true
+      }
+    },
+    "forwarding-50": {
+      "forwarding": {
+        "admitted": true,
+        "auxiliary_budget_exhausted": false,
+        "auxiliary_read_after_deadline": false,
+        "causes": [],
+        "channel_calls": 8,
+        "deadline_cause": "",
+        "deadline_reached": false,
+        "deadline_scope": "group",
+        "deadline_seconds": 120.0,
+        "device_identity_provenance": "confirmed_unique",
+        "dimension": "NONE",
+        "elapsed_ms": 5894,
+        "episode_budget_exhausted": false,
+        "episode_end_reason": "all_requested_interfaces_observed_forwarding",
+        "executed": true,
+        "extension": {
+          "allowance_seconds": 0.0,
+          "authorized": false,
+          "candidate": false,
+          "clock": "none",
+          "clock_samples": 0,
+          "converged": false,
+          "failure_reason": "",
+          "outcome": "",
+          "samples": 0,
+          "simulation_end_ms": null,
+          "simulation_progress_ms": 0.0,
+          "simulation_start_ms": null,
+          "stop_reason": "not_authorized",
+          "target_ms": null,
+          "wall_cap_seconds": 0.0
+        },
+        "failure_reason": "",
+        "forwarding_interfaces": [
+          "FastEthernet0/12",
+          "FastEthernet0/13",
+          "FastEthernet0/14",
+          "FastEthernet0/15",
+          "GigabitEthernet0/1"
+        ],
+        "fresh_output_observed": true,
+        "light_status_is_auxiliary": true,
+        "lights": [],
+        "max_samples": 120,
+        "observed_device_name": "HQ-LAB-ACCESS-SW-01",
+        "output_complete": true,
+        "requested_interfaces": [
+          "FastEthernet0/12",
+          "FastEthernet0/13",
+          "FastEthernet0/14",
+          "FastEthernet0/15",
+          "GigabitEthernet0/1"
+        ],
+        "rows": [
+          {
+            "interface": "FastEthernet0/12",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet0/13",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet0/14",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "FastEthernet0/15",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          },
+          {
+            "interface": "GigabitEthernet0/1",
+            "matches": 1,
+            "role": "Desg",
+            "state": "FWD"
+          }
+        ],
+        "sample_after_deadline": false,
+        "sample_budget_exhausted": false,
+        "sample_call_budget": 16,
+        "sample_history": [
+          {
+            "channel_calls": 7,
+            "deadline_reached": false,
+            "device_identity_provenance": "confirmed_unique",
+            "elapsed_ms": 5097,
+            "executed": true,
+            "fresh_output_observed": true,
+            "observed_device_name": "HQ-LAB-ACCESS-SW-01",
+            "output_complete": true,
+            "phase": "window",
+            "rows": [
+              {
+                "interface": "FastEthernet0/12",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet0/13",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet0/14",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "FastEthernet0/15",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              },
+              {
+                "interface": "GigabitEthernet0/1",
+                "matches": 1,
+                "role": "Desg",
+                "state": "FWD"
+              }
+            ],
+            "sample_budget_exhausted": false,
+            "vlan_present": true
+          }
+        ],
+        "samples": 1,
+        "simulation_time": "sim_time:138220;frames:0",
+        "switch": "HQ-LAB-ACCESS-SW-01",
+        "vlan_id": 50,
+        "vlan_present": true
+      }
+    },
+    "gateways-0": {
+      "readings": [
+        {
+          "device": "HQ-HQ-A-LAB-SERVER-01",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-01",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-02",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-03",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-04",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-05",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-06",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        }
+      ]
+    },
+    "gateways-1": {
+      "readings": [
+        {
+          "device": "HQ-HQ-A-LAB-SERVER-01",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-01",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-02",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-03",
+          "gateway": "10.124.0.1",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-04",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-05",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-06",
+          "gateway": "10.124.0.9",
+          "status": "VERIFIED"
+        }
+      ]
+    },
+    "lab-error": {
+      "error": "Stop",
+      "phase": "qualification",
+      "reason": "unexpected control result"
+    },
+    "lab-result": {
+      "account_scripts": 6,
+      "calls": 210,
+      "controls_complete": false,
+      "forbidden_denied": 0,
+      "password_scripts": 6,
+      "restored": true,
+      "seconds_by_phase": {
+        "baseline": 2.242,
+        "cleanup": 17.361,
+        "deploy": 28.283,
+        "fixture": 0.441,
+        "poll": 2.162,
+        "public": 75.577,
+        "qualification": 43.45,
+        "readback": 6.834
+      },
+      "send_attempts": [
+        {
+          "message_ref": "msg/8c80ccd0c68a5d1537b2b60ae40460e1",
+          "nonce": "8c80ccd0c68a5d1537b2b60ae40460e1",
+          "operation": "sp3b-8c80ccd0c68a5d1537b2b60ae40460e1",
+          "sender_pc": "HQ-HQ-A-LAB-PC-01"
+        },
+        {
+          "message_ref": "msg/d5987ccce74ed6fba9c7113efe840a4f",
+          "nonce": "d5987ccce74ed6fba9c7113efe840a4f",
+          "operation": "sp3b-d5987ccce74ed6fba9c7113efe840a4f",
+          "sender_pc": "HQ-HQ-A-LAB-PC-02"
+        },
+        {
+          "message_ref": "msg/2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "nonce": "2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "operation": "sp3b-2b3baf08a997a9ef2c8a8f164d6ac86d",
+          "sender_pc": "HQ-HQ-A-LAB-PC-03"
+        }
+      ],
+      "untouched": false
+    },
+    "link-0": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-EDGE-RTR-01",
+      "changed": true,
+      "port_a": "GigabitEthernet0/1",
+      "port_b": "GigabitEthernet0/0"
+    },
+    "link-1": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-01",
+      "changed": true,
+      "port_a": "FastEthernet0/1",
+      "port_b": "FastEthernet0"
+    },
+    "link-2": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-02",
+      "changed": true,
+      "port_a": "FastEthernet0/10",
+      "port_b": "FastEthernet0"
+    },
+    "link-3": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-03",
+      "changed": true,
+      "port_a": "FastEthernet0/11",
+      "port_b": "FastEthernet0"
+    },
+    "link-4": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-04",
+      "changed": true,
+      "port_a": "FastEthernet0/13",
+      "port_b": "FastEthernet0"
+    },
+    "link-5": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-05",
+      "changed": true,
+      "port_a": "FastEthernet0/14",
+      "port_b": "FastEthernet0"
+    },
+    "link-6": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-PC-06",
+      "changed": true,
+      "port_a": "FastEthernet0/15",
+      "port_b": "FastEthernet0"
+    },
+    "link-7": {
+      "a": "HQ-LAB-ACCESS-SW-01",
+      "b": "HQ-HQ-A-LAB-SERVER-01",
+      "changed": true,
+      "port_a": "FastEthernet0/12",
+      "port_b": "FastEthernet0"
+    },
+    "observed-0": {
+      "all_empty": true,
+      "clients": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "domain": true,
+      "expected_domain": "sp3a-a2-7c8589fa0b76.lab.example",
+      "gateways": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "host": "HQ-HQ-A-LAB-SERVER-01",
+      "order": [
+        {
+          "device": "HQ-HQ-A-LAB-PC-01",
+          "display": "user01",
+          "ip": "10.124.0.10",
+          "mail": "user01@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user01"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-02",
+          "display": "user02",
+          "ip": "10.124.0.10",
+          "mail": "user02@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user02"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-03",
+          "display": "user03",
+          "ip": "10.124.0.10",
+          "mail": "user03@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user03"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-04",
+          "display": "user04",
+          "ip": "10.124.0.10",
+          "mail": "user04@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user04"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-05",
+          "display": "user05",
+          "ip": "10.124.0.10",
+          "mail": "user05@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user05"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-06",
+          "display": "user06",
+          "ip": "10.124.0.10",
+          "mail": "user06@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user06"
+        }
+      ],
+      "pop": true,
+      "smtp": true,
+      "users": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "observed-1": {
+      "all_empty": true,
+      "clients": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "domain": true,
+      "expected_domain": "sp3a-a2-7c8589fa0b76.lab.example",
+      "gateways": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "host": "HQ-HQ-A-LAB-SERVER-01",
+      "order": [
+        {
+          "device": "HQ-HQ-A-LAB-PC-01",
+          "display": "user01",
+          "ip": "10.124.0.10",
+          "mail": "user01@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user01"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-02",
+          "display": "user02",
+          "ip": "10.124.0.10",
+          "mail": "user02@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user02"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-03",
+          "display": "user03",
+          "ip": "10.124.0.10",
+          "mail": "user03@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user03"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-04",
+          "display": "user04",
+          "ip": "10.124.0.10",
+          "mail": "user04@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user04"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-05",
+          "display": "user05",
+          "ip": "10.124.0.10",
+          "mail": "user05@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user05"
+        },
+        {
+          "device": "HQ-HQ-A-LAB-PC-06",
+          "display": "user06",
+          "ip": "10.124.0.10",
+          "mail": "user06@sp3a-a2-7c8589fa0b76.lab.example",
+          "user": "user06"
+        }
+      ],
+      "pop": true,
+      "smtp": true,
+      "users": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "opening": {
+      "attempt_id": "717ff71670a3f8d391ac289412bba58e",
+      "authorization": "SP3B-NEG-01/neg/afdead1ea7119684890b6906e8e8fc34285167c5",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "launch_reservation_sha256": "86df55a6ae3dff824ce10912b8f997f16f6277df645af84946c280ba608625f4",
+      "launcher_sha256": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "max_seconds": 1800,
+      "opened_at_utc": "2026-12-26T15:34:27.508023+00:00",
+      "reserve_seconds": 300,
+      "review_sha256": "79c8c2b7629723cd0c1b12708f72687b6d7fad41f5ce0341923bea9c7e1bb8ee",
+      "source_sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "source_tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "target": "neg"
+    },
+    "post-missing-recipient-1": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "cae13cc3a55d8618442da75abfddcc7c91432fe52c59a4d61c55e4d27a33e2c0",
+      "challenge": "a51ec729306cc4c4b4dc2df40046e84e",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 1,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-recipient-2": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "718c48e15e636b825a1de7e7460ea00c86ba6f39d99546b9ec846564469fbaa7",
+      "challenge": "65a7746d5ed57306b22137e5d517de21",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 2,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-recipient-3": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "dcbd2c346053e912d241d47a927b1287f7c1c40747d57e06e3a538540d1ebe3f",
+      "challenge": "80beb810b4d421f14cdf37d069b2f869",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 3,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-recipient-4": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "278b5da489673400f50be1cb543a35033e8dcc97ec1e3fec025de8a90b17258c",
+      "challenge": "b2e23f48fb3d720ea743a3780dd5d886",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 4,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-recipient-5": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "9a074e2ffb85f8683c142eb3bb66225cc2610046ac3f5559155b7e7682d3c4a2",
+      "challenge": "ed907d7a89cf9dfa99eac5c2e787233e",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 5,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-recipient-6": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "59c499e8329ae4d9e9b283874b5746aa86a169f4a2c3e1cb636176483cb6b161",
+      "challenge": "3b306373ae3d8b1b566384a15a7da30c",
+      "configured_sender": "user03",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absent2b3baf08a9",
+      "reason": "",
+      "recipient_username": "absent2b3baf08a9",
+      "sequence": 6,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-1": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "234e33d110d828dfe18e95eb42a9efab13f26685e0649b8c59a9f80da8610766",
+      "challenge": "8ddf0b623c9c58794d182e24e11b32ba",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 1,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-2": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "f75d9d52db35d8714684144b5c970f29bead16674b38fdf8a5e95b8e5998c067",
+      "challenge": "4f5483d5b4162b1d9cda25c689e0e3f8",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 2,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-3": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "9ff7072e57dc2d52c077072950a579215751c1d85b61623f730b0597d94352c4",
+      "challenge": "a65131332479579cebbc7c4614887477",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 3,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-4": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "07ece0b0ae5579e8c03d4ba62c6f2998bdab59027d941af4a457bf35c2d3246d",
+      "challenge": "2b64245b8fed2fc1dcd495f74737d78e",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 4,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-5": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "230d1117a4a2023e356048438269d93517e14d6ded6951c1ad9afa619bf117d8",
+      "challenge": "8759b9e289d31c8644cfe5d7d0a85323",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 5,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-missing-sender-6": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "6f49c84cd90243b0cf35f024d55df02cd69eda37d89a9e601954c54a69b3f340",
+      "challenge": "284078e6bbc4363105563aa9303f72a6",
+      "configured_sender": "user02",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "absentd5987ccce7",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 6,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-1": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "7e373b51ea53194917b85da3686cfcc1efb06076ed7b15ff37eca5f49facb3ad",
+      "challenge": "9ad3cc651e54c739d10818aa3c2968b8",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 1,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-2": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "3677ad5bd2e20a6eebc482083f41d5968242dfc496cd9fa617742f019ad579a4",
+      "challenge": "3d239420b10b2ef2b5084b52b212e052",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 2,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-3": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "386e62908da3b28356ad2c16d5f0c1df65790eb85a3b730ced52713be758b8f4",
+      "challenge": "722d016d96722a170fea4819d1af6fdf",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 3,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-4": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "f7a754a06a2bc8f412e7936186e4e03383e3ecd5abb1b1083894b3124664f3d6",
+      "challenge": "a846bb9787fc274dd30e20c23c21b5a4",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 4,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-5": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "c7d5a1316678ef4c67008ce2e063d20a8a4bb022e5b2843cb4e584ae5c33ece1",
+      "challenge": "6b32e7111fbb410ec59472db86217809",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 5,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "post-wrong-credential-6": {
+      "accounts": [
+        "user01",
+        "user02",
+        "user03",
+        "user04",
+        "user05",
+        "user06"
+      ],
+      "binding": "f84aa9aa08ee39914cedcb3b562dd8b00f818dec91a042bc1414f3ec5b6c1753",
+      "challenge": "23d6016d64e4b4d41995f57527b4b75d",
+      "configured_sender": "user01",
+      "configured_server": "10.124.0.10",
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "matches": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "missing": "",
+      "reason": "",
+      "recipient_username": "user06",
+      "sequence": 6,
+      "server_name": "HQ-HQ-A-LAB-SERVER-01",
+      "smtp_enabled": true
+    },
+    "removed-0": {
+      "name": "HQ-LAB-ACCESS-SW-01",
+      "removed": true
+    },
+    "removed-1": {
+      "name": "HQ-EDGE-RTR-01",
+      "removed": true
+    },
+    "removed-2": {
+      "name": "HQ-HQ-A-LAB-PC-06",
+      "removed": true
+    },
+    "removed-3": {
+      "name": "HQ-HQ-A-LAB-PC-05",
+      "removed": true
+    },
+    "removed-4": {
+      "name": "HQ-HQ-A-LAB-PC-04",
+      "removed": true
+    },
+    "removed-5": {
+      "name": "HQ-HQ-A-LAB-PC-03",
+      "removed": true
+    },
+    "removed-6": {
+      "name": "HQ-HQ-A-LAB-PC-02",
+      "removed": true
+    },
+    "removed-7": {
+      "name": "HQ-HQ-A-LAB-PC-01",
+      "removed": true
+    },
+    "removed-8": {
+      "name": "HQ-HQ-A-LAB-SERVER-01",
+      "removed": true
+    },
+    "restored-1": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "restored-2": {
+      "baseline_matches": true,
+      "realtime": true
+    },
+    "routes": {
+      "excluded": [
+        "cfg/hostname/ad56d6944d00264a",
+        "cfg/hostname/dd599a35fd84ba6a"
+      ],
+      "required": [],
+      "verified": []
+    },
+    "verification": {
+      "approved": true,
+      "base_sha": "61a44fd31a4b15eb53279523d651b7d0e65fdbe4",
+      "base_tree": "2a2d6c634b30a5148801c8de967824238f83c841",
+      "charter_sha256": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+      "checks": {
+        "gate": {
+          "exit": 0,
+          "sha256": "57d94c97c6d0a6ddfe10fe4b4d282a9c6a7978146a754fdaea761e1ffa46b284"
+        },
+        "linux": {
+          "exit": 0,
+          "sha256": "5acb8649e8411ef0729441634e8e0f7ccf1172728745f2bc58e42eb39941c758"
+        },
+        "probes": {
+          "exit": 0,
+          "sha256": "5c265d7b89d42a943f0351b22bac682314e333b363cdda4709f5f3b466cd814b"
+        },
+        "windows": {
+          "exit": 0,
+          "sha256": "8f68c4007fce937344b4157f87f74516fe24c5aa225623bb30d508885dd9422f"
+        }
+      },
+      "files": {
+        "awake.py": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe",
+        "docs/engineering/change-briefs/server-pt-sp3b.md": "9564750448f32fc2c54a406efa88ae039f8bab558a1cf1ccbb3e985851f1c877",
+        "lab.py": "94461810226ff33f3386afa9f29ff04bcb31619c0551c3c4215335fcb33d796d",
+        "receipt.py": "53f38e8fac61fe251a8be509c1456d7b7cb90332c09ec9318b09e5620104b54a",
+        "run.py": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+        "sp3b.py": "ff0113f18879d7fb606b21b90350b46e4d4d37b0c6294715db1b0e79153c8e9f",
+        "test_lab.py": "915cb6a7b0acbe727a34dd48de70930707ce0ea1b7b1e3afb789b847b792e6c5",
+        "test_public.py": "37a23ca87f411d730c33028d02650348a3d0dc8b428b794f58d253bbb04cde53",
+        "test_retire.py": "960629bf7b83d08c4e341a4eca104579616405b6222964480409be1b1ea0e169",
+        "test_send_gate.py": "7a13ad6a740f3ef995b2a98ecf5bb41bf8522d87a8429000a6d947a249ee3e15"
+      },
+      "launcher": "7482423b88cdc71fdd8517cb35f66ca856268b1815d3e1a55732e1010ade5512",
+      "review_sha256": "79c8c2b7629723cd0c1b12708f72687b6d7fad41f5ce0341923bea9c7e1bb8ee",
+      "scope": "SP3B-NEG-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "target": "neg",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce",
+      "wrapper": "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe"
+    }
+  },
+  "plan_projection": {
+    "plan-missing-recipient": {
+      "action": {
+        "action_type": "send_mail_message",
+        "apply_dependencies": [],
+        "compensation_available": false,
+        "critical": true,
+        "depends_on": [],
+        "host_device_id": "endpoint/hq/hq/a/lab/user_pc/003",
+        "host_device_name": "HQ-HQ-A-LAB-PC-03",
+        "host_model": "PC-PT",
+        "id": "sp3b-2b3baf08a997a9ef2c8a8f164d6ac86d",
+        "inverse_action_id": "",
+        "message_ref": "msg/2b3baf08a997a9ef2c8a8f164d6ac86d",
+        "nonce": "2b3baf08a997a9ef2c8a8f164d6ac86d",
+        "operation": "execute_once",
+        "phase": 50,
+        "recipient_mail_id": "absent2b3baf08a9@sp3a-a2-7c8589fa0b76.lab.example",
+        "recipient_username": "absent2b3baf08a9",
+        "required_capability": "service_smtp_application",
+        "sender_mail_id": "user03@sp3a-a2-7c8589fa0b76.lab.example",
+        "service_id": "service/hq/sp3a-smtp",
+        "service_type": "smtp",
+        "site_id": "hq",
+        "smtp_server": "10.124.0.10",
+        "verification_dependencies": []
+      },
+      "body_sha256": "9a903227deff086010410711bd990b4dd5d265c0ee5cef2372aad397f59d53f2",
+      "build": "9.0.1.0858",
+      "channel": "http",
+      "depends_on": [
+        "product",
+        "durable",
+        "observed-0",
+        "observed-1"
+      ],
+      "deployment": "qualification/sp3b-neg-01",
+      "manifest_hash": "7a5127e8676ad0a9b654f7194fd7c57090e45eb80d9373379799c3f0b83e2ac3",
+      "scope": "SP3B-NEG-01",
+      "server": "HQ-HQ-A-LAB-SERVER-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "subject_sha256": "9a903227deff086010410711bd990b4dd5d265c0ee5cef2372aad397f59d53f2",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    },
+    "plan-missing-sender": {
+      "action": {
+        "action_type": "send_mail_message",
+        "apply_dependencies": [],
+        "compensation_available": false,
+        "critical": true,
+        "depends_on": [],
+        "host_device_id": "endpoint/hq/hq/a/lab/user_pc/002",
+        "host_device_name": "HQ-HQ-A-LAB-PC-02",
+        "host_model": "PC-PT",
+        "id": "sp3b-d5987ccce74ed6fba9c7113efe840a4f",
+        "inverse_action_id": "",
+        "message_ref": "msg/d5987ccce74ed6fba9c7113efe840a4f",
+        "nonce": "d5987ccce74ed6fba9c7113efe840a4f",
+        "operation": "execute_once",
+        "phase": 50,
+        "recipient_mail_id": "user06@sp3a-a2-7c8589fa0b76.lab.example",
+        "recipient_username": "user06",
+        "required_capability": "service_smtp_application",
+        "sender_mail_id": "absentd5987ccce7@sp3a-a2-7c8589fa0b76.lab.example",
+        "service_id": "service/hq/sp3a-smtp",
+        "service_type": "smtp",
+        "site_id": "hq",
+        "smtp_server": "10.124.0.10",
+        "verification_dependencies": []
+      },
+      "body_sha256": "fcae1ab9e1d7a8211917f548890fc1397376107523a476860f0170a8fc70b3bc",
+      "build": "9.0.1.0858",
+      "channel": "http",
+      "depends_on": [
+        "product",
+        "durable",
+        "observed-0",
+        "observed-1"
+      ],
+      "deployment": "qualification/sp3b-neg-01",
+      "manifest_hash": "7a5127e8676ad0a9b654f7194fd7c57090e45eb80d9373379799c3f0b83e2ac3",
+      "scope": "SP3B-NEG-01",
+      "server": "HQ-HQ-A-LAB-SERVER-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "subject_sha256": "fcae1ab9e1d7a8211917f548890fc1397376107523a476860f0170a8fc70b3bc",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    },
+    "plan-wrong-credential": {
+      "action": {
+        "action_type": "send_mail_message",
+        "apply_dependencies": [],
+        "compensation_available": false,
+        "critical": true,
+        "depends_on": [],
+        "host_device_id": "endpoint/hq/hq/a/lab/user_pc/001",
+        "host_device_name": "HQ-HQ-A-LAB-PC-01",
+        "host_model": "PC-PT",
+        "id": "sp3b-8c80ccd0c68a5d1537b2b60ae40460e1",
+        "inverse_action_id": "",
+        "message_ref": "msg/8c80ccd0c68a5d1537b2b60ae40460e1",
+        "nonce": "8c80ccd0c68a5d1537b2b60ae40460e1",
+        "operation": "execute_once",
+        "phase": 50,
+        "recipient_mail_id": "user06@sp3a-a2-7c8589fa0b76.lab.example",
+        "recipient_username": "user06",
+        "required_capability": "service_smtp_application",
+        "sender_mail_id": "user01@sp3a-a2-7c8589fa0b76.lab.example",
+        "service_id": "service/hq/sp3a-smtp",
+        "service_type": "smtp",
+        "site_id": "hq",
+        "smtp_server": "10.124.0.10",
+        "verification_dependencies": []
+      },
+      "body_sha256": "5686603061893e2b85311b209a817e03a5d92476d28cc97f8963e22b55ebf690",
+      "build": "9.0.1.0858",
+      "channel": "http",
+      "depends_on": [
+        "product",
+        "durable",
+        "observed-0",
+        "observed-1"
+      ],
+      "deployment": "qualification/sp3b-neg-01",
+      "manifest_hash": "7a5127e8676ad0a9b654f7194fd7c57090e45eb80d9373379799c3f0b83e2ac3",
+      "scope": "SP3B-NEG-01",
+      "server": "HQ-HQ-A-LAB-SERVER-01",
+      "sha": "afdead1ea7119684890b6906e8e8fc34285167c5",
+      "subject_sha256": "5686603061893e2b85311b209a817e03a5d92476d28cc97f8963e22b55ebf690",
+      "tree": "e0d393638a71321ec6b761658c3d5be1a2fe09ce"
+    }
+  },
+  "product_projection": {
+    "actions": [
+      {
+        "action_id": "svc/enable-pop3/69c2f1ab1f1c2454",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "reasserted",
+        "transition": "unchanged"
+      },
+      {
+        "action_id": "svc/enable-smtp/d07113133a3604be",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/65f79ebbfd9707c9",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/6d0fa22e458bb86a",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/6e40e6b95d8dea2a",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/7a0f34c2a864ee5a",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/f2cad8ec0f6be311",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-account/f5d4d22f30bd8613",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/1535695e3bbbf5ad",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/7146c84f67cc81cf",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/c21e9edd45c0c5dd",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/19313dd0b5925e72",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/22bf6d3ecab715c3",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      },
+      {
+        "action_id": "svc/email-client/26a17b0c78027150",
+        "attempted": true,
+        "dispatch": "accepted",
+        "postcondition": "satisfied",
+        "result": "correlated",
+        "status": "applied",
+        "transition": "changed"
+      }
+    ],
+    "checks": [
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/28d4a970ae1e5ae5",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-pop3",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_service_getters",
+        "expectation_id": "svc/verify-direct/e62744a0a96d09d7",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/8bb5c8319573b9e8",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/b55c2e3c51a60e3e",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/576994b2dd032621",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/cf0ac126ad974374",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/c8a6fc419d986184",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      },
+      {
+        "evidence_method": "structured_email_client_getters",
+        "expectation_id": "svc/verify-email-client/c078607bc1a6e81b",
+        "fresh_evidence": true,
+        "observation": "observed",
+        "service_id": "service/hq/sp3a-smtp",
+        "status": "verified"
+      }
+    ],
+    "deployment_id": "qualification/sp3b-neg-01",
+    "e5_effect_uncertain": false,
+    "handler": "pt_apply_enterprise_services",
+    "packet_tracer_version": "9.0.1.0858",
+    "record_sha256": "28616e41fc9fadb7b62c0f23e827ecc26a38a014c01a6e0ad7473e74083fd99d",
+    "refusal_code": "none",
+    "run_id": "2026-12-26T15-35-22Z-afb14b92",
+    "service_semantic_hash": "0c4c84f59360bb5133d0e51121b2a332d615b93c5d815c74d1f903774d276bcc",
+    "template_sha256": "01ffa9505a2eb51fc823b686c8afeb3af8cef519c6fe80eaa2e20aad244fcc27",
+    "transport": "http"
+  }
+}

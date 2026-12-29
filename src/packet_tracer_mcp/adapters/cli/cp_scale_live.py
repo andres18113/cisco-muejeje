@@ -20,6 +20,9 @@ import os
 import sys
 from pathlib import Path
 
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
+    CPScaleCapabilityAdapters,
+)
 from packet_tracer_mcp.adapters.cli.cp_scale_serial import (
     RecordingSerialObserver,
 )
@@ -91,7 +94,6 @@ from packet_tracer_mcp.infrastructure.execution.call_observability_provider impo
     PacketTracerNativeUiPhoneControlProvider,
 )
 from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (
-    CPScaleCapabilityAdapters,
     CPScaleCheckpointRepositoryReader,
 )
 from packet_tracer_mcp.infrastructure.execution.cp_scale_live_preflight import (

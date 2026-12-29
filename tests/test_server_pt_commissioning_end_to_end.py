@@ -57,6 +57,9 @@ from packet_tracer_mcp.infrastructure.execution.server_pt_campaign_authority imp
 from packet_tracer_mcp.infrastructure.execution.server_pt_phase_channel import (
     GovernedPhaseChannel,
 )
+from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
+    DeploymentManifestStore,
+)
 from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
@@ -66,9 +69,10 @@ from packet_tracer_mcp.infrastructure.persistence.server_pt_raw_archive import (
 
 
 def test_empty_commissioning_reaches_the_product_and_all_30_clients(
-    tmp_path: Path, capsys
+    tmp_path_factory, capsys
 ):
-    """Only the PT boundary is simulated; each production phase retains data."""
+    """Only the PT boundary is simulated. Each production phase retains data."""
+    tmp_path = tmp_path_factory.mktemp("e2e")
     root = tmp_path / "checkout"
     root.mkdir()
     store = ServerPtCommissioningStore(root)
@@ -95,6 +99,9 @@ def test_empty_commissioning_reaches_the_product_and_all_30_clients(
         ATTEMPT,
         deployment_id="server-pt-c31-" + ATTEMPT,
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            root / "data" / "deployments"
+        ),
         physical_runtime=physical,
         configuration_runtime=configuration,
         environment_fingerprint=EnvironmentFingerprint(

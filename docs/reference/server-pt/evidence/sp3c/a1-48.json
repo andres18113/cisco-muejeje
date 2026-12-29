@@ -1,0 +1,185 @@
+{
+  "campaign": "SP3C-A1-48",
+  "cleanup": {
+    "bridge_closed": true,
+    "desktop_absent": true,
+    "devices_removed": 4,
+    "drained": true,
+    "lock_present": false,
+    "native_exit_code": 0,
+    "outcome": "VERIFIED",
+    "released": true,
+    "restoration_samples": 2,
+    "web_helpers": 0
+  },
+  "configuration": {
+    "accounts": 2,
+    "devices": 4,
+    "mode": "state_only",
+    "public_result": "PARTIAL",
+    "readback": "VERIFIED",
+    "record_sha256": "ebf0431b41cee3fc399296755da3f4388a1b2678dba00d3d908cecac9e8a1109",
+    "run_id": "2026-12-28T22-29-34Z-0d11ef8b"
+  },
+  "dhcp": {
+    "address_transition": [
+      "10.121.0.4",
+      "0.0.0.0",
+      "10.121.0.4"
+    ],
+    "client": "HQ-DEFAULT-PC-02",
+    "ipv4": "10.121.0.4",
+    "lost_static_before_enable": true,
+    "matched_mac": true,
+    "matching_client_and_server_samples": 5,
+    "mode": true,
+    "netmask": "255.255.255.248",
+    "operation_roles": [
+      "recipient",
+      "sender"
+    ],
+    "port": "FastEthernet0",
+    "positive_lease": true,
+    "server": "HQ-DEFAULT-SERVER-01"
+  },
+  "distinct_readings": 20,
+  "environment": {
+    "isolated": true,
+    "packet_tracer": "9.0.1.0858",
+    "review_job": "ec6831d6-19ab-430c-85b5-66ca9c034f11",
+    "review_sha256": "61e886ec002deb0aad5631aafae8f77aa335cbd78a645921c9a2e4882d1a79ae",
+    "source_sha": "0c96134b59403d4fcd9b49c88bee80b43e822791",
+    "source_tree": "b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78",
+    "transport": "http",
+    "windows_inventory_sha256": "34e27a9ddf14dc7da5f6d9c8f14de8a95b3aec30cdb58b8c822f4e722ac20e9c"
+  },
+  "first_unchanged": true,
+  "operations": [
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dialog": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "generic_ui_scan": "INCONCLUSIVE",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 4,
+      "mode": "dispatch_and_observe",
+      "operation_id": "30824059-2fcc-422e-b2e3-39c1a37f0577",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "6f9ba3c6aeb59ccf6612879ae9d36e54f378bf6f8b046e45b19a492541031296",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "HQ-DEFAULT-PC-02",
+      "request_sha256": "75a8b9ea81229ea2acff78c13bffe9a9a80255819ee12b5006a5350cac83c552",
+      "scoped_email_button": "VERIFIED",
+      "sender_pc": "HQ-DEFAULT-PC-01",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "41ebbe859e1b0448d0edefb09352b854d24a8bdd5439347287ff2089a768044d"
+    },
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dialog": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "generic_ui_scan": "INCONCLUSIVE",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 4,
+      "mode": "dispatch_and_observe",
+      "operation_id": "94ff5d37-5606-4e16-bbb5-07225d9a3fc8",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "f743fc9e4b1815f4f2f9aaf3b0db7ef17e496a0899e61dfeb34e900b08fda025",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "HQ-DEFAULT-PC-01",
+      "request_sha256": "7f38b8281076d600ac8031c2ec61228883b21c58e9d42a6a38172d416e1612e5",
+      "scoped_email_button": "VERIFIED",
+      "sender_pc": "HQ-DEFAULT-PC-02",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "18a41d0b76001b6c2200cbb715b63facbd31eae2d29150de59cfd804356c5825"
+    }
+  ],
+  "private_files": 159,
+  "private_inventory_sha256": "6f014af1ad1c1c0b72396c8eef674b6433400b0b674c51a1ed5eb57296923735",
+  "private_record_sha256": {
+    "closing": "07f24f0a20a381ad2532d08e3c2ade13ddaae3d65d07d49b2fd45f50498346ba",
+    "configuration": "43babd8d96497ee41031c42bd15ec883297a84c2f37a5b73418567b1e7382ed7",
+    "dhcp-002-dhcp_clients": "92b7071d8a49dc04c169b160a209882464d9392acd851aeb43780533f4d983a5",
+    "dhcp-003-intent": "e73ecbbe75242c9c9a846668bde888a94f3c6951339d198ddab73a65fac63957",
+    "dhcp-004-mode": "b6f242a19cf50b217066959a88018e3b68ef4235fc500c29cc3b90c05cbc837d",
+    "dhcp-005-dhcp_clients": "1b85801c72cbfcaacde34805f6728790d9504af7398b84a2767dca0934ae5014",
+    "dhcp-007-intent": "6facb5fd488b1ed2e37da1bb06b1565a5095ced1e9d8a1d3823f90da17125825",
+    "dhcp-011-intent": "e2357cf54f3f54b738f6113b2b3a277ea16e5fcd806295116eca13d5e441f12c",
+    "dhcp-027-dhcp_lease_calibration": "3f8e665de5997c68bb981988f8284efe556cac1942cfe01f049fd1f6c5fe8ca6",
+    "dhcp-031-dhcp_lease_calibration": "3f8e665de5997c68bb981988f8284efe556cac1942cfe01f049fd1f6c5fe8ca6",
+    "dhcp-035-dhcp_lease_calibration": "3f8e665de5997c68bb981988f8284efe556cac1942cfe01f049fd1f6c5fe8ca6",
+    "dhcp-039-dhcp_lease_calibration": "3f8e665de5997c68bb981988f8284efe556cac1942cfe01f049fd1f6c5fe8ca6",
+    "dhcp-043-dhcp_lease_calibration": "3f8e665de5997c68bb981988f8284efe556cac1942cfe01f049fd1f6c5fe8ca6",
+    "dhcp-acquired": "42c1f4e2212864e78f4e1b10bf05be9ec276ac550eb3c67e4bbb4c95dc9887fb",
+    "dhcp-forward-after": "e8cb792cb7b7f0937fd97ee58271223dce857e5c20b984f25f88295b3b987b97",
+    "dhcp-forward-before": "c7881ad583b3a595ad81373f9883704f4cd4ebb4f07486fcd616e4e26a45fc89",
+    "dhcp-reply-after": "78c690f9dd94cde4bb0f737f8494c4ac33146716c624ac3a1b3359d9d656fbd1",
+    "dhcp-reply-before": "e0f1a2efc4f8112b93edfae7a071234cae32f8d2048fbebf47da5976eff6add8",
+    "forward-inspect-workspace": "7ada56247d62edfc206d3e9e3141932f69f3a4133b1f7b4a4907ca83f6bbb451",
+    "forward-proof": "0b6129221d44eb00e15f11671a7aa976c3c5095265e86eeb2f638eb5695b65cb",
+    "forward-request": "8d4ffa3ee625bd5cb6e1799c646ce31e124bd063a35f04c7e83d411d1c8f19d8",
+    "forward-status": "3f8357528394a31e090e126396dc1ea876256d51550ad64db117a00ea4225e65",
+    "forward-visit-workspace": "71a3abd927e6675977815d60fe1a556618541dd1275bb726e14114ccb0ac57f0",
+    "http-stop": "1f0974a8d06c05dca6818425d068b69f0df37fee372190a531152f7c81f2b1c1",
+    "native-exit": "19de2d77baf3b5a1b795740da18f09ab9889c8d21c8314cc5401a2315cf4ea6e",
+    "paired": "5da212beb8d95ed3eab6897a05231e9c073498fd34b03c4e686275ae980854f1",
+    "prior-status": "3f8357528394a31e090e126396dc1ea876256d51550ad64db117a00ea4225e65",
+    "release-intent": "f2d78c8e96d3b62e9c4417251c5da870b51d8788f5e8184ab635e7b15c734d76",
+    "reply-inspect-workspace": "01a6b3a28daed60760ab67a7f53052f6d9ac648ade5756b395ab68a4425b2286",
+    "reply-proof": "9e7d089ea8351d772e54b340fb9879f61112da5a5c781da3a34db5d333a00890",
+    "reply-request": "5ac6de4242be8ace3e34dd35a4ed8eccf58e8c6287cbbba275c8488243184a8d",
+    "reply-status": "8d6dabe810f8ef59331a388cc2f849ae67264933e68e1b1194e3a47c95815bdb",
+    "reply-visit-workspace": "8d8d4a756e5431c8e1741ee54eecf3897bd39a723c7eb0407ddc5740b6d73c83",
+    "restored-1": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "restored-2": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "verification": "4e7c34b6b06460a552f484f65c187ef39ce51ad6ca80b27ff341555e12045581",
+    "web-exit": "dc7cd39e9258c6e6d1362607490f60ea01b1d3dd4c5d2f8e70fc85e96312c857",
+    "worker-terminal": "eaa12545345d702efb77086ea3d6a8f6f7d99541b766b370af94a3d5ab5c9af9"
+  },
+  "witness": {
+    "distinct_heads": 9,
+    "history_sha256": "fc9aba157556fd2532e023e08ceafb5923498f00a07f5f5c9b8ac40befb7e944"
+  }
+}

@@ -113,7 +113,7 @@ def lab(tmp_path, monkeypatch):
         proof,
         pid=51,
         process_path="PacketTracer.exe",
-        process_incarnation=datetime.now(UTC).isoformat(),
+        process_incarnation=(opened + timedelta(seconds=2)).isoformat(),
         command_line="PacketTracer.exe",
         main_window_title="Cisco Packet Tracer",
         created_by_campaign=True,

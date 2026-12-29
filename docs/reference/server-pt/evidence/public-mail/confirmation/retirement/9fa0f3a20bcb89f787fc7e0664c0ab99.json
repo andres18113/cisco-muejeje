@@ -1,0 +1,54 @@
+{
+  "job": "9fa0f3a20bcb89f787fc7e0664c0ab99",
+  "observations": [
+    {
+      "at": "2026-12-29T09:25:00.891563+00:00",
+      "data": {
+        "managed": 0,
+        "real": true
+      },
+      "event": "empty-first",
+      "record_sha256": "09ee66e41d0343b14219d5d841031f0f5c52b9adca2d85fe6bf622263ab1207b"
+    },
+    {
+      "at": "2026-12-29T09:25:01.205256+00:00",
+      "data": {
+        "real": true,
+        "unchanged": true
+      },
+      "event": "empty-second",
+      "record_sha256": "71dd5995f352640a7ee364833a1e73a5bf804f21252a059730ca1acfe86c4afc"
+    },
+    {
+      "at": "2026-12-29T09:25:01.732636+00:00",
+      "data": {
+        "calls": 4
+      },
+      "event": "drained",
+      "record_sha256": "14c742a142d61547932627d90b0c29bc9f1f435ad3ff8112d7ff48dcb4605e4c"
+    },
+    {
+      "at": "2026-12-29T09:25:53.551415+00:00",
+      "data": {
+        "bridge_closed": true,
+        "helpers": 0,
+        "process_code": 0,
+        "readings": 2
+      },
+      "event": "exited",
+      "record_sha256": "5c9e49163f3a148c9fb62e51c9d669b476007a939b815158fdda5901d3408a04"
+    },
+    {
+      "at": "2026-12-29T09:26:07.117531+00:00",
+      "data": {
+        "claim_released": true,
+        "desktop_absent": true,
+        "markers_retained": true
+      },
+      "event": "released",
+      "record_sha256": "c84b5a83c76258c70ffdb103220d4e2e987d6176f97fe2a741eb5d4c664c434f"
+    }
+  ],
+  "reviewed_kit_sha256": "5647429af3ae7b88a5484d187024f190de15ab0e56c2bd9459ad9be87a370fa9",
+  "status_sha256": "c40a316999126c29a0fdff09e7e511a3efadc87faf411c8ec9eea7ff3a4bbf13"
+}

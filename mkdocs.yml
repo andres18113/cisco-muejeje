@@ -78,6 +78,19 @@ nav:
   - Internals:
       - Architecture: architecture.md
       - Engineering Standards: engineering/standards.md
+      - Server-PT WEB-05 crash: engineering/postmortems/server-pt-web-05.md
+      - Server-PT observation extracts: reference/server-pt/evidence/sp3-controls/README.md
+      - SP-3A Configuration Observations: reference/server-pt/evidence/sp3a/README.md
+      - SP-3B SMTP and Server Mailbox Observations: reference/server-pt/evidence/sp3b/README.md
+      - SP-3B.4 SMTP with POP3 Disabled: reference/server-pt/evidence/sp3b4/README.md
+      - SP-3B.5 Private SMTP Authorization and Replay: reference/server-pt/evidence/sp3b5/README.md
+      - SP-3B.6C Public SMTP and Stored Status: reference/server-pt/evidence/sp3b6c/README.md
+      - Public Mail Workflow: reference/server-pt/public-mail.md
+      - Public Mail Results: reference/server-pt/evidence/public-mail/README.md
+      - Mail Operator Guide: reference/server-pt/mail-operator.md
+      - SP-3C Mail and Client Receipt: reference/server-pt/evidence/sp3c/README.md
+      - SP-3D Regression Observations: reference/server-pt/evidence/sp3d/README.md
+      - SP-3 Process Postmortem: engineering/postmortems/sp3-2026-12-28.md
       - SP-2 Post-Mortem: engineering/postmortems/sp2-2026-12.md
       - SP-2 Reviews Post-Mortem: engineering/postmortems/sp2-reviews-2026-12-24.md
       - Standards Change Brief: engineering/change-briefs/engineering-standards.md
@@ -94,11 +107,32 @@ nav:
       - Server-PT SP-4 Public Acceptance: engineering/change-briefs/server-pt-sp4-acceptance.md
       - Server-PT SP-4 Results and CP-SCALE Regression: engineering/change-briefs/server-pt-sp4-cp-scale.md
       - Server-PT SP-4 Web and DNS Verification: engineering/change-briefs/server-pt-sp4-verification.md
+      - Server-PT SP-3 SMTP and POP3: engineering/change-briefs/server-pt-sp3-mail.md
+      - SP-3 P0-A1 Empty Browser Work Order: engineering/change-briefs/server-pt-sp3-p0-a1.md
+      - SP-3 Windows and Java Discovery: engineering/change-briefs/server-pt-sp3-discovery.md
+      - SP-3 Native Entry and Java Endpoint: engineering/change-briefs/server-pt-sp3-entry.md
+      - SP-3 Partial Mail and SDK Evidence: engineering/change-briefs/server-pt-sp3-partial.md
+      - SP-3A Public Mail Configuration: engineering/change-briefs/server-pt-sp3a.md
+      - SP-3B SMTP Dispatch and Server Delivery: engineering/change-briefs/server-pt-sp3b.md
+      - SP-3B.4 Independent Server Mailbox Observation: engineering/change-briefs/server-pt-sp3b4.md
+      - SP-3B.5 Mail Command Lifetime and Authorization: engineering/change-briefs/server-pt-sp3b5.md
+      - SP-3B.6 Secure Public Integration: engineering/change-briefs/server-pt-sp3b6.md
+      - SP-3B.6B Mail Tool Integration: engineering/change-briefs/server-pt-sp3b6b.md
+      - SP-3B.6C Single-Operator Mail Host: engineering/change-briefs/server-pt-sp3b6c.md
+      - SP-3C Recipient Browser Discovery: engineering/change-briefs/server-pt-sp3c.md
+      - SP-3 Operational Handoff: engineering/server-pt-sp3-operational-handoff.md
+      - Architecture and Delivery alongside SP-3: engineering/change-briefs/sp3-architecture.md
+      - SP-3 LIVE Results and Checks: engineering/server-pt-sp3-mission.md
+      - SP-3 Public DHCP and Mail: engineering/change-briefs/sp3-public-flow.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md
       - Enterprise Planning: architecture/enterprise-planning.md
       - Enterprise Hardware Planner: architecture/enterprise-hardware.md
+      - SP-3 Receipt and Listener Investigation: architecture/sp3-observability.md
+      - SP-3 Multiple Messages and Windows Reader: architecture/sp3-batch-research.md
+      - SP-3 Send Reservations and Java SDK: architecture/sp3-release-research.md
+      - SP-3B.4 Proposed Public Mail Contract: architecture/sp3b4-service-contract.md
       - Packet Tracer Capability Discovery: architecture/packet-tracer-capability-discovery.md
       - Capability Probes QA: qa/capability-probes.md
       - Server-PT Qualification QA: qa/server-services-qualification.md

@@ -1,0 +1,107 @@
+{
+  "authorization": "SP3-DISCOVERY-12/discovery12/fff0b6cb801f813ce92ad79fe5aca3120d675a47",
+  "closed_at_utc": "2026-12-27T17:23:12.963195+00:00",
+  "context": {
+    "accessible": false,
+    "status": "VERIFIED"
+  },
+  "elapsed_seconds": 119.1658,
+  "environment": {
+    "authenticated_poll": true,
+    "build": "9.0.1.0858",
+    "transport": "http"
+  },
+  "exit_census": {
+    "campaign_lock_present": false,
+    "error": "",
+    "pending": [],
+    "processes": []
+  },
+  "exit_witness_sha256": "d4fd61d753bf4566a7cf0ddc48d3ae04e79fced09fce4aba17624e5143e6881f",
+  "inventory_sha256": "0fa6d6de8b5bd2daf97fd5e5bcc7d42ec9156b65db187bb57821059c2dc4f395",
+  "loaded_module_digest": "UNKNOWN",
+  "matching_application_events": 0,
+  "metadata": {
+    "Bound": true,
+    "CellStatus": "VERIFIED",
+    "Closed": true,
+    "Counts": 4,
+    "First": 1,
+    "Grids": 3,
+    "ListStage": "observed",
+    "Menu": {
+      "Attempted": true,
+      "Expanded": true,
+      "Foreground": true,
+      "HelpMatches": 0,
+      "Idle": true,
+      "Initial": "log",
+      "Invokable": 1,
+      "Items": 8,
+      "Labels": 1,
+      "Matches": 1,
+      "Restored": true,
+      "Shortcuts": 0,
+      "Stage": "observed"
+    },
+    "Private": 1,
+    "RecipientModel": {
+      "Enabled": true,
+      "Focusable": true,
+      "Invoke": true,
+      "Select": true
+    },
+    "RecipientName": {
+      "Enabled": true,
+      "Focusable": true,
+      "Invoke": true,
+      "Select": true
+    },
+    "ReleaseStage": "closed",
+    "Requested": true,
+    "Restored": true,
+    "Second": 1,
+    "Status": "INCONCLUSIVE",
+    "Tables": 1
+  },
+  "native_exit_code": 0,
+  "observer_released": true,
+  "opened_at_utc": "2026-12-27T17:21:13.048172+00:00",
+  "outcome": "INCONCLUSIVE",
+  "phase_seconds": {
+    "cleanup": 17.606,
+    "launch": 23.491,
+    "observation": 16.468,
+    "retirement_and_coordination": 41.124,
+    "setup": 20.477
+  },
+  "retired": true,
+  "review_job": "e6991cbe-e87c-4cad-86f8-3012b5b24e10",
+  "scope": "SP3-DISCOVERY-12",
+  "source_file_sha256": {
+    "baseline": "442b27da8f3de2b78231654a30f158a5d70dbe2097b9e7d54ee0500e7e84f572",
+    "charge": "9a5abee05e7f6fdd9496b616a94d73c47a228315ab8cf1fa45a7d8717fdb4978",
+    "close": "731f0becdc5a34e0ae2351202bb750cf37622fa064f4a43a42d4ab60abb3de69",
+    "closing": "a0ca53347cd3bc61e45e093f910b82544af2abd6dd12b93f136f61edc5183ce7",
+    "context": "d3aa4d60d45a225a33f1adb9b04d93e40d2e6e8ad6b46c3d77afd4839c16d520",
+    "environment": "4ae5c0230f247f46f680b53facc3d969d3a0c8d0c353acbcf55c35c94b64cfc4",
+    "finished": "68fbc0acf5517d8085c8e5c79aafd8995ae5119776b33953703659b6b8da1488",
+    "fixture": "ef3bbaa739a664e2003d79143c51dbdcd47ad90c33c3caa70e1d644cdbb49953",
+    "lab-result": "1ecb26b035f6331038effcf41858bb0ef7fd0d087a2d6b41e9e163c9bd09e411",
+    "observer-result": "df24feff4a12a2b578c3fbd5bc6f6a4f260f83d6465cb5ab31dc68268f2ebcf7",
+    "opening": "5b5f9602ab9e5a844d1f296f46418faac6b83e1873dd5a140908f3af1e4ef2b1",
+    "ready": "28833ec50ea2793a136c0fa15e7bcbe563da753c544b9819d4ee93f730561e17",
+    "removed-SP3A": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "removed-SP3B": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "restored-1": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "restored-2": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "retirement": "d3b4eb3450cbb0562723db656c79015186c7481aca94525951c2bd356fb79bbb",
+    "started": "d7057f6890dbbf096de5917a8da852967502c390df5a325d26d9238e521cf5ba",
+    "verification": "51aab3214b6b29294d718d3507bc8f993a8b00849dec91c36028a95d0e5e6592",
+    "workspace": "4b490938d6fab1a39fde325a066085ff68c24aba7865fdc544d850858a13975e"
+  },
+  "source_sha": "fff0b6cb801f813ce92ad79fe5aca3120d675a47",
+  "source_tree": "7d8bf3d210ca55bf1b1235fbfe0ba2d8032ca573",
+  "v5_reference_sha256": "175f775560af7c17348c3d20cffc81ae5dc8d294d2486cc9e8409fbead8bc071",
+  "workspace_restored": true
+}

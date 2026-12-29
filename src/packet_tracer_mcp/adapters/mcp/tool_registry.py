@@ -16,11 +16,6 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from pydantic import ValidationError
 
-from ...application.use_cases.apply_acl import (
-    apply_acl_uc,
-    build_acl_plan,
-    remove_acl_uc,
-)
 from ...application.use_cases.apply_hardening import (
     apply_hardening_uc,
     build_hardening_config,
@@ -47,7 +42,6 @@ from ...domain.enterprise.models.deployment import EnvironmentFingerprint
 from ...domain.enterprise.models.discovery import DetailLevel, ProbeLevel, ProbeRequest
 from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.intent import EnterpriseIntent
-from ...domain.models.acls import ACLBinding
 from ...domain.models.errors import ErrorCode, PlanError
 from ...domain.models.interface_tuning import InterfaceTuning
 from ...domain.models.netflow import NetflowExporter
@@ -79,7 +73,6 @@ from ...infrastructure.catalog.devices import ALL_MODELS, resolve_model
 from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
 )
-from ...infrastructure.catalog.modules import ALL_MODULES, resolve_module
 from ...infrastructure.catalog.templates import list_templates
 from ...infrastructure.execution.bridge_preflight import BridgeReadinessPreflight
 from ...infrastructure.execution.bridge_token import (
@@ -94,6 +87,7 @@ from ...infrastructure.execution.file_bridge import FileBridge
 from ...infrastructure.execution.live_bridge import (
     DEFAULT_PORT,
     PTCommandBridge,
+    bridge_urlopen,
     correlated_http_dispatch,
     correlated_http_send_and_wait,
 )
@@ -138,7 +132,7 @@ from ...infrastructure.execution.transport_outcome import (
     PostPhase,
 )
 from ...infrastructure.execution.typed_ping import TypedPingExecutor
-from ...infrastructure.generator.acl_cli_generator import generate_acl_cli
+from ...infrastructure.generator.classic_ios import render_tuning
 from ...infrastructure.generator.cli_config_generator import (
     generate_all_configs,
     generate_pc_config,
@@ -163,6 +157,9 @@ from ...shared.utils import (
     resolve_within,
     safe_name_component,
 )
+from .acl_tools import register_acl_tools
+from .classic_transport import ClassicBridge
+from .module_tools import register_module_tools
 from .public_surface import PublicMcpSurface
 from .service_tools import register_service_tools
 
@@ -913,7 +910,7 @@ def register_tools(
 
     def _http_get(url: str, timeout: float = 2.0):
         try:
-            with urllib.request.urlopen(_signed(url), timeout=timeout) as r:
+            with bridge_urlopen(_signed(url), timeout=timeout) as r:
                 return r.status, r.read().decode("utf-8")
         except Exception:
             return None, None
@@ -923,7 +920,7 @@ def register_tools(
             data = body.encode("utf-8")
             req = urllib.request.Request(_signed(url), data=data, method="POST")
             req.add_header("Content-Type", "text/plain")
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with bridge_urlopen(req, timeout=timeout) as r:
                 return r.status, r.read().decode("utf-8")
         except Exception:
             return None, None
@@ -1634,6 +1631,7 @@ def register_tools(
                 base_url=_BRIDGE_URL,
                 port=_BRIDGE_PORT,
                 token=get_bridge_token(),
+                owner=_bridge_instance,
                 http_post=_http_post,
                 http_get=_http_get,
             )
@@ -1669,6 +1667,7 @@ def register_tools(
                 base_url=_BRIDGE_URL,
                 port=_BRIDGE_PORT,
                 token=get_bridge_token(),
+                owner=_bridge_instance,
                 http_connect_post=status_only_post,
                 http_get=_http_get,
             )
@@ -1689,6 +1688,10 @@ def register_tools(
         ch = _pick_channel()
         if ch in ("http", "file"):
             return None
+        return _unavailable_bridge()
+
+    def _unavailable_bridge() -> str:
+        """Bootstrap for a future call without changing this invocation's channel."""
         # Ningún canal vivo: arrancar el HTTP por si la ventana está por abrirse.
         _ensure_bridge()
         if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
@@ -2533,372 +2536,6 @@ def register_tools(
             ),
         )
 
-    @mcp.tool()
-    def pt_list_modules(
-        router_model: str = "",
-        category: str = "",
-    ) -> str:
-        """
-        Lista módulos de expansión disponibles del catálogo PT.
-
-        Sin filtros devuelve TODOS los módulos. Útil para descubrir nombres
-        exactos antes de llamar a pt_add_module.
-
-        Parámetros:
-        - router_model: si se especifica (ej: "2911", "ISR4321"), filtra a
-          módulos compatibles con ese router. Incluye módulos genéricos
-          (sin lista compatible_with) y los que listan ese modelo.
-        - category: filtra por categoría (ej: "router_hwic", "router_nm",
-          "router_nim", "router_wic"). Vacío = todas.
-
-        Devuelve JSON con: name, description, category, ports_added,
-        compatible_with.
-        """
-        rm = (router_model or "").strip()
-        cat = (category or "").strip().lower()
-
-        items = []
-        for mod in ALL_MODULES.values():
-            if cat and mod.category.lower() != cat:
-                continue
-            if rm and mod.compatible_with and rm not in mod.compatible_with:
-                continue
-            items.append(
-                {
-                    "name": mod.name,
-                    "description": mod.description,
-                    "category": mod.category,
-                    "module_type": mod.module_type,
-                    "ports_added": list(mod.ports_added),
-                    "compatible_with": list(mod.compatible_with)
-                    if mod.compatible_with
-                    else "any",
-                }
-            )
-
-        items.sort(key=lambda x: (x["category"], x["name"]))
-        return json.dumps(
-            {
-                "count": len(items),
-                "filter": {"router_model": rm or None, "category": cat or None},
-                "modules": items,
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    @mcp.tool()
-    def pt_add_module(
-        device_name: str,
-        slot: str,
-        module_name: str,
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Instala un módulo de expansión en un dispositivo de la topología activa.
-
-        El runtime patch ya inyectado en PT apaga el dispositivo, instala el
-        módulo y vuelve a encenderlo (con skipBoot). NO necesitas apagar a mano.
-
-        Parámetros:
-        - device_name: nombre exacto del dispositivo en PT (ej: "R1"). Usa
-          pt_query_topology para listar nombres válidos.
-        - slot: identificador del slot como STRING. El formato depende del
-          tipo de slot del dispositivo:
-            * HWIC en 1941/2901/2911 → "0/0", "0/1", "0/2", "0/3"
-              (chassis-slot/hwic-subslot)
-            * NM en 2811/2620XM/Router-PT → "1"
-            * NIM en ISR4321/4331   → "0/1", "0/2"  (chassis/subslot — NO "0"/"1")
-            * Cloud-PT/Server-PT/PCs → "0", "1", ... según el slot disponible
-          Si pasas un entero también se acepta y se convierte a string.
-        - module_name: nombre exacto del módulo, ej: "HWIC-2T", "NM-4A/S",
-          "NIM-2T", "HWIC-1GE-SFP". Usa pt_list_modules para descubrirlos.
-        - dry_run: si True, valida y devuelve el JS payload sin enviarlo.
-
-        Ejemplo: agregar 2 puertos seriales a R1 en el HWIC slot 0:
-          pt_add_module(device_name="R1", slot="0/0", module_name="HWIC-2T")
-        """
-        # Coercer slot a string (acepta int por compat) y validar no vacío
-        if isinstance(slot, bool) or slot is None:
-            return f"Error: slot inválido (recibido: {slot!r})."
-        slot_s = str(slot).strip()
-        if not slot_s:
-            return "Error: slot no puede ser vacío."
-
-        # Validar nombre de módulo
-        spec = resolve_module(module_name)
-        if not spec:
-            return (
-                f"Error: módulo '{module_name}' no encontrado en el catálogo.\n"
-                f"Llama a pt_list_modules para ver los nombres válidos."
-            )
-
-        # Construir JS payload
-        safe_name = _js_escape(device_name)
-        safe_module = _js_escape(spec.name)
-        safe_slot = _js_escape(slot_s)
-        ports_added = (
-            ", ".join(spec.ports_added) if spec.ports_added else "(sin puertos)"
-        )
-
-        if dry_run:
-            return json.dumps(
-                {
-                    "summary": f"[dry_run] Payload generado para instalar {spec.name} en {device_name} slot {slot_s}.",
-                    "device": device_name,
-                    "slot": slot_s,
-                    "module": spec.name,
-                    "description": spec.description,
-                    "ports_added": list(spec.ports_added),
-                    "compatible_with": list(spec.compatible_with)
-                    if spec.compatible_with
-                    else "any",
-                    "js_payload": f'addModule("{safe_name}", "{safe_slot}", "{safe_module}")',
-                    "sent": False,
-                    "dry_run": True,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        # Verificar bridge + PT
-        err = _check_bridge()
-        if err:
-            return err
-
-        # Verificar que el dispositivo existe y validar compatibilidad
-        devices = _query_pt_devices()
-        if devices:
-            target = next((d for d in devices if d.get("name") == device_name), None)
-            if target is None:
-                names = sorted({d.get("name", "") for d in devices if d.get("name")})
-                return (
-                    f"Error: dispositivo '{device_name}' no existe en PT.\n"
-                    f"Dispositivos actuales: {', '.join(names) or '(ninguno)'}"
-                )
-            if spec.compatible_with:
-                target_model = target.get("model", "") or ""
-                if target_model and target_model not in spec.compatible_with:
-                    return (
-                        f"Error: módulo '{spec.name}' no es compatible con modelo '{target_model}'.\n"
-                        f"Compatible con: {', '.join(spec.compatible_with)}"
-                    )
-
-        # Enviar al bridge — el patch runtime maneja el power cycle automáticamente.
-        # Esperamos respuesta para confirmar éxito (la instalación toma unos segundos).
-        js = (
-            f'var __ok = addModule("{safe_name}", "{safe_slot}", "{safe_module}"); '
-            f"return JSON.stringify({{success: __ok === true, returned: __ok}});"
-        )
-        result = _bridge_send_and_wait(js, timeout=15.0)
-
-        if result is None:
-            return (
-                f"Sin respuesta de PT (timeout). Posibles causas:\n"
-                f"  - El módulo se está instalando aún (power cycle puede tardar)\n"
-                f"  - El nombre del módulo no existe en allModuleTypes de PT\n"
-                f"  - El slot '{slot_s}' ya está ocupado o no existe\n"
-                f"Verifica manualmente con pt_query_topology."
-            )
-
-        try:
-            data = json.loads(result)
-            success = bool(data.get("success"))
-        except Exception:
-            return f"Respuesta inesperada de PT: {result}"
-
-        if success:
-            return (
-                f"Módulo instalado en {device_name}.\n"
-                f"  Slot: {slot_s}\n"
-                f"  Módulo: {spec.name} — {spec.description}\n"
-                f"  Puertos agregados: {ports_added}\n"
-                f"  PT apagó/encendió el dispositivo automáticamente."
-            )
-        return (
-            f"PT rechazó la instalación de '{spec.name}' en {device_name} slot '{slot_s}'.\n"
-            f"Causas habituales:\n"
-            f"  - Slot ocupado por otro módulo\n"
-            f"  - Módulo incompatible con el modelo del dispositivo\n"
-            f"  - Slot fuera de rango o formato incorrecto (HWIC: '0/0', NM: '1', NIM: '0/1')"
-        )
-
-    @mcp.tool()
-    def pt_install_modules_batch(
-        modules: list[dict],
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Instala N módulos en un solo runCode JS — power-off -> addModule xN -> power-on.
-
-        Útil cuando hay que poner varios módulos seriales (HWIC-2T, NIM-2T, etc.) en
-        varios routers a la vez. PREFERIR esta tool sobre llamadas múltiples a
-        pt_add_module: cada power-cycle individual puede pausar el script engine de PT
-        > 5s y matar el polling del bootstrap del bridge.
-
-        Parámetros:
-        - modules: lista de dicts con {device, slot, module}. Ejemplo para RTR-4 con
-          4 puertos seriales en un 2911 (que NO acepta NM-4A/S):
-            [
-              {"device": "RTR-4", "slot": "0/0", "module": "HWIC-2T"},
-              {"device": "RTR-4", "slot": "0/1", "module": "HWIC-2T"}
-            ]
-          → genera Serial0/0/0..0/0/1, Serial0/1/0..0/1/1.
-        - dry_run: si True, valida y devuelve el JS payload sin enviarlo.
-
-        Reglas del slot (string):
-          HWIC en 1941/2901/2911 → "0/0", "0/1", "0/2", "0/3"
-          NIM en ISR4321/4331    → "0/1", "0/2"   (chassis/subslot — NO "0"/"1")
-          NM en 2811/Router-PT    → "1"
-          Cloud-PT / hosts        → "0".."7"
-
-        Retorna JSON con summary, status por módulo y js_payload.
-        """
-        if not isinstance(modules, list) or not modules:
-            return json.dumps(
-                {"error": "modules debe ser lista no vacía de {device, slot, module}."}
-            )
-
-        # Validar cada entry contra el catálogo
-        validated = []
-        errors = []
-        for idx, entry in enumerate(modules):
-            if not isinstance(entry, dict):
-                errors.append(f"[{idx}] no es dict")
-                continue
-            dev = entry.get("device")
-            slot = entry.get("slot")
-            mod = entry.get("module")
-            if not dev or not isinstance(dev, str):
-                errors.append(f"[{idx}] device requerido (str)")
-                continue
-            if slot is None or isinstance(slot, bool):
-                errors.append(f"[{idx}] slot requerido")
-                continue
-            slot_s = str(slot).strip()
-            if not slot_s:
-                errors.append(f"[{idx}] slot vacío")
-                continue
-            if not mod or not isinstance(mod, str):
-                errors.append(f"[{idx}] module requerido (str)")
-                continue
-            spec = resolve_module(mod)
-            if not spec:
-                errors.append(f"[{idx}] módulo '{mod}' no existe (usa pt_list_modules)")
-                continue
-            validated.append(
-                {
-                    "device": dev,
-                    "slot": slot_s,
-                    "module": spec.name,
-                    "ports_added": list(spec.ports_added),
-                    "compatible_with": list(spec.compatible_with)
-                    if spec.compatible_with
-                    else None,
-                }
-            )
-
-        if errors:
-            return json.dumps(
-                {
-                    "error": "Validación falló",
-                    "details": errors,
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        # Construir un único JS one-liner: power-off de devices únicos -> addModule x N -> power-on
-        unique_devs = []
-        seen = set()
-        for v in validated:
-            if v["device"] not in seen:
-                seen.add(v["device"])
-                unique_devs.append(v["device"])
-
-        # JS literal arrays para devices y módulos
-        devs_js = "[" + ",".join(f'"{_js_escape(d)}"' for d in unique_devs) + "]"
-        mods_js = (
-            "["
-            + ",".join(
-                f'["{_js_escape(v["device"])}","{_js_escape(v["slot"])}","{_js_escape(v["module"])}"]'
-                for v in validated
-            )
-            + "]"
-        )
-
-        js = (
-            f"var DEVS={devs_js};var MODS={mods_js};"
-            "var saved=[];"
-            "for(var i=0;i<DEVS.length;i++){"
-            "var d=ipc.network().getDevice(DEVS[i]);"
-            "if(!d)continue;"
-            'var hp=typeof d.getPower==="function";'
-            "var was=hp?d.getPower():false;"
-            "if(hp&&was)d.setPower(false);"
-            "saved.push({n:DEVS[i],hp:hp,was:was});"
-            "}"
-            "for(var j=0;j<MODS.length;j++){"
-            "var m=MODS[j];var dd=ipc.network().getDevice(m[0]);"
-            "if(!dd)continue;"
-            "dd.addModule(m[1],allModuleTypes[m[2]],m[2]);"
-            "}"
-            "for(var k=0;k<saved.length;k++){"
-            "var s=saved[k];if(!s.hp||!s.was)continue;"
-            "var dx=ipc.network().getDevice(s.n);if(!dx)continue;"
-            "dx.setPower(true);"
-            'if(typeof dx.skipBoot==="function")dx.skipBoot();'
-            "}"
-        )
-
-        summary = {
-            "total_modules": len(validated),
-            "devices_affected": unique_devs,
-            "modules": validated,
-            "js_payload": js,
-            "dry_run": dry_run,
-            "sent": False,
-        }
-
-        if dry_run:
-            summary["summary"] = (
-                f"[dry_run] {len(validated)} módulo(s) en {len(unique_devs)} dispositivo(s)."
-            )
-            return json.dumps(summary, indent=2, ensure_ascii=False)
-
-        err = _check_bridge()
-        if err:
-            return err
-
-        # Verificar dispositivos existen + validar compatibilidad de módulos
-        pt_devices = _query_pt_devices()
-        if pt_devices:
-            by_name = {d.get("name"): d for d in pt_devices}
-            for v in validated:
-                if v["device"] not in by_name:
-                    return f"Error: dispositivo '{v['device']}' no existe en PT."
-                if v["compatible_with"]:
-                    target_model = by_name[v["device"]].get("model", "") or ""
-                    if target_model and target_model not in v["compatible_with"]:
-                        return (
-                            f"Error: módulo '{v['module']}' incompatible con modelo "
-                            f"'{target_model}' (dispositivo '{v['device']}').\n"
-                            f"Compatible con: {', '.join(v['compatible_with'])}"
-                        )
-
-        # Fire-and-forget — el batch hace todo en un runCode, no necesitamos esperar.
-        # Esperar puede dar timeout porque el power-on al final tarda en estabilizar.
-        if not _bridge_send_payload(js):
-            return "Error al enviar batch al bridge."
-
-        summary["sent"] = True
-        summary["summary"] = (
-            f"Batch enviado: {len(validated)} módulo(s) en {len(unique_devs)} dispositivo(s).\n"
-            f"PT está apagando, instalando y reencendiendo en un solo paso. "
-            f"Verifica con pt_query_topology o consultando getPorts() en cada router."
-        )
-        return json.dumps(summary, indent=2, ensure_ascii=False)
-
     # ------------------------------------------------------------------
     # ACL — aplicar y eliminar Access Control Lists vía bridge
     # ------------------------------------------------------------------
@@ -2949,10 +2586,6 @@ def register_tools(
         result = _bridge_send_and_wait(script, timeout=10.0, channel=channel)
         return parse_inventory_devices(result)
 
-    def _query_pt_devices() -> list[dict]:
-        """Alias compat de _live_devices (nombre usado por las pre-checks de módulos/ACL/NAT)."""
-        return _live_devices()
-
     def _bridge_send_payload(js_call: str, channel: str | None = None) -> bool:
         """Envía un JS payload fire-and-forget por el canal disponible (HTTP o archivo)."""
         return _channel_send(_js_guard(js_call), channel)
@@ -2965,6 +2598,14 @@ def register_tools(
             channel=channel,
         )
         return parse_service_environment(raw, channel=channel)
+
+    classic = ClassicBridge(
+        pick_channel=_pick_channel,
+        query_inventory=_live_devices,
+        send_payload=_bridge_send_payload,
+        send_and_wait=_bridge_send_and_wait,
+    )
+    register_module_tools(mcp, classic, unavailable=_unavailable_bridge)
 
     # D-8 stays deferred: extracting the bridge session out of this closure
     # is a registry refactor of its own. S1 pays one import and one call,
@@ -2980,456 +2621,7 @@ def register_tools(
         observe_environment=_observe_service_environment,
     )
 
-    @mcp.tool()
-    def pt_apply_acl(
-        router: str,
-        name_or_number: str,
-        acl_type: str,
-        entries: list[dict],
-        binding_interface: str = "",
-        binding_direction: str = "in",
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Aplica una Access Control List (ACL) a un router en la topología activa de PT.
-
-        Pipeline: construye plan → valida estática (rangos, tipos, IPs/wildcards,
-        reglas inalcanzables) → verifica router/interfaz contra PT vía bridge →
-        genera CLI IOS → envía vía configureIosDevice.
-
-        Parámetros:
-        - router: nombre del dispositivo en PT (ej: "CORE-R1"). Llama a
-          pt_query_topology si no estás seguro de los nombres exactos.
-        - name_or_number: identificador IOS de la ACL.
-            * 1-99 o 1300-1999 → standard
-            * 100-199 o 2000-2699 → extended
-            * cualquier string alfanumérico → named ACL
-        - acl_type: "standard" o "extended". Standard solo filtra por source.
-          Extended permite source + destination + protocolo + puertos.
-        - entries: lista de reglas. Cada regla es un dict con:
-            * action: "permit" | "deny" (requerido)
-            * protocol: "ip" | "icmp" | "tcp" | "udp" | ... (default "ip")
-            * source: "any" | "host A.B.C.D" | "A.B.C.D wildcard" (requerido)
-            * destination: igual que source (solo extended)
-            * source_port_op / source_port: ej "eq" / 80 (TCP/UDP, opcional)
-            * dest_port_op / dest_port / dest_port_end: igual (opcional)
-            * icmp_type: "echo" | "echo-reply" | ... (solo ICMP)
-            * tcp_flags: ["established"] | ["syn"] (solo TCP, opcional)
-            * log: bool (opcional)
-            * remark: comentario opcional
-        - binding_interface: si se especifica, aplica la ACL a esa interfaz
-          (ej: "GigabitEthernet0/0"). Si vacío, solo se define la ACL sin aplicar.
-        - binding_direction: "in" o "out" (default "in"). Solo aplica si
-          binding_interface está definido.
-        - dry_run: si True, NO envía nada al bridge — solo valida y devuelve
-          el CLI/JS payload para inspección.
-
-        Ejemplo: bloquear ping de 192.168.1.0/24 a 192.168.0.0/24 en CORE-R1:
-          pt_apply_acl(
-              router="CORE-R1",
-              name_or_number="101",
-              acl_type="extended",
-              entries=[
-                  {"action": "deny", "protocol": "icmp",
-                   "source": "192.168.1.0 0.0.0.255",
-                   "destination": "192.168.0.0 0.0.0.255",
-                   "icmp_type": "echo"},
-                  {"action": "permit", "protocol": "ip",
-                   "source": "any", "destination": "any"},
-              ],
-              binding_interface="GigabitEthernet0/0",
-              binding_direction="in",
-          )
-        """
-        plan = build_acl_plan(router, name_or_number, acl_type, entries)
-        binding = None
-        if binding_interface:
-            binding = ACLBinding(
-                router=router,
-                interface=binding_interface,
-                acl_id=str(name_or_number),
-                direction=binding_direction,
-            )
-
-        # Solo consulta PT si el bridge está conectado (validación dinámica)
-        bridge_ok = _pick_channel() != ""
-        query_fn = _query_pt_devices if bridge_ok else None
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
-
-        result = apply_acl_uc(
-            plan=plan,
-            binding=binding,
-            query_pt_topology=query_fn,
-            bridge_send=send_fn,
-            dry_run=dry_run,
-        )
-
-        # Resumen amigable
-        summary_lines = []
-        if result["valid"]:
-            summary_lines.append(
-                f"[OK] ACL '{plan.name_or_number}' válida ({len(plan.entries)} reglas)."
-            )
-        else:
-            summary_lines.append(
-                f"[ERROR] ACL '{plan.name_or_number}' tiene {len(result['errors'])} error(es)."
-            )
-
-        if dry_run:
-            summary_lines.append("Modo dry_run — NO se envió al bridge.")
-        elif result["sent"]:
-            summary_lines.append(
-                f"[OK] Aplicada en '{router}' vía bridge (configureIosDevice)."
-            )
-            if binding:
-                summary_lines.append(
-                    f"   Binding: {binding.interface} {binding.direction}"
-                )
-        elif result["valid"] and not bridge_ok:
-            summary_lines.append(
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-        elif result["valid"] and not result["sent"]:
-            summary_lines.append("[ADVERTENCIA] Bridge OK pero envío falló.")
-
-        return json.dumps(
-            {
-                "summary": "\n".join(summary_lines),
-                "valid": result["valid"],
-                "errors": result["errors"],
-                "warnings": result["warnings"],
-                "cli_lines": result["cli_lines"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    @mcp.tool()
-    def pt_apply_acl_object(
-        router: str,
-        name_or_number: str,
-        acl_type: str,
-        entries: list[dict],
-        binding_interface: str = "",
-        binding_direction: str = "in",
-        replace_existing: bool = True,
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Aplica una ACL con la API de objetos de PT en lugar de CLI.
-
-        Usa AclProcess.addAcl/addStatement en vez de configureIosDevice.
-
-        Mismo input que pt_apply_acl. Es más rápida (sin parsing de CLI) y menos
-        propensa a tirar popups modales que rompan el bridge si una línea sale mal.
-
-        Limitación: el binding solo funciona en puertos físicos del catálogo (ej.
-        GigabitEthernet0/0). Para sub-interfaces (G0/0/1.20) usar pt_apply_acl (CLI),
-        ya que port.setAclInID solo se aplica al puerto base y no a la sub-interface.
-
-        Pipeline: validar plan → generar statements (sin prefijo "access-list NAME ")
-        → ejecutar addAcl + addStatement uno por uno + binding opcional.
-        """
-        plan = build_acl_plan(router, name_or_number, acl_type, entries)
-        binding = None
-        if binding_interface:
-            binding = ACLBinding(
-                router=router,
-                interface=binding_interface,
-                acl_id=str(name_or_number),
-                direction=binding_direction,
-            )
-
-        bridge_ok = _pick_channel() != ""
-
-        # Validación estática + topológica
-        query_fn = _query_pt_devices if bridge_ok else None
-        result = apply_acl_uc(
-            plan=plan,
-            binding=binding,
-            query_pt_topology=query_fn,
-            bridge_send=None,  # no enviamos por CLI — armamos JS propio
-            dry_run=True,  # validar sin enviar
-        )
-
-        if not result["valid"]:
-            return json.dumps(
-                {
-                    "summary": f"[ERROR] ACL '{plan.name_or_number}' tiene {len(result['errors'])} error(es).",
-                    "valid": False,
-                    "errors": result["errors"],
-                    "warnings": result["warnings"],
-                    "sent": False,
-                    "dry_run": dry_run,
-                    "backend": "objects",
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        # Convertir líneas CLI a statements (sin el prefijo "access-list NAME ")
-        cli_lines = generate_acl_cli(plan)
-        prefix = f"access-list {plan.name_or_number} "
-        statements = [ln[len(prefix) :] for ln in cli_lines if ln.startswith(prefix)]
-
-        # Construir JS para AclProcess.addAcl + addStatement
-        name_js = json.dumps(str(plan.name_or_number))
-        router_js = json.dumps(router)
-        stmts_js = "[" + ",".join(json.dumps(s) for s in statements) + "]"
-
-        js_lines = [
-            f"var d=ipc.network().getDevice({router_js});",
-            'if(!d){reportResult(JSON.stringify({success:false,error:"router not found"}));return;}',
-            'var ap=d.getProcess("AclProcess");',
-            'if(!ap){reportResult(JSON.stringify({success:false,error:"AclProcess not available"}));return;}',
-        ]
-        if replace_existing:
-            js_lines.append(f"try{{ap.removeAcl({name_js});}}catch(e){{}}")
-        js_lines.extend(
-            [
-                f"ap.addAcl({name_js});",
-                f"var acl=ap.getAcl({name_js});",
-                'if(!acl){reportResult(JSON.stringify({success:false,error:"addAcl failed"}));return;}',
-                f"var stmts={stmts_js};",
-                "var added=0;for(var i=0;i<stmts.length;i++){if(acl.addStatement(stmts[i]))added++;}",
-            ]
-        )
-
-        bound = "none"
-        if binding:
-            iface_js = json.dumps(binding.interface)
-            setter = "setAclInID" if binding.direction == "in" else "setAclOutID"
-            js_lines.extend(
-                [
-                    f"var p=d.getPort({iface_js});",
-                    f"if(p){{p.{setter}({name_js});}}",
-                ]
-            )
-            bound = f"{binding.interface} {binding.direction}"
-
-        js_lines.append(
-            "reportResult(JSON.stringify({success:true,added:added,cmdCount:acl.getCommandCount()}));"
-        )
-
-        js = "(function(){" + "".join(js_lines) + "})()"
-
-        payload = {
-            "summary": "",
-            "valid": True,
-            "errors": [],
-            "warnings": result["warnings"],
-            "cli_lines": cli_lines,
-            "statements": statements,
-            "js_payload": js,
-            "binding": bound,
-            "sent": False,
-            "dry_run": dry_run,
-            "backend": "objects",
-        }
-
-        if dry_run:
-            payload["summary"] = (
-                f"[dry_run] ACL '{plan.name_or_number}' lista: "
-                f"{len(statements)} statement(s) + binding={bound}. JS NO enviado."
-            )
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        if not bridge_ok:
-            payload["summary"] = (
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        response = _bridge_send_and_wait(js, timeout=10.0)
-        if response is None:
-            payload["summary"] = "Sin respuesta de PT."
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        try:
-            r = json.loads(response)
-            if r.get("success"):
-                payload["sent"] = True
-                payload["added"] = r.get("added")
-                payload["cmd_count"] = r.get("cmdCount")
-                payload["summary"] = (
-                    f"[OK] ACL '{plan.name_or_number}' aplicada en '{router}' vía AclProcess "
-                    f"({r.get('added')}/{len(statements)} statements). Binding={bound}."
-                )
-            else:
-                payload["summary"] = f"Error PT: {r.get('error', 'desconocido')}"
-        except Exception:
-            payload["summary"] = f"Respuesta inesperada: {response}"
-
-        return json.dumps(payload, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_remove_acl_object(
-        router: str,
-        name_or_number: str,
-        binding_interface: str = "",
-        binding_direction: str = "in",
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Elimina una ACL usando la API de objetos (AclProcess.removeAcl + Port.setAclInID="").
-
-        Alternativa a pt_remove_acl (CLI). Si binding_interface se especifica,
-        primero limpia el AclInID/AclOutID del puerto y luego remueve la ACL.
-
-        Parámetros:
-        - router: nombre del dispositivo en PT
-        - name_or_number: identificador de la ACL a eliminar
-        - binding_interface: opcional, interfaz donde estaba el binding
-        - binding_direction: "in" o "out" (solo si binding_interface)
-        - dry_run: si True, devuelve payload sin enviarlo
-        """
-        bridge_ok = _pick_channel() != ""
-
-        name_js = json.dumps(str(name_or_number))
-        router_js = json.dumps(router)
-
-        js_lines = [
-            f"var d=ipc.network().getDevice({router_js});",
-            'if(!d){reportResult(JSON.stringify({success:false,error:"router not found"}));return;}',
-            'var ap=d.getProcess("AclProcess");',
-            'if(!ap){reportResult(JSON.stringify({success:false,error:"AclProcess not available"}));return;}',
-        ]
-
-        bound_label = "none"
-        if binding_interface:
-            iface_js = json.dumps(binding_interface)
-            setter = "setAclInID" if binding_direction == "in" else "setAclOutID"
-            js_lines.extend(
-                [
-                    f"var p=d.getPort({iface_js});",
-                    f'if(p){{p.{setter}("");}}',
-                ]
-            )
-            bound_label = f"{binding_interface} {binding_direction}"
-
-        js_lines.extend(
-            [
-                f"var removed=ap.removeAcl({name_js});",
-                "reportResult(JSON.stringify({success:true,removed:removed}));",
-            ]
-        )
-
-        js = "(function(){" + "".join(js_lines) + "})()"
-
-        payload = {
-            "summary": "",
-            "router": router,
-            "acl_id": str(name_or_number),
-            "binding": bound_label,
-            "js_payload": js,
-            "sent": False,
-            "dry_run": dry_run,
-            "backend": "objects",
-        }
-
-        if dry_run:
-            payload["summary"] = (
-                f"[dry_run] payload generado para remover ACL '{name_or_number}' "
-                f"en '{router}' (binding={bound_label}). NO enviado."
-            )
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        if not bridge_ok:
-            payload["summary"] = (
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        response = _bridge_send_and_wait(js, timeout=10.0)
-        if response is None:
-            payload["summary"] = "Sin respuesta de PT."
-            return json.dumps(payload, indent=2, ensure_ascii=False)
-
-        try:
-            r = json.loads(response)
-            if r.get("success"):
-                payload["sent"] = True
-                payload["removed"] = r.get("removed")
-                payload["summary"] = (
-                    f"[OK] ACL '{name_or_number}' removida en '{router}' vía AclProcess "
-                    f"(removed={r.get('removed')}, binding={bound_label})."
-                )
-            else:
-                payload["summary"] = f"Error PT: {r.get('error', 'desconocido')}"
-        except Exception:
-            payload["summary"] = f"Respuesta inesperada: {response}"
-
-        return json.dumps(payload, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_remove_acl(
-        router: str,
-        name_or_number: str,
-        binding_interface: str = "",
-        binding_direction: str = "in",
-        dry_run: bool = False,
-    ) -> str:
-        """
-        Elimina una ACL aplicada en un router.
-
-        Si binding_interface se especifica, primero quita el binding de la
-        interfaz (no ip access-group ...) y luego elimina la ACL completa
-        (no access-list ...).
-
-        Parámetros:
-        - router: nombre del dispositivo en PT
-        - name_or_number: identificador de la ACL a eliminar
-        - binding_interface: opcional, interfaz donde estaba aplicada
-        - binding_direction: "in" o "out" (solo si binding_interface)
-        - dry_run: si True, devuelve payload sin enviarlo
-        """
-        bridge_ok = _pick_channel() != ""
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
-
-        result = remove_acl_uc(
-            router=router,
-            name_or_number=name_or_number,
-            binding_interface=binding_interface,
-            direction=binding_direction,
-            bridge_send=send_fn,
-            dry_run=dry_run,
-        )
-
-        summary = []
-        if dry_run:
-            summary.append(
-                f"Modo dry_run — payload generado para eliminar ACL '{name_or_number}' en '{router}'."
-            )
-        elif result["sent"]:
-            summary.append(
-                f"[OK] ACL '{name_or_number}' eliminada en '{router}' vía bridge."
-            )
-        elif not bridge_ok:
-            summary.append(
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-        else:
-            summary.append("[ADVERTENCIA] Envío falló.")
-
-        return json.dumps(
-            {
-                "summary": "\n".join(summary),
-                "router": result["router"],
-                "acl_id": result["acl_id"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    # ------------------------------------------------------------------
-    # NAT / PAT — aplicar y eliminar traducción de direcciones vía bridge
-    # ------------------------------------------------------------------
+    register_acl_tools(mcp, classic)
 
     @mcp.tool()
     def pt_apply_nat(
@@ -3520,14 +2712,12 @@ def register_tools(
             use_interface_overload=use_interface_overload,
         )
 
-        bridge_ok = _pick_channel() != ""
-        query_fn = _query_pt_devices if bridge_ok else None
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
+        operation = classic.bind(dry_run=dry_run)
 
         result = apply_nat_uc(
             config=config,
-            query_pt_topology=query_fn,
-            bridge_send=send_fn,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
 
@@ -3550,7 +2740,7 @@ def register_tools(
             summary_lines.append(
                 f"[OK] Aplicado en '{router}' vía bridge (configureIosDevice)."
             )
-        elif result["valid"] and not bridge_ok:
+        elif result["valid"] and not operation.connected:
             summary_lines.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
@@ -3601,8 +2791,7 @@ def register_tools(
             para generar los comandos "no ip nat inside source static ..."
         - dry_run: si True, devuelve payload sin enviarlo
         """
-        bridge_ok = _pick_channel() != ""
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
+        operation = classic.bind(dry_run=dry_run)
 
         result = remove_nat_uc(
             router=router,
@@ -3612,7 +2801,7 @@ def register_tools(
             acl_number=acl_number,
             pool_name=pool_name,
             static_mappings=static_mappings,
-            bridge_send=send_fn,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
 
@@ -3623,7 +2812,7 @@ def register_tools(
             )
         elif result["sent"]:
             summary.append(f"[OK] NAT '{mode}' eliminado en '{router}' vía bridge.")
-        elif not bridge_ok:
+        elif not operation.connected:
             summary.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
@@ -3692,14 +2881,12 @@ def register_tools(
             subinterfaces=subinterfaces,
         )
 
-        bridge_ok = _pick_channel() != ""
-        query_fn = _query_pt_devices if bridge_ok else None
-        send_fn = _bridge_send_payload if bridge_ok and not dry_run else None
+        operation = classic.bind(dry_run=dry_run)
 
         result = apply_vlan_uc(
             plan=plan,
-            query_pt_topology=query_fn,
-            bridge_send=send_fn,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
 
@@ -3711,23 +2898,20 @@ def register_tools(
         if dry_run:
             summary.append("Modo dry_run — NO se envió al bridge.")
         elif result["sent"]:
-            summary.append("[OK] Aplicado vía bridge (configureIosDevice).")
-        elif result["valid"] and not bridge_ok:
+            summary.append("VLAN commands queued. Application has not been verified.")
+        elif result.get("outcome_unknown"):
+            summary.append(
+                f"[WARNING] {len(result['queued_targets'])} submission(s) queued. "
+                f"Outcome unknown for {result['uncertain_target']}. "
+                "Do not retry. Inspect the affected devices first."
+            )
+        elif result["valid"] and not operation.connected:
             summary.append(
                 "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
             )
 
         return json.dumps(
-            {
-                "summary": "\n".join(summary),
-                "valid": result["valid"],
-                "errors": result["errors"],
-                "warnings": result["warnings"],
-                "cli_lines": result["cli_lines"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
+            {"summary": "\n".join(summary), **result},
             indent=2,
             ensure_ascii=False,
         )
@@ -3799,14 +2983,14 @@ def register_tools(
             portfast_ports=portfast_ports or [],
             bpduguard_ports=bpduguard_ports or [],
         )
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
         result = apply_stp_uc(
             cfg,
-            query_pt_topology=_query_pt_devices if bridge_ok else None,
-            bridge_send=_bridge_send_payload if bridge_ok and not dry_run else None,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
-        return _switch_security_response(result, "STP", bridge_ok, dry_run)
+        return _switch_security_response(result, "STP", operation.connected, dry_run)
 
     @mcp.tool()
     def pt_apply_port_security(
@@ -3841,14 +3025,16 @@ def register_tools(
             sticky=sticky,
             static_macs=static_macs or [],
         )
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
         result = apply_port_security_uc(
             cfg,
-            query_pt_topology=_query_pt_devices if bridge_ok else None,
-            bridge_send=_bridge_send_payload if bridge_ok and not dry_run else None,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
-        return _switch_security_response(result, "Port-security", bridge_ok, dry_run)
+        return _switch_security_response(
+            result, "Port-security", operation.connected, dry_run
+        )
 
     @mcp.tool()
     def pt_apply_hardening(
@@ -3893,14 +3079,16 @@ def register_tools(
             ssh=ssh,
             service_password_encryption=service_password_encryption,
         )
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
         result = apply_hardening_uc(
             cfg,
-            query_pt_topology=_query_pt_devices if bridge_ok else None,
-            bridge_send=_bridge_send_payload if bridge_ok and not dry_run else None,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
-        return _switch_security_response(result, "Hardening", bridge_ok, dry_run)
+        return _switch_security_response(
+            result, "Hardening", operation.connected, dry_run
+        )
 
     @mcp.tool()
     def pt_apply_interface_tuning(
@@ -3956,14 +3144,17 @@ def register_tools(
             ospf_md5_key=ospf_md5_key,
             delay=delay,
         )
-        bridge_ok = _pick_channel() != ""
+        operation = classic.bind(dry_run=dry_run)
         result = apply_interface_tuning_uc(
             cfg,
-            query_pt_topology=_query_pt_devices if bridge_ok else None,
-            bridge_send=_bridge_send_payload if bridge_ok and not dry_run else None,
+            render=render_tuning,
+            query_pt_topology=operation.query,
+            bridge_send=operation.send,
             dry_run=dry_run,
         )
-        return _switch_security_response(result, "Interface tuning", bridge_ok, dry_run)
+        return _switch_security_response(
+            result, "Interface tuning", operation.connected, dry_run
+        )
 
     @mcp.tool()
     def pt_diff(plan_json: str) -> str:
@@ -5305,19 +4496,20 @@ def register_tools(
         errors = list(res.errors)
         warnings = list(res.warnings)
 
-        bridge_ok = _pick_channel() != ""
-        if bridge_ok:
+        channel = _pick_channel()
+        if channel in ("file", "http"):
             try:
-                topo = validate_netflow_against_topology(cfg, _live_devices())
+                topo = validate_netflow_against_topology(
+                    cfg, _live_devices(channel=channel)
+                )
                 errors.extend(topo.errors)
                 warnings.extend(topo.warnings)
-            except Exception as exc:  # pragma: no cover
-                warnings.append(
+            except Exception:
+                errors.append(
                     PlanError(
                         code=ErrorCode.VALIDATION_ERROR,
                         device=cfg.device,
-                        message=f"No se pudo validar contra PT: {exc}",
-                        suggestion="Verificá el bridge con pt_bridge_status.",
+                        message="Topology validation unavailable.",
                     )
                 )
 
@@ -5388,11 +4580,12 @@ def register_tools(
             )
             return json.dumps(payload, indent=2, ensure_ascii=False)
 
-        err = _check_bridge()
-        if err:
-            return err
-
-        raw = _bridge_send_and_wait(js, timeout=15.0)
+        if channel not in ("http", "file"):
+            return (
+                _check_bridge()
+                or "Topology unavailable at validation time. No command sent."
+            )
+        raw = _bridge_send_and_wait(js, timeout=15.0, channel=channel)
         if raw is None:
             return _TIMEOUT_MSG
         if raw.startswith("ERROR:"):

@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
 
-from ...domain.enterprise.models.configuration import VerificationKind
+from ...domain.enterprise.models.configuration import (
+    ConfigurationPlan,
+    VerificationKind,
+)
 from ...domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
     ConfigurationApplicationResult,
@@ -17,34 +22,50 @@ from ...domain.enterprise.models.intent import EnterpriseIntent
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalDeploymentResult,
     PhysicalDeploymentStatus,
+    PhysicalWorkspaceObservation,
 )
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_capabilities import (
-    EnterpriseCapabilityAdapter,
-)
-from ...infrastructure.catalog.measured_port_inventories import (
-    backend_verified_port_inventory,
-)
-from ...infrastructure.persistence.deployment_manifest_store import (
-    DeploymentManifestStore,
+from ...shared.utils import safe_name_component
+from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
+from ..ports.service_run_record import (
+    DeploymentManifestWriter,
     ManifestPersistenceError,
 )
-from ...infrastructure.persistence.server_pt_commissioning_store import (
-    ServerPtCommissioningStore,
-)
-from ...shared.utils import safe_name_component
 from .apply_configuration import ConfigurationApplicator, ConfigurationRuntime
 from .compose_enterprise_reference import compose_enterprise_reference
 from .deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
     PhysicalTopologyRuntime,
+    PortInventoryResolver,
     disposable_workspace_error,
 )
 from .prepare_server_pt_commissioning import (
     SERVER_PT_BUILD,
+    ServerPtCommissioningBundle,
     _setup_action_ids,
     prepare_server_pt_commissioning,
 )
+
+
+class SetupRecords(Protocol):
+    """Read the sealed campaign recipe and retain each setup checkpoint."""
+
+    def load_bundle(self, attempt_id: str) -> ServerPtCommissioningBundle:
+        """Return the original exported inputs for this attempt."""
+
+    def save_baseline(
+        self, attempt_id: str, observation: PhysicalWorkspaceObservation
+    ) -> Path:
+        """Retain the complete workspace reading before effects."""
+
+    def save_e4(self, attempt_id: str, result: PhysicalDeploymentResult) -> Path:
+        """Retain E4 even when physical deployment failed."""
+
+    def save_configuration_plan(self, attempt_id: str, plan: ConfigurationPlan) -> Path:
+        """Retain the exact E5 plan before admission."""
+
+    def save_e5(self, attempt_id: str, result: ConfigurationApplicationResult) -> Path:
+        """Retain the configuration outcome for cleanup and review."""
 
 
 @dataclass(frozen=True)
@@ -119,13 +140,14 @@ def run_server_pt_setup(
     attempt_id: str,
     *,
     deployment_id: str,
-    store: ServerPtCommissioningStore,
+    store: SetupRecords,
+    manifest_store_factory: Callable[[], DeploymentManifestWriter],
     physical_runtime: PhysicalTopologyRuntime,
     configuration_runtime: ConfigurationRuntime,
     environment_fingerprint: EnvironmentFingerprint,
     admission: Callable[[], tuple[str, ...]],
-    port_inventory=backend_verified_port_inventory,
-    capability_catalog: EnterpriseCapabilityAdapter | None = None,
+    port_inventory: PortInventoryResolver,
+    capability_catalog: EnterpriseHardwareCatalog,
 ) -> ServerPtSetupResult:
     """Consume one stored full plan; persist E4 before any E5 effect.
 
@@ -143,6 +165,13 @@ def run_server_pt_setup(
         or environment_fingerprint.runtime_mode != "logical-workspace"
     ):
         return ServerPtSetupResult(reason="setup_environment_mismatch")
+    if not (
+        callable(manifest_store_factory)
+        and callable(port_inventory)
+        and callable(getattr(capability_catalog, "hardware_candidates", None))
+        and callable(getattr(capability_catalog, "capabilities_for", None))
+    ):
+        return ServerPtSetupResult(reason="setup_backend_unavailable")
     try:
         bundle = store.load_bundle(attempt_id)
         topology = TopologyPlan.model_validate_json(bundle.topology_json)
@@ -195,9 +224,16 @@ def run_server_pt_setup(
         return ServerPtSetupResult(
             reason="e4_not_verified:" + ";".join(physical.errors), physical=physical
         )
-    manifest_store = DeploymentManifestStore(store.root / "data" / "deployments")
     try:
+        manifest_store = manifest_store_factory()
+        if not (
+            callable(getattr(manifest_store, "save_verified", None))
+            and callable(getattr(manifest_store, "latest_by_deployment_id", None))
+        ):
+            raise ManifestPersistenceError("Manifest writer unavailable.")
         manifest_path = manifest_store.save_verified(physical.manifest)
+        if not isinstance(manifest_path, Path) or not manifest_path.name:
+            raise ManifestPersistenceError("Missing manifest storage location.")
         reloaded = manifest_store.latest_by_deployment_id(deployment_id)
     except (OSError, ValueError, ManifestPersistenceError) as exc:
         return ServerPtSetupResult(

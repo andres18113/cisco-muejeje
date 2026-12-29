@@ -164,6 +164,9 @@ from ...infrastructure.persistence.campaign_coordination import (
 from ...infrastructure.persistence.cold_http_acceptance_store import (
     ColdHttpAcceptanceStore,
 )
+from ...infrastructure.persistence.deployment_manifest_store import (
+    DeploymentManifestStore,
+)
 from ...infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
@@ -3118,6 +3121,9 @@ def _setup(
                 attempt_id,
                 deployment_id=grant.deployment_id,
                 store=store,
+                manifest_store_factory=lambda: DeploymentManifestStore(
+                    root / "data" / "deployments"
+                ),
                 physical_runtime=physical,
                 configuration_runtime=configuration,
                 environment_fingerprint=EnvironmentFingerprint(

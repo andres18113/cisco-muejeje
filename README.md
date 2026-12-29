@@ -88,6 +88,13 @@ What is verified, and how:
   - EIGRP on `1941`
     ([eigrp-runtime-qualification.md](docs/architecture/eigrp-runtime-qualification.md));
   - the CP-SCALE qualification described under [CP-LIVE status](#cp-live-status).
+  - [Public Server-PT mail](docs/reference/server-pt/public-mail.md) via
+    `pt-mcp-mail`. The [five completed Windows jobs](docs/reference/server-pt/evidence/public-mail/README.md)
+    on `5737cd6d` verified 76 messages on their intended PCs, including a round trip,
+    DHCP, all pairs across two VLANs, three sites and a 20-PC ring.
+    The product controls Qt retrieval and cleanup. The earlier
+    [single-message operator](docs/reference/server-pt/mail-operator.md)
+    and its six historical deliveries remain separate.
 - **Inherited from upstream.** The classic topology, inspection, simulation,
   canvas and project tools were verified by the upstream project against Packet
   Tracer `9.0.0.0810` (see [CHANGELOG.md](CHANGELOG.md)). Cisco-Muejeje's governed
@@ -112,6 +119,33 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -e ".[test]"   # Windows
 .venv/bin/python -m pip install -e ".[test]"           # Linux / macOS
 ```
+
+To reproduce the CI dependency set, install uv 0.13.15 and run the following
+from the repository root in a dedicated checkout. The sync manages its
+`.venv` and removes packages outside the selected extras.
+
+```bash
+uv sync --locked --all-extras
+uv run --no-sync python -m mypy
+uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_tracer_mcp --cov-branch
+uv build --wheel
+```
+
+On Windows, deep commissioning records can exceed the filesystem path
+limit under the default pytest directory. Choose a short, unused base
+for each run. Pytest clears the base directory before using it.
+
+```powershell
+$base = Join-Path $env:USERPROFILE ("p" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+if (Test-Path -LiteralPath $base) { throw "Choose a fresh test directory" }
+.\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal --basetemp $base
+```
+
+The type check covers the modules listed in [pyproject.toml](pyproject.toml),
+including mail authorization and receipts, classic transport, ACLs, interface
+tuning and DHCP observation. Linux reports branch coverage without a minimum
+threshold. Main pushes run one Linux suite. Ready pull requests test Linux and
+Windows. The four-leg matrix remains available on demand.
 
 Run the test suite from the repository root with the checkout-local interpreter.
 [AGENTS.md](AGENTS.md) explains why the interpreter matters.

@@ -6,7 +6,6 @@ send the close only when every earlier command proves that it sent none.
 """
 
 import json
-import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -69,12 +68,10 @@ class _Clock(datetime):
 
     shift = 0
     epoch = datetime(2026, 12, 26, tzinfo=UTC)
-    start = time.monotonic()
 
     @classmethod
     def now(cls, tz=None):
-        elapsed = time.monotonic() - cls.start
-        now = cls.epoch + timedelta(seconds=elapsed + cls.shift)
+        now = cls.epoch + timedelta(seconds=cls.shift)
         return now.astimezone(tz) if tz else now.astimezone().replace(tzinfo=None)
 
 
@@ -144,6 +141,9 @@ def lab(tmp_path, future_review, monkeypatch, capsys):  # noqa: F811
     for module in (commissioning, campaign_coordination, sp2_registered_authority):
         monkeypatch.setattr(module, "datetime", _Clock)
     assert _open(tmp_path, 1) == 0
+    # The fixture places birth one microsecond after reservation. Observe it
+    # later even when both Python calls happen on the same host clock tick.
+    monkeypatch.setattr(_Clock, "shift", 1)
     with monkeypatch.context() as setup:
         assert _record_launch(tmp_path, 1, future_review, setup) == 0
     attempt = policy.attempt_id_for(1)
@@ -160,7 +160,7 @@ def lab(tmp_path, future_review, monkeypatch, capsys):  # noqa: F811
         monkeypatch.setattr(commissioning, "_PROCESS_CONTROL", system)
 
         def command(number):
-            monkeypatch.setattr(_Clock, "shift", 100 * number)
+            monkeypatch.setattr(_Clock, "shift", 2 + 100 * number)
             capsys.readouterr()
             try:
                 code = commissioning._retire(tmp_path, attempt, SP2_REGISTERED_CAMPAIGN)

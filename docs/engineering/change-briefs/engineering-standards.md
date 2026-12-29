@@ -249,3 +249,58 @@ conflict is reported as a separate proposed change and is not edited here.
   built with the two known historical warnings, the provisional quality gate
   passed, `git diff --check` passed, and the full suite reported 5,030 passed,
   3 skipped, and 3 inherited warnings in 286.41 seconds.
+
+## SP-3 outcome-first revision, 28 December 2026
+
+Risk L for shared engineering authority. Base `f854e5a0` on
+`docs/sp3-functional-method`. Change the working method and the next
+mail decision. Exclude production code, signed operator inputs, stored
+results, live actions, approvals, acceptance and release.
+
+### Specs
+
+1. A new session must find the current unresolved user outcome, the exact
+   proof and the next safe action without replaying the completed diagnosis.
+   Walk an occupied lab, an eligible trial and an uncertain send.
+2. Separate the checks that can change that decision from delivery work.
+   Keep the real launch contracts, independent review, evidence thresholds,
+   recovery and all fixed transport and namespace constraints.
+3. Show the cost and cause using the actual SP-3 history. Verify the plan
+   against the operator source, stage Markdown for privacy checks, build
+   the site and check the clean delivery commit.
+
+### Tasks
+
+- Audit the instruction chain and record the observed failure (1–3).
+- Reconcile the shared method, operator entry point and reviewer plan (1–3).
+
+### Log
+
+The owner requested a postmortem, an effective working method and a
+demonstrable LIVE plan. The current continuation prompt restarted a closed
+diagnosis. Claude instructions repeated context checks and the contributor
+guide generalized the brief. No project skill file was present. Inspection
+of the pinned operator and the independent planning job are read-only.
+
+The review of `5783ea6c` found conflicting restart instructions in the
+operational handoff. Revise the integration copy into a reference to the
+current plan and retain the full acceptance matrix. The original charter
+used for E9-43 stays at `9e5932a` in the operator checkouts, published
+branch and Git history. Never deploy the revised reference into a held
+campaign. Check that the original bytes still match after integration.
+
+Native Codex agents checked instruction sources, custody constraints and
+the operator sequence. Claude Opus 5.6 High through Agents Muejeje planned
+the LIVE sequence against the pinned private source and separately challenged
+the public instructions. We put A2 first, made the pause apply to recovery,
+separated route and gateway evidence from the 60-second network proof and
+removed obsolete instructions. Keep the independent review of each actual
+effect separate. No LIVE permission was issued.
+
+During iteration, Linux passed 103 receipt and status checks and 22
+documentation and CI policy checks. The pinned review checkout separately
+passed 30 inventory and eight paired mail simulations. Read-only comparisons
+against Windows confirmed all 84 original A1-29 and 87 A2-32 files, the
+three E9-43 markers and 352 original records. See the [postmortem](../postmortems/sp3-2026-12-28.md)
+and [current plan](../server-pt-sp3-mission.md). These checks add no new
+native receipt.

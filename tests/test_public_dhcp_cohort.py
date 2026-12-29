@@ -131,6 +131,11 @@ def _cohort(*, capacity):
     return contract, clients, grant
 
 
+def _invoke_handler(server, arguments):
+    response = asyncio.run(server.call_tool("pt_apply_enterprise_services", arguments))
+    return response[0][0].text
+
+
 def _run(
     tmp_path,
     monkeypatch,
@@ -145,6 +150,8 @@ def _run(
     relay_baseline="absent",
     asks_forever=False,
     engine_config=None,
+    manifest=None,
+    invoke=_invoke_handler,
 ):
     require_node()
     contract, clients, _grant = cohort
@@ -155,7 +162,7 @@ def _run(
         bridge_transport=channel,
         runtime_mode="logical-workspace",
     )
-    manifest = build_deployment_manifest(
+    manifest = manifest or build_deployment_manifest(
         contract.topology,
         normalize_runtime_inventory(inventory),
         fingerprint=fingerprint,
@@ -300,19 +307,17 @@ def _run(
             manifest_store_factory=ManifestStore,
             record_store_factory=lambda: store,
         )
-        response = asyncio.run(
-            mcp.call_tool(
-                "pt_apply_enterprise_services",
-                {
-                    "intent_json": contract.intent_json,
-                    "deployment_id": manifest.deployment_id,
-                    "packet_tracer_version": BUILD,
-                    "run_label": "offline",
-                },
-            )
+        answer = invoke(
+            mcp,
+            {
+                "intent_json": contract.intent_json,
+                "deployment_id": manifest.deployment_id,
+                "packet_tracer_version": BUILD,
+                "run_label": "offline",
+            },
         )
         assert pick_calls == [channel]
-        result = json.loads(response[0][0].text)
+        result = json.loads(answer)
         record = store.load(manifest.deployment_id, result["run_id"])
         return result, record, transcript, campus, engine.snapshot()
     finally:

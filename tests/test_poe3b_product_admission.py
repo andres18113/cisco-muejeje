@@ -6,9 +6,11 @@ import json
 import re
 from types import SimpleNamespace
 
+from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
+    compose_cp_scale_canonical,
+)
 from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalStage,
-    compose_cp_scale_canonical,
     project_cp_scale_canonical_delta,
     project_cp_scale_canonical_stage,
 )
@@ -34,20 +36,20 @@ from packet_tracer_mcp.domain.enterprise.models.discovery import (
     ProbeSession,
     ProbeSessionResult,
 )
-from packet_tracer_mcp.domain.enterprise.models.poe_capacity import (
-    PoEModelQualificationPlan,
-)
 from packet_tracer_mcp.domain.enterprise.models.hardware import (
     EndpointPortBinding,
 )
-from packet_tracer_mcp.domain.enterprise.services.reference_hardware_planner import (
-    ReferenceHardwarePlanner,
+from packet_tracer_mcp.domain.enterprise.models.poe_capacity import (
+    PoEModelQualificationPlan,
 )
 from packet_tracer_mcp.domain.enterprise.services.poe_pse_multiport_claims import (
     PoEPseBindingCapture,
     PoEPseMultiPortCapture,
     PoEPseMultiPortDeliveryScope,
     encode_poe_pse_multi_port_dimensions,
+)
+from packet_tracer_mcp.domain.enterprise.services.reference_hardware_planner import (
+    ReferenceHardwarePlanner,
 )
 from packet_tracer_mcp.infrastructure.catalog.capability_providers import (
     ProbeCapabilityProvider,
@@ -58,7 +60,6 @@ from packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities import (
 from packet_tracer_mcp.infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
 )
-
 
 BUILD = "9.0.1.0858"
 GATES = (
@@ -128,22 +129,24 @@ def _captures(
         ("NEVER", "never", False),
         ("AUTO_2", "auto", True),
     ):
-        captures.append(PoEPseMultiPortCapture(
-            label=label,
-            admin_mode=admin_mode,
-            binding_captures=tuple(
-                PoEPseBindingCapture(
-                    switch_port=binding.switch_port,
-                    endpoint_model=binding.endpoint_model,
-                    endpoint_port=binding.endpoint_port,
-                    oper_state="on" if delivering else "absent",
-                    power_watts=10.0 if delivering else 0.0,
-                    row_present=delivering,
-                    delivering=delivering,
-                )
-                for binding in bindings
-            ),
-        ))
+        captures.append(
+            PoEPseMultiPortCapture(
+                label=label,
+                admin_mode=admin_mode,
+                binding_captures=tuple(
+                    PoEPseBindingCapture(
+                        switch_port=binding.switch_port,
+                        endpoint_model=binding.endpoint_model,
+                        endpoint_port=binding.endpoint_port,
+                        oper_state="on" if delivering else "absent",
+                        power_watts=10.0 if delivering else 0.0,
+                        row_present=delivering,
+                        delivering=delivering,
+                    )
+                    for binding in bindings
+                ),
+            )
+        )
     return tuple(captures)
 
 
@@ -154,9 +157,7 @@ def _probe_result(
     bindings: tuple[PoEAuthorizedBinding, ...] | None = None,
 ) -> CapabilityProbeResult:
     admitted = bindings or model_plan.bindings
-    experiment_id = (
-        f"poe3b-product-{model_plan.candidate_model}-run-{run_number}"
-    )
+    experiment_id = f"poe3b-product-{model_plan.candidate_model}-run-{run_number}"
     scope = PoEPseMultiPortDeliveryScope(
         schema_version=3,
         switch_model=model_plan.candidate_model,
@@ -211,29 +212,32 @@ def _persist_probe(
     *,
     run_number: int,
 ) -> None:
-    store.save_runtime(CapabilitySnapshot(
-        packet_tracer_version=BUILD,
-        backend_version_provenance=BackendVersionProvenance.DIRECTLY_OBSERVED,
-        environment_fingerprint="synthetic-product-admission",
-        initial_inventory_hash="d" * 64,
-        final_inventory_hash="d" * 64,
-        inventory_restored=True,
-        session=ProbeSessionResult(
-            session=ProbeSession(
-                session_id=f"poe3b-product-run-{run_number}",
-                packet_tracer_version=BUILD,
-                created_devices=[f"synthetic-probe-{run_number}"],
-                mutations=[f"temporary-device-attempt:run-{run_number}"],
-                cleanup_status=CleanupStatus.CLEAN,
+    store.save_runtime(
+        CapabilitySnapshot(
+            packet_tracer_version=BUILD,
+            backend_version_provenance=BackendVersionProvenance.DIRECTLY_OBSERVED,
+            environment_fingerprint="synthetic-product-admission",
+            initial_inventory_hash="d" * 64,
+            final_inventory_hash="d" * 64,
+            inventory_restored=True,
+            session=ProbeSessionResult(
+                session=ProbeSession(
+                    session_id=f"poe3b-product-run-{run_number}",
+                    packet_tracer_version=BUILD,
+                    created_devices=[f"synthetic-probe-{run_number}"],
+                    mutations=[f"temporary-device-attempt:run-{run_number}"],
+                    cleanup_status=CleanupStatus.CLEAN,
+                ),
+                results=[result],
+                cleanup_deleted=[f"synthetic-probe-{run_number}"],
             ),
-            results=[result],
-            cleanup_deleted=[f"synthetic-probe-{run_number}"],
-        ),
-    ))
+        )
+    )
 
 
 def _qualification_models() -> tuple[
-    PoEModelQualificationPlan, PoEModelQualificationPlan,
+    PoEModelQualificationPlan,
+    PoEModelQualificationPlan,
 ]:
     plan = cp_scale_poe_capacity_qualification_plan(BUILD)
     return plan.for_model("3560-24PS"), plan.for_model("3650-24PS")
@@ -284,7 +288,9 @@ def test_probe_a_admits_only_its_exact_model_scope_and_blocks_composition(
     model_3560, _ = _qualification_models()
     store = CapabilitySnapshotStore(tmp_path / "capabilities")
     _persist_probe(
-        store, _probe_result(model_3560, run_number=1), run_number=1,
+        store,
+        _probe_result(model_3560, run_number=1),
+        run_number=1,
     )
 
     evidence = tuple(
@@ -313,8 +319,7 @@ def test_probe_a_admits_only_its_exact_model_scope_and_blocks_composition(
     assert not composition.valid
     assert composition.topology is None
     assert any(
-        "3650-24PS PoE capability is unknown" in issue
-        for issue in composition.issues
+        "3650-24PS PoE capability is unknown" in issue for issue in composition.issues
     )
     assert composition.voice is None
 
@@ -330,20 +335,25 @@ def test_independent_same_model_runs_use_maximum_capacity_not_sum(
     _persist_probe(
         store,
         _probe_result(
-            model_3560, run_number=2, bindings=first_bindings,
+            model_3560,
+            run_number=2,
+            bindings=first_bindings,
         ),
         run_number=2,
     )
     _persist_probe(
         store,
         _probe_result(
-            model_3560, run_number=3, bindings=second_bindings,
+            model_3560,
+            run_number=3,
+            bindings=second_bindings,
         ),
         run_number=3,
     )
 
     resolved = packet_tracer_enterprise_capability_adapter(
-        BUILD, store=store,
+        BUILD,
+        store=store,
     ).capabilities_for("3560-24PS", BUILD)
 
     assert resolved is not None
@@ -357,6 +367,7 @@ def test_independent_same_model_runs_use_maximum_capacity_not_sum(
 def test_independent_scopes_cannot_authorize_a_cross_cohort_demand(
     tmp_path,
 ) -> None:
+    """Keep independent delivery measurements in separate cohorts."""
     model_3560, _ = _qualification_models()
     first_bindings = model_3560.bindings[:11]
     second_bindings = model_3560.bindings[11:]
@@ -373,7 +384,9 @@ def test_independent_scopes_cannot_authorize_a_cross_cohort_demand(
     )
     cross_cohort = (first_bindings[0], second_bindings[0])
     admitted, status, errors, unverified = _productive_admission(
-        store, model_3560, cross_cohort,
+        store,
+        model_3560,
+        cross_cohort,
     )
 
     assert admitted is None
@@ -385,6 +398,7 @@ def test_independent_scopes_cannot_authorize_a_cross_cohort_demand(
 def test_one_scope_covering_all_ports_authorizes_legitimate_subsets(
     tmp_path,
 ) -> None:
+    """Admit a subset supported by one simultaneous delivery observation."""
     model_3560, _ = _qualification_models()
     store = CapabilitySnapshotStore(tmp_path / "capabilities")
     _persist_probe(
@@ -408,6 +422,7 @@ def test_one_scope_covering_all_ports_authorizes_legitimate_subsets(
 def test_repeated_claims_for_one_scope_do_not_duplicate_authority(
     tmp_path,
 ) -> None:
+    """Keep a single binding set for repeated observations of one cohort."""
     model_3560, _ = _qualification_models()
     repeated = model_3560.bindings[:11]
     store = CapabilitySnapshotStore(tmp_path / "capabilities")
@@ -423,25 +438,28 @@ def test_repeated_claims_for_one_scope_do_not_duplicate_authority(
         )
 
     resolved = packet_tracer_enterprise_capability_adapter(
-        BUILD, store=store,
+        BUILD,
+        store=store,
     ).capabilities_for(model_3560.candidate_model, BUILD)
 
     assert resolved is not None
     assert resolved.poe_ports == 11
     assert resolved.poe_authorized_bindings == sorted(repeated)
     assert len(resolved.poe_authorized_scopes) == 1
-    assert resolved.poe_authorized_scopes[0].active_bindings == tuple(
-        sorted(repeated)
-    )
+    assert resolved.poe_authorized_scopes[0].active_bindings == tuple(sorted(repeated))
 
 
 def test_unrepresentable_power_produces_unknown_without_authority(tmp_path) -> None:
+    """Withhold delivery authority when power demand cannot be represented."""
     model_3560, _ = _qualification_models()
     result = _probe_result(model_3560, run_number=6)
     captures = json.loads(result.dimensions["poe_pse_captures"])
     captures[0]["binding_captures"][0]["power_watts"] = 10**400
     result.dimensions["poe_pse_captures"] = json.dumps(
-        captures, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        captures,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     )
     store = CapabilitySnapshotStore(tmp_path / "capabilities")
     _persist_probe(store, result, run_number=6)
@@ -452,7 +470,8 @@ def test_unrepresentable_power_produces_unknown_without_authority(tmp_path) -> N
     assert len(evidence) == 1
     assert evidence[0].status is CapabilityStatus.UNKNOWN
     resolved = packet_tracer_enterprise_capability_adapter(
-        BUILD, store=store,
+        BUILD,
+        store=store,
     ).capabilities_for("3560-24PS", BUILD)
     assert resolved is not None
     assert resolved.supports_poe is CapabilityStatus.UNKNOWN
@@ -467,10 +486,14 @@ def test_probe_a_plus_b_composes_and_projects_router0_with_current_hashes(
     model_3560, model_3650 = _qualification_models()
     store = CapabilitySnapshotStore(tmp_path / "capabilities")
     _persist_probe(
-        store, _probe_result(model_3560, run_number=4), run_number=4,
+        store,
+        _probe_result(model_3560, run_number=4),
+        run_number=4,
     )
     _persist_probe(
-        store, _probe_result(model_3650, run_number=5), run_number=5,
+        store,
+        _probe_result(model_3650, run_number=5),
+        run_number=5,
     )
 
     adapter = packet_tracer_enterprise_capability_adapter(BUILD, store=store)
@@ -492,13 +515,16 @@ def test_probe_a_plus_b_composes_and_projects_router0_with_current_hashes(
     assert composition.voice is not None
 
     floor3 = project_cp_scale_canonical_stage(
-        composition, CPScaleCanonicalStage.FLOOR3,
+        composition,
+        CPScaleCanonicalStage.FLOOR3,
     )
     router0 = project_cp_scale_canonical_stage(
-        composition, CPScaleCanonicalStage.ROUTER0_BRANCH,
+        composition,
+        CPScaleCanonicalStage.ROUTER0_BRANCH,
     )
     delta = project_cp_scale_canonical_delta(
-        floor3.topology, router0.topology,
+        floor3.topology,
+        router0.topology,
     )
     assert any(device.name == "Router0" for device in router0.topology.devices)
     assert router0.voice is not None
@@ -518,10 +544,11 @@ def test_probe_a_plus_b_composes_and_projects_router0_with_current_hashes(
     print("POE3B_CURRENT_HASHES=" + json.dumps(hashes, sort_keys=True))
     print(
         "POE3B_VOICE_SOURCES="
-        + json.dumps({
-            "source_topology_hash": router0.voice.source_topology_hash,
-            "source_configuration_hash": (
-                router0.voice.source_configuration_hash
-            ),
-        }, sort_keys=True)
+        + json.dumps(
+            {
+                "source_topology_hash": router0.voice.source_topology_hash,
+                "source_configuration_hash": (router0.voice.source_configuration_hash),
+            },
+            sort_keys=True,
+        )
     )

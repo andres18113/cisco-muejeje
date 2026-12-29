@@ -1,0 +1,194 @@
+{
+  "admission": {
+    "admission": "commissioning",
+    "build": "9.0.1.0858",
+    "operation": "d2b1a3b0-7aa0-4739-81ff-076a6aa94129",
+    "run_id": "2026-12-26T20-21-20Z-8bdbff3f",
+    "scope": "SP3B6C-A1-01",
+    "transport": "http"
+  },
+  "closing": {
+    "closed_at_utc": "2026-12-26T20:23:59.901705+00:00",
+    "controls_complete": true,
+    "elapsed_seconds": 202.475931,
+    "outcome": "VERIFIED",
+    "retired": true,
+    "source_sha": "c62d8cef835a42dbc2f8ecf44cc76e33ca6157ff",
+    "source_tree": "80d71e07522f8a5767d3f15ae26b707e5612b1e5",
+    "writer_release": "VERIFIED"
+  },
+  "files_sha256": {
+    "admission.json": "b4d5b44cb852e3bfb6eadd50053648614de67799b57b70822b81e9f4f1f14c41",
+    "charge.json": "263b618c94096172618fac3d1b7bf1bf9b4c3d0cff96d021f27c17c6d157ff2e",
+    "closing.json": "7ede795622a2ecf527862ace696aff83f3e48805c4a0fba32ef16597c0f984b5",
+    "durable.json": "cc4b0b0150a09db5340181ffd315ec4334413d1533dae7f4d507a90c0e4df3e9",
+    "finished.json": "ce248466568faf4a53e7a2247da055757dddb06471a97986abae39db8561b59d",
+    "invoke.json": "df845b2d234d21a341f7aa282c52ceee90bdf7818261c4c3df82f2376afff909",
+    "lab-result.json": "d2900342fcbd63a2949a724b01408e515dfddfabd11624835d9f02d1ff0d2c80",
+    "lookup.json": "ad5cf718d8bd6b1a0c6a1781963e08f0b411667295805fdcc7f4b3d1afc76965",
+    "request.json": "9a39a07b558f4f6ff35f8798d372326c5f5c1d553a935d6044c8848e86a6c1d6",
+    "restored-1.json": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "restored-2.json": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "retired.json": "605fe853307a2ac3c60e583bfa19583071010b0df0dcadec9dde0102207623ad",
+    "verification.json": "1f378aa425e2d4790d835c33255ec936e406b66a54f58213585c0a44eaa8be99"
+  },
+  "lab": {
+    "calls": 96,
+    "controls_complete": true,
+    "restored": true,
+    "seconds_by_phase": {
+      "baseline": 2.574,
+      "cleanup": 11.674,
+      "deploy": 16.514,
+      "fixture": 0.42,
+      "poll": 0.714,
+      "poll-guard": 0.747,
+      "public": 21.848,
+      "qualification": 75.967,
+      "readback": 4.347
+    }
+  },
+  "lookup": {
+    "dispatch_seconds": 33.426,
+    "evidence_sha256": "4b48b4427534f403e77e7236ad683612df6fa3331a1c10dcc282edabcd5256aa",
+    "head_unchanged": true,
+    "lookup_seconds": 3.503,
+    "revoked": true,
+    "same_bytes": true,
+    "status": "VERIFIED"
+  },
+  "opened_at_utc": "2026-12-26T20:20:34.387075+00:00",
+  "request": {
+    "authentication": {
+      "depends_on": [
+        "dispatch"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "not_observed",
+      "status": "UNKNOWN"
+    },
+    "baseline": {
+      "depends_on": [
+        "configuration_run_id"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "empty",
+      "status": "VERIFIED"
+    },
+    "cleanup": {
+      "reader": "VERIFIED",
+      "reservation_retained": true,
+      "transport_unresolved": false
+    },
+    "client_receipt": {
+      "depends_on": [
+        "dispatch"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "no_client_reader",
+      "status": "UNOBSERVABLE"
+    },
+    "configuration_run_id": "2026-12-26T20-21-20Z-8bdbff3f",
+    "delivery": {
+      "depends_on": [
+        "dispatch",
+        "server_copy"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "server_observation",
+      "status": "VERIFIED"
+    },
+    "deployment_id": "qualification/sp3b6c-a1-01",
+    "dispatch": {
+      "depends_on": [
+        "configuration_run_id",
+        "baseline"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "native_return",
+      "status": "VERIFIED"
+    },
+    "evidence_sha256": "4b48b4427534f403e77e7236ad683612df6fa3331a1c10dcc282edabcd5256aa",
+    "message_ref": "4f40882aa6fe2c79005d904a0a05b74022170ab2ecc477901ec3e7b672bca5c3",
+    "mode": "dispatch_and_observe",
+    "operation_id": "d2b1a3b0-7aa0-4739-81ff-076a6aa94129",
+    "recipient_device_id": "endpoint/hq/default/user_pc/002",
+    "samples": [
+      {
+        "counts": [
+          0,
+          0
+        ],
+        "elapsed_ms": 0,
+        "matches": [
+          0,
+          0
+        ],
+        "sequence": 0
+      },
+      {
+        "counts": [
+          0,
+          1
+        ],
+        "elapsed_ms": 9210,
+        "matches": [
+          0,
+          1
+        ],
+        "sequence": 1
+      },
+      {
+        "counts": [
+          0,
+          1
+        ],
+        "elapsed_ms": 14910,
+        "matches": [
+          0,
+          1
+        ],
+        "sequence": 2
+      }
+    ],
+    "sender_device_id": "endpoint/hq/default/user_pc/001",
+    "server_copy": {
+      "depends_on": [
+        "configuration_run_id",
+        "baseline"
+      ],
+      "provenance": {
+        "build": "9.0.1.0858",
+        "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd",
+        "transport": "http"
+      },
+      "reason": "two_exact_samples",
+      "status": "VERIFIED"
+    }
+  },
+  "retirement_seconds": 41.591,
+  "setup": {
+    "checks": 4,
+    "record_sha256": "79e4a8021ceb89a48e68edcd714ba104f13d86bb408e12bbaee7cc7e06f6a0cd"
+  }
+}

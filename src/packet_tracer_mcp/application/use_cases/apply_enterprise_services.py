@@ -139,7 +139,14 @@ from ...domain.enterprise.services.service_capability_resolution import (
     resolve_verification_capability,
 )
 from ...domain.enterprise.services.service_compiler import (
+    ServiceCompiler,
     bind_dhcp_process_start,
+)
+from ...domain.enterprise.services.service_outcome_status import (
+    aggregate_required as _aggregate_required,
+)
+from ...domain.enterprise.services.service_outcome_status import (
+    overall_status as _overall_status,
 )
 from ...domain.enterprise.services.service_path_closure import (
     PathKind,
@@ -167,6 +174,11 @@ from .compose_enterprise_reference import (
 from .dhcp_recovery_census import DhcpCohortReads, DhcpShortReads
 from .execute_enterprise_reference import configuration_application_contradiction
 from .foundational_evidence import derive_service_foundational_statuses
+from .named_mail_trial import (
+    NamedSetupPermit,
+    _NamedSetupExecution,
+    authorize_named_setup,
+)
 from .recover_dhcp_clients import (
     DhcpCensusReader,
     DhcpRecoveryResult,
@@ -262,6 +274,9 @@ class ServiceInvocationBinding:
     device_capability_catalog: Any = None
     dhcp_cohort_grants: tuple[ServerPtDhcpCohortGrant, ...] = ()
     dhcp_cohort_reader: DhcpCohortReads | None = None
+    #: Read only the independently pinned private trial. Ordinary sessions
+    #: have no issuer. The exact A11 closure admission is still required.
+    named_setup_reader: Callable[[], NamedSetupPermit | None] | None = None
 
 
 @dataclass
@@ -595,6 +610,27 @@ def _unbound_result(
         admission=trace,
         duration_ms=int((monotonic() - started) * 1000),
     )
+
+
+def _unresolved_secrets(
+    run: _Run,
+    references: list[str],
+    secret_resolver: SecretResolver | None,
+    step: str = "A9",
+) -> list[str]:
+    """Check the exact opaque references before allowing the first effect."""
+    unresolved: list[str] = []
+    for reference in references:
+        try:
+            if secret_resolver is None:
+                raise LookupError("no secret resolver is bound")
+            secret_resolver.resolve(reference)
+        except Exception as exc:
+            category = getattr(exc, "reason", "") or type(exc).__name__
+            unresolved.append(f"{reference}:{category}")
+            continue
+        run.read(step, f"secret_ref:{reference}", "resolved")
+    return unresolved
 
 
 def _selected_clients(
@@ -1202,29 +1238,6 @@ def _fresh_retained_results(
     ]
 
 
-def _aggregate_required(checks: Sequence[ClientCheckRow]) -> ActionExecutionStatus:
-    """Aggregate one set of client rows over the REQUIRED ones only.
-
-    An optional row is reported and never counted. It cannot drag a verified
-    service down, and it cannot lift an unverified one either: a reader with no
-    evidence contributes no evidence in either direction.
-    """
-    required = [item for item in checks if item.required]
-    if not required:
-        return ActionExecutionStatus.UNKNOWN
-    if any(item.status is ActionExecutionStatus.FAILED for item in required):
-        return ActionExecutionStatus.FAILED
-    if all(item.status is ActionExecutionStatus.VERIFIED for item in required):
-        return ActionExecutionStatus.VERIFIED
-    if any(
-        item.status is ActionExecutionStatus.DEPENDENCY_BLOCKED for item in required
-    ):
-        return ActionExecutionStatus.PARTIAL
-    if all(item.status is ActionExecutionStatus.UNKNOWN for item in required):
-        return ActionExecutionStatus.UNKNOWN
-    return ActionExecutionStatus.PARTIAL
-
-
 #: Refusals that stop a run after its first effect. Their checks were planned and
 #: admitted, so they stay `not_executed`.
 _REFUSED_AFTER_EFFECTS = (
@@ -1426,48 +1439,6 @@ def _service_outcomes(
             )
         )
     return outcomes
-
-
-def _overall_status(
-    clients: Sequence[ClientServiceOutcome],
-    service_result: ServiceApplicationResult | None,
-    *,
-    e5_effect_uncertain: bool,
-) -> ServiceRunStatus:
-    """One word for the run, never stronger than its weakest fact supports."""
-    if e5_effect_uncertain:
-        return ServiceRunStatus.UNKNOWN
-    if service_result is None:
-        return ServiceRunStatus.FAILED
-    if (
-        service_result.status is ConfigurationApplicationStatus.FAILED
-        or service_result.failure_code
-        is ConfigurationFailureCode.POSTCONDITION_UNSATISFIED
-    ):
-        return ServiceRunStatus.FAILED
-    if service_result.failure_code in {
-        ConfigurationFailureCode.OUTCOME_UNKNOWN,
-        ConfigurationFailureCode.SESSION_FAILED,
-    }:
-        return ServiceRunStatus.UNKNOWN
-    statuses = [
-        outcome.status
-        for client in clients
-        for outcome in client.results.values()
-        if outcome.required
-    ]
-    if any(item is ActionExecutionStatus.FAILED for item in statuses):
-        return ServiceRunStatus.FAILED
-    if service_result.status in {
-        ConfigurationApplicationStatus.PARTIAL,
-        ConfigurationApplicationStatus.SKIPPED,
-    }:
-        return ServiceRunStatus.PARTIAL
-    if statuses and all(item is ActionExecutionStatus.VERIFIED for item in statuses):
-        return ServiceRunStatus.VERIFIED
-    if statuses and all(item is ActionExecutionStatus.UNKNOWN for item in statuses):
-        return ServiceRunStatus.UNKNOWN
-    return ServiceRunStatus.PARTIAL
 
 
 def apply_enterprise_services(
@@ -1756,18 +1727,49 @@ def apply_enterprise_services(
         )
 
     # -- A7: compose, deriving policy once canonical identities exist ------
-    capabilities = (
-        packet_tracer_service_capabilities(
-            manifest.backend_version,
-            named_services=any(
-                service.nslookup or service.verify_by_name
-                for site in intent.sites
-                for service in site.services
-            ),
+    mail_configuration = ServiceCompiler.mail_configuration_pair(
+        [
+            (str(index), service)
+            for index, site in enumerate(intent.sites)
+            for service in site.services
+        ]
+    )
+    if mail_configuration and transport_selection.channel != SECRET_CHANNEL:
+        return refuse(
+            "A7",
+            ServiceEntryRefusal.SECRET_TRANSPORT_UNAVAILABLE,
+            "Mail configuration requires authenticated HTTP. No fallback is permitted.",
         )
+    measured = packet_tracer_service_capabilities(
+        manifest.backend_version,
+        mail_configuration_channel=transport_selection.channel
+        if mail_configuration
+        else "",
+        named_services=any(
+            service.nslookup or service.verify_by_name
+            for site in intent.sites
+            for service in site.services
+        ),
+    )
+    capabilities = (
+        measured
         if capability_catalog is None
         else capability_catalog(manifest.backend_version)
     )
+    if mail_configuration and any(
+        capabilities.get(key) != measured.get(key)
+        for key in (
+            "Server-PT:smtp",
+            "Server-PT:pop3",
+            "PC-PT:configure_email_client",
+            "PC-PT:email_client_state",
+        )
+    ):
+        return refuse(
+            "A7",
+            ServiceEntryRefusal.CAPABILITY_UNKNOWN,
+            "Mail setup records differ from the authenticated HTTP measurement.",
+        )
     # Recorded Server-PT operation bindings are exact-build evidence. A supplied
     # catalog, including an injected one, cannot carry them across builds.
     foreign_bindings = sorted(
@@ -2010,6 +2012,27 @@ def apply_enterprise_services(
     # and every one of them must resolve on the authenticated HTTP channel
     # before E5 runs. A refusal names references, never a value or a
     # resolver's own message.
+    try:
+        named_setup = authorize_named_setup(
+            intent,
+            selected_plan,
+            manifest,
+            source_tree,
+            run_label,
+            channel=transport_selection.channel,
+            reader=getattr(binding, "named_setup_reader", None),
+            guarded=callable(effect_admission),
+            default_catalogs=capability_catalog is None
+            and device_capability_catalog is None,
+        )
+    except PermissionError:
+        return refuse(
+            "A9",
+            ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+            "The private named setup requires exact independent authority.",
+        )
+    if named_setup is not None:
+        run.limitations.append("private_named_mail_setup:configuration_only")
     references = secret_refs(selected_plan.actions)
     if references:
         if transport_selection.channel != SECRET_CHANNEL:
@@ -2020,17 +2043,8 @@ def apply_enterprise_services(
                 f"{transport_selection.channel!r} was selected and no fallback "
                 "exists.",
             )
-        unresolved: list[str] = []
-        for reference in references:
-            try:
-                if secret_resolver is None:
-                    raise LookupError("no secret resolver is bound")
-                secret_resolver.resolve(reference)
-            except Exception as exc:
-                category = getattr(exc, "reason", "") or type(exc).__name__
-                unresolved.append(f"{reference}:{category}")
-                continue
-            run.read("A9", f"secret_ref:{reference}", "resolved")
+    if references and named_setup is None:
+        unresolved = _unresolved_secrets(run, references, secret_resolver)
         if unresolved:
             return refuse(
                 "A9",
@@ -2273,7 +2287,12 @@ def apply_enterprise_services(
             recovery=recovery,
         )
         try:
-            refusal_detail = str(effect_admission(closure) or "")
+            answer = effect_admission(closure)
+            refusal_detail = (
+                named_setup.admit_closure(closure, answer, selected_plan, manifest)
+                if named_setup is not None
+                else str(answer or "")
+            )
         except Exception as exc:
             refusal_detail = f"effect_admission_failed:{_external_cause(exc)}"
         run.read(
@@ -2287,6 +2306,14 @@ def apply_enterprise_services(
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
+    if named_setup is not None and _unresolved_secrets(
+        run, references, secret_resolver, "A11"
+    ):
+        return refuse(
+            "A11",
+            ServiceEntryRefusal.SECRET_UNRESOLVED,
+            "Private named setup credentials unavailable.",
+        )
     if cohort is not None:
         run.read("A11", "dhcp_cohort_grant", cohort.grant.grant_id)
         run.read("A11", "dhcp_cohort_seal", cohort.grant.sealed_evidence_sha256)
@@ -2315,6 +2342,7 @@ def apply_enterprise_services(
         routed_paths=routed_paths,
         recovery=recovery,
         dhcp_relay_binding=cohort.relays if cohort is not None else None,
+        named_setup=named_setup,
     )
 
 
@@ -2343,6 +2371,7 @@ def _execute(
     message_nonce_factory: Callable[[], str] = _fresh_nonce,
     routed_paths: Mapping[tuple[str, str], RoutedPath] | None = None,
     recovery: ProductDhcpRecovery | None = None,
+    named_setup: _NamedSetupExecution | None = None,
     dhcp_relay_binding: DhcpRelayEffectBinding | None = None,
 ) -> ServiceStageResult:
     """Run the effect stages, in order, behind the mutation gate.
@@ -2662,6 +2691,7 @@ def _execute(
             runtime_context=context,
             deployment_manifest=manifest,
             operational_readiness=readiness_gate,
+            named_setup=named_setup,
             recover_dhcp=recover if recovery is not None else None,
             withheld_clients=withheld_clients,
         )
@@ -2760,14 +2790,11 @@ def _finish(
         withheld=run.withheld_clients,
     )
     services = _service_outcomes(service_plan, service_result, eligible, ineligible)
-    status = (
-        ServiceRunStatus.UNKNOWN
-        if refusal_code is ServiceEntryRefusal.E5_EFFECT_UNCERTAIN
-        else _overall_status(
-            clients,
-            service_result,
-            e5_effect_uncertain=run.record.e5_effect_uncertain,
-        )
+    status = _overall_status(
+        clients,
+        service_result,
+        e5_effect_uncertain=run.record.e5_effect_uncertain,
+        refusal_code=refusal_code,
     )
     limitations = sorted(set(run.limitations))
     if run.record.capability_snapshot.provenance_by_key:

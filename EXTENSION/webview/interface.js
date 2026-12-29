@@ -82,7 +82,7 @@ function loadToken(onDone) {
                 if (onDone) onDone(false);
             }
         }).catch(function(e) {
-            log("Could not read the MCP token: " + e, "err");
+            log("Could not read the MCP token", "err");
             if (onDone) onDone(false);
         });
     } catch(e) {
@@ -330,7 +330,7 @@ function exportLogs() {
     navigator.clipboard.writeText(lines.join("\n")).then(function() {
         log("Exported " + lines.length + " log entries to clipboard", "ok");
     }).catch(function(e) {
-        log("Export failed: " + e, "err");
+        log("Export failed", "err");
     });
 }
 
@@ -526,8 +526,8 @@ function pollCommands(generation) {
 function runBatch(batch) {
     var n = batch.split("\n").length;
     try {
-        var preview = batch.length > 120 ? batch.substring(0, 120) + "…" : batch;
-        log("MCP → PT (" + n + " cmd" + (n > 1 ? "s" : "") + "): " + preview, "recv");
+        // Commands and engine errors may contain private data. Log counts only.
+        log("MCP → PT (" + n + " cmd" + (n > 1 ? "s" : "") + ")", "recv");
     } catch(e) {}
     try {
         // El lote entero va en un solo runCode: cada comando ya trae su
@@ -536,7 +536,7 @@ function runBatch(batch) {
         S.commandCount += n;
         try { log("Batch executed", "ok"); updateCommandCount(); } catch(e) {}
     } catch(e) {
-        try { log("Execution failed: " + (e && e.message), "err"); } catch(_e) {}
+        try { log("Execution failed", "err"); } catch(_e) {}
     }
 }
 
@@ -698,8 +698,7 @@ function executeCode() {
     }
     S.historyPos = -1;
 
-    var preview = code.trim().substring(0, 100);
-    log("Executing: " + preview + (code.length > 100 ? " …" : ""), "cmd");
+    log("Executing editor commands", "cmd");
 
     // Split into individual commands and send through bridge (same pipeline as Quick Build)
     var lines = code.split("\n").filter(function(l) {
@@ -760,7 +759,7 @@ function copyToClipboard() {
     navigator.clipboard.writeText(code).then(function() {
         log("Copied to clipboard (" + code.length + " chars)", "ok");
     }).catch(function(e) {
-        log("Clipboard write failed: " + e, "err");
+        log("Clipboard write failed", "err");
     });
 }
 
@@ -770,7 +769,7 @@ function pasteFromClipboard() {
         log("Pasted from clipboard (" + text.length + " chars)", "ok");
         onEditorInput();
     }).catch(function(e) {
-        log("Clipboard read failed: " + e, "err");
+        log("Clipboard read failed", "err");
     });
 }
 
@@ -859,7 +858,7 @@ function copyBootstrap() {
     navigator.clipboard.writeText(bootstrapSnippet()).then(function() {
         log("Bootstrap snippet copied to clipboard", "ok");
     }).catch(function(e) {
-        log("Failed to copy: " + e, "err");
+        log("Failed to copy", "err");
     });
 }
 

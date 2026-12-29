@@ -4,10 +4,17 @@ The suite runs offline. It needs no Packet Tracer and no network, and it covers
 the domain, application and infrastructure layers, the MCP surface, and the
 integrity of the CP-SCALE state and evidence documents.
 
-## Running the suite
+## Choose the check
 
-Run pytest from the repository root with the checkout-local interpreter. That
-interpreter is what makes the production namespace resolve inside the checkout:
+During development, run the affected files or test cases with the local
+interpreter. For an offline bridge test use a temporary profile, an
+ephemeral port and a synthetic `PT_MCP_BRIDGE_TOKEN`. For SP-3, the
+[LIVE plan](engineering/server-pt-sp3-mission.md) links each claim to its
+evidence and gives a small reproducible offline check.
+
+## Running the delivery suite
+
+Use the editable installation in this checkout. Run from the project root.
 
 ```bash
 .venv/Scripts/python.exe -m pytest -q -n auto --dist worksteal   # Windows
@@ -19,25 +26,25 @@ production and test sides use.
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` spends hosted minutes only where they add
-evidence:
+`.github/workflows/tests.yml` selects these jobs.
 
 | Event | Jobs |
 | --- | --- |
-| Push to a feature branch, or a draft pull request | `checks` for a pull request; nothing for a push |
-| Pull request ready for review | `checks`, Windows on Python 3.13, Linux on Python 3.11 |
-| Push to `main` | `checks` |
-| Manual run with `full_matrix` | `checks` and Windows and Linux on both versions |
+| Push to a feature branch | None |
+| Draft pull request | `checks` |
+| Ready pull request or default manual run | `checks`, Windows on Python 3.13, Linux on Python 3.11 |
+| Push to `main` | `checks` and Linux on Python 3.11 |
+| Manual run with `full_matrix` | `checks` and both versions on Windows and Linux |
 
-A newer commit cancels the older run. No LIVE attempt waits for this workflow.
-The checkout is full depth on purpose: the CP-LIVE M0 oracle verifies the provenance of its
-expected values against the commit object it characterised, and a shallow
-checkout does not contain that commit.
+Each push to `main` gets its own comparison. A newer pull request run for
+the same PR or a manual run for the same ref supersedes its predecessor.
+Hosted CI never gates a LIVE attempt. The CP-LIVE M0 oracle needs full
+history to check the source commit for its expected values.
 
 `checks` invokes the incremental Ruff lint/format entry point and builds the
 MkDocs site.
 The gate has no universal remote name. Select and verify the authoritative-main
-reference for the environment before invoking it:
+reference for the environment before invoking it.
 
 | Context | Verified `main` reference |
 | --- | --- |
@@ -46,7 +53,7 @@ reference for the environment before invoking it:
 | GitHub Actions checkout | `origin/main`, created by `actions/checkout` |
 
 Never infer the base from the current feature branch upstream. In this
-maintainer checkout, run the local equivalents with its checkout interpreter:
+maintainer checkout, run the local equivalents with its checkout interpreter.
 
 ```powershell
 git rev-parse --verify "cisco/main^{commit}"
@@ -56,7 +63,7 @@ git diff --check
 ```
 
 That worktree command is provisional. Exact delivery validation runs only after
-commit from a clean tree:
+commit from a clean tree.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\quality_gate.py `
@@ -64,12 +71,11 @@ commit from a clean tree:
 ```
 
 The verification workflow uses `origin/main` because GitHub Actions creates its
-own `origin`; this does not redefine the maintainer checkout's authoritative
-remote.
+own `origin`. The maintainer checkout retains its own authoritative remote.
 
 The full quality gate covers complete new and changed Python files and prints
 the resolved comparison identity. `--files` is focused feedback only.
-Repository-wide legacy debt remains outside this incremental boundary; see the
+Repository-wide legacy debt remains outside this incremental boundary. See the
 [engineering standard](engineering/standards.md) for the normative policy.
 
 ## What is covered

@@ -1,0 +1,68 @@
+{
+  "authorization": "SP3-DISCOVERY-15/discovery15/c5f92ebfacb16c6e4eaaafcab43e4300e4e6879f",
+  "closed_at_utc": "2026-12-27T18:11:13.377254+00:00",
+  "context": {
+    "accessible": false,
+    "status": "VERIFIED"
+  },
+  "elapsed_seconds": 232.41472,
+  "environment": {
+    "authenticated_poll": true,
+    "build": "9.0.1.0858",
+    "transport": "http"
+  },
+  "exit_census": {
+    "campaign_lock_present": false,
+    "error": "",
+    "pending": [],
+    "processes": []
+  },
+  "exit_witness_sha256": "d4fd61d753bf4566a7cf0ddc48d3ae04e79fced09fce4aba17624e5143e6881f",
+  "inventory_sha256": "a420501ec2d1d428c56681e947cd0ed96ea17bce85d08e1d29d912ce82e16da6",
+  "loaded_module_digest": "UNKNOWN",
+  "matching_application_events": 0,
+  "metadata": {
+    "Reason": "context_or_not_ready",
+    "Status": "INCONCLUSIVE"
+  },
+  "native_exit_code": 0,
+  "observer_released": true,
+  "opened_at_utc": "2026-12-27T18:07:20.519747+00:00",
+  "outcome": "INCONCLUSIVE",
+  "phase_seconds": {
+    "cleanup": 16.809,
+    "launch": 23.295,
+    "observation": 129.848,
+    "retirement_and_coordination": 38.956,
+    "setup": 23.506
+  },
+  "retired": true,
+  "review_job": "019c8e0d-71e1-4bbb-8d05-8bf5a0c4a14e",
+  "scope": "SP3-DISCOVERY-15",
+  "source_file_sha256": {
+    "baseline": "442b27da8f3de2b78231654a30f158a5d70dbe2097b9e7d54ee0500e7e84f572",
+    "charge": "0737a1953cd1b0d7d31b38dd652dbaa2428d3bc6633f225eef7ea91f5b65f12d",
+    "close": "963f073baba4586f3f9bb6e09ad65c67a8f07b4f7c71323b380de2165a9f0fa6",
+    "closing": "5cb18c2dbb4bb7530aba66139b11d931cc712f2c9adc2f0b362b92671cf6813c",
+    "context": "d3aa4d60d45a225a33f1adb9b04d93e40d2e6e8ad6b46c3d77afd4839c16d520",
+    "environment": "4ae5c0230f247f46f680b53facc3d969d3a0c8d0c353acbcf55c35c94b64cfc4",
+    "finished": "22d5eaad962ce28f3c929a0ba36881d35a9ee7e2912d41ddc6af7d16fe0ab9d6",
+    "fixture": "ef3bbaa739a664e2003d79143c51dbdcd47ad90c33c3caa70e1d644cdbb49953",
+    "lab-result": "d2c013349149cefa6382db031d63b655c8aeb97a6624fc51a8c5e06355ebc07b",
+    "observer-result": "d6340a099527ba679476cd60616b18cbd62edbf534c386da7c78bd84f2302693",
+    "opening": "fb2ebb1a338b6de7291f5be7de389fad32c644852cc0311d8beca2b8a910ae5b",
+    "ready": "105e6d00c505d431d5ba4dea05bd4d09e971931dc147fc5b0bc086dd89e38bd2",
+    "removed-SP3A": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "removed-SP3B": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "restored-1": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "restored-2": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "retirement": "20e9cb89eff484fc2105dd5454700575ea939fcb80f38913c0fd6ce156f9d3ce",
+    "started": "a671db507a392c0bde45dd3b06e134c5c704f281c00207176bb9464381608704",
+    "verification": "b9dd999d723e3ca43b2a16f6ddf89303b7a427b48a4616133a6ca92c6b677c0c",
+    "workspace": "c476c30308c4b88f0bf447a48cd6342a574bd4b540355b2beeceac9393b91fde"
+  },
+  "source_sha": "c5f92ebfacb16c6e4eaaafcab43e4300e4e6879f",
+  "source_tree": "ba199bf17f0e4974625faff20f4a78f9e5b9d211",
+  "v5_reference_sha256": "175f775560af7c17348c3d20cffc81ae5dc8d294d2486cc9e8409fbead8bc071",
+  "workspace_restored": true
+}

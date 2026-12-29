@@ -4,8 +4,8 @@ The operator provides a credential as the environment variable
 `PT_MCP_SECRET_<REF>` of the MCP process, where `<REF>` is the reference
 upper-cased with every other character turned into `_`. The value never
 travels through the MCP input, and nothing here writes it anywhere. Two
-references that map to the same variable resolve the same value; that is an
-alias, not a leak.
+different references that map to the same variable are refused within
+one invocation.
 
 Redaction covers every form in which a value can reach text from a generated
 script: raw, JSON-escaped (both ASCII and Unicode escaping) and URL-encoded.
@@ -59,7 +59,10 @@ class EnvironmentSecretResolver:
             return self._resolved[secret_ref]
         if not _REFERENCE.fullmatch(secret_ref or ""):
             raise SecretUnavailable(secret_ref, "invalid_reference")
-        value = self._environ.get(secret_environment_name(secret_ref))
+        key = secret_environment_name(secret_ref)
+        if any(secret_environment_name(ref) == key for ref in self._resolved):
+            raise SecretUnavailable(secret_ref, "reference_collision")
+        value = self._environ.get(key)
         if value is None or value == "":
             raise SecretUnavailable(secret_ref, "not_set")
         if len(value) < MIN_SECRET_LENGTH:

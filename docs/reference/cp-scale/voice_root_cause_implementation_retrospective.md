@@ -9,7 +9,7 @@ verification in RUN23.
 
 It is **not** a canonical state source. The authoritative sources are:
 
-1. [`handoff.md`](../../../handoff.md), especially its canonical state block.
+1. [`handoff.md`](https://github.com/andres18113/cisco-muejeje/blob/3656667f1597207ccb80b85e6c4dad2a3be91357/handoff.md), especially its canonical state block.
 2. [`positive_voice_ab_runs.json`](positive_voice_ab_runs.json).
 3. The archived artifacts under `data/cp-scale/`.
 4. Git history.

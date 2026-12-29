@@ -364,7 +364,7 @@ def _invoke_actual_registry(
         lambda *args, **kwargs: ServiceRunRecordStore(tmp_path),
     )
     monkeypatch.setattr(tool_registry, "FileBridge", TrappedFileBridge)
-    monkeypatch.setattr(tool_registry.urllib.request, "urlopen", trapped_urlopen)
+    monkeypatch.setattr(tool_registry, "bridge_urlopen", trapped_urlopen)
     mcp = FastMCP("actual-registry-probe")
     register_tools(mcp)
     rendered = asyncio.run(
@@ -465,7 +465,7 @@ def _registered_product_simulation(
     )
     monkeypatch.setattr(tool_registry, "FileBridge", lambda: transport)
     monkeypatch.setattr(tool_registry, "get_bridge_token", lambda: "test-token")
-    monkeypatch.setattr(tool_registry.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(tool_registry, "bridge_urlopen", urlopen)
     monkeypatch.setattr(tool_registry, "correlated_http_send_and_wait", http_read)
     monkeypatch.setattr(tool_registry, "correlated_http_dispatch", http_dispatch)
 

@@ -520,6 +520,7 @@ def _gated(
         # Every read spent its call budget, and the last one also ran out of
         # window doing so -- both are true, and the more specific one refuses.
         ("early_exhaustion", DIMENSION_EXECUTION, "sample_call_budget_exhausted", True),
+        ("short_dispatch", DIMENSION_EXECUTION, "insufficient_dispatch_time", False),
     ],
 )
 def test_the_gate_and_its_stored_row_name_the_boundary_that_expired(
@@ -548,6 +549,15 @@ def test_the_gate_and_its_stored_row_name_the_boundary_that_expired(
         decision, rows = _gated(
             0.0, seconds_before_attribution=4.0, total_budget_seconds=1.0
         )
+    elif scenario == "early_exhaustion":
+        # Two stalled reads of 16 calls and 13 polling waits at 250 ms
+        # each, separated by one second. The final grant is exactly 250 ms.
+        decision, rows = _gated(
+            0.0,
+            stalled_dispatches=(1, 2),
+            seconds_per_call=0.25,
+            total_budget_seconds=15.5,
+        )
     else:
         decision, rows = _gated(0.0, stalled_dispatches=tuple(range(1, 40)))
 
@@ -563,6 +573,16 @@ def test_the_gate_and_its_stored_row_name_the_boundary_that_expired(
     # And lateness is reported for exactly the reads that were late.
     assert sample["sample_after_deadline"] is last_sample_was_late
     assert sample["sample_history"][-1]["deadline_reached"] is last_sample_was_late
+    if scenario == "early_exhaustion":
+        assert sample["channel_calls"] == 32
+        assert sample["elapsed_ms"] == 15_500
+        assert sample["sample_budget_exhausted"] is True
+    elif scenario == "short_dispatch":
+        assert sample["sample_budget_exhausted"] is False
+        assert sample["episode_budget_exhausted"] is True
+        assert sample["sample_history"][-1]["channel_calls"] == 11
+        assert sample["channel_calls"] == 107
+        assert sample["elapsed_ms"] == pytest.approx(29_890, abs=1)
 
 
 def test_the_gate_admits_the_timely_positive_and_names_no_boundary() -> None:

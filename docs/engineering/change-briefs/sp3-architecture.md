@@ -1,0 +1,234 @@
+# Architecture and delivery alongside SP-3
+
+Base `d16ad679a23b3ef73b425461b8aa975aaab1bf18` on
+`feature/server-pt-sp3-mail`. Risk L. The maintainer checkout has an
+unrelated untracked `typescript`. SP-3C.1 was the first mail task. See the
+[current LIVE plan](../server-pt-sp3-mission.md) for outstanding observations.
+Make independent, reviewable corrections. This increment excludes new PT
+effects, public contract changes, acceptance, merge and release publication.
+
+## Specs
+
+1. Preserve all MCP tool names, schemas, descriptions, order and the existing
+   bridge session. Extract the ACL family and isolate the mailbox scanner.
+   Compare the registered surface and generated script against the base.
+   Run scanner fault and bridge containment tests. Preserve the 100-message
+   bound, typed counters, polling and evidence limits.
+2. Remove concrete generator imports from ACL and interface tuning use cases.
+   Compose rendering through injected ports. Shrink the boundary allowlist.
+   Require a safe failure before dispatch when a supplied topology query or
+   validation fails. Exercise both entry paths, including malformed input,
+   secret-bearing exceptions, dry runs and success. A missing template must
+   prevent planning. Preserve valid template clamping and existing previews.
+3. Run pytest on main pushes, both systems on ready PRs and four legs on
+   request. Keep feature pushes and drafts out of pytest. Collect branch
+   coverage and check a defined type boundary. Verify workflow policy,
+   local execution and the actual hosted outcome separately.
+4. Lock dependency resolution including test, docs and quality extras.
+   Exercise a clean install, package build and version consistency. Preserve
+   the public version until the owner chooses a release. Require a versioned
+   tag, release notes, artifact checksums and installed smoke tests before
+   claiming release. Distribute only an independently redistributable,
+   qualified .pts with source provenance, import, shutdown and recovery
+   evidence. Keep that work separate from mail qualification.
+5. Require native Codex delegation and Claude via Agents Muejeje in the
+   continuing mission. Review changed boundaries before LIVE and the final
+   corrected candidate. Keep evidence and open work in the handoff.
+6. Select one channel for each classic operation, including both VLAN
+   submissions, ACL object calls, removals and module installations. Simulate
+   the other channel becoming available and the selected one failing. Require
+   zero substitutions or retries. A missing, ambiguous or unreadable module
+   target and an unconfirmed required model must prevent the whole installation.
+   Preserve uncertainty and sanitize malformed installation replies. Keep
+   disconnected previews, tool descriptors and valid generated commands.
+
+## Tasks
+
+- Extract the adapter and scanner, verify parity and failure semantics (1–2, `cd8e1db`).
+- Check locked CI, packaging and the release boundary (3–4, `3c4f03b`, owner release pending).
+- Publish the updated mission and reviewed checkpoint (5, `e12bf50`).
+- Isolate main push checks and cover twelve ACL object variants (1, 3, `3d9fc3c`).
+- Close the remaining topology exception paths (2, `32debb0`).
+- Pin the remaining classic operations and validate module targets (1, 6, `b15712fa`).
+
+## Log
+
+At the user's request, three native agents audited the registry and runtime,
+legacy validation, and CI and packaging. At the base, 46 tracked Python files
+under src exceeded 1,000 lines. The runtime had 6,532 lines and register_tools
+spanned 5,358. The boundary inventory recorded 52 application imports across
+32 modules. Adapter imports of infrastructure are allowed. Split by ownership,
+not an arbitrary length limit. Reassess the remaining exceptions incrementally.
+
+An offline query exception produced a warning containing the exception text
+and one send for both affected use cases. A missing STAR catalog entry allowed
+two routers. The workflow subscribed to main but its pytest job excluded
+pushes. The cisco remote advertised zero tags. Version 0.8.0 alone establishes
+no release. The upstream extension and unpublished build inputs have separate
+distribution constraints.
+
+### First increment
+
+The new application rendering callbacks are required keyword arguments on
+three internal use cases. The MCP composition root supplies them. The ACL
+preview now uses the shared JSON encoder. Whitespace between arguments and
+Unicode escapes can change while decoded IOS and router data stay intact.
+An absent optional topology query retains its static-only semantics. A
+supplied query that fails prevents dispatch. Missing templates raise a
+sanitized error because some existing callers discard the validation result.
+
+The registry now delegates all four ACL tools over its own callbacks. The
+scanner owns query construction and payload consistency. Timing and transport
+remain in the runtime. Two application exceptions were removed. The mutation
+inventory now detects injected bridge calls in all six classic use cases.
+The other four still need individual validation audits. Do not infer safety
+from their inclusion in the inventory.
+
+Two original faults and the CI omissions produced 12 failing cases and four
+controls. The first Claude review caught a new parse error in the object
+backend. All four dry-run tests reproduced it. After correction, Node parsed
+both tools with and without port binding. Twelve object scripts matched the
+base byte for byte, including both directions and replacement modes.
+The two MCP surfaces preserved their 64 and 65 ordered tool descriptors.
+A separate differential check matched 128 generated mailbox scripts.
+
+The lock resolves runtime and extras. CI uses uv 0.13.15 and verifies freshness.
+The first mypy scope is the five files in pyproject.toml. Branch coverage is
+reported on Linux with no percentage gate. The independent extension still
+requires export, redistribution clearance, shutdown qualification and a
+separate owner release. This work confers no new Packet Tracer support.
+
+### Follow-up to the independent inventory
+
+At `3d9fc3c`, extend spec 2 to the same exception in the remaining classic
+query-backed operations. A failing query must prevent NAT, VLAN, hardening,
+STP, port security and both NetFlow mutations. A late connection cannot
+replace NetFlow validation. Keep disconnected previews and require NetFlow
+to use the same transport for inventory and submission. Test each family
+against synthetic callbacks. Existing per-family rules for missing optional
+port data, removal tools without topology queries and other transports are
+outside this change. Never infer native execution from these checks.
+
+### Independent review of the supplied layer report
+
+The operator supplied a Markdown report for `e12bf50` (SHA-256 of the report
+`c802feef259b4dae750986d751f38866395cf95e956d1cb5736835b25793a110`).
+I parsed the Python sources from Git archives independently. For both that
+revision and `3d9fc3c`, the 280 listed imports matched by source, line,
+target and execution context. The 46 file entries and all 144 symbol ranges
+also matched. Scope was 497 Python files under src, including its guard.
+Use physical lines, and inclusive AST ranges starting at the definition,
+excluding decorators. Nested definitions overlap. Their sizes cannot be added
+to measure total debt. These are selected import directions, not all imports.
+
+| Direction | Statements | Distinct module pairs | Source files | Interpretation |
+| --- | ---: | ---: | ---: | --- |
+| Application to infrastructure | 50 | 50 | 30 | 19 catalog, 13 execution, 10 persistence and 8 generator dependencies. All cross the application boundary. |
+| Infrastructure to application | 55 | 53 | 30 | 12 port statements, 21 CP-SCALE and 22 use-case statements. Two are type-only. Separate contracts from invocations. |
+| Adapters to infrastructure | 175 | 175 | 27 | 121 CLI, 46 MCP and 8 service session imports. Composition is expected here. Inspect embedded policy and direct I/O. |
+
+The repeated pairs are in `infrastructure/observation/cp_scale_live.py`
+with `application.cp_scale_live.contracts` and
+`application.use_cases.observe_serial_orientation`. Across the selected
+directions 278 statements are at module scope and two under TYPE_CHECKING.
+This AST check cannot detect arbitrary runtime wiring.
+
+At `32debb0` the new application helper brings the count to 498. Three import
+line numbers moved. The module pair counts are unchanged. The 46 large files
+now total 97,464 lines, up from 97,462. There are still 72 functions and
+72 classes spanning at least 200 lines. The registry gained two lines with
+the NetFlow correction. Its 4,918-line registration function includes 86
+direct nested functions, 59 of them tool handlers. By contrast the 650-line
+native DHCP group verifier has no nested functions. They need different
+refactors. The previous ACL extraction had already reduced the registration
+function from 5,358 to 4,916 lines before the supplied inventory.
+
+### Next boundaries in priority order
+
+1. **Effect safety.** Five additional synthetic sends occurred after failed
+   topology queries. Eight NetFlow cases exposed missing channel binding or
+   unsafe dispatch. They now pass. The application helper owns exception
+   handling across six modules. NetFlow rejects late availability and binds
+   reads and writes to one channel. Test cross-channel changes on the other
+   classic tools separately. Their injected callbacks can still select
+   transport independently.
+2. **Mail eligibility.** Use the [resolved setup diagnosis](sp3c-public.md#log)
+   when reviewing the [application contract](sp3-mail-eligibility.md).
+   Preserve replay protection, account binding, both status checks and
+   the independent witness. Retain construction of stores
+   and bridge sessions at the composition boundary.
+3. **Deployment and CP-SCALE.** Start with the five concrete imports in
+   `compose_cp_scale_canonical.py` and the four in
+   `setup_server_pt_commissioning.py`. The latter creates a manifest store
+   from another store's root. Inject it. In `cp_scale_live_backend.py`,
+   separate Git reads from application composition and discovery. Preserve
+   deferred store creation. In `infrastructure/persistence/cp_scale_live.py`
+   move archive I/O behind a store port. In the observation module separate
+   retry decisions from individual reads. Exercise history, refusal, failure
+   and cleanup parity before removing each allowlist entry.
+4. **Cohesive extractions.** Continue the MCP family registrations with
+   descriptor and generated-command comparisons. For DHCP, first separate
+   pure evidence decisions from the timed acquisition loop. Keep ownership
+   and rollback in one coordinator. Characterize the 877-line public service
+   application function before changing its outcome aggregation. Keep
+   `tests/test_module_boundaries.py` strict and shrink the exception lists.
+
+### Classic transport and module installation
+
+Risk L from `cdd007d`. The registry selects a channel separately at each
+callback. On a change of availability this can send a mutation to another
+channel after validating the original one. Module installation also skips
+its checks on an empty inventory, which includes an unreadable response.
+Bind callbacks to the existing bridge per invocation, check all requested
+module targets before the first power cycle, extract module registration
+and exercise these faults with synthetic transports. Preserve existing
+removal policy and optional port checks. This work excludes new native
+effects and Enterprise transport changes.
+
+Offline at the base, 70 of 101 cases failed. Fourteen module submissions
+escaped validation and four bad readings raised unsanitized exceptions.
+Five malformed reply controls exposed raw responses or incorrect outcome
+classification. The correction binds one channel across 13 tools, preserves
+static previews and checks model restrictions across the entire batch.
+Module registration now shares the ACL and registry bridge callbacks.
+JSON serialization can change source escapes for non-ASCII input.
+
+The two ordered MCP surfaces matched all 64 and 65 descriptors. For each of
+the 13 actions the connected preview and successful submission matched the
+base, including all generated commands and both VLAN submissions. On Linux
+653 affected checks passed with loopback. Fifteen further controls covered
+preview reads, model evidence and escaping. The final focused run passed 471
+checks. No Packet Tracer behavior is inferred.
+
+### Expand the checked type boundary
+
+Keep the five established files. Check the 18 added mail, classic channel
+and DHCP observation modules in the same command and hosted job. This is
+an offline verification change. Use the source directory as the root for
+the checker and explicit package bases, matching the one production
+namespace without changing the process import path. Require the same
+locked build and version. A first run over 23 modules found one nullable
+receipt digest passed to the string validator. Check presence before
+validation and leave the evidence semantics intact.
+
+### Trace the integrated SP-3 tasks
+
+Risk L for the evidence references at `db3a609b`. Some task lists still
+refer to draft commits outside the published history or show pending
+code already checked in. Update only task references that have matching
+changes on this branch. Require an ancestor containing the corresponding
+source, test or design before citing it. Keep the original experimental
+bases, worktree measurements, reviews and historical artifacts. A
+source reference never settles a pending operation or claims LIVE
+qualification. Check the task links, whitespace and documentation build.
+
+The task lists now cite 38 verified ancestors across 21 briefs. These
+are the integrated changes. A local hash in an older log still identifies
+the worktree where that check ran. None of the earlier grants transfers.
+The classic transport and module work landed in `b15712fa` and
+`8dffb280`. Deployment ports and the CP-SCALE archive landed in
+`d38ac6c4` and `a359f97e`. DHCP and CP-SCALE observation decisions
+moved in `831f8a50` and `d4c90af5`. The application owns paired
+eligibility at `ea8a2426` and shares the lease decoder at `a950c09d`.
+See the [type check boundary](sp3-type-boundary.md) and the
+[regression selection](sp3d-regressions.md) for checked scope.

@@ -1,25 +1,36 @@
 """Use case: aplicar hardening a un dispositivo en PT."""
 
 from __future__ import annotations
-from typing import Callable
+
+from collections.abc import Callable
 
 from ...domain.models.hardening import HardeningConfig, LocalUser, SSHConfig
-from ...domain.models.errors import PlanError, ErrorCode
 from ...domain.rules.hardening_rules import (
-    validate_hardening, validate_hardening_against_topology,
+    validate_hardening,
+    validate_hardening_against_topology,
 )
 from ...infrastructure.generator.hardening_cli_generator import (
-    generate_hardening_cli, build_hardening_payload, build_hardening_js_call,
+    build_hardening_js_call,
+    build_hardening_payload,
+    generate_hardening_cli,
 )
+from .classic_topology import check_topology
 
 
 def build_hardening_config(
-    device: str, hostname: str = "", banner_motd: str = "", enable_secret: str = "",
-    users: list[dict] | None = None, ssh: dict | None = None,
+    device: str,
+    hostname: str = "",
+    banner_motd: str = "",
+    enable_secret: str = "",
+    users: list[dict] | None = None,
+    ssh: dict | None = None,
     service_password_encryption: bool = True,
 ) -> HardeningConfig:
+    """Convert the requested settings into a device configuration."""
     return HardeningConfig(
-        device=device, hostname=hostname, banner_motd=banner_motd,
+        device=device,
+        hostname=hostname,
+        banner_motd=banner_motd,
         enable_secret=enable_secret,
         users=[LocalUser(**u) for u in (users or [])],
         ssh=SSHConfig(**ssh) if ssh else None,
@@ -33,18 +44,17 @@ def apply_hardening_uc(
     bridge_send: Callable | None = None,
     dry_run: bool = False,
 ) -> dict:
+    """Validate and optionally submit a hardening configuration."""
     res = validate_hardening(cfg)
     errors = list(res.errors)
     warnings = list(res.warnings)
-    if query_pt_topology is not None:
-        try:
-            devices_in_pt = query_pt_topology()
-            tr = validate_hardening_against_topology(cfg, devices_in_pt)
-            errors.extend(tr.errors)
-            warnings.extend(tr.warnings)
-        except Exception as exc:  # pragma: no cover
-            warnings.append(PlanError(code=ErrorCode.VALIDATION_ERROR,
-                                      message=f"No se pudo validar contra PT: {exc}"))
+    topology = check_topology(
+        query_pt_topology,
+        lambda devices: validate_hardening_against_topology(cfg, devices),
+        cfg.device,
+    )
+    errors.extend(topology.errors)
+    warnings.extend(topology.warnings)
     cli_lines = generate_hardening_cli(cfg)
     js_call = build_hardening_js_call(cfg.device, build_hardening_payload(cfg))
     sent = False

@@ -1,0 +1,118 @@
+{
+  "authorization": "SP3-DISCOVERY-13/discovery13/b04c415d140e61e0ebe93a95f9517ae9b14a08b2",
+  "closed_at_utc": "2026-12-27T17:36:18.689661+00:00",
+  "context": {
+    "accessible": false,
+    "status": "VERIFIED"
+  },
+  "elapsed_seconds": 123.277315,
+  "environment": {
+    "authenticated_poll": true,
+    "build": "9.0.1.0858",
+    "transport": "http"
+  },
+  "exit_census": {
+    "campaign_lock_present": false,
+    "error": "",
+    "pending": [],
+    "processes": []
+  },
+  "exit_witness_sha256": "d4fd61d753bf4566a7cf0ddc48d3ae04e79fced09fce4aba17624e5143e6881f",
+  "inventory_sha256": "452b003890d2ab7665354462dacf40257e3ac9a395673b8a9e93197461df4bdd",
+  "loaded_module_digest": "UNKNOWN",
+  "matching_application_events": 0,
+  "metadata": {
+    "Attempted": true,
+    "CloseReturned": false,
+    "Confirmed": false,
+    "Dialog": "absent",
+    "List": {
+      "Bound": true,
+      "CellStatus": "VERIFIED",
+      "Closed": true,
+      "Counts": 4,
+      "First": 1,
+      "Grids": 3,
+      "ListStage": "observed",
+      "Menu": {
+        "Attempted": true,
+        "Expanded": true,
+        "Foreground": true,
+        "HelpMatches": 0,
+        "Idle": true,
+        "Initial": "log",
+        "Invokable": 1,
+        "Items": 8,
+        "Labels": 1,
+        "Matches": 1,
+        "Restored": true,
+        "Shortcuts": 0,
+        "Stage": "observed"
+      },
+      "Private": 1,
+      "RecipientModel": {
+        "Enabled": true,
+        "Focusable": true,
+        "Invoke": true,
+        "Select": true
+      },
+      "RecipientName": {
+        "Enabled": true,
+        "Focusable": true,
+        "Invoke": true,
+        "Select": true
+      },
+      "ReleaseStage": "closed",
+      "Requested": true,
+      "Restored": true,
+      "Second": 1,
+      "Status": "INCONCLUSIVE",
+      "Tables": 1
+    },
+    "Released": true,
+    "Restored": true,
+    "Returned": true,
+    "Shown": false,
+    "Status": "INCONCLUSIVE"
+  },
+  "native_exit_code": 0,
+  "observer_released": true,
+  "opened_at_utc": "2026-12-27T17:34:14.628912+00:00",
+  "outcome": "INCONCLUSIVE",
+  "phase_seconds": {
+    "cleanup": 17.59,
+    "launch": 22.336,
+    "observation": 21.829,
+    "retirement_and_coordination": 40.816,
+    "setup": 20.706
+  },
+  "retired": true,
+  "review_job": "84635d7d-2405-47e2-8ae8-99c4f588bc41",
+  "scope": "SP3-DISCOVERY-13",
+  "source_file_sha256": {
+    "baseline": "442b27da8f3de2b78231654a30f158a5d70dbe2097b9e7d54ee0500e7e84f572",
+    "charge": "e457323a7b15df24854d97b11156bc0cf677ddbcfe22ec51cea96895aaf8082a",
+    "close": "c671e4c99f264c6bd427f0124b1d4893246cd700b1361338310b131442e023c1",
+    "closing": "d1066e4ad6cdce7c026be0a6cb1a8d6c226bee6c956d4aabed83c0375c32608a",
+    "context": "d3aa4d60d45a225a33f1adb9b04d93e40d2e6e8ad6b46c3d77afd4839c16d520",
+    "environment": "4ae5c0230f247f46f680b53facc3d969d3a0c8d0c353acbcf55c35c94b64cfc4",
+    "finished": "48a04272472bbcd240d9d4f78a8beb5af99b6ace1c052c2199b826f6a3b68ac6",
+    "fixture": "ef3bbaa739a664e2003d79143c51dbdcd47ad90c33c3caa70e1d644cdbb49953",
+    "lab-result": "77dc9b7bda5138323809d6865fad826026c158d88e0c39e0f8dc90a835e022de",
+    "observer-result": "65622cf8917ff3a124f3fad1350399b643f91a9266518ba4c7b9ec5fb3b08b34",
+    "opening": "6e3b3f978f53982dcbb8e8ca514d68418a951a6f5a1fc3d3ac75ac4208235733",
+    "ready": "eff1c84887b8f9fa8514cbc85b1fd1c74d6955a78bc658eff7248d25565c7238",
+    "removed-SP3A": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "removed-SP3B": "26d3c538fac959b1d97e591f9788c3abdc54da80755bf33038cb467e29ebc87d",
+    "restored-1": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "restored-2": "c38d084a7423c68e179c19bdfd1315dd9d7de5ce782db8aa2608d6b9c4c041fb",
+    "retirement": "c3cc10a5a1fbc1dccd45d6204d9e5e4c73a2ae3ae53e19088741c5f7f67a5cfc",
+    "started": "dca48584ddb478982ce64fb47464eb2e6faa9720b85cbec0787c17931a1a93e0",
+    "verification": "ce72be7399213451d4ccb5dc60b4e7f692441976ddf145e591023fac85549a3a",
+    "workspace": "edfa307cb4d48dbd27cb547760ecc54836973463b9d3866c6e1f83fe0c00885f"
+  },
+  "source_sha": "b04c415d140e61e0ebe93a95f9517ae9b14a08b2",
+  "source_tree": "a811ac5dbd37e913fd71ee90b999bedd78869bec",
+  "v5_reference_sha256": "175f775560af7c17348c3d20cffc81ae5dc8d294d2486cc9e8409fbead8bc071",
+  "workspace_restored": true
+}

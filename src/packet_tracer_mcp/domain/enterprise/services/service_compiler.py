@@ -73,6 +73,7 @@ from .configuration_dependencies import (
     ConfigurationDependencyError,
     order_dependency_actions,
 )
+from .named_mail_setup import named_mail_server
 from .native_dhcp_policy import (
     MAX_NATIVE_INACTIVE_CLIENTS,
     native_policy_network,
@@ -358,8 +359,25 @@ class ServiceCompiler:
         expectations: list[ServiceVerificationExpectation] = []
         foundation_requirements: dict[str, FoundationalServiceRequirement] = {}
         source_requirements: dict[str, ServiceRequirement] = {}
+        mail_recipients: dict[str, str] = {}
         action_ids_by_service: dict[str, list[str]] = {}
 
+        try:
+            mail_server = named_mail_server(
+                requirements, topology, configuration, enterprise.metadata
+            )
+        except ValueError:
+            issues.append(
+                _error(
+                    ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                    "The private named setup does not match the complete A1 profile.",
+                    topology.id,
+                )
+            )
+            return self._result(
+                None, actions, topology, configuration, services, expectations, issues
+            )
+        configuration_pair = self.mail_configuration_pair(requirements)
         lookup_requested = any(
             req.nslookup or req.verify_by_name for _, req in requirements
         )
@@ -371,6 +389,28 @@ class ServiceCompiler:
                     _error(
                         ConfigurationIssueCode.SERVICE_TYPE_INVALID,
                         f"{requirement.name!r} does not identify a supported E6 service type.",
+                        service_id,
+                    )
+                )
+                continue
+            if (
+                service_type in _MAIL_TYPES
+                and requirement.verification_mode == "state_only"
+                and not configuration_pair
+            ):
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                        "Mail state_only requires one matched SMTP and POP3 pair with individual accounts and no messages.",
+                        service_id,
+                    )
+                )
+                continue
+            if configuration_pair and service_id in source_requirements:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.EMAIL_MODE_INVALID,
+                        "Mail configuration requires distinct service identities.",
                         service_id,
                     )
                 )
@@ -586,10 +626,11 @@ class ServiceCompiler:
                     service_id,
                     requirement,
                     host,
-                    address,
+                    mail_server or address,
                     client_ids,
                     devices,
                     issues,
+                    mail_recipients,
                 )
             elif service_type is ServiceType.DHCP:
                 service_actions = self._dhcp_actions(
@@ -743,6 +784,7 @@ class ServiceCompiler:
                 source_requirements,
                 devices,
                 foundations,
+                mail_recipients,
             )
             lease_by_client = {
                 item.client_device_id: item.id
@@ -878,6 +920,47 @@ class ServiceCompiler:
         normalized = _token(requirement.name).replace("-", "_")
         aliases = {item.value: item for item in ServiceType}
         return aliases.get(normalized)
+
+    @classmethod
+    def mail_configuration_pair(
+        cls, requirements: list[tuple[str, ServiceRequirement]]
+    ) -> bool:
+        """One co-located, explicitly selected configuration with N identities."""
+        mail = [
+            (site, cls._service_type(item), item)
+            for site, item in requirements
+            if cls._service_type(item) in _MAIL_TYPES
+        ]
+        if len(mail) != 2 or {kind for _, kind, _ in mail} != _MAIL_TYPES:
+            return False
+        if (
+            len(
+                {
+                    (site, item.host_device_id, item.verification_mode)
+                    for site, _, item in mail
+                }
+            )
+            != 1
+        ):
+            return False
+        if any(
+            item.verification_mode not in {"configure_only", "state_only"}
+            or not item.verification_required
+            or not item.required
+            or item.email_pairs
+            for _, _, item in mail
+        ):
+            return False
+        smtp = next(item for _, kind, item in mail if kind is ServiceType.SMTP)
+        pop = next(item for _, kind, item in mail if kind is ServiceType.POP3)
+        users = {item.username.casefold() for item in smtp.email_accounts}
+        return (
+            bool(users)
+            and not (pop.email_accounts or pop.email_clients or pop.domain_name)
+            and len(users) == len(smtp.email_accounts) == len(smtp.email_clients)
+            and users == {item.username.casefold() for item in smtp.email_clients}
+            and len(users) == len({item.secret_ref for item in smtp.email_accounts})
+        )
 
     @staticmethod
     def _host(
@@ -1102,6 +1185,7 @@ class ServiceCompiler:
         client_ids: list[str],
         devices: dict[str, DevicePlan],
         issues: list[ConfigurationIssue],
+        mail_recipients: dict[str, str],
     ) -> list[ServiceAction]:
         """Compile the SMTP family: server, accounts, clients and messages.
 
@@ -1229,6 +1313,10 @@ class ServiceCompiler:
             if sender not in clients or recipient not in clients:
                 continue
             source, target = clients[sender], clients[recipient]
+            # Multiple PCs can share an address. Retain the planned device
+            # while the pair is known, before actions are dependency-ordered.
+            reference = _stable_id("message", service_id, sender, recipient)
+            mail_recipients[reference] = recipient
             sends.append(
                 SendMailMessage(
                     id=_stable_id("email-send", service_id, sender, recipient),
@@ -1236,7 +1324,7 @@ class ServiceCompiler:
                     depends_on=sorted(
                         {source.id, accounts[target.username.casefold()].id}
                     ),
-                    message_ref=_stable_id("message", service_id, sender, recipient),
+                    message_ref=reference,
                     sender_mail_id=source.mail_id,
                     recipient_mail_id=target.mail_id,
                     recipient_username=target.username,
@@ -1260,7 +1348,7 @@ class ServiceCompiler:
         service_id: str,
     ) -> list[tuple[str, str]]:
         """Return the explicit pairs, or the default ring, in stable order."""
-        if requirement.verification_mode == "configure_only":
+        if requirement.verification_mode in {"configure_only", "state_only"}:
             if requirement.email_pairs:
                 issues.append(
                     _error(
@@ -2120,7 +2208,9 @@ class ServiceCompiler:
         issues[:] = [item for item in issues if item.subject not in removed]
         return kept
 
-    def _expectations(self, services, actions, requirements, devices, foundations):
+    def _expectations(
+        self, services, actions, requirements, devices, foundations, mail_recipients
+    ):
         by_service: dict[str, list[ServiceAction]] = defaultdict(list)
         for action in actions:
             by_service[action.service_id].append(action)
@@ -2224,6 +2314,7 @@ class ServiceCompiler:
                     self._mail_expectations(
                         service,
                         service_actions,
+                        mail_recipients=mail_recipients,
                         pop3_on_host=any(
                             item.service_type is ServiceType.POP3
                             and item.host_device_id == service.host_device_id
@@ -2688,6 +2779,7 @@ class ServiceCompiler:
         service: ServiceDefinition,
         service_actions: list[ServiceAction],
         *,
+        mail_recipients: Mapping[str, str],
         pop3_on_host: bool,
         devices: dict[str, DevicePlan],
     ) -> list[ServiceVerificationExpectation]:
@@ -2709,7 +2801,6 @@ class ServiceCompiler:
             for item in service_actions
             if isinstance(item, ConfigureEmailClient)
         }
-        by_mail = {item.mail_id: device for device, item in clients.items()}
         for client_id, action in sorted(clients.items()):
             rows.append(
                 ServiceVerificationExpectation(
@@ -2733,7 +2824,7 @@ class ServiceCompiler:
             item for item in service_actions if isinstance(item, SendMailMessage)
         ):
             sender = send.host_device_id
-            recipient = by_mail[send.recipient_mail_id]
+            recipient = mail_recipients[send.message_ref]
             pair = {
                 "message_ref": send.message_ref,
                 "sender_mail_id": send.sender_mail_id,
@@ -2751,18 +2842,17 @@ class ServiceCompiler:
                 **common,
             )
             rows.append(smtp_send)
-            rows.append(
-                ServiceVerificationExpectation(
-                    id=_stable_id("verify-smtp-delivered", service.id, send.id),
-                    action_id=send.id,
-                    kind=ServiceVerificationKind.SMTP_DELIVERED,
-                    evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
-                    client_device_id=recipient,
-                    client_device_name=devices[recipient].name,
-                    expected={**pair, "recipient_username": send.recipient_username},
-                    **common,
-                )
+            delivery = ServiceVerificationExpectation(
+                id=_stable_id("verify-smtp-delivered", service.id, send.id),
+                action_id=send.id,
+                kind=ServiceVerificationKind.SMTP_DELIVERED,
+                evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
+                client_device_id=recipient,
+                client_device_name=devices[recipient].name,
+                expected={**pair, "recipient_username": send.recipient_username},
+                **common,
             )
+            rows.append(delivery)
             if not pop3_on_host:
                 continue
             retrieve = ServiceVerificationExpectation(
@@ -2772,7 +2862,7 @@ class ServiceCompiler:
                 evidence_kind=ServiceEvidenceKind.BEHAVIORAL,
                 client_device_id=recipient,
                 client_device_name=devices[recipient].name,
-                depends_on=[smtp_send.id],
+                depends_on=sorted([smtp_send.id, delivery.id]),
                 required=False,
                 expected=dict(pair),
                 **common,
@@ -2786,7 +2876,7 @@ class ServiceCompiler:
                     evidence_kind=ServiceEvidenceKind.COMPOSED_BEHAVIORAL,
                     client_device_id=recipient,
                     client_device_name=devices[recipient].name,
-                    depends_on=sorted([smtp_send.id, retrieve.id]),
+                    depends_on=sorted([smtp_send.id, delivery.id, retrieve.id]),
                     required=False,
                     expected=dict(pair),
                     **common,

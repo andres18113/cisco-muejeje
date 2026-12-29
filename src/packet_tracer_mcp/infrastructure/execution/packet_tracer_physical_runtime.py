@@ -51,6 +51,7 @@ from .topology_observation import (
     LinkEndpoint,
     LinkExpectation,
     LinkObservationStatus,
+    LinkReadback,
     build_exact_link_readback_js,
     parse_exact_link_readback,
     verify_exact_link_convergence,
@@ -309,7 +310,7 @@ class PacketTracerPhysicalTopologyRuntime:
                 interfaces_observed=False,
                 message="timeout_or_malformed_response",
             )
-        if payload.get("found") is not True:
+        if payload.get("found") is False and len(payload) == 1:
             return PhysicalDeviceObservation(
                 target_id=target_id,
                 observed=False,
@@ -322,8 +323,12 @@ class PacketTracerPhysicalTopologyRuntime:
         model = payload.get("model")
         ports = payload.get("ports")
         if (
-            not isinstance(name, str)
+            payload.get("found") is not True
+            or "error" in payload
+            or "ack" in payload
+            or name != device.name
             or not isinstance(model, str)
+            or not model.strip()
             or not isinstance(ports, list)
         ):
             return PhysicalDeviceObservation(
@@ -334,7 +339,9 @@ class PacketTracerPhysicalTopologyRuntime:
                 interfaces_observed=False,
                 message="malformed_device_observation",
             )
-        interfaces = sorted({item for item in ports if isinstance(item, str)})
+        interfaces = sorted(
+            {item for item in ports if isinstance(item, str) and item.strip()}
+        )
         if len(interfaces) != len(ports):
             return PhysicalDeviceObservation(
                 target_id=target_id,
@@ -900,13 +907,19 @@ class PacketTracerPhysicalTopologyRuntime:
         """Create an absent exact link once after checking both ports."""
         target_id = _link_id(link)
         expectation = _link_expectation(link)
-        precheck = parse_exact_link_readback(
-            self._send_and_wait(
-                build_exact_link_readback_js(expectation),
-                self._observation_timeout_seconds,
-            )
+        raw = self._send_and_wait(
+            build_exact_link_readback_js(expectation),
+            self._observation_timeout_seconds,
         )
-        if precheck.exact:
+        # The convergence reader tolerates omitted fields for diagnostics.
+        # Mutating or adopting a link needs explicit facts from both ports.
+        payload = _json_object(raw)
+        if payload is None or {"ack", "error", "found"}.intersection(payload):
+            return _failure(
+                target_id, PhysicalObjectKind.LINK, "Ambiguous link pre-readback."
+            )
+        precheck = parse_exact_link_readback(raw)
+        if precheck.exact and _matches_peers(payload, precheck, expectation):
             return PhysicalMutationResult(
                 target_id=target_id,
                 target_kind=PhysicalObjectKind.LINK,
@@ -919,7 +932,9 @@ class PacketTracerPhysicalTopologyRuntime:
                 PhysicalObjectKind.LINK,
                 "A planned endpoint is already bound to a different or unreadable link.",
             )
-        if precheck.status is not LinkObservationStatus.NO_LINK:
+        if precheck.status is not LinkObservationStatus.NO_LINK or not _ports_free(
+            payload
+        ):
             return _failure(
                 target_id,
                 PhysicalObjectKind.LINK,
@@ -1164,14 +1179,59 @@ def _module_effect_observation_js(device_name: str) -> str:
     )
 
 
+def _distinct_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Repeated field in physical observation")
+    return fields
+
+
 def _json_object(raw: str | None) -> dict[str, object] | None:
     if raw is None:
         return None
     try:
-        payload = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
+        payload = json.loads(raw, object_pairs_hook=_distinct_fields)
+    except (TypeError, ValueError, RecursionError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _ports_free(payload: dict[str, object]) -> bool:
+    return all(
+        payload.get(field) is False
+        for field in (
+            "exact",
+            "port_a_bound",
+            "port_b_bound",
+            "both_ports_bound",
+            "same_link",
+        )
+    ) and all(
+        payload.get(f"observed_link_{side}") == []
+        and payload.get(f"link_class_{side}", "") == ""
+        and payload.get(f"runtime_link_identifier_{side}", "") == ""
+        for side in ("a", "b")
+    )
+
+
+def _matches_peers(
+    payload: dict[str, object], reading: LinkReadback, expectation: LinkExpectation
+) -> bool:
+    expected = {
+        (end.device, end.port)
+        for end in (expectation.endpoint_a, expectation.endpoint_b)
+    }
+    first_id = payload.get("runtime_link_identifier_a", "")
+    return (
+        reading.port_a_bound
+        and reading.port_b_bound
+        and isinstance(first_id, str)
+        and first_id == payload.get("runtime_link_identifier_b", "")
+        and all(
+            {(end.device, end.port) for end in ends} == expected
+            for ends in (reading.observed_link_a, reading.observed_link_b)
+        )
+    )
 
 
 def _link_expectation(link: LinkPlan) -> LinkExpectation:

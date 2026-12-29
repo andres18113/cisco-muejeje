@@ -51,6 +51,7 @@ _MUTATION_PRIMITIVES = {
 #: apoyaba sólo en las primitivas Python y dejó una familia entera sin
 #: clasificar. Buscar el nombre de la API cierra ese hueco.
 _MUTATING_PT_APIS = {
+    "setPower(",
     "lwAddDevice",
     "lwAddLink",
     "removeDevice",
@@ -91,6 +92,42 @@ _MUTATING_PT_APIS = {
 #: MCP. Una tabla cerrada sobre un subdirectorio no es un cerrojo: es un cerrojo
 #: en una puerta con la ventana abierta.
 CONTAINED_MUTATION_FAMILIES = {
+    "mail_exchange_http": {
+        "owner": "adapters/cli/mail_lab/transport.py",
+        "containment": (
+            "one guarded HTTP generation and bounded call budget; setup alone "
+            "admits plain handoffs; reserve each SMTP index before dispatch "
+            "and block further calls after an uncertain handoff"
+        ),
+        "ceiling": (
+            "a handoff or drained reply cannot establish a deposit or a PC "
+            "receipt; each requires separate mailbox observations"
+        ),
+    },
+    "mail_dhcp_client_mode": {
+        "owner": "infrastructure/execution/mail_dhcp.py",
+        "containment": (
+            "check isolation and reserve each PC before changing mode; verify "
+            "the static port, MAC and disabled server in the same evaluation; "
+            "require a correlated reply on the guarded channel"
+        ),
+        "ceiling": (
+            "client mode alone proves no lease; require matching client and "
+            "server observations after the SP-2 pool and enable operations"
+        ),
+    },
+    "mail_workspace": {
+        "owner": "infrastructure/execution/mail_lab/graph.py",
+        "containment": (
+            "consume one expected command against the observed graph, require "
+            "the physical runtime's changed result and read back the exact "
+            "extension or residual graph without replay"
+        ),
+        "ceiling": (
+            "one observed graph change cannot establish routing, service "
+            "readiness or final restoration of the workspace"
+        ),
+    },
     "physical": {
         "owner": "infrastructure/execution/packet_tracer_physical_runtime.py",
         "containment": (
@@ -190,6 +227,30 @@ CONTAINED_MUTATION_FAMILIES = {
             "caller must read the device back to claim anything"
         ),
     },
+    "classic_module_tools": {
+        "owner": "adapters/mcp/module_tools.py",
+        "containment": "One validated inventory and one channel for all target modules.",
+        "ceiling": "No retry after dispatch. Power restoration needs separate readback.",
+    },
+    "acl_object_tools": {
+        "owner": "adapters/mcp/acl_tools.py",
+        "containment": "The ACL adapter uses the existing bridge session.",
+        "ceiling": "Object calls are mutations. An uncertain response does not authorize replay.",
+    },
+    **{
+        f"legacy_{family}": {
+            "owner": f"application/use_cases/apply_{family}.py",
+            "containment": "Classic commands depend on a caller-supplied bridge_send.",
+            "ceiling": "Submission alone cannot prove application or authorize replay.",
+        }
+        for family in (
+            "vlan",
+            "switch_security",
+            "nat",
+            "interface_tuning",
+            "hardening",
+        )
+    },
     "legacy_raw_acl": {
         "owner": "application/use_cases/apply_acl.py",
         "containment": (
@@ -247,6 +308,10 @@ CONTAINED_MUTATION_FAMILIES = {
 #: entrar en la tabla de familias. Nada en este archivo lo detecta solo, y por
 #: eso la lista es corta y cada entrada dice por qué.
 PAYLOAD_BUILDERS_AND_PROSE = {
+    "infrastructure/execution/mail_lab/envelopes.py": (
+        "returns census and sendMail scripts as text without any transport; "
+        "the guarded mail HTTP wire reserves and dispatches each submission"
+    ),
     "application/server_service_qualification/workflows/sp2_mixed_product.py": (
         "names dhcpRun only as private acquisition capability prose; every "
         "effect goes through classified runtimes via the product applicators"
@@ -256,6 +321,9 @@ PAYLOAD_BUILDERS_AND_PROSE = {
         "decisions reach no transport or native mutation API"
     ),
     "shared/ios_config.py": "returns the configureIosDevice call as text",
+    "infrastructure/execution/factory_module_runtime.py": (
+        "Builds the guarded module script. The physical runtime submits it."
+    ),
     "infrastructure/generator/ptbuilder_generator.py": "generates a PTBuilder script",
     "domain/enterprise/mutation_replay.py": (
         "names dhcpRun only as replay-policy evidence; dispatch lives in the "
@@ -372,6 +440,12 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
         }
         for node in ast.walk(tree):
             if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "bridge_send"
+            ):
+                used.add("bridge_send")
+            if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and id(node) not in skip
@@ -471,6 +545,9 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
 
     assert any(not item.startswith("infrastructure/execution/") for item in dispatching)
     assert "application/use_cases/apply_acl.py" in dispatching
+    assert "application/use_cases/apply_interface_tuning.py" in dispatching
+    assert "adapters/mcp/acl_tools.py" in dispatching
+    assert "adapters/mcp/module_tools.py" in dispatching
 
 
 # ===================== y los orquestadores, que no despachan ==============

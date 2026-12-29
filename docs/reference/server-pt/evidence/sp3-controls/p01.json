@@ -1,0 +1,474 @@
+{
+  "manifest": [
+    "a326f44096cc78e50598a8ef7e035c06f9452a29e28332b1aaf83fd6a972f46d  docs/engineering/change-briefs/server-pt-sp3-mail.md",
+    "d069401b7413aa336c6a31379db1073601cb6a36c2029141b5a334d2afd7aefe  lead/awake.py",
+    "baed28cf8e115f3ca98315571ef4a930c7da2d6a2ad2aa1350935559df84ebea  lead/gate.log",
+    "83ed10d6999a4eaae11446b28b606ddfd6ffd401e98d51e267f228def8362dc1  lead/lab.py",
+    "e6cb6f021edbb6b7590f412d279b8b0a12ce00fc3d58eb42e7459a21c31d7963  lead/linux.log",
+    "b81c7b6ffba088c5150a718358468d98da5f82875166d05f8c20037b8db0fc7a  lead/mail-live.log",
+    "b2f7bf2993930dc3d8924b4ca6c7f895fe44d0aded12801d6ea1401901b3df8d  lead/mail-pre.log",
+    "d004929b5c523473ad98c95cc2274422a7dd6d62e3595c52ad0002d28c8dec60  lead/mail.json",
+    "b1bb45d3617e5b3bdb8bc4d00ebe505012b85d740dbcf0214f4d7ac018a8df59  lead/mail_probe.py",
+    "564ad9d2311072f3c4347244f6b4149a85e04da1a07a4017c6ae0b1d007a48cd  lead/native-brief.md",
+    "66cea7b48c7ecd46f668a7cf00217dfef6da1f3816aba797af7edac9b92afb13  lead/probes.log",
+    "14abea84522dc4ffce7f91b9ff10171aea5fde174c45c584f74c009200e63296  lead/review.md",
+    "fce5040ce10c4b3b57cc9ca7580bcc54bb531ca08898513242126bd641187afd  lead/run.py",
+    "4e626be2e42823221be8219d840ca6c9d5bcd52ed5c011fb608b847218ddd4ef  lead/test_lab.py",
+    "5be3983f0b060b94ed2680980bc5b1ba543c21effc44e97239f2a88aa0ac4144  lead/test_mail_probe.py",
+    "f1ec62bb60bb7a22955eaf09814fa7f6e06f5a7ebf8bbc155463cf6b9e068e49  lead/test_web_control.py",
+    "7d39078fca7911316c47599a6761f1cf7f27cd7e41b6f2d7118694c59d403bc9  lead/web_control.py",
+    "948ce64d8a4416210833735d2b5e363a8adc3192fd332a26daf94a8981e04242  lead/windows.log",
+    "77bfcb396329b4ea620923f23a5de5ddbe3f4a01c4af1a05512e32e51e531cf8  native/addresses.json",
+    "52ef93619bcdca7d0bbdbac56d35e1e74f6fd7a715b5bc5156c9cf527efeef3e  native/baseline.json",
+    "b17a76567407875fa2fa899ef4cd74ed59a34c24b0105b47c52479a02b3dd234  native/charge.json",
+    "659bd26693a5126703610a352668fd9c6827904b04635458641ef3a4f199c047  native/close.json",
+    "9563626b52b4476112714bdf68c84207be9d993d6298338f7113d8809ee3fd4f  native/closing.json",
+    "4cd1d9bbc684f597b06f26d4e202dd7eb98f01c1655fb127774098eb3e823279  native/created-process.json",
+    "381dba72890b67a9ef0871c03a7961850c08ba0b29ec07a71d00445b5fbf5d11  native/device-0.json",
+    "c33b4a64d92c4ea10b4460eed934c07f9a8645d832ce2013cbed069a252f8c9f  native/device-1.json",
+    "c27442ec8f6271066b02111049ae662c4352a1234e612b2a84996acf3be068ea  native/device-2.json",
+    "1fb2fda61bf1b2649bab951c6eb26f495f9f3e6dba89f8319fcf0400853aa911  native/device-3.json",
+    "45138860fa715437570ebc6c2df8b9ed21b9494ba7d5ce5eee87555dec9a0532  native/environment.json",
+    "6fc4b112e8a3f08888a5fc9f6aef21d6ebe3b9c3b7dfbc20580abd1fa5e8d3b1  native/fetch.json",
+    "e7b88f02ff4f8d0db590c5c11859aeaa527040620a5eb89407bffbde0c9519f2  native/finished.json",
+    "3bf59386249f05844aadca1a205c4d87027d816dd3d2ab2cffe29b39b7089492  native/forwarding.json",
+    "94d0448082bf7a34508c3f57bf8bae1bf5ffacfca4fd35e5ee6979d6ae97c8bb  native/lab-result.json",
+    "8ced3348250a9589316a7f20563bcb393ca8464779b67f1cbe477c295fd53ddc  native/launch-census.json",
+    "5c984dec4b593905eec9b0b636dc569e2b76dedbca9676832c923c0f1208d2ab  native/launch.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-0.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-1.json",
+    "a67762854e976dd38335d5a330e32fa082864b659dbf4431527cea369c379d71  native/link-2.json",
+    "6bb7904782b1b787757ee6834a67f178c469274c0e3c817be41836796582be46  native/native-start-process.json",
+    "64ef61d500be926b85ab940dd29c017f43436313433d546794f7366b9187ac5d  native/observe.json",
+    "2e7f35ab4dbd695931efdbf7e88c79af60775a78410c07a8daf76ff733f0ccd7  native/opening.json",
+    "3b3351de3eee07be0e990d2778bfb22119805b5435f88041b014217ebdb02724  native/owned-save-prompt.json",
+    "e7e5886b2f239ab736eb66cb86da110815fce69062cc0f08e6a60cd8e22a026b  native/pop-00.json",
+    "2edc70089b741fa01cb10fe72ffbe52dd6e14a3530f58d6b452e9d9d782e8c44  native/pre-open-census.json",
+    "8f27ef4698be1c5eced1ad5fde3abc98a8fe570739fa2d62ce4fad24b15aad59  native/ready.json",
+    "6c11953aae3e5112ed731b9c8f44fa093f34ee9c2d094c395c8cfaaebf24a772  native/release.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3A.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3B.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SV.json",
+    "51c1b5b74f54508c445ead65a9bcccd9fbbcf0a77eaf3419ee8fc40cda1eb9e3  native/removed-SP3SW.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-1.json",
+    "3b443f9c9b861cd921ea2667b616bc76c0abafab4832deb7e27ae17b533b9efb  native/restored-2.json",
+    "8ba25872c6fc79a44efbb5a9799dea1a73906a838414b6f6190e699cd219e81b  native/retirement-census.json",
+    "b7b00a5cca997aef1e483284124ddbb37acfda4c0707105655dd20a1f7e78b10  native/retirement.json",
+    "27d45192d2eceee9c26bead94df4c861612a37a4d25589e532e0dc81111c1984  native/send.json",
+    "a8aa9b75dd8d0877ec9d96b605a362f12deb79549d0d2e83b639b119466e8619  native/setup.json",
+    "c66bd0cf49e316d54794dc2ec642ec7506bde460fb72f1c53449cc8b9903159c  native/smtp-00.json",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  native/start-process.stderr",
+    "920f275ea3e7218504dff6777b8c8f21bd59784d6f75f23e96e864d40694a89b  native/start-process.stdout",
+    "7c7211ed57706d1e1b89a165b4c49f7ef895755a1ad9e6959b776de07ac168df  native/started.json",
+    "c591f11615777973dcc898361721a1ef74c8789ab60f17bf78bf8ac8b1bc0e69  native/summary.json",
+    "637c0d9d7187759427b53a28080cf4df4f66243e98a2fb63f7c0b812ca43405f  native/topology.json",
+    "9dc80c788e20ccfcf0002fb80f46915d4e00e217e57f0e7b3a96600f448e774f  native/verification.json"
+  ],
+  "native": {
+    "baseline": {
+      "devices": [],
+      "links": [],
+      "message": "fresh_complete_workspace_inventory",
+      "observed": true
+    },
+    "closing": {
+      "attempt_id": "10e609334227d50bd0a0a156a2fb46c6",
+      "closed_at_utc": "2026-12-25T23:46:33.905878+00:00",
+      "elapsed_seconds": 136.127566,
+      "exit_census": {
+        "campaign_lock_present": false,
+        "error": "",
+        "pending": [],
+        "processes": []
+      },
+      "outcome": "completed",
+      "release_findings": [],
+      "source_sha": "a82e9d0af41cc8e5a18a36a00023cf37d947ccde",
+      "source_tree": "b904a3af9bf07b811de22a82012a1764d38d8c7d"
+    },
+    "environment": {
+      "authenticated_poll": true,
+      "build": "9.0.1.0858",
+      "channel": "http"
+    },
+    "fetch": {
+      "a": true,
+      "attempted": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "events": [
+        {
+          "body": true,
+          "class_ok": true,
+          "code": 2,
+          "contains": true,
+          "destination": true,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": false,
+            "dest": true,
+            "responseType": true,
+            "sender": false,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": false,
+          "sender": false,
+          "sent": true,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        }
+      ],
+      "ok": true,
+      "overflow": false,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "body": true,
+        "contains": true,
+        "count": 1,
+        "from": true,
+        "match": true,
+        "rcpt": true,
+        "read": true,
+        "subject": true
+      },
+      "smtp": true
+    },
+    "finished": {
+      "at": "2026-12-25T23:45:42.732443+00:00",
+      "observed": true,
+      "restored": true
+    },
+    "lab-result": {
+      "before_cleanup_seconds": 57.86595220002346,
+      "calls": 151,
+      "cleanup": true,
+      "cleanup_seconds": 3.95801190007478,
+      "measurement": true,
+      "phase": "mail"
+    },
+    "observe": {
+      "a": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "ok": true,
+      "pop": true,
+      "recipient": true,
+      "registered": 3,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "opening": {
+      "attempt_id": "10e609334227d50bd0a0a156a2fb46c6",
+      "authorization": "SP3-MAIL-P01/mail/a82e9d0af41cc8e5a18a36a00023cf37d947ccde",
+      "charter_sha256": "564ad9d2311072f3c4347244f6b4149a85e04da1a07a4017c6ae0b1d007a48cd",
+      "launch_reservation_sha256": "382c09138f3ff29d3bb42a1b16a04ed096c80d3f2e1978e8eb8ba6cad473e993",
+      "launcher_sha256": "fce5040ce10c4b3b57cc9ca7580bcc54bb531ca08898513242126bd641187afd",
+      "max_seconds": 900,
+      "opened_at_utc": "2026-12-25T23:44:17.202023+00:00",
+      "reserve_seconds": 240,
+      "review_sha256": "14abea84522dc4ffce7f91b9ff10171aea5fde174c45c584f74c009200e63296",
+      "source_sha": "a82e9d0af41cc8e5a18a36a00023cf37d947ccde",
+      "source_tree": "b904a3af9bf07b811de22a82012a1764d38d8c7d",
+      "target": "mail"
+    },
+    "pop-00": {
+      "a": true,
+      "b": true,
+      "before": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "events": [
+        {
+          "body": true,
+          "class_ok": true,
+          "code": 2,
+          "contains": true,
+          "destination": true,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": false,
+            "dest": true,
+            "responseType": true,
+            "sender": false,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": false,
+          "sender": false,
+          "sent": true,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        },
+        {
+          "body": true,
+          "class_ok": true,
+          "contains": true,
+          "destination": false,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": true,
+            "dest": false,
+            "responseType": false,
+            "sender": true,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": true,
+          "sender": true,
+          "sent": false,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        }
+      ],
+      "ok": true,
+      "overflow": false,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "release": {
+      "events": [
+        {
+          "body": true,
+          "class_ok": true,
+          "code": 2,
+          "contains": true,
+          "destination": true,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": false,
+            "dest": true,
+            "responseType": true,
+            "sender": false,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": false,
+          "sender": false,
+          "sent": true,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        },
+        {
+          "body": true,
+          "class_ok": true,
+          "contains": true,
+          "destination": false,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": true,
+            "dest": false,
+            "responseType": false,
+            "sender": true,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": true,
+          "sender": true,
+          "sent": false,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        }
+      ],
+      "inert": 3,
+      "ok": true,
+      "overflow": false,
+      "release_attempts": 2,
+      "release_errors": 0
+    },
+    "restored-1": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "restored-2": {
+      "realtime": true,
+      "workspace": {
+        "devices": [
+          {
+            "backend_managed": true,
+            "model": "Power Distribution Device",
+            "name": "Power Distribution Device0",
+            "ports": []
+          }
+        ],
+        "links": [],
+        "message": "fresh_complete_workspace_inventory",
+        "observed": true
+      }
+    },
+    "send": {
+      "a": true,
+      "attempted": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "events": [],
+      "ok": true,
+      "overflow": false,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "setup": {
+      "a": true,
+      "addA": true,
+      "addB": true,
+      "b": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "freeA": true,
+      "freeB": true,
+      "ok": true,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "smtp": true
+    },
+    "smtp-00": {
+      "a": true,
+      "b": true,
+      "before": true,
+      "client": {
+        "count": 0,
+        "match": false,
+        "read": true
+      },
+      "domain": true,
+      "events": [
+        {
+          "body": true,
+          "class_ok": true,
+          "code": 2,
+          "contains": true,
+          "destination": true,
+          "error": false,
+          "fields": {
+            "body": true,
+            "dateTime": false,
+            "dest": true,
+            "responseType": true,
+            "sender": false,
+            "subject": true
+          },
+          "id_ok": true,
+          "name_ok": true,
+          "received": false,
+          "sender": false,
+          "sent": true,
+          "source": true,
+          "subject": true,
+          "timely": true,
+          "valid": true
+        }
+      ],
+      "ok": true,
+      "overflow": false,
+      "pop": true,
+      "recipient": true,
+      "sender": true,
+      "server": {
+        "body": true,
+        "contains": true,
+        "count": 1,
+        "from": true,
+        "match": true,
+        "rcpt": true,
+        "read": true,
+        "subject": true
+      },
+      "smtp": true
+    },
+    "summary": {
+      "client_match": false,
+      "last": "release",
+      "last_before_release": "pop-00",
+      "nonce": "e7a50e717bd98a5f0bfebee425924263",
+      "observed": true,
+      "pop_error": false,
+      "pop_event": true,
+      "release_verified": false,
+      "server_match": true,
+      "smtp_error": false,
+      "smtp_event": true
+    }
+  }
+}

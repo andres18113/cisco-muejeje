@@ -82,6 +82,7 @@ from ...domain.enterprise.services.service_request_order import (
     LATER_TRAFFIC_PHASE,
     request_phases,
 )
+from .named_mail_trial import _NamedSetupExecution, consume_named_setup
 from .recover_dhcp_clients import DhcpRecoveryResult
 from .service_access_readiness_gate import (
     ReadinessNotRequired,
@@ -392,6 +393,7 @@ class ServiceApplicator:
         retained_action_results: Sequence[ActionApplicationResult] = (),
         recover_dhcp: Callable[[set[str]], DhcpRecoveryResult] | None = None,
         withheld_clients: Mapping[str, str] | None = None,
+        named_setup: _NamedSetupExecution | None = None,
     ) -> ServiceApplicationResult:
         """Apply one ServicePlan and return its full typed outcome.
 
@@ -417,6 +419,15 @@ class ServiceApplicator:
             operational_readiness.begin_invocation()
         runtime_context = runtime_context or ConfigurationRuntimeContext()
         deployment_id = deployment_manifest.deployment_id if deployment_manifest else ""
+        if not consume_named_setup(named_setup, plan, deployment_manifest):
+            return self._failure(
+                plan,
+                ConfigurationFailureCode.CAPABILITY_UNKNOWN,
+                "Private named setup has no current admission.",
+                context=runtime_context,
+                deployment_id=deployment_id,
+                started=started,
+            )
         if actual_source_topology_hash != plan.source_topology_hash:
             return self._failure(
                 plan,

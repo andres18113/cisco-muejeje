@@ -1,0 +1,131 @@
+{
+  "campaign": "SP3C-A3-50",
+  "cleanup": {
+    "bridge_closed": true,
+    "desktop_absent": true,
+    "devices_removed": 16,
+    "drained": true,
+    "lock_present": false,
+    "native_exit_code": 0,
+    "outcome": "VERIFIED",
+    "released": true,
+    "restoration_samples": 2,
+    "web_helpers": 0
+  },
+  "configuration": {
+    "accounts": 9,
+    "devices": 16,
+    "mode": "state_only",
+    "public_result": "PARTIAL",
+    "readback": "VERIFIED",
+    "record_sha256": "b98c8e9766d9eefc766b20a06f4ecd8b5b68b580102fd61594b1001ada2e33de",
+    "run_id": "2026-12-28T22-50-41Z-5f6e1e42"
+  },
+  "environment": {
+    "isolated": true,
+    "packet_tracer": "9.0.1.0858",
+    "review_job": "a7246c38-35e7-4fca-a26b-321714f726d7",
+    "review_sha256": "35c739ad0b527b0bacce9f6a4eddef8e6380724a22db15dffa7e8cc457da11f1",
+    "source_sha": "0c96134b59403d4fcd9b49c88bee80b43e822791",
+    "source_tree": "b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78",
+    "transport": "http",
+    "windows_inventory_sha256": "0fb0c0e2799febd428a843f5a6bb6a204b4d6414e7aa40836f0687696ab91d2f"
+  },
+  "forwarding": {
+    "access_groups": 4,
+    "br1_elapsed_ms": 32717,
+    "br1_ports": [
+      "FWD",
+      "FWD",
+      "FWD",
+      "FWD"
+    ],
+    "br2_clock_readings": 3,
+    "br2_elapsed_ms": 32677,
+    "br2_extended": true,
+    "br2_ports": [
+      "FWD",
+      "FWD",
+      "FWD",
+      "FWD"
+    ],
+    "clock_readings": 3,
+    "converged_in_extension": true,
+    "extended": true,
+    "routed_groups": 3
+  },
+  "network": {
+    "age_seconds": 20.576,
+    "bidirectional_paths": true,
+    "ip_reachability": true,
+    "vlan_forwarding": true
+  },
+  "operations": [
+    {
+      "authentication": "UNKNOWN",
+      "client_receipt": "VERIFIED",
+      "delivery": "VERIFIED",
+      "dispatch": "VERIFIED",
+      "initial_client_receipt": "UNOBSERVABLE",
+      "matched_rows": 16,
+      "mode": "dispatch_and_observe",
+      "operation_id": "abe0f976-13b4-434d-8d3f-5c8c05e7326a",
+      "private_retrieval": {
+        "client_states": [
+          "empty",
+          "empty",
+          "empty",
+          "empty",
+          "exact",
+          "exact"
+        ],
+        "observation_sha256": "dd53df6a43232170c963789431bc8429eaf38e8874c36e60055d8b1c5b118bfa",
+        "server_recipient_counts": [
+          1,
+          1,
+          0,
+          0
+        ]
+      },
+      "recipient_pc": "BR1-DEFAULT-PC-01",
+      "request_sha256": "424c49ead0f7d295058e015167923acffa7c396c036ebfadce88aa2baef379eb",
+      "sender_pc": "HQ-DEFAULT-PC-01",
+      "server_copy": "VERIFIED",
+      "server_recipient_at_dispatch": [
+        0,
+        1,
+        1
+      ],
+      "status_sha256": "0872bb0d3ab55053557fb6d3a2b5fed1e7863a5bb1ac3f12f41bf12b017af5e7"
+    }
+  ],
+  "private_files": 205,
+  "private_inventory_sha256": "7c05e3499b8141e888b5c50195b06506ea8d272ecadd6195fb2932ad54ef7419",
+  "private_record_sha256": {
+    "closing": "546bdf414a16a4191c0a8cb58183529af797127e324ce2ffce5b8e40b1621697",
+    "configuration": "09ba8abb9f87f5c8c7d8357ea534051037f61ebb0731aff0b85d4b3657ec47c7",
+    "http-stop": "1f0974a8d06c05dca6818425d068b69f0df37fee372190a531152f7c81f2b1c1",
+    "inventory": "978866d4045814f5f19e02ac9e6cdea695ddb1190806e1445db539ebb98fc931",
+    "lookup-after": "effabdc5fa9dd248d1afd9a2aedcf04ab61bd95ea3011e05d832de53160eaaef",
+    "mail-order": "23c1f720c7ddf9e3f765f6eafc0bd58e59ddcd260fa657192f65d2f1f429c424",
+    "native-exit": "c89076df90c714a0b20403e237a3944d93a79b6247d1333730ec00fd85b20a1e",
+    "network-proof": "a3cdc74113859816e241a19c0e790cc835466bcec862f917511201fc01d1599c",
+    "pc-proof": "5ccfa827455ca73d4c22a862dd4d74e247878b2528e232e61b3bf09c1831e48d",
+    "release-intent": "12ab40240cf69c8656a1b54c2c187af8b54ccc0f280e57659468ba8749902669",
+    "request": "f46f8671efbb2ed09887bac4a7f77214810019a48eec6ce3db4b6ce3805930a5",
+    "restored-1": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "restored-2": "9df2007e655f6f617e95d38840c472ebd8a5d25c1603af865032f6f8464a25f0",
+    "routes": "8a8448d364fccef10c06b1af79ebf8c3ca926f88d535e66909ceb261acbd4c7b",
+    "routing": "231a3e6fdc5718efe1c374e0cb13d1deda2fe4747f0328f93d45e6d7c782305a",
+    "smtp-delivery": "4d2bb6554d1c2f3fb98353afb9b9f164225d0afb9cb5713a6d1c9b908f0b8bdd",
+    "status-after": "9cda7cced0b88c504b8a7281e054f7746b9611a82b3e826b67cde7882e6278f5",
+    "verification": "d0ea17861b1f5f666ad551fbfd8dec7be57a828a85cbe2db8fd163b09ba1580a",
+    "web-exit": "2620eecbe90505957521d8b5063ad43de3cc5e87513797ebeb46ab9c389d0245",
+    "worker-terminal": "f3f01f9c2ac0cb2cc4909acd16ec6ed0e8876bbfac60015534bf0c6fe8790abf",
+    "workspace": "dae9c8c0f67bec6ce832c0e13cf4de680010a6b38f8e0a276a857a9d397d5ae6"
+  },
+  "witness": {
+    "distinct_heads": 5,
+    "history_sha256": "f571006291b38280fd97fb99cb56283f60f8051c7866db56b8cc9a2ef7aa4b78"
+  }
+}

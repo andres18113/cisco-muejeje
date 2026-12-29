@@ -1,20 +1,30 @@
 """Use case: aplicar VLAN / trunk / inter-VLAN a una topología activa de PT."""
 
 from __future__ import annotations
-from typing import Callable
 
+from collections.abc import Callable
+
+from ...domain.models.errors import ValidationResult
 from ...domain.models.vlans import (
-    VLANPlan, VLANConfig, AccessPortConfig, TrunkConfig, SubinterfaceConfig,
+    AccessPortConfig,
+    SubinterfaceConfig,
+    TrunkConfig,
+    VLANConfig,
+    VLANPlan,
 )
-from ...domain.models.errors import PlanError, ErrorCode
 from ...domain.rules.vlan_rules import (
-    validate_vlan_plan, validate_vlan_against_topology,
+    validate_vlan_against_topology,
+    validate_vlan_plan,
 )
 from ...infrastructure.generator.vlan_cli_generator import (
-    generate_switch_vlan_cli, generate_router_subinterface_cli,
-    build_switch_vlan_payload, build_router_subinterface_payload,
-    build_vlan_js_call, switch_supports_encap,
+    build_router_subinterface_payload,
+    build_switch_vlan_payload,
+    build_vlan_js_call,
+    generate_router_subinterface_cli,
+    generate_switch_vlan_cli,
+    switch_supports_encap,
 )
+from .classic_topology import check_topology
 
 
 def _coerce(cls, items):
@@ -25,11 +35,17 @@ def _coerce(cls, items):
 
 
 def build_vlan_plan(
-    switch: str = "", router: str = "",
-    vlans=None, access_ports=None, trunks=None, subinterfaces=None,
+    switch: str = "",
+    router: str = "",
+    vlans=None,
+    access_ports=None,
+    trunks=None,
+    subinterfaces=None,
 ) -> VLANPlan:
+    """Build the switch and router configuration from validated model inputs."""
     return VLANPlan(
-        switch=switch, router=router,
+        switch=switch,
+        router=router,
         vlans=_coerce(VLANConfig, vlans),
         access_ports=_coerce(AccessPortConfig, access_ports),
         trunks=_coerce(TrunkConfig, trunks),
@@ -50,50 +66,61 @@ def apply_vlan_uc(
     warnings = list(plan_result.warnings)
 
     supports_encap = switch_supports_encap(switch_model)
-    if query_pt_topology is not None:
-        try:
-            devices_in_pt = query_pt_topology()
-            if not switch_model:
-                for d in devices_in_pt:
-                    if d.get("name") == plan.switch:
-                        supports_encap = switch_supports_encap(d.get("model", ""))
-                        break
-            topo = validate_vlan_against_topology(plan, devices_in_pt)
-            errors.extend(topo.errors)
-            warnings.extend(topo.warnings)
-        except Exception as exc:  # pragma: no cover - defensivo
-            warnings.append(PlanError(
-                code=ErrorCode.VALIDATION_ERROR,
-                message=f"No se pudo validar contra PT: {exc}",
-            ))
+
+    def validate_devices(devices: list[dict]) -> ValidationResult:
+        nonlocal supports_encap
+        if not switch_model:
+            for device in devices:
+                if device.get("name") == plan.switch:
+                    supports_encap = switch_supports_encap(device.get("model", ""))
+                    break
+        return validate_vlan_against_topology(plan, devices)
+
+    topology = check_topology(
+        query_pt_topology, validate_devices, plan.switch or plan.router
+    )
+    errors.extend(topology.errors)
+    warnings.extend(topology.warnings)
 
     cli_lines: list[str] = []
-    js_calls: list[str] = []
+    submissions: list[tuple[str, str]] = []
 
     if plan.switch and (plan.vlans or plan.access_ports or plan.trunks):
         cli_lines.extend(
-            generate_switch_vlan_cli(plan.vlans, plan.access_ports, plan.trunks, supports_encap)
+            generate_switch_vlan_cli(
+                plan.vlans, plan.access_ports, plan.trunks, supports_encap
+            )
         )
         payload = build_switch_vlan_payload(
             plan.vlans, plan.access_ports, plan.trunks, supports_encap
         )
-        js_calls.append(build_vlan_js_call(plan.switch, payload))
+        submissions.append((plan.switch, build_vlan_js_call(plan.switch, payload)))
 
     if plan.router and plan.subinterfaces:
         cli_lines.extend(generate_router_subinterface_cli(plan.subinterfaces))
         payload = build_router_subinterface_payload(plan.subinterfaces)
-        js_calls.append(build_vlan_js_call(plan.router, payload))
+        submissions.append((plan.router, build_vlan_js_call(plan.router, payload)))
 
-    sent = False
-    if not errors and not dry_run and bridge_send is not None and js_calls:
-        sent = all(bool(bridge_send(j)) for j in js_calls)
+    queued: list[str] = []
+    unknown = {}
+    if not errors and not dry_run and bridge_send is not None:
+        for target, script in submissions:
+            if not bridge_send(script):
+                unknown = {
+                    "outcome_unknown": True,
+                    "queued_targets": queued,
+                    "uncertain_target": target,
+                }
+                break
+            queued.append(target)
 
     return {
         "valid": len(errors) == 0,
         "errors": [e.to_dict() for e in errors],
         "warnings": [w.to_dict() for w in warnings],
         "cli_lines": cli_lines,
-        "js_payload": "".join(js_calls),
-        "sent": sent,
+        "js_payload": "".join(script for _, script in submissions),
+        "sent": bool(queued) and len(queued) == len(submissions),
         "dry_run": dry_run,
+        **unknown,
     }

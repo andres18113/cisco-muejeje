@@ -79,6 +79,9 @@ from packet_tracer_mcp.infrastructure.execution.server_pt_campaign_authority imp
 from packet_tracer_mcp.infrastructure.execution.server_pt_process_control import (
     window_identity_digest,
 )
+from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
+    DeploymentManifestStore,
+)
 from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
     ServerPtCommissioningStore,
 )
@@ -988,7 +991,7 @@ def test_a_ledger_record_stranded_before_indexing_is_adopted_alone(tmp_path):
 
 
 def test_an_experimental_setup_seals_and_measures_through_the_same_product(
-    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
 ):
     """Real E4/E5 stores, an experimental seal and the unchanged product route.
 
@@ -1034,6 +1037,7 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
 
     attempt = HARNESS_ATTEMPT
     deployment = FASTLOOP_CAMPAIGN.deployment_prefix + attempt
+    tmp_path = tmp_path_factory.mktemp("fast")
     root = tmp_path / "checkout"
     root.mkdir()
     store = ServerPtCommissioningStore(root, FASTLOOP_CAMPAIGN.campaign_id)
@@ -1050,6 +1054,9 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
         attempt,
         deployment_id=deployment,
         store=store,
+        manifest_store_factory=lambda: DeploymentManifestStore(
+            root / "data" / "deployments"
+        ),
         physical_runtime=_EmptyCampusPhysical(topology),
         configuration_runtime=_BlockedRedundantTrunkConfiguration(topology),
         environment_fingerprint=EnvironmentFingerprint(
