@@ -648,3 +648,5 @@ for (const scenario of ["success", "replace", "ambiguous"]) {
         assert.deepEqual(f.trace, ["add", "rename", false, ["0/0", 2, "HWIC-2T"], true]);
     }
 }
+
+require("./agent_lab_temporal")(mock, lifetime);
