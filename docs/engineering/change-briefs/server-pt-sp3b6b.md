@@ -145,3 +145,21 @@ layer. Five injected action changes after reservation also reached the
 runtime. The application now compares the whole action with the approved
 plan before invoking the injected runtime. The architecture test remains
 unchanged. These corrections postdate the review.
+
+## Request cancellation during transport retirement
+
+On 6338ce94 the Ubuntu 3.11 job in
+[CI run 52459566389](https://github.com/andres18113/cisco-muejeje/actions/runs/52459566389)
+observed a second read after the authenticated HTTP caller cancelled the
+first. FastMCP can run a worker under the server lifespan while the request
+retires its stateless transport. Treat the request lifetime and the worker
+cancellation scope as separate guards. The worker must check both before
+the next operation. Preserve the original reservation, retain uncertainty
+on interruption and permit only authorized status for that operation.
+Cancellation cannot retract an effect already handed off.
+
+Force the race by delaying stateless transport termination until the worker
+returns. Exercise both sides of SMTP dispatch, including the normal
+termination ordering, independent status, no replay and unmodified success
+controls. Keep identity, transport limits, grants and the separate public
+stdio lab unchanged. Review the correction alongside the public candidate.
