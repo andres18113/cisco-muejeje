@@ -2,8 +2,8 @@
 
 Run python -m tests.agent_deviceplan from the checkout. The report separates
 model admission, link prerequisites, module guards and action requirements.
-Stock model admission leaves 126/314 devices and 45/219 links outside
-coverage. The 3650-24PS would clear the model prerequisite for 17 more
+Stock model admission leaves 123/314 devices and 28/219 links outside
+coverage. AccessPoint-PT would clear the model prerequisite for 17 more
 pairs. Three serial links still need NM-4A/S. All 69 phones still require
 independent PoE and voice qualification. These probes do not exercise
 authorization, cumulative limits, transport or native effects.

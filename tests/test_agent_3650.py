@@ -1,5 +1,7 @@
 """Keep all canonical 3650 roles and links mandatory during isolated probes."""
 
+from packet_tracer_mcp.domain.catalog.agent_devices import agent_device_type
+from packet_tracer_mcp.domain.catalog.devices import resolve_model
 from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
     MEASURED_BACKEND_VERSION,
 )
@@ -22,6 +24,10 @@ def test_mandatory_3650_access_and_distribution_links():
         "MLS7": "distribution_switch",
     }
     assert all(d.site_id == "multilayer-branch" for d in switches.values())
+    for switch in switches.values():
+        model = resolve_model(switch.model)
+        assert model is not None and model.category == "switch"
+        assert agent_device_type(model) == 16
 
     gig = "GigabitEthernet1/0/"
     expected = [
