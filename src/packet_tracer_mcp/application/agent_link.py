@@ -42,7 +42,7 @@ def check_serial_ports(
             raise AgentError("UNKNOWN_PEER_MODEL")
         if (device["model"], port) not in _SERIAL_BINDINGS:
             raise AgentError("INCOMPATIBLE_CABLE")
-        names = [item.partition("=")[0] for item in device["ports"]]
+        names = [_port_name(item) for item in device["ports"]]
         if names.count(port) != 1:
             raise AgentError("PORT_MISSING")
     for link in links:
@@ -56,6 +56,8 @@ def check_serial_ports(
 def _port_name(raw: str) -> str:
     """Strip only the optional IPv4/netmask suffix emitted by describePort."""
     name, separator, suffix = raw.partition("=")
+    if not name.strip():
+        raise AgentError("INVALID_PORT_BINDING")
     if separator:
         address, _, mask = suffix.partition("/")
         try:

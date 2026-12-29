@@ -45,6 +45,9 @@ def test_serial_links_select_8106_without_orientation_claim(tools, pair, cable):
     agent, server = tools
     a, port_a, b, port_b = pair
     before = dict(devices=[_router(a), _router(b)], links=[])
+    if cable == "serial":
+        ports = before["devices"][0]["ports"]
+        ports[ports.index(port_a)] = port_a + "=192.0.2.1/255.255.255.252"
     reverse = dict(device_a=b, port_a=port_b, device_b=a, port_b=port_a)
     agent.dispatch.side_effect = [
         _reply(2, before),
@@ -163,3 +166,36 @@ def test_router_ethernet_keeps_classic_crossover_inference(tools):
     ]
     _call(server, "pt_add_link", "A", "FastEthernet0/0", "B", "FastEthernet0/0")
     assert agent.dispatch.call_args.args[0].args["cable"] == 8101
+
+
+@pytest.mark.parametrize(
+    "bad_port",
+    [
+        "Serial1/0=192.0.2.1/30",
+        "Serial1/0=0.0.0.0/255.255.255.0",
+        "Serial1/0=192.0.2.1/0.0.0.3",
+        "Serial1/0=192.0.2.1/255.0.255.0",
+        "Serial1/0=192.0.2.01/255.255.255.0",
+        "Serial1/0=192.0.2.1/255.255.255.0=extra",
+        "Serial1/0=",
+        "Serial1/0=192.0.2.1",
+        "=192.0.2.1/255.255.255.0",
+    ],
+)
+def test_serial_rejects_malformed_port_before_link_creation(tools, bad_port):
+    """Do not submit a write whose port inventory would fail readback."""
+    agent, server = tools
+    a = _router("A")
+    a["ports"] = (
+        [bad_port] if bad_port.startswith("Serial") else ["Serial1/0", bad_port]
+    )
+    agent.dispatch.side_effect = [
+        _reply(2, dict(devices=[a, _router("B")], links=[])),
+        _reply(3, None, outcome="UNKNOWN"),
+    ]
+    result = _call(server, "pt_add_link", "A", "Serial1/0", "B", "Serial1/1")
+    assert [call.args[0].name for call in agent.dispatch.call_args_list] == [
+        "topology.observe"
+    ]
+    assert result["outcome"] == "NOT_SUBMITTED"
+    assert result["code"] == "INVALID_PORT_BINDING"

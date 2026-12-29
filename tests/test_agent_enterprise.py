@@ -6,14 +6,16 @@ import shutil
 import subprocess
 from collections import Counter
 from dataclasses import replace
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 import pytest
 
 from packet_tracer_mcp.agent_server import create_server
+from packet_tracer_mcp.application.agent_link import link_matches
 from packet_tracer_mcp.application.ports.packet_tracer_agent import (
     AgentIdentity,
+    AgentRequest,
     DispatchResult,
     RequestKey,
 )
@@ -282,3 +284,37 @@ def test_link_bindings_require_one_physical_port(canonical, bundle, fault):
     report = _audit(agent, plan)
     assert report["code"] == ("MATCH" if fault == "port_ip" else "INVALID_PORT_BINDING")
     assert not report["verified"] and len(agent.requests) == 1
+
+
+def test_agent_links_match_native_descriptions(canonical, bundle):
+    """Verify the reversed canonical links against JS labels, including HostPorts."""
+    agent = _Engine(bundle, _fixture(canonical))
+    inventory = agent.dispatch(AgentRequest("topology.observe", {})).value
+    assert len(inventory["links"]) == len(canonical.topology.links) == 219
+    for edge in canonical.topology.links:
+        assert link_matches(inventory, edge.model_dump()), edge
+
+
+def test_agent_links_accept_every_dotted_netmask_from_describe_port(canonical, bundle):
+    """Vary HostPort data only, keeping actual interface names and peers."""
+    fixture = _fixture(canonical)
+    endpoints = [d for d in fixture["devices"].values() if "endpoint" in d]
+    masks = [str(IPv4Network((0, prefix)).netmask) for prefix in range(33)]
+    for device, mask in zip(endpoints[:33], masks, strict=True):
+        device["endpoint"]["mask"] = mask
+    endpoints[33]["endpoint"]["address"] = "0.0.0.0"
+    agent = _Engine(bundle, fixture)
+    inventory = agent.dispatch(AgentRequest("topology.observe", {})).value
+    ports = {d["name"]: d["ports"] for d in inventory["devices"]}
+    by_port = {
+        (link[f"device_{side}"], link[f"port_{side}"]): link
+        for link in inventory["links"]
+        for side in ("a", "b")
+    }
+    for device in endpoints[:34]:
+        endpoint = device["endpoint"]
+        label = endpoint["port"]
+        if endpoint["address"] != "0.0.0.0":
+            label += "=" + endpoint["address"] + "/" + endpoint["mask"]
+        assert label in ports[device["name"]]
+        assert link_matches(inventory, by_port[device["name"], endpoint["port"]])
