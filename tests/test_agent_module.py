@@ -99,22 +99,37 @@ def test_measured_2911_port_effect(tools, evidence):
 
 
 @pytest.mark.parametrize("model", [None, "HWIC-2T"])
-def test_optional_nested_row_after_power_cycle(tools, evidence, model):
+@pytest.mark.parametrize("slot", [None, "0/0"])
+def test_optional_nested_row_after_power_cycle(tools, evidence, model, slot):
     """A visible nested row cannot promote the module identity or slot."""
     for i in (1, 3):
         evidence[i].value["slots"] = [{"slot": "0", "type": 18}] + [
             {"slot": f"0/{n}", "type": 2} for n in range(4)
         ]
-    evidence[3].value["modules"].append({"slot": "0/0", "type": 2, "model": model})
+    child = {"slot": slot, "type": 2, "model": model}
+    evidence[3].value["modules"].append(child)
     result = _run(*tools, evidence)
+    assert child["slot"] == slot
     assert result["verified"] and result["added_ports"] == _SERIAL
     assert result["identity"] == result["placement"] == "UNOBSERVABLE"
+
+
+@pytest.mark.parametrize("model", [None, "HWIC-2T"])
+def test_unplaced_card_prevents_installation(tools, evidence, model):
+    """A child without a known slot cannot establish an empty baseline."""
+    evidence[1].value["modules"].append({"slot": None, "type": 2, "model": model})
+    result = _run(*tools, evidence)
+    assert result["outcome"] == "NOT_SUBMITTED" and tools[0].dispatch.call_count == 2
 
 
 @pytest.mark.parametrize("index", [1, 3])
 @pytest.mark.parametrize(
     "row",
     [
+        {"type": 2, "model": None},
+        {"slot": None, "type": 1, "model": None},
+        {"slot": None, "type": 2.0, "model": None},
+        {"slot": None, "type": 2, "model": "HWIC-4ESW"},
         {"slot": "0/0", "type": 1, "model": None},
         {"slot": "0/0", "type": 2.0, "model": None},
         {"slot": "0/1", "type": 2, "model": None},

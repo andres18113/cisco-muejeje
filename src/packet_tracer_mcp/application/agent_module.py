@@ -74,9 +74,11 @@ def _board(value: dict, ports: set[str]) -> tuple[dict, dict]:
         _ensure(ports.issuperset(HWIC_2T.ports_added), "SLOT_OCCUPIED")
         card = modules[1]
         _ensure(
-            _slot(card, nested=True) == _SLOT
-            and card["type"] == HWIC_2T.module_type
+            isinstance(card, dict)
             and card.keys() == {"slot", "type", "model"}
+            and card["slot"] in (None, _SLOT)
+            and type(card["type"]) is int
+            and card["type"] == HWIC_2T.module_type
             and card["model"] in (None, HWIC_2T.name)
         )
     board = modules[0]
