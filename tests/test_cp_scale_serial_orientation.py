@@ -24,13 +24,13 @@ from tests.test_e95_serial_orientation_observer import (
 )
 
 
-def _adapter(monkeypatch, *, fail_first=False):
+def _adapter(monkeypatch, *, fail_first=None):
     calls = []
 
     def read(self, device_name, interface):
         calls.append((device_name, interface))
         if fail_first and len(calls) == 1:
-            raise TimeoutError("incomplete fixture")
+            raise fail_first("incomplete fixture")
         return _observation(
             device_name,
             SerialEndpointOrientation.DCE
@@ -89,11 +89,12 @@ def test_inherited_serial_orientation_never_requeries_even_on_refusal(
         assert result.oriented_manifest is not prior
 
 
+@pytest.mark.parametrize("fault", [TimeoutError, StopIteration])
 def test_first_controller_failure_preserves_second_read_and_denies_manifest(
-    monkeypatch,
+    monkeypatch, fault
 ):
     """Retain the failure as evidence while preserving one read per binding."""
-    adapter, calls = _adapter(monkeypatch, fail_first=True)
+    adapter, calls = _adapter(monkeypatch, fail_first=fault)
     topology = _topology()
     result = adapter.serial_orientation(
         SimpleNamespace(topology=topology), _manifest(topology), None, None
@@ -103,7 +104,7 @@ def test_first_controller_failure_preserves_second_read_and_denies_manifest(
     missing, complete = result.observations
     assert (
         missing.message
-        == "Serial controller observation raised TimeoutError: incomplete fixture"
+        == f"Serial controller observation raised {fault.__name__}: incomplete fixture"
     )
     expected = SerialControllerObservation(
         device_name="MCP-R1", interface="Serial0/0/0", message=missing.message
@@ -113,3 +114,56 @@ def test_first_controller_failure_preserves_second_read_and_denies_manifest(
         == expected.model_dump()
     )
     assert complete.observed and complete.orientation is SerialEndpointOrientation.DTE
+
+
+def test_orientation_assessment_requests_only_exactly_bound_endpoints():
+    """Exercise the decision from input data without a runtime or transport."""
+    from packet_tracer_mcp.domain.enterprise.services.serial_orientation import (
+        assess_serial_orientation,
+    )
+
+    topology = _topology()
+    manifest = _manifest(topology)
+    assessment = assess_serial_orientation(topology, manifest)
+    assert next(assessment) == ("MCP-R1", "Serial0/0/0")
+    assert assessment.send(_observation("MCP-R1", SerialEndpointOrientation.DCE)) == (
+        "MCP-R2",
+        "Serial0/0/0",
+    )
+    with pytest.raises(StopIteration) as finished:
+        assessment.send(_observation("MCP-R2", SerialEndpointOrientation.DTE))
+    assert finished.value.value.verified
+
+    manifest.semantic_hash = "stale"
+    with pytest.raises(StopIteration) as refused:
+        next(assess_serial_orientation(topology, manifest))
+    result = refused.value.value
+    assert result.status is SerialOrientationStatus.FAILED
+    assert result.observations == []
+    assert result.errors == ["DeploymentManifest semantic hash is invalid."]
+
+
+def test_original_imports_still_expose_the_same_reader_and_result_types():
+    """Keep existing callers, recording observers and reports type compatible."""
+    from packet_tracer_mcp.application.ports import serial_orientation as ports
+    from packet_tracer_mcp.application.use_cases import (
+        observe_serial_orientation as api,
+    )
+    from packet_tracer_mcp.domain.enterprise.models import serial_orientation as models
+    from packet_tracer_mcp.domain.enterprise.services import (
+        serial_orientation as decision,
+    )
+
+    assert api.SerialOrientationObserver is ports.SerialOrientationObserver
+    assert api.SerialOrientationRuntime is ports.SerialOrientationRuntime
+    assert api.SerialControllerObservation is models.SerialControllerObservation
+    assert (
+        api.SerialEndpointOrientationEvidence
+        is models.SerialEndpointOrientationEvidence
+    )
+    assert api.SerialOrientationResult is models.SerialOrientationResult
+    assert api.SerialOrientationStatus is models.SerialOrientationStatus
+    assert (
+        api.inherit_verified_serial_orientation
+        is decision.inherit_verified_serial_orientation
+    )

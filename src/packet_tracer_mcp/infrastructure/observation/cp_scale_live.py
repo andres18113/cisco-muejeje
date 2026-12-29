@@ -20,16 +20,12 @@ from ...application.cp_scale_live.contracts import (
     CPScaleSiteForwardingObservation,
     CPScaleUserForwardingObservation,
 )
+from ...application.ports.serial_orientation import SerialOrientationObserver
 from ...application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalStageProjection,
     CPScaleSelectedSiteForwardingCheck,
     CPScaleSiteForwardingCheck,
     CPScaleUserCommunicationCheck,
-)
-from ...application.use_cases.observe_serial_orientation import (
-    SerialOrientationObserver,
-    SerialOrientationResult,
-    inherit_verified_serial_orientation,
 )
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
@@ -39,6 +35,7 @@ from ...domain.enterprise.models.configuration import (
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation
+from ...domain.enterprise.models.serial_orientation import SerialOrientationResult
 from ...domain.enterprise.services.cp_scale_observation import (
     core_forwarding_verified,
     site_forwarding_verified,
@@ -46,6 +43,9 @@ from ...domain.enterprise.services.cp_scale_observation import (
 )
 from ...domain.enterprise.services.forwarding_target import (
     resolve_forwarding_runtime_endpoint,
+)
+from ...domain.enterprise.services.serial_orientation import (
+    inherit_verified_serial_orientation,
 )
 from ...domain.models.plans import TopologyPlan
 from ...infrastructure.execution.command_dispatch import (
