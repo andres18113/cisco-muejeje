@@ -1216,20 +1216,24 @@ class _SliceRun:
     lifecycle_observations: dict[str, object | None] = field(default_factory=dict)
     gated: GatedDhcpEvidence = field(default_factory=GatedDhcpEvidence)
     window: CausalWindowEvidence = field(default_factory=CausalWindowEvidence)
+    #: The operator's mode as first read; None means there is none to restore.
+    original_simulation: bool | None = None
+    #: Set by the dispatch that opens the window, never inferred from a boundary.
+    acquisition_started: bool = False
+    #: Why no window was authorized, when an experiment decided that.
+    boundary: str = ""
 
 
 @dataclass(frozen=True)
 class _Measurement:
     """What a measured pass returned; the defaults are a pass that did not."""
 
-    original_simulation: bool | None = None
     phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
     voice_bindings: tuple[str, ...] | None = None
     realtime_before: bool = False
     realtime_after: bool = False
     foundation: PositiveVoiceFoundation = field(default_factory=PositiveVoiceFoundation)
     stp_gate: StpForwardingGate | None = None
-    boundary: str = ""
 
 
 class PositiveVoiceSliceQualifier:
@@ -1312,6 +1316,7 @@ class PositiveVoiceSliceQualifier:
                 switch_model=switch_model,
                 phone_model=phone_model,
                 errors=(f"Read-only workspace inventory failed: {exc}",),
+                acquisition_started=False,
             )
         if require_empty_workspace and not baseline.safe_for_disposable_mutation:
             return PositiveVoiceSliceResult(
@@ -1326,6 +1331,7 @@ class PositiveVoiceSliceQualifier:
                     f"links={len(baseline.links)}); the positive Voice slice "
                     "refuses to mutate a workspace it did not find empty.",
                 ),
+                acquisition_started=False,
             )
 
         run = _SliceRun(
@@ -1340,21 +1346,23 @@ class PositiveVoiceSliceQualifier:
             )
         )
         measurement = _Measurement()
-        errors: list[str] = []
+        errors = run.errors
         try:
             measurement = self._measure(run)
-            errors.extend(run.errors)
         except Exception as exc:
             errors.append(f"positive_voice_raised: {type(exc).__name__}: {exc}")
         finally:
-            realtime_restored, restore_errors = self._restore_mode(
-                measurement.original_simulation
-            )
-            errors.extend(restore_errors)
-            removed, cleanup_errors, final, restored = self._cleanup(
-                run.created, baseline
-            )
-            errors.extend(cleanup_errors)
+            # Nested so that an interrupted mode restore still removes devices.
+            try:
+                realtime_restored, restore_errors = self._restore_mode(
+                    run.original_simulation
+                )
+                errors.extend(restore_errors)
+            finally:
+                removed, cleanup_errors, final, restored = self._cleanup(
+                    run.created, baseline
+                )
+                errors.extend(cleanup_errors)
 
         return self._result(
             run,
@@ -1447,8 +1455,8 @@ class PositiveVoiceSliceQualifier:
             access_preparation_roles_reversed=(
                 self._experiment.access_preparation_roles_reversed
             ),
-            acquisition_started=not measurement.boundary,
-            acquisition_boundary=measurement.boundary,
+            acquisition_started=run.acquisition_started,
+            acquisition_boundary=run.boundary,
             baseline_inventory=baseline_inventory,
             final_inventory=final_inventory,
             workspace_restored=workspace_restored,
@@ -1506,9 +1514,9 @@ class PositiveVoiceSliceQualifier:
             self._configuration, self._call_control, plan, errors
         )
 
-        original_simulation = self._read_mode(errors)
+        run.original_simulation = self._read_mode(errors)
         if not self._build_topology(run, infrastructure):
-            return _Measurement(original_simulation=original_simulation)
+            return _Measurement()
         self._configure_slice(run, clients)
 
         # Realtime is the authoritative window for addressing and registration.
@@ -1525,13 +1533,14 @@ class PositiveVoiceSliceQualifier:
 
         gate: StpForwardingGate | None = None
         signal: PairedVoiceSignal | None = None
-        boundary = ""
         if self._experiment.voice_vlan_withheld:
             signal = self._paired_signal(run, clients)
-            boundary = self._run_causal_window(signal, foundations)
+            run.boundary = self._run_causal_window(signal, foundations)
         elif self._experiment.gate_enabled:
-            gate, boundary = self._run_gated_acquisition(run, clients, realtime_before)
-        registrations = self._run_acquisition_window(run, readbacks, signal, boundary)
+            gate, run.boundary = self._run_gated_acquisition(
+                run, clients, realtime_before
+            )
+        registrations = self._run_acquisition_window(run, readbacks, signal)
 
         # The foundation is read AFTER the window, beside the STP and binding
         # reads, for two reasons: the state it observes does not change during
@@ -1547,7 +1556,6 @@ class PositiveVoiceSliceQualifier:
             evidence=OBSERVATION,
         )
         return _Measurement(
-            original_simulation=original_simulation,
             phones=tuple(
                 self._phone_outcome(
                     run,
@@ -1565,7 +1573,6 @@ class PositiveVoiceSliceQualifier:
             realtime_after=realtime_after,
             foundation=foundation,
             stp_gate=gate,
-            boundary=boundary,
         )
 
     def _build_topology(
@@ -1825,14 +1832,16 @@ class PositiveVoiceSliceQualifier:
         run: _SliceRun,
         readbacks: SliceReadbacks,
         signal: PairedVoiceSignal | None,
-        boundary: str,
     ) -> dict[str, object]:
-        if boundary:
+        if run.boundary:
             # Fail closed: the causal acquisition was not authorized, so no
             # window opens.  A partially accepted batch must not read as
             # phones that failed inside an experiment that never started.
-            run.journal.record("ACQUISITION_WINDOW_RUN", False, boundary, OBSERVATION)
+            run.journal.record(
+                "ACQUISITION_WINDOW_RUN", False, run.boundary, OBSERVATION
+            )
             return {}
+        run.acquisition_started = True
         registrations = readbacks.registrations()
         run.journal.record(
             "ACQUISITION_WINDOW_RUN",

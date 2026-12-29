@@ -439,6 +439,11 @@ class VoiceSlicePlan:
         one.  `depends_on` stays empty for the same kind of reason: this slice
         calls the typed runtime directly, exactly as it does for configuration
         and voice, and nothing here reorders an applicator that is not running.
+
+        `id` numbers the actions of this batch; the source follows the port's
+        own place in the plan, so an intervention on the second port alone
+        still names the access action that configured that port.  A port the
+        plan never configured has no such action and raises `ValueError`.
         """
         return [
             ConfigureStpEdgePort(
@@ -452,7 +457,9 @@ class VoiceSlicePlan:
                 interface=interface,
                 portfast=True,
                 bpduguard=False,
-                source_access_action_id=f"voiceab/access/{index}",
+                source_access_action_id=(
+                    f"voiceab/access/{self.phone_ports.index(interface) + 1}"
+                ),
             )
             for index, interface in enumerate(ports, start=1)
         ]
