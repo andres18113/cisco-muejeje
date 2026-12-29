@@ -14,9 +14,10 @@ from ...application.ports.packet_tracer_agent import (
     DispatchResult,
     PacketTracerAgent,
 )
+from ...domain.catalog.agent_devices import agent_device_type
 from ...domain.catalog.cables import infer_cable
 from ...domain.catalog.devices import resolve_model
-from ...shared.constants import PT_CONNECT_TYPE, PT_DEVICE_TYPE
+from ...shared.constants import PT_CONNECT_TYPE
 from .module_catalog import pt_list_modules
 
 _Query = Literal[
@@ -204,12 +205,12 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
     ) -> dict:
         """Create one catalog device in an empty lab, or explicitly opt in to a populated lab."""
         device = resolve_model(model)
-        if not device or device.category not in PT_DEVICE_TYPE:
+        if device is None or (native_type := agent_device_type(device)) is None:
             return _refused("UNKNOWN_MODEL")
         args = {
             "name": name,
             "model": device.pt_type,
-            "type": PT_DEVICE_TYPE[device.category],
+            "type": native_type,
             "x": x,
             "y": y,
         }

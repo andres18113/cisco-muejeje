@@ -189,16 +189,29 @@ def test_wrong_module_type_never_verified(tools):
     assert not result["verified"] and result["verification"] == "CONTRADICTED"
 
 
-def test_add_device_maps_catalog_to_explicit_device_type(tools, monkeypatch):
-    """Resolve a legacy model and forward populated-lab consent exactly."""
+@pytest.mark.parametrize(
+    ("model", "canonical", "native_type"),
+    [
+        ("2911", "2911", 0),
+        ("2811", "2811", 0),
+        ("2960-24TT", "2960-24TT", 1),
+        ("3560-24PS", "3560-24PS", 16),
+        ("3560", "3560-24PS", 16),
+        ("3650-24PS", "3650-24PS", 1),
+    ],
+)
+def test_add_device_maps_catalog_to_explicit_device_type(
+    tools, monkeypatch, model, canonical, native_type
+):
+    """Resolve the canonical pair before the agent checks model admission."""
     agent, server = tools
     creator = Mock(return_value={"verified": True})
     monkeypatch.setattr(
         "packet_tracer_mcp.adapters.mcp.agent_tools.create_device", creator
     )
-    _call(server, "pt_add_device", "R1", "2911")
+    _call(server, "pt_add_device", "R1", model)
     creator.assert_called_once_with(
         agent,
-        {"name": "R1", "model": "2911", "type": 0, "x": 200, "y": 200},
+        {"name": "R1", "model": canonical, "type": native_type, "x": 200, "y": 200},
         allow_existing=False,
     )

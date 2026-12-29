@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from packet_tracer_mcp.application.ports.packet_tracer_agent import AgentRequest
+from packet_tracer_mcp.domain.catalog.agent_devices import agent_device_type
 from packet_tracer_mcp.domain.catalog.devices import resolve_model
 from packet_tracer_mcp.infrastructure.agent.protocol import arguments
 from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
@@ -27,8 +28,6 @@ from scripts.build_agent import assemble
 from tests.poe_delivery_capabilities import (
     compose_delivery_qualified_cp_scale_canonical,
 )
-
-_LAB_TYPES = {"3560-24PS": PT_DEVICE_TYPE["multilayer_switch"]}
 
 # Candidate operations only. For example, setting a data VLAN does not
 # satisfy the separate voice VLAN requirement. Reads never count as writes.
@@ -48,11 +47,13 @@ def _device(name: str, model: str, x: int, y: int, *, explicit: bool = True) -> 
     catalog = resolve_model(model)
     if catalog is None or catalog.pt_type != model:
         raise ValueError("No exact catalog model")
-    # pt_lab_create accepts an explicit native type. A catalog category
-    # describes a role and can merge different native types.
-    native_type = PT_DEVICE_TYPE[catalog.category]
-    if explicit:
-        native_type = _LAB_TYPES.get(model, native_type)
+    # Exercise the same type resolution as pt_add_device. Compare against
+    # category-only inference separately to expose catalog differences.
+    native_type = (
+        agent_device_type(catalog) if explicit else PT_DEVICE_TYPE[catalog.category]
+    )
+    if native_type is None:
+        raise ValueError("No native type for catalog model")
     return arguments(
         AgentRequest(
             "lab.create",
@@ -171,7 +172,11 @@ def coverage() -> dict:
         "pt": MEASURED_BACKEND_VERSION,
         "devices": len(devices),
         "operation": "lab.create",
-        "explicit_native_types": _LAB_TYPES.copy(),
+        "explicit_native_types": {
+            spec["model"]: spec["type"]
+            for spec, category in zip(devices.values(), category_devices, strict=True)
+            if spec["type"] != category["type"]
+        },
         "category_only_comparison": {
             "creation_entry": len(category_admitted),
             "links_blocked_by_model": sum(
