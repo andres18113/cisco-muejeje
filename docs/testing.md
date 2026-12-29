@@ -78,6 +78,28 @@ the resolved comparison identity. `--files` is focused feedback only.
 Repository-wide legacy debt remains outside this incremental boundary. See the
 [engineering standard](engineering/standards.md) for the normative policy.
 
+## Installed wheel
+
+Both `checks` and each test runner build a wheel with uv 0.13.15.
+To reproduce the check use a clean checkout, Python 3.11 or 3.13 and a
+fresh output directory.
+
+```sh
+uv build --wheel --out-dir dist
+python -I scripts/check_wheel.py dist
+```
+
+The checker compares one artifact with the source tree and package
+metadata. It installs the locked runtime in a disposable environment,
+then installs that wheel without resolving additional dependencies.
+It checks the installed package origin, version, dependency consistency,
+console launchers and replies from both MCP servers over stdio. A
+synthetic token and fresh profiles keep the check independent of an
+operator session. The test needs no running simulator. CI builds each
+wheel locally and never publishes it. Follow the [distribution
+guide](reference/server-pt/distribution.md) to compare the same bytes on
+multiple systems and distinguish installation checks from LIVE evidence.
+
 ## What is covered
 
 - Topology planning, IPv4 and VLSM addressing, and DHCP pool generation.

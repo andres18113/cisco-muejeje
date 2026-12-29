@@ -347,3 +347,30 @@ the original data, authorization boundaries and public tool descriptors.
 
 These are offline regression obligations. The archived qualification data
 and its conclusions stay tied to the original revisions.
+
+### Python callers
+
+The MCP tools keep their input schemas and names. Python integrations
+that use the standard Packet Tracer catalog should select the adapter at
+the edge of their program. For example, keep the existing call arguments
+and change the import.
+
+```python
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
+```
+
+The same module supplies `plan_enterprise_hardware`,
+`execute_enterprise_reference`, `apply_enterprise_services`,
+`prepare_server_pt_commissioning`, `run_server_pt_setup`,
+`prepare_http_acceptance`, `seal_server_pt_acceptance`,
+`qualify_cp_scale_progressive` and the `capability_catalog_for` factory.
+
+Direct callers of the nine unbound functions in
+`packet_tracer_mcp.application.use_cases` must now supply a catalog
+factory as their first positional argument. Direct progressive qualification
+also requires the `execution_use_case` keyword argument. The adapter binds
+both defaults. This keeps the choice of concrete implementations outside
+the use cases, without a process-wide registry or a second import namespace.
+Import `read_git_repository_state` from
+`packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend` when
+providing Git evidence.

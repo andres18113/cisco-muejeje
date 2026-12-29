@@ -15,6 +15,11 @@ schemas from return annotations and need it; an older pydantic makes the server
 fail on startup. The pinned dependencies handle this, so do not force an older
 pydantic.
 
+For a wheel built from a reviewed revision, follow the
+[Server-PT distribution guide](reference/server-pt/distribution.md). It
+covers the enterprise and mail servers and installation checks on Linux
+and Windows.
+
 ## Install the server
 
 ```bash

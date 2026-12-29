@@ -129,7 +129,13 @@ uv sync --locked --all-extras
 uv run --no-sync python -m mypy
 uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_tracer_mcp --cov-branch
 uv build --wheel
+python -I scripts/check_wheel.py dist
 ```
+
+Start with an empty wheel output directory. See the [Server-PT distribution
+guide](docs/reference/server-pt/distribution.md) for installation on Linux
+and Windows, the digest check, the two MCP servers and the scope of the
+Packet Tracer evidence.
 
 On Windows, deep commissioning records can exceed the filesystem path
 limit under the default pytest directory. Choose a short, unused base
