@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from packet_tracer_mcp.infrastructure.execution.topology_observation import (
     LayoutApplicationStatus,
@@ -352,17 +351,17 @@ def test_layout_without_ack_remains_requested_even_if_a_coordinate_is_visible():
     assert evidence.within_tolerance is None
 
 
-def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
+def test_tool_registry_wires_exact_link_readback_and_pinned_transports(monkeypatch):
     """Check the evidence and transport guards at each tool entry point."""
     from inspect import getsource
 
     from mcp.server.fastmcp import FastMCP
 
-    from packet_tracer_mcp.adapters.mcp import deployment_tools
-    from packet_tracer_mcp.adapters.mcp.tool_registry import register_tools
+    from packet_tracer_mcp.adapters.mcp import deployment_tools, tool_registry
 
+    monkeypatch.setattr(tool_registry, "FileBridge", object)
     server = FastMCP("link-layout")
-    register_tools(server)
+    tool_registry.register_tools(server)
 
     def handler(name: str) -> str:
         registered = server._tool_manager.get_tool(name)
@@ -388,7 +387,7 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
     assert "build_layout_observation_js(" in move
     assert "assess_layout_application(" in move
     assert "tolerance" in move
-    assert "_transport_health_snapshot(" in bridge_status
+    assert "health_checks.snapshot(" in bridge_status
     assert "format_transport_health(" in bridge_status
     assert "silent_replay_allowed=false" in bridge_status
     assert "_run_on_pinned_transport" in capability_probe
@@ -405,15 +404,16 @@ def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
     assert "E5-E9 no fueron aplicados por esta operación física" in enterprise
 
 
-def test_explicit_channel_is_consumed_only_by_send_and_wait_helper():
+def test_explicit_channel_is_consumed_only_by_send_and_wait_helper(monkeypatch):
     """Pass an explicit channel to dispatch and keep preflight independent."""
-    source = Path(
-        "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
-    ).read_text(encoding="utf-8")
-    bridge_helper = source[source.index("    def _bridge_send_and_wait("):]
-    bridge_helper = bridge_helper[:bridge_helper.index("    def _check_bridge(")]
-    check_bridge = source[source.index("    def _check_bridge("):]
-    check_bridge = check_bridge[:check_bridge.index("    def _capability_preflight(")]
+    from inspect import getsource
+
+    from packet_tracer_mcp.adapters.mcp import tool_registry
+
+    monkeypatch.setattr(tool_registry, "FileBridge", object)
+    bridge = tool_registry._compose_session().bridge
+    bridge_helper = getsource(bridge.send_and_wait)
+    check_bridge = getsource(bridge.check)
 
     assert "ch = channel if channel is not None else _pick_channel()" in bridge_helper
     assert "ch = _pick_channel()" in check_bridge

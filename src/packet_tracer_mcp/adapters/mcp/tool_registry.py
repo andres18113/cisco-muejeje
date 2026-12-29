@@ -1,8 +1,4 @@
-"""
-Registro de MCP Tools.
-
-Define todas las herramientas que el LLM puede invocar.
-"""
+"""Compose MCP tool families around one lazily started bridge session."""
 
 from __future__ import annotations
 
@@ -10,7 +6,8 @@ import json
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import ValidationError
@@ -57,6 +54,7 @@ from ...infrastructure.execution.simulation_trace_runtime import (
 from ...infrastructure.execution.transport_health import (
     TransportHealth,
     TransportName,
+    TransportSelection,
     format_transport_health,
     select_transport,
 )
@@ -107,23 +105,615 @@ from .vlan_tools import register_vlan_tools
 from .workspace_tools import register_workspace_tools
 
 
+@dataclass
+class _HttpBridge:
+    """Sign every request and start a local owner only on demand."""
+
+    port: int
+    owner: PTCommandBridge | None = None
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def _signed(self, url: str) -> str:
+        sep = "&" if "?" in url else "?"
+        return f"{url}{sep}t={urllib.parse.quote(get_bridge_token())}"
+
+    def get(self, url: str, timeout: float = 2.0) -> tuple[int | None, str | None]:
+        try:
+            with bridge_urlopen(self._signed(url), timeout=timeout) as r:
+                return r.status, r.read().decode("utf-8")
+        except Exception:
+            return None, None
+
+    def post(
+        self, url: str, body: str, timeout: float = 3.0
+    ) -> tuple[int | None, str | None]:
+        try:
+            data = body.encode("utf-8")
+            req = urllib.request.Request(self._signed(url), data=data, method="POST")
+            req.add_header("Content-Type", "text/plain")
+            with bridge_urlopen(req, timeout=timeout) as r:
+                return r.status, r.read().decode("utf-8")
+        except Exception:
+            return None, None
+
+    def identity(self) -> str:
+        """Check both the service and token fingerprint before dispatch."""
+        status, body = self.get(f"{self.url}/ping", timeout=1.0)
+        if status != 200 or not body:
+            return "none"
+        try:
+            doc = json.loads(body)
+        except Exception:
+            return "foreign"
+        if doc.get("service") != "pt-mcp-bridge":
+            return "foreign"
+        if doc.get("id") != token_fingerprint(get_bridge_token()):
+            return "foreign"
+        return "ours"
+
+    def is_up(self) -> bool:
+        return self.identity() == "ours"
+
+    def connected(self) -> bool:
+        status, body = self.get(f"{self.url}/status", timeout=1.0)
+        if status == 200 and body:
+            try:
+                return json.loads(body).get("connected", False)
+            except Exception:
+                pass
+        return False
+
+    def ensure(self) -> bool:
+        """Reuse an existing bridge or start the MCP server's local owner."""
+        if self.is_up():
+            return True  # ya hay uno activo en el puerto
+        if self.owner is None:
+            try:
+                b = PTCommandBridge()
+                b.start()
+                self.owner = b
+            except OSError:
+                return False  # puerto bloqueado por proceso externo no-bridge
+        return self.is_up()
+
+    def stale_warning(self) -> str | None:
+        if self.owner is None or not self.owner.saw_recent_unauthorized:
+            return None
+        return (
+            "Packet Tracer IS reaching the bridge, but every request is being "
+            "REJECTED (missing or invalid token).\n\n"
+            "Why: this version requires an automatically-generated local token on "
+            "every bridge request. The code running inside Packet Tracer was built "
+            "by an older version and doesn't carry it. Nothing is wrong with your "
+            "setup.\n\n"
+            "Fix: install an MCP Control Center extension build V5.0 or later "
+            "(source: EXTENSION/ in https://github.com/andres18113/cisco-muejeje)\n"
+            "and reopen it. V5 reads the token from disk automatically — nothing "
+            "to pair or paste. The token is stored on this machine and reused "
+            "across restarts."
+        )
+
+
+@dataclass(frozen=True)
+class _Health:
+    """Probe only responsive channels and return an explicit transport choice."""
+
+    http: _HttpBridge
+    file: FileBridge
+    wait: Callable[..., str | None]
+
+    def _command_path_probe(self, channel: str, polling: bool) -> bool:
+        """Round-trip read-only por un canal explícito, sin fallback."""
+        if not polling:
+            return False
+        marker = "__PT_MCP_HEALTH_" + channel.upper() + "_" + str(time.time_ns())
+        js = "reportResult(" + json.dumps(marker) + ");"
+        return (
+            self.wait(
+                js,
+                timeout=2.0,
+                channel=channel,
+            )
+            == marker
+        )
+
+    def snapshot(
+        self,
+        *,
+        probe_command_path: bool,
+    ) -> tuple[TransportHealth, TransportHealth]:
+        http_up = self.http.is_up()
+        http_polling = http_up and self.http.connected()
+        file_polling = self.file.pt_alive()
+        return (
+            TransportHealth(
+                transport=TransportName.HTTP,
+                transport_up=http_up,
+                polling=http_polling,
+                command_path_responsive=(
+                    self._command_path_probe("http", http_polling)
+                    if probe_command_path
+                    else False
+                ),
+                command_probe_attempted=probe_command_path and http_polling,
+            ),
+            TransportHealth(
+                transport=TransportName.FILE,
+                transport_up=file_polling or self.file.dir.exists(),
+                polling=file_polling,
+                command_path_responsive=(
+                    self._command_path_probe("file", file_polling)
+                    if probe_command_path
+                    else False
+                ),
+                command_probe_attempted=probe_command_path and file_polling,
+            ),
+        )
+
+    def select(
+        self,
+        *,
+        require_command_path: bool = False,
+    ) -> TransportSelection:
+        """Selecciona una vez desde evidencia explícita del transporte.
+
+        El fallback devuelto es sólo diagnóstico. Las tools mutantes fijan el
+        transporte seleccionado durante toda la operación y nunca repiten una
+        mutación ambigua por el fallback.
+        """
+        http_health, file_health = self.snapshot(
+            probe_command_path=require_command_path,
+        )
+        return select_transport(http_health, file_health)
+
+
+@dataclass(frozen=True)
+class _Readiness:
+    """Share the same bootstrap and token observations across tools."""
+
+    check: Callable[[], str | None]
+    unavailable: Callable[[], str]
+    status: Callable[[], str]
+    preflight: Callable[[], BridgeReadinessPreflight]
+    stale_warning: Callable[[], str | None]
+
+
+def _readiness(
+    http: _HttpBridge, health_checks: _Health, _pick_channel: Callable[[], str]
+) -> _Readiness:
+    _ensure_bridge = http.ensure
+
+    def _check_bridge() -> str | None:
+        """Verifica que haya un canal a PT (HTTP o archivo). Mensaje de error o None.
+
+        Los helpers del script engine (lwAddDevice, etc.) los define la extensión
+        (installMcpHelpers en la V5), así que no hay nada que inyectar por canal.
+        """
+        ch = _pick_channel()
+        if ch in ("http", "file"):
+            return None
+        return _unavailable_bridge()
+
+    def _unavailable_bridge() -> str:
+        """Bootstrap for a future call without changing this invocation's channel."""
+        # Ningún canal vivo: arrancar el HTTP por si la ventana está por abrirse.
+        _ensure_bridge()
+        if warning := http.stale_warning():
+            return warning
+        return (
+            "Packet Tracer no está conectado por ningún canal.\n"
+            "Abrí la extensión MCP Control Center en PT (Extensions > MCP BUILDER). "
+            "Con la ventana abierta usa HTTP; si la cerrás, el canal por archivo "
+            "toma el relevo mientras PT siga abierto."
+        )
+
+    def _capability_preflight() -> BridgeReadinessPreflight:
+        """Preflight E3.6: bootstrap, espera acotada y token antes de probes."""
+        # Llegar a esta MCP tool prueba que el servidor está disponible. Se
+        # reutiliza _ensure_bridge(), que también usa pt_bridge_status().
+        return BridgeReadinessPreflight(
+            mcp_server_ready=lambda: True,
+            bridge_ready=lambda: _pick_channel() in ("http", "file"),
+            bootstrap_bridge=_ensure_bridge,
+            token_ready=has_persisted_bridge_token,
+        )
+
+    def pt_bridge_status() -> str:
+        """
+        Verifica por qué canal está conectado Packet Tracer.
+
+        Hay dos: HTTP (cuando la ventana MCP Control Center está abierta) y
+        archivo (cuando está cerrada pero PT sigue abierto con la extensión). Con
+        cualquiera de los dos, el despliegue funciona.
+        """
+        identity = http.identity()
+        if identity == "foreign":
+            return (
+                f"Port {http.port} is occupied by a process that is NOT this "
+                "MCP server's bridge (likely a leftover MCP server from an earlier "
+                "session).\n"
+                "Refusing to send commands to it — they would run in whatever is "
+                "listening there.\n"
+                "Kill that process (or restart the MCP server) and retry."
+            )
+
+        _ensure_bridge()
+        http_health, file_health = health_checks.snapshot(
+            probe_command_path=True,
+        )
+        selection = select_transport(http_health, file_health)
+
+        lines = ["PACKET TRACER TRANSPORT HEALTH"]
+        for label, health in (("HTTP", http_health), ("FILE", file_health)):
+            prefix = (
+                "[OK]"
+                if health.command_path_responsive
+                else "[ADVERTENCIA]"
+                if health.transport_up or health.polling
+                else "[ERROR]"
+            )
+            lines.append(prefix + " " + label)
+            lines.extend("  " + item for item in format_transport_health(health))
+
+        selected = selection.selected.value if selection.selected else "none"
+        fallback = selection.fallback.value if selection.fallback else "none"
+        lines.extend(
+            [
+                "SELECTION",
+                "  selected=" + selected,
+                "  fallback=" + fallback,
+                "  reason=" + selection.reason,
+                "  operation_transport_pinned=true",
+                "  silent_replay_allowed=false",
+                "TOKEN",
+                "  persisted=" + str(has_persisted_bridge_token()).lower(),
+                "  ephemeral=" + str(token_is_ephemeral()).lower(),
+            ]
+        )
+
+        # Cabeceras reales del webview de PT (incluye Origin: pt-sm:), sin
+        # exponer token ni objetos internos completos.
+        if http.owner is not None and http.owner._client_headers:
+            lines.append("PT client headers: " + str(http.owner._client_headers))
+        if warning := http.stale_warning():
+            lines.append("[ERROR] " + warning)
+        if token_was_rotated():
+            lines.append(
+                "[ADVERTENCIA] El token persistido faltaba o estaba corrupto y "
+                "se regeneró; reabrí la extensión para que lo relea."
+            )
+        if token_is_ephemeral():
+            lines.append(
+                "[ADVERTENCIA] El token no se pudo persistir y cambia al reiniciar."
+            )
+        if selection.selected is None:
+            lines.append(
+                "[ERROR] Packet Tracer no tiene un command path responsive. "
+                "Abrí MCP Control Center o esperá el heartbeat del file-bridge."
+            )
+        return "\n".join(lines)
+
+    return _Readiness(
+        _check_bridge,
+        _unavailable_bridge,
+        pt_bridge_status,
+        _capability_preflight,
+        http.stale_warning,
+    )
+
+
+_LIVE_DEVICES_JS = (
+    "var net=ipc.network();var n=net.getDeviceCount();var arr=[];"
+    "for(var i=0;i<n;i++){"
+    "var d=net.getDeviceAt(i);var pc=d.getPortCount();var ports=[];"
+    "for(var j=0;j<pc;j++){"
+    "var p=d.getPortAt(j);var ip='';var mask='';var up=false;var linked=false;"
+    "try{ip=p.getIpAddress()||'';}catch(pe){}"
+    "try{mask=p.getSubnetMask()||'';}catch(pe){}"
+    "try{up=(typeof p.isPortUp==='function')?p.isPortUp():false;}catch(pe){}"
+    "try{linked=(p.getLink()!=null);}catch(pe){}"
+    "ports.push({name:p.getName(),ip:ip,mask:mask,up:up,linked:linked});"
+    "}"
+    "arr.push({name:d.getName(),model:d.getModel(),ports:ports});"
+    "}"
+    "reportResult(JSON.stringify({devices:arr,links:net.getLinkCount()}));"
+)
+
+
+def _classic_bridge(
+    _pick_channel: Callable[[], str],
+    _channel_send: Callable[..., bool],
+    _bridge_send_and_wait: Callable[..., str | None],
+) -> ClassicBridge:
+    """Keep one inventory reader for module checks, classic tools and topology health."""
+
+    def _bridge_send_payload(js_call: str, channel: str | None = None) -> bool:
+        """Envía un JS payload fire-and-forget por el canal disponible (HTTP o archivo)."""
+        return _channel_send(fire_and_forget_guard(js_call), channel)
+
+    def _live_devices(
+        device_names: Sequence[str] = (),
+        channel: str | None = None,
+    ) -> list[dict]:
+        """Lee la topología activa de PT como lista estructurada de dispositivos.
+
+        Cada elemento: {name, model, ports:[{name, ip, mask, up, linked}]}.
+        Fuente única de verdad para las pre-checks (compat módulos, ACL/NAT),
+        pt_diff y pt_health_check. Devuelve [] si el bridge no responde o PT falla.
+        """
+        script = (
+            targeted_inventory_js(device_names) if device_names else _LIVE_DEVICES_JS
+        )
+        result = _bridge_send_and_wait(script, timeout=10.0, channel=channel)
+        return parse_inventory_devices(result)
+
+    return ClassicBridge(
+        pick_channel=_pick_channel,
+        query_inventory=_live_devices,
+        send_payload=_bridge_send_payload,
+        send_and_wait=_bridge_send_and_wait,
+    )
+
+
+@dataclass(frozen=True)
+class _Session:
+    """Expose the existing channel callbacks without sharing state between servers."""
+
+    bridge: ToolChannel
+    classic: ClassicBridge
+    readiness: _Readiness
+    submit: Callable[..., bool]
+    dispatch_and_wait: Callable[..., BridgeDispatchOutcome]
+
+    def observe_environment(self, channel: str) -> EnvironmentFingerprint:
+        """Read current backend provenance; never copy it from the manifest."""
+        raw = self.bridge.send_and_wait(
+            SERVICE_ENVIRONMENT_JS,
+            timeout=10.0,
+            channel=channel,
+        )
+        return parse_service_environment(raw, channel=channel)
+
+
+def _compose_session() -> _Session:
+    """Bind every tool in this registry to the same HTTP and file transports."""
+    http = _HttpBridge(DEFAULT_PORT)
+    _http_post = http.post
+    _file_bridge = FileBridge()
+
+    def _pick_channel() -> str:
+        """'http' | 'file' | '' según qué ejecutor esté disponible."""
+        selected = _operation_transport_selection().selected
+        return selected.value if selected is not None else ""
+
+    def _channel_send(payload: str, channel: str | None = None) -> bool:
+        """Envía por un canal; un canal explícito nunca se redirige."""
+        ch = channel if channel is not None else _pick_channel()
+        if ch == "http":
+            status, _ = _http_post(f"{http.url}/queue", payload)
+            return status == 200
+        if ch == "file":
+            # `send` retira por sí solo los fire-and-forget ya contestados: sin
+            # eso, un req cuyo borrado falló en el motor se reevalúa en cada
+            # tick, y para un `configureIosDevice` eso es reaplicar la config.
+            # Es mitigación, no exactly-once -- ver FileBridge.collect_completed.
+            return _file_bridge.send(payload)
+        return False
+
+    def _bridge_send_and_wait(
+        js_call: str,
+        timeout: float = 10.0,
+        channel: str | None = None,
+    ) -> str | None:
+        """Manda JS y espera el resultado, por el canal disponible.
+
+        El js_call se envuelve en try/catch: un error no capturado se reporta como
+        'PT_ERROR: ...' vía reportResult en vez de abrir un modal que mate el bridge.
+
+        HTTP y archivo difieren en cómo llega reportResult, así que el envoltorio
+        se arma distinto por canal:
+        - HTTP: report_result_js define un reportResult que hace XHR a /result.
+        - archivo: el Script Engine inyecta un reportResult local que captura el
+          valor y lo escribe al res; acá se manda el js "crudo" con su try/catch.
+        """
+        ch = channel if channel is not None else _pick_channel()
+        guarded = waited_guard(js_call)
+        if ch == "http":
+            return correlated_http_send_and_wait(
+                guarded,
+                timeout,
+                base_url=http.url,
+                port=http.port,
+                token=get_bridge_token(),
+                owner=http.owner,
+                http_post=_http_post,
+                http_get=http.get,
+            )
+        if ch == "file":
+            return _file_bridge.send_and_wait(guarded, timeout=timeout)
+        return None
+
+    def _bridge_dispatch_and_wait(
+        js_call: str,
+        timeout: float = 10.0,
+        channel: str | None = None,
+    ) -> BridgeDispatchOutcome:
+        """Dispatch on one fixed channel without collapsing transport facts."""
+        ch = channel if channel is not None else _pick_channel()
+        guarded = waited_guard(js_call)
+        if ch == "http":
+
+            def status_only_post(
+                url: str, body: str, post_timeout: float
+            ) -> HttpPostOutcome:
+                status, response = _http_post(url, body, post_timeout)
+                return HttpPostOutcome(
+                    status=status,
+                    body=response,
+                    phase=(
+                        PostPhase.SENT if status is not None else PostPhase.UNDECIDABLE
+                    ),
+                )
+
+            return correlated_http_dispatch(
+                guarded,
+                timeout,
+                base_url=http.url,
+                port=http.port,
+                token=get_bridge_token(),
+                owner=http.owner,
+                http_connect_post=status_only_post,
+                http_get=http.get,
+            )
+        if ch == "file":
+            return _file_bridge.dispatch_and_wait(guarded, timeout=timeout)
+        return BridgeDispatchOutcome(
+            dispatch=DispatchFact.NOT_SUBMITTED,
+            result=ResultFact.NOT_APPLICABLE,
+            detail="transport_unavailable",
+        )
+
+    # Health probes always pass an explicit channel, so they never reselect.
+    health = _Health(http, _file_bridge, _bridge_send_and_wait)
+    _operation_transport_selection = health.select
+    readiness = _readiness(http, health, _pick_channel)
+    bridge = ToolChannel(
+        readiness.check, _bridge_send_and_wait, _operation_transport_selection
+    )
+    classic = _classic_bridge(_pick_channel, _channel_send, _bridge_send_and_wait)
+    return _Session(
+        bridge, classic, readiness, _channel_send, _bridge_dispatch_and_wait
+    )
+
+
+def _capability_factory(session: _Session) -> Callable[..., CapabilityDiscoveryService]:
+    """Cache the unbound service and create a fresh service for each pinned probe."""
+    capability_discovery_service: CapabilityDiscoveryService | None = None
+
+    def _capability_discovery(
+        operation_channel: str | None = None,
+        packet_tracer_version: str | None = None,
+    ) -> CapabilityDiscoveryService:
+        """Composition root local: el adapter MCP no contiene probes ni parsers."""
+        nonlocal capability_discovery_service
+        if operation_channel is not None:
+            catalog = EnterpriseCapabilityAdapter()
+            runtime = PacketTracerBridgeProbeRuntime(
+                lambda script, timeout: session.bridge.send_and_wait(
+                    script,
+                    timeout=timeout,
+                    channel=operation_channel,
+                ),
+                packet_tracer_version=packet_tracer_version,
+                send=lambda payload: session.submit(
+                    payload,
+                    channel=operation_channel,
+                ),
+                transport_channel=operation_channel,
+            )
+            return CapabilityDiscoveryService(
+                runtime=runtime,
+                snapshots=CapabilitySnapshotStore(),
+                identity_for=catalog.identity_for,
+                access_ports_for=catalog.access_ports_for,
+            )
+        if capability_discovery_service is None:
+            catalog = EnterpriseCapabilityAdapter()
+            runtime = PacketTracerBridgeProbeRuntime(
+                session.bridge.send_and_wait,
+                send=session.submit,
+                transport_channel=session.classic.pick_channel,
+            )
+            capability_discovery_service = CapabilityDiscoveryService(
+                runtime=runtime,
+                snapshots=CapabilitySnapshotStore(),
+                identity_for=catalog.identity_for,
+                access_ports_for=catalog.access_ports_for,
+            )
+        return capability_discovery_service
+
+    return _capability_discovery
+
+
+def _register_connectivity(mcp: FastMCP, session: _Session) -> None:
+    mcp.add_tool(session.readiness.status)
+
+    @mcp.tool()
+    def pt_verify_connectivity(
+        from_device: str,
+        to_ip: str,
+        count: int = 4,
+        timeout_s: float = 30.0,
+    ) -> str:
+        """
+        Ejecuta un ping REAL desde un dispositivo en PT y devuelve el resultado.
+
+        A diferencia de las validaciones que solo se imprimen como "verificá a
+        mano", esto corre `ping` en la consola del dispositivo y parsea la salida
+        real: cuántos paquetes llegaron. Sirve para confirmar que una topología
+        recién desplegada de verdad tiene conectividad.
+
+        Funciona con hosts (PC/Server/Laptop, formato "Packets: Sent=..") y con
+        dispositivos IOS (router/switch, formato "Success rate is N percent").
+
+        Parametros:
+        - from_device: nombre del dispositivo que origina el ping
+        - to_ip: IP destino
+        - count: reservado; PT usa su default por tipo (PC 4, IOS 5). Un flag
+          "-n" rompería en IOS, así que por ahora no se fuerza.
+        - timeout_s: tiempo máximo de espera (default 20s). Un ping FALLIDO tarda
+          más que uno exitoso: cada paquete espera su propio timeout antes de
+          declararse perdido (~13s medidos para 4 paquetes perdidos).
+        """
+        try:
+            target_ip = normalize_ip(to_ip)
+        except ValueError:
+            return f"Destino IP inválido: {to_ip!r}. Indicá una dirección IPv4 o IPv6."
+
+        err = session.bridge.check()
+        if err:
+            return err
+
+        # Este tool despachaba `enterCommand` por su cuenta y decidía por conteo
+        # de marcadores de estadística en la consola. Eso no podía distinguir
+        # `ping` de `ing`: contaba bloques nuevos sin verificar jamás qué comando
+        # había recibido el terminal. Ahora usa la misma frontera que el resto,
+        # que verifica el eco exacto y se niega a tipear sobre un pager activo.
+        #
+        # Un `ping IP` pelado funciona en ambos mundos: el PC manda 4 paquetes y
+        # el IOS 5. Meter "-n N" rompería en IOS, así que se deja el default de
+        # cada uno; `count` queda para uso futuro si se agrega selección por tipo.
+        result = TypedPingExecutor(
+            lambda script, timeout: session.bridge.send_and_wait(script, timeout),
+            timeout_seconds=timeout_s,
+            measurement_attempts=3,
+        ).ping(from_device, target_ip)
+
+        if not result.fresh_output_observed:
+            return (
+                f"{from_device} → {target_ip}: sin resultado atribuible tras "
+                f"{result.attempts} intento(s) ({result.failure_reason or 'sin evidencia fresca'}). "
+                "El ping puede seguir corriendo; reintentá o subí timeout_s."
+            )
+        verdict = "CONECTIVIDAD OK" if result.reachable else "SIN CONECTIVIDAD"
+        return f"{from_device} → {target_ip}: {verdict}\n{result.statistics}"
+
+
 def register_tools(
     mcp: FastMCP,
     *,
     public_surface: PublicMcpSurface = PublicMcpSurface.ENTERPRISE,
 ) -> None:
-    """Registra todas las tools en el servidor MCP."""
+    """Publish the selected tools in their stable MCP catalog order."""
     if not isinstance(public_surface, PublicMcpSurface):
         raise TypeError("public_surface must be a PublicMcpSurface")
-
-    capability_discovery_service = None
 
     register_catalog_tools(mcp)
     register_planning_tools(mcp)
 
-    # ------------------------------------------------------------------
-    # ENTERPRISE — composición offline del producto
-    # ------------------------------------------------------------------
     @mcp.tool()
     def pt_compose_enterprise_reference(
         intent_json: str,
@@ -164,622 +754,33 @@ def register_tools(
     # Resolve this registry's bridge callbacks only when a build requests deployment.
     register_generation_tools(
         mcp,
-        pick_channel=lambda: _pick_channel(),
+        pick_channel=lambda: session.classic.pick_channel(),
         live_deploy=lambda plan_json: pt_live_deploy(plan_json),
     )
     register_project_tools(mcp)
 
-    # ------------------------------------------------------------------
-    # LIVE DEPLOY (direct to Packet Tracer)
-    # ------------------------------------------------------------------
-
-    _BRIDGE_PORT = DEFAULT_PORT
-    _BRIDGE_URL = f"http://127.0.0.1:{_BRIDGE_PORT}"
-
-    # correlated_http_send_and_wait() vive en live_bridge.py para que la rama
-    # HTTP tenga una sola implementacion de rid, espera y socket budget. Por el
-    # canal de archivo, el Script Engine correlaciona mediante el mailbox.
-
-    # Singleton bridge interno — se inicia automáticamente dentro del proceso MCP
-    _bridge_instance: PTCommandBridge | None = None
-
-    def _signed(url: str) -> str:
-        """Añade el token del bridge a la URL.
-
-        Se firma acá y no en cada llamada para que no exista un camino sin token
-        que alguien pueda agregar por descuido más adelante.
-        """
-        sep = "&" if "?" in url else "?"
-        return f"{url}{sep}t={urllib.parse.quote(get_bridge_token())}"
-
-    def _http_get(url: str, timeout: float = 2.0):
-        try:
-            with bridge_urlopen(_signed(url), timeout=timeout) as r:
-                return r.status, r.read().decode("utf-8")
-        except Exception:
-            return None, None
-
-    def _http_post(url: str, body: str, timeout: float = 3.0):
-        try:
-            data = body.encode("utf-8")
-            req = urllib.request.Request(_signed(url), data=data, method="POST")
-            req.add_header("Content-Type", "text/plain")
-            with bridge_urlopen(req, timeout=timeout) as r:
-                return r.status, r.read().decode("utf-8")
-        except Exception:
-            return None, None
-
-    def _js_guard(js: str) -> str:
-        """Envuelve un comando JS en un try/catch a nivel Script Engine (fire-and-forget).
-
-        Sin esto, un error NO capturado dentro de runCode dispara un QMessageBox modal
-        en PT que congela el webview y mata el polling del bridge — hay que cerrar el
-        modal a mano para reconectar. El catch es silencioso porque este path no espera
-        respuesta; el path que sí espera (_bridge_send_and_wait) usa su propio catch que
-        reporta el error vía reportResult() para no colgarse hasta el timeout.
-        """
-        return fire_and_forget_guard(js)
-
-    def _bridge_identity() -> str:
-        """Quién está escuchando en el puerto: 'ours' | 'foreign' | 'none'.
-
-        Antes bastaba con que algo contestara 200 a /ping para darlo por bueno —
-        y a partir de ahí se le mandaban TODOS los payloads JS a ese proceso,
-        fuera lo que fuera. Ahora /ping devuelve un documento de identidad con la
-        huella del token, así que se puede distinguir el nuestro de un extraño.
-        """
-        status, body = _http_get(f"{_BRIDGE_URL}/ping", timeout=1.0)
-        if status != 200 or not body:
-            return "none"
-        try:
-            doc = json.loads(body)
-        except Exception:
-            return "foreign"
-        if doc.get("service") != "pt-mcp-bridge":
-            return "foreign"
-        if doc.get("id") != token_fingerprint(get_bridge_token()):
-            return "foreign"
-        return "ours"
-
-    def _bridge_is_up() -> bool:
-        return _bridge_identity() == "ours"
-
-    def _bridge_pt_connected() -> bool:
-        status, body = _http_get(f"{_BRIDGE_URL}/status", timeout=1.0)
-        if status == 200 and body:
-            try:
-                return json.loads(body).get("connected", False)
-            except Exception:
-                pass
-        return False
-
-    def _ensure_bridge() -> bool:
-        """
-        Garantiza que exista un bridge escuchando en :54321.
-
-        Si ya hay uno (interno o externo), no hace nada.
-        Si no hay ninguno, arranca uno in-process como thread daemon.
-        Retorna True si el bridge está operativo.
-        """
-        nonlocal _bridge_instance
-        if _bridge_is_up():
-            return True  # ya hay uno activo en el puerto
-        if _bridge_instance is None:
-            try:
-                b = PTCommandBridge()
-                b.start()
-                _bridge_instance = b
-            except OSError:
-                return False  # puerto bloqueado por proceso externo no-bridge
-        return _bridge_is_up()
-
-    # El bridge se arranca bajo demanda desde las tools que lo necesitan.
-    # Antes se levantaba acá, al registrar tools: importar el servidor abría un
-    # socket aunque nadie fuera a usar el despliegue en vivo, ampliando sin
-    # motivo la ventana en la que el puerto está escuchando.
-
-    # ------------------------------------------------------------------
-    # ENRUTADO DE CANAL: HTTP (ventana abierta) o archivo (ventana cerrada)
-    # ------------------------------------------------------------------
-    # Coexisten. Se elige UN canal por comando, nunca los dos, para que nada se
-    # ejecute por partida doble. HTTP es primario cuando la ventana está abierta
-    # (el flujo probado); el archivo toma el relevo cuando el Script Engine está
-    # vivo pero la ventana cerrada.
-    _file_bridge = FileBridge()
-
-    def _command_path_probe(channel: str, polling: bool) -> bool:
-        """Round-trip read-only por un canal explícito, sin fallback."""
-        if not polling:
-            return False
-        marker = "__PT_MCP_HEALTH_" + channel.upper() + "_" + str(time.time_ns())
-        js = "reportResult(" + json.dumps(marker) + ");"
-        return (
-            _bridge_send_and_wait(
-                js,
-                timeout=2.0,
-                channel=channel,
-            )
-            == marker
-        )
-
-    def _transport_health_snapshot(
-        *,
-        probe_command_path: bool,
-    ) -> tuple[TransportHealth, TransportHealth]:
-        http_up = _bridge_is_up()
-        http_polling = http_up and _bridge_pt_connected()
-        file_polling = _file_bridge.pt_alive()
-        return (
-            TransportHealth(
-                transport=TransportName.HTTP,
-                transport_up=http_up,
-                polling=http_polling,
-                command_path_responsive=(
-                    _command_path_probe("http", http_polling)
-                    if probe_command_path
-                    else False
-                ),
-                command_probe_attempted=probe_command_path and http_polling,
-            ),
-            TransportHealth(
-                transport=TransportName.FILE,
-                transport_up=file_polling or _file_bridge.dir.exists(),
-                polling=file_polling,
-                command_path_responsive=(
-                    _command_path_probe("file", file_polling)
-                    if probe_command_path
-                    else False
-                ),
-                command_probe_attempted=probe_command_path and file_polling,
-            ),
-        )
-
-    def _operation_transport_selection(
-        *,
-        require_command_path: bool = False,
-    ):
-        """Selecciona una vez desde evidencia explícita del transporte.
-
-        El fallback devuelto es sólo diagnóstico. Las tools mutantes fijan el
-        transporte seleccionado durante toda la operación y nunca repiten una
-        mutación ambigua por el fallback.
-        """
-        http_health, file_health = _transport_health_snapshot(
-            probe_command_path=require_command_path,
-        )
-        return select_transport(http_health, file_health)
-
-    def _pick_channel() -> str:
-        """'http' | 'file' | '' según qué ejecutor esté disponible."""
-        selected = _operation_transport_selection().selected
-        return selected.value if selected is not None else ""
-
-    def _channel_send(payload: str, channel: str | None = None) -> bool:
-        """Envía por un canal; un canal explícito nunca se redirige."""
-        ch = channel if channel is not None else _pick_channel()
-        if ch == "http":
-            status, _ = _http_post(f"{_BRIDGE_URL}/queue", payload)
-            return status == 200
-        if ch == "file":
-            # `send` retira por sí solo los fire-and-forget ya contestados: sin
-            # eso, un req cuyo borrado falló en el motor se reevalúa en cada
-            # tick, y para un `configureIosDevice` eso es reaplicar la config.
-            # Es mitigación, no exactly-once -- ver FileBridge.collect_completed.
-            return _file_bridge.send(payload)
-        return False
-
-    def _bridge_send_and_wait(
-        js_call: str,
-        timeout: float = 10.0,
-        channel: str | None = None,
-    ) -> str | None:
-        """Manda JS y espera el resultado, por el canal disponible.
-
-        El js_call se envuelve en try/catch: un error no capturado se reporta como
-        'PT_ERROR: ...' vía reportResult en vez de abrir un modal que mate el bridge.
-
-        HTTP y archivo difieren en cómo llega reportResult, así que el envoltorio
-        se arma distinto por canal:
-        - HTTP: report_result_js define un reportResult que hace XHR a /result.
-        - archivo: el Script Engine inyecta un reportResult local que captura el
-          valor y lo escribe al res; acá se manda el js "crudo" con su try/catch.
-        """
-        ch = channel if channel is not None else _pick_channel()
-        guarded = waited_guard(js_call)
-        if ch == "http":
-            return correlated_http_send_and_wait(
-                guarded,
-                timeout,
-                base_url=_BRIDGE_URL,
-                port=_BRIDGE_PORT,
-                token=get_bridge_token(),
-                owner=_bridge_instance,
-                http_post=_http_post,
-                http_get=_http_get,
-            )
-        if ch == "file":
-            return _file_bridge.send_and_wait(guarded, timeout=timeout)
-        return None
-
-    def _bridge_dispatch_and_wait(
-        js_call: str,
-        timeout: float = 10.0,
-        channel: str | None = None,
-    ) -> BridgeDispatchOutcome:
-        """Dispatch on one fixed channel without collapsing transport facts."""
-        ch = channel if channel is not None else _pick_channel()
-        guarded = waited_guard(js_call)
-        if ch == "http":
-
-            def status_only_post(
-                url: str, body: str, post_timeout: float
-            ) -> HttpPostOutcome:
-                status, response = _http_post(url, body, post_timeout)
-                return HttpPostOutcome(
-                    status=status,
-                    body=response,
-                    phase=(
-                        PostPhase.SENT if status is not None else PostPhase.UNDECIDABLE
-                    ),
-                )
-
-            return correlated_http_dispatch(
-                guarded,
-                timeout,
-                base_url=_BRIDGE_URL,
-                port=_BRIDGE_PORT,
-                token=get_bridge_token(),
-                owner=_bridge_instance,
-                http_connect_post=status_only_post,
-                http_get=_http_get,
-            )
-        if ch == "file":
-            return _file_bridge.dispatch_and_wait(guarded, timeout=timeout)
-        return BridgeDispatchOutcome(
-            dispatch=DispatchFact.NOT_SUBMITTED,
-            result=ResultFact.NOT_APPLICABLE,
-            detail="transport_unavailable",
-        )
-
-    def _check_bridge() -> str | None:
-        """Verifica que haya un canal a PT (HTTP o archivo). Mensaje de error o None.
-
-        Los helpers del script engine (lwAddDevice, etc.) los define la extensión
-        (installMcpHelpers en la V5), así que no hay nada que inyectar por canal.
-        """
-        ch = _pick_channel()
-        if ch in ("http", "file"):
-            return None
-        return _unavailable_bridge()
-
-    def _unavailable_bridge() -> str:
-        """Bootstrap for a future call without changing this invocation's channel."""
-        # Ningún canal vivo: arrancar el HTTP por si la ventana está por abrirse.
-        _ensure_bridge()
-        if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
-            return _stale_client_message()
-        return (
-            "Packet Tracer no está conectado por ningún canal.\n"
-            "Abrí la extensión MCP Control Center en PT (Extensions > MCP BUILDER). "
-            "Con la ventana abierta usa HTTP; si la cerrás, el canal por archivo "
-            "toma el relevo mientras PT siga abierto."
-        )
-
-    def _capability_preflight() -> BridgeReadinessPreflight:
-        """Preflight E3.6: bootstrap, espera acotada y token antes de probes."""
-        # Llegar a esta MCP tool prueba que el servidor está disponible. Se
-        # reutiliza _ensure_bridge(), que también usa pt_bridge_status().
-        return BridgeReadinessPreflight(
-            mcp_server_ready=lambda: True,
-            bridge_ready=lambda: _pick_channel() in ("http", "file"),
-            bootstrap_bridge=_ensure_bridge,
-            token_ready=has_persisted_bridge_token,
-        )
-
-    def _capability_discovery(
-        operation_channel: str | None = None,
-        packet_tracer_version: str | None = None,
-    ) -> CapabilityDiscoveryService:
-        """Composition root local: el adapter MCP no contiene probes ni parsers."""
-        nonlocal capability_discovery_service
-        if operation_channel is not None:
-            catalog = EnterpriseCapabilityAdapter()
-            runtime = PacketTracerBridgeProbeRuntime(
-                lambda script, timeout: _bridge_send_and_wait(
-                    script,
-                    timeout=timeout,
-                    channel=operation_channel,
-                ),
-                packet_tracer_version=packet_tracer_version,
-                send=lambda payload: _channel_send(
-                    payload,
-                    channel=operation_channel,
-                ),
-                transport_channel=operation_channel,
-            )
-            return CapabilityDiscoveryService(
-                runtime=runtime,
-                snapshots=CapabilitySnapshotStore(),
-                identity_for=catalog.identity_for,
-                access_ports_for=catalog.access_ports_for,
-            )
-        if capability_discovery_service is None:
-            catalog = EnterpriseCapabilityAdapter()
-            runtime = PacketTracerBridgeProbeRuntime(
-                _bridge_send_and_wait,
-                send=_channel_send,
-                transport_channel=_pick_channel,
-            )
-            capability_discovery_service = CapabilityDiscoveryService(
-                runtime=runtime,
-                snapshots=CapabilitySnapshotStore(),
-                identity_for=catalog.identity_for,
-                access_ports_for=catalog.access_ports_for,
-            )
-        return capability_discovery_service
-
-    bridge = ToolChannel(
-        check=_check_bridge,
-        send_and_wait=_bridge_send_and_wait,
-        select=_operation_transport_selection,
+    session = _compose_session()
+    bridge, classic = session.bridge, session.classic
+    pt_live_deploy = register_deployment_tools(
+        mcp, bridge, _channel_send=session.submit
     )
-
-    pt_live_deploy = register_deployment_tools(mcp, bridge, _channel_send=_channel_send)
-
-    def _stale_client_message() -> str:
-        """Mensaje para cuando PT llega al bridge pero lo rechazamos por token.
-
-        Sin esto, 'PT no está abierto' y 'PT está pero su extensión es vieja' se
-        veían exactamente igual, y el síntoma era 'dejó de andar' sin causa.
-        """
-        return (
-            "Packet Tracer IS reaching the bridge, but every request is being "
-            "REJECTED (missing or invalid token).\n\n"
-            "Why: this version requires an automatically-generated local token on "
-            "every bridge request. The code running inside Packet Tracer was built "
-            "by an older version and doesn't carry it. Nothing is wrong with your "
-            "setup.\n\n"
-            "Fix: install an MCP Control Center extension build V5.0 or later "
-            "(source: EXTENSION/ in https://github.com/andres18113/cisco-muejeje)\n"
-            "and reopen it. V5 reads the token from disk automatically — nothing "
-            "to pair or paste. The token is stored on this machine and reused "
-            "across restarts."
-        )
-
-    def _stale_warning() -> str | None:
-        if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
-            return _stale_client_message()
-        return None
-
-
-    @mcp.tool()
-    def pt_bridge_status() -> str:
-        """
-        Verifica por qué canal está conectado Packet Tracer.
-
-        Hay dos: HTTP (cuando la ventana MCP Control Center está abierta) y
-        archivo (cuando está cerrada pero PT sigue abierto con la extensión). Con
-        cualquiera de los dos, el despliegue funciona.
-        """
-        identity = _bridge_identity()
-        if identity == "foreign":
-            return (
-                f"Port {_BRIDGE_PORT} is occupied by a process that is NOT this "
-                "MCP server's bridge (likely a leftover MCP server from an earlier "
-                "session).\n"
-                "Refusing to send commands to it — they would run in whatever is "
-                "listening there.\n"
-                "Kill that process (or restart the MCP server) and retry."
-            )
-
-        _ensure_bridge()
-        http_health, file_health = _transport_health_snapshot(
-            probe_command_path=True,
-        )
-        selection = select_transport(http_health, file_health)
-
-        lines = ["PACKET TRACER TRANSPORT HEALTH"]
-        for label, health in (("HTTP", http_health), ("FILE", file_health)):
-            prefix = (
-                "[OK]"
-                if health.command_path_responsive
-                else "[ADVERTENCIA]"
-                if health.transport_up or health.polling
-                else "[ERROR]"
-            )
-            lines.append(prefix + " " + label)
-            lines.extend("  " + item for item in format_transport_health(health))
-
-        selected = selection.selected.value if selection.selected else "none"
-        fallback = selection.fallback.value if selection.fallback else "none"
-        lines.extend(
-            [
-                "SELECTION",
-                "  selected=" + selected,
-                "  fallback=" + fallback,
-                "  reason=" + selection.reason,
-                "  operation_transport_pinned=true",
-                "  silent_replay_allowed=false",
-                "TOKEN",
-                "  persisted=" + str(has_persisted_bridge_token()).lower(),
-                "  ephemeral=" + str(token_is_ephemeral()).lower(),
-            ]
-        )
-
-        # Cabeceras reales del webview de PT (incluye Origin: pt-sm:), sin
-        # exponer token ni objetos internos completos.
-        if _bridge_instance is not None and _bridge_instance._client_headers:
-            lines.append("PT client headers: " + str(_bridge_instance._client_headers))
-        if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
-            lines.append("[ERROR] " + _stale_client_message())
-        if token_was_rotated():
-            lines.append(
-                "[ADVERTENCIA] El token persistido faltaba o estaba corrupto y "
-                "se regeneró; reabrí la extensión para que lo relea."
-            )
-        if token_is_ephemeral():
-            lines.append(
-                "[ADVERTENCIA] El token no se pudo persistir y cambia al reiniciar."
-            )
-        if selection.selected is None:
-            lines.append(
-                "[ERROR] Packet Tracer no tiene un command path responsive. "
-                "Abrí MCP Control Center o esperá el heartbeat del file-bridge."
-            )
-        return "\n".join(lines)
-
-    @mcp.tool()
-    def pt_verify_connectivity(
-        from_device: str,
-        to_ip: str,
-        count: int = 4,
-        timeout_s: float = 30.0,
-    ) -> str:
-        """
-        Ejecuta un ping REAL desde un dispositivo en PT y devuelve el resultado.
-
-        A diferencia de las validaciones que solo se imprimen como "verificá a
-        mano", esto corre `ping` en la consola del dispositivo y parsea la salida
-        real: cuántos paquetes llegaron. Sirve para confirmar que una topología
-        recién desplegada de verdad tiene conectividad.
-
-        Funciona con hosts (PC/Server/Laptop, formato "Packets: Sent=..") y con
-        dispositivos IOS (router/switch, formato "Success rate is N percent").
-
-        Parametros:
-        - from_device: nombre del dispositivo que origina el ping
-        - to_ip: IP destino
-        - count: reservado; PT usa su default por tipo (PC 4, IOS 5). Un flag
-          "-n" rompería en IOS, así que por ahora no se fuerza.
-        - timeout_s: tiempo máximo de espera (default 20s). Un ping FALLIDO tarda
-          más que uno exitoso: cada paquete espera su propio timeout antes de
-          declararse perdido (~13s medidos para 4 paquetes perdidos).
-        """
-        try:
-            target_ip = normalize_ip(to_ip)
-        except ValueError:
-            return f"Destino IP inválido: {to_ip!r}. Indicá una dirección IPv4 o IPv6."
-
-        err = _check_bridge()
-        if err:
-            return err
-
-        # Este tool despachaba `enterCommand` por su cuenta y decidía por conteo
-        # de marcadores de estadística en la consola. Eso no podía distinguir
-        # `ping` de `ing`: contaba bloques nuevos sin verificar jamás qué comando
-        # había recibido el terminal. Ahora usa la misma frontera que el resto,
-        # que verifica el eco exacto y se niega a tipear sobre un pager activo.
-        #
-        # Un `ping IP` pelado funciona en ambos mundos: el PC manda 4 paquetes y
-        # el IOS 5. Meter "-n N" rompería en IOS, así que se deja el default de
-        # cada uno; `count` queda para uso futuro si se agrega selección por tipo.
-        result = TypedPingExecutor(
-            lambda script, timeout: _bridge_send_and_wait(script, timeout),
-            timeout_seconds=timeout_s,
-            measurement_attempts=3,
-        ).ping(from_device, target_ip)
-
-        if not result.fresh_output_observed:
-            return (
-                f"{from_device} → {target_ip}: sin resultado atribuible tras "
-                f"{result.attempts} intento(s) ({result.failure_reason or 'sin evidencia fresca'}). "
-                "El ping puede seguir corriendo; reintentá o subí timeout_s."
-            )
-        verdict = "CONECTIVIDAD OK" if result.reachable else "SIN CONECTIVIDAD"
-        return f"{from_device} → {target_ip}: {verdict}\n{result.statistics}"
-
+    _register_connectivity(mcp, session)
     register_live_project_tools(mcp, bridge)
 
     register_topology_tools(mcp, bridge)
     register_port_settings_tools(mcp, bridge)
-
-    def _bridge_send_payload(js_call: str, channel: str | None = None) -> bool:
-        """Envía un JS payload fire-and-forget por el canal disponible (HTTP o archivo)."""
-        return _channel_send(_js_guard(js_call), channel)
-
     if public_surface is PublicMcpSurface.DEVELOPER_CAPABILITY_INVESTIGATION:
-        register_developer_tools(mcp, bridge, send_guarded=_bridge_send_payload)
+        register_developer_tools(mcp, bridge, send_guarded=classic.send_payload)
 
-    # ------------------------------------------------------------------
-    # ACL — aplicar y eliminar Access Control Lists vía bridge
-    # ------------------------------------------------------------------
-
-    # JS que lee la topología activa y la devuelve como JSON estructurado.
-    # Reemplaza al antiguo `queryTopology()` que NUNCA se definía/inyectaba (la llamada
-    # siempre devolvía PT_ERROR → lista vacía → las pre-validaciones de compatibilidad de
-    # módulos y de ACL/NAT contra PT quedaban silenciosamente deshabilitadas). JSON.stringify
-    # está disponible en el Script Engine de PT (verificado en vivo). isPortUp()/getLink()
-    # alimentan el health-check y el diff. Cada puerto se guarda con su nombre tal cual
-    # (incluye subinterfaces "Gig0/0.10" si existen).
-    _LIVE_DEVICES_JS = (
-        "var net=ipc.network();var n=net.getDeviceCount();var arr=[];"
-        "for(var i=0;i<n;i++){"
-        "var d=net.getDeviceAt(i);var pc=d.getPortCount();var ports=[];"
-        "for(var j=0;j<pc;j++){"
-        "var p=d.getPortAt(j);var ip='';var mask='';var up=false;var linked=false;"
-        "try{ip=p.getIpAddress()||'';}catch(pe){}"
-        "try{mask=p.getSubnetMask()||'';}catch(pe){}"
-        "try{up=(typeof p.isPortUp==='function')?p.isPortUp():false;}catch(pe){}"
-        "try{linked=(p.getLink()!=null);}catch(pe){}"
-        "ports.push({name:p.getName(),ip:ip,mask:mask,up:up,linked:linked});"
-        "}"
-        "arr.push({name:d.getName(),model:d.getModel(),ports:ports});"
-        "}"
-        "reportResult(JSON.stringify({devices:arr,links:net.getLinkCount()}));"
-    )
-
-    def _targeted_live_devices_js(device_names: Sequence[str]) -> str:
-        """Build one target-filtered inventory read that detects ambiguity."""
-        return targeted_inventory_js(device_names)
-
-    def _live_devices(
-        device_names: Sequence[str] = (),
-        channel: str | None = None,
-    ) -> list[dict]:
-        """Lee la topología activa de PT como lista estructurada de dispositivos.
-
-        Cada elemento: {name, model, ports:[{name, ip, mask, up, linked}]}.
-        Fuente única de verdad para las pre-checks (compat módulos, ACL/NAT),
-        pt_diff y pt_health_check. Devuelve [] si el bridge no responde o PT falla.
-        """
-        script = (
-            _targeted_live_devices_js(device_names)
-            if device_names
-            else _LIVE_DEVICES_JS
-        )
-        result = _bridge_send_and_wait(script, timeout=10.0, channel=channel)
-        return parse_inventory_devices(result)
-
-
-    def _observe_service_environment(channel: str) -> EnvironmentFingerprint:
-        """Read current backend provenance; never copy it from the manifest."""
-        raw = _bridge_send_and_wait(
-            SERVICE_ENVIRONMENT_JS,
-            timeout=10.0,
-            channel=channel,
-        )
-        return parse_service_environment(raw, channel=channel)
-
-    classic = ClassicBridge(
-        pick_channel=_pick_channel,
-        query_inventory=_live_devices,
-        send_payload=_bridge_send_payload,
-        send_and_wait=_bridge_send_and_wait,
-    )
-    register_module_tools(mcp, classic, unavailable=_unavailable_bridge)
-
-    # D-8 stays deferred: extracting the bridge session out of this closure
-    # is a registry refactor of its own. S1 pays one import and one call,
-    # and passes the SAME transport helpers the rest of the surface uses so
-    # the product tool shares this session instead of opening a second one.
+    register_module_tools(mcp, classic, unavailable=session.readiness.unavailable)
     register_service_tools(
         mcp,
-        send_and_wait=_bridge_send_and_wait,
-        dispatch_and_wait=_bridge_dispatch_and_wait,
-        send_payload=_bridge_send_payload,
-        query_inventory=_live_devices,
-        pick_channel=_pick_channel,
-        observe_environment=_observe_service_environment,
+        send_and_wait=bridge.send_and_wait,
+        dispatch_and_wait=session.dispatch_and_wait,
+        send_payload=classic.send_payload,
+        query_inventory=classic.query_inventory,
+        pick_channel=classic.pick_channel,
+        observe_environment=session.observe_environment,
     )
 
     register_acl_tools(mcp, classic)
@@ -789,15 +790,18 @@ def register_tools(
     register_hardening_tools(mcp, classic)
     register_tuning_tools(mcp, classic)
 
-    register_topology_health_tools(mcp, bridge, live_devices=_live_devices)
+    register_topology_health_tools(mcp, bridge, live_devices=classic.query_inventory)
 
     register_security_audit_tools(mcp, bridge)
     register_port_inspection_tools(mcp, bridge)
     register_capability_tools(
-        mcp, bridge, discovery=_capability_discovery, preflight=_capability_preflight,
-        stale_warning=_stale_warning, snapshot_store=CapabilitySnapshotStore,
+        mcp,
+        bridge,
+        discovery=_capability_factory(session),
+        preflight=session.readiness.preflight,
+        stale_warning=session.readiness.stale_warning,
+        snapshot_store=CapabilitySnapshotStore,
     )
-
     register_power_tools(mcp, bridge)
 
     register_simulation_tools(
@@ -811,8 +815,8 @@ def register_tools(
     register_workspace_tools(mcp, bridge)
     register_flow_tools(
         mcp,
-        _check_bridge=_check_bridge,
-        _pick_channel=_pick_channel,
-        _bridge_send_and_wait=_bridge_send_and_wait,
-        _live_devices=_live_devices,
+        _check_bridge=bridge.check,
+        _pick_channel=classic.pick_channel,
+        _bridge_send_and_wait=bridge.send_and_wait,
+        _live_devices=classic.query_inventory,
     )
