@@ -12,7 +12,7 @@ from ...application.use_cases.classic_topology import check_topology
 from ...domain.rules.module_rules import validate_module_targets
 from ...infrastructure.catalog.modules import ModuleSpec, resolve_module
 from .classic_transport import ClassicBridge
-from .module_catalog import pt_list_modules
+from .module_catalog import pt_list_modules as _catalog
 
 
 def _check_targets(
@@ -179,6 +179,29 @@ class _ModuleTools:
     classic: ClassicBridge
     unavailable: Callable[[], str]
 
+    @staticmethod
+    def pt_list_modules(
+        router_model: str = "",
+        category: str = "",
+    ) -> str:
+        """
+        Lista módulos de expansión disponibles del catálogo PT.
+
+        Sin filtros devuelve TODOS los módulos. Útil para descubrir nombres
+        exactos antes de llamar a pt_add_module.
+
+        Parámetros:
+        - router_model: si se especifica (ej: "2911", "ISR4321"), filtra a
+          módulos compatibles con ese router. Incluye módulos genéricos
+          (sin lista compatible_with) y los que listan ese modelo.
+        - category: filtra por categoría (ej: "router_hwic", "router_nm",
+          "router_nim", "router_wic"). Vacío = todas.
+
+        Devuelve JSON con: name, description, category, ports_added,
+        compatible_with.
+        """
+        return _catalog(router_model, category)
+
     def pt_add_module(
         self,
         device_name: str,
@@ -344,6 +367,6 @@ def register_module_tools(
 ) -> None:
     """Install on the same channel that supplied the validated device inventory."""
     tools = _ModuleTools(classic, unavailable)
-    mcp.add_tool(pt_list_modules)
+    mcp.add_tool(tools.pt_list_modules)
     mcp.add_tool(tools.pt_add_module)
     mcp.add_tool(tools.pt_install_modules_batch)
