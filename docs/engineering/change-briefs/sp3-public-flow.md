@@ -47,6 +47,18 @@ Keep the existing file-only SP-2 admissions and single-message mail tools
 unchanged. Static pair, dynamic three-PC LAN, two VLANs, three sites and
 performance-limited LAN are separate profile decisions.
 
+### Opening a batch recipient
+
+The first DHCP run recorded an absent PC03 dialog after a returned click.
+Within the existing open reservation, check the target name cell against the
+owned device table and private list. If the center is clipped, allow one
+visibility adjustment on that list only (scroll the row if supported,
+otherwise maximize that list), then revalidate the table, row and point.
+Stop on ambiguity. After the single click, wait up to three seconds for the
+owned dialog before the one IPC observation. Record bounded row, visibility,
+selection and timing diagnostics. A visible cell or a selected row alone
+cannot authorize Save or Receive.
+
 ## Boundaries
 
 Use a public, explicitly authorized product entry point. Keep grants,

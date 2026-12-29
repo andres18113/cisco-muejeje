@@ -8,6 +8,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from test_sp3_private_diagnostics import _row
@@ -61,6 +62,9 @@ class _Peer:
             Matched=batch.devices,
             Shapes=[batch.devices, 7],
         )
+        result["Window"] = dict(
+            Row=2, Clipped=0, Reveal="none", Visible=True, WaitMs=74, Selected=-1
+        )
         result["Tab"]["Mail"].update(Rows=batch.messages)
         lines = [
             "authorize:" + batch.profile(target),
@@ -113,6 +117,8 @@ def rig(tmp_path, monkeypatch):
         state.calls.append("dialog." + label)
         state.keys.append(params["key"])
         dialog = "absent" if label in ("before", "released") else "recipient"
+        if label == "dialog" and getattr(state, "absent", False):
+            dialog = "absent"
         return {
             "key": state.keys[0] if state.stale else params["key"],
             "pid": params["pid"],
@@ -157,6 +163,7 @@ def test_one_save_and_receive_for_a_whole_batch(rig, count):
     assert result.verified and result.restored and result.reason == "none"
     assert result.observations["rows"] == count
     assert result.observations["reads"] == 4
+    assert result.observations["window"]["WaitMs"] == 74
     assert rig.calls == SCHEDULE
     assert len(set(rig.keys)) == 6
     assert rig.peer.stdin.sent == [b"allow", b"recipient", b"allow", b"allow", b"allow"]
@@ -274,6 +281,78 @@ def test_faults_after_a_possible_effect_never_trigger_replay(rig, fault):
         assert result.protocol["revoked"] and rig.target.cancel.exists()
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        None,
+        {"Row": -1},
+        {"Row": len(DEVICES)},
+        {"Clipped": True},
+        {"Clipped": -1},
+        {"Visible": False},
+        {"Visible": 1},
+        {"WaitMs": -1},
+        {"WaitMs": 3001},
+        {"WaitMs": False},
+        {"Selected": 2},
+        {"Reveal": "scroll"},
+        {"Reveal": "untrusted"},
+        {"Text": "untrusted"},
+    ],
+)
+def test_discard_invalid_or_unbounded_window_evidence(rig, changed):
+    """A returned click requires proof of visibility on the approved row."""
+
+    def amend(result, lines):
+        if changed is None:
+            del result["Window"]
+        else:
+            result["Window"].update(changed)
+
+    rig.fault = amend
+    result = rig.run()
+    assert not result.verified and not result.restored
+    assert "window" not in result.observations
+    assert "untrusted" not in repr(result)
+
+
+@pytest.mark.parametrize("method", ["scroll", "maximize"])
+def test_visibility_adjustment_within_one_open_reservation(rig, method):
+    """A clipped row can be exposed once before the click."""
+
+    def amend(result, lines):
+        result["Window"].update(Clipped=1, Reveal=method, WaitMs=3000)
+
+    rig.fault = amend
+    result = rig.run()
+    assert result.verified and result.observations["window"]["Reveal"] == method
+    assert rig.calls == SCHEDULE
+
+
+def test_absent_after_click_preserves_the_reading_and_releases_without_retry(rig):
+    """Model the stopped third recipient in the original public DHCP run."""
+
+    def amend(result, lines):
+        del lines[2:]
+        result.update(Shown=False, Confirmed=False, CloseReturned=False, Tab=None)
+        result["Diagnostic"].update(Phase="observe", Cause="unconfirmed")
+        result["Window"].update(WaitMs=3000, Selected=1)
+
+    rig.absent = True
+    rig.fault = amend
+    result = rig.run()
+    assert not result.verified and result.restored
+    assert result.observations["window"]["Selected"] == 1
+    assert result.observations["dialog"] == "absent"
+    assert rig.calls == [
+        "dialog.before",
+        "reserve.open",
+        "dialog.dialog",
+        "dialog.released",
+    ]
+    assert rig.peer.stdin.sent == [b"allow", b"absent"]
+
+
 def test_private_roles_do_not_accept_a_public_challenge(tmp_path):
     """Keep the private proof, decoder and worker limited to their original roles."""
     target = receipt.NativeTarget(1, 2, 3, 4, tmp_path / "CANCEL")
@@ -284,10 +363,19 @@ def test_private_roles_do_not_accept_a_public_challenge(tmp_path):
         )
     with pytest.raises(ValueError):
         private_contract.decode_batch(b"{}", "recipient", profile="A1", devices=4)
+    denied = Mock(side_effect=AssertionError("unexpected callback"))
     with pytest.raises(ValueError):
         worker.exchange(
-            batch.profile(target), False, None, None, None, None, None, worker.Trace()
+            batch.profile(target),
+            False,
+            denied,
+            denied,
+            denied,
+            denied,
+            denied,
+            worker.Trace(),
         )
+    denied.assert_not_called()
     row = _row("A1")["Tab"]["Mail"] | {"Rows": 2}
     assert proof.rows_match(row, 2)
     assert not proof.rows_match(row, True)
@@ -340,10 +428,13 @@ def test_fixed_launch_does_not_inherit_private_material(monkeypatch, tmp_path):
     """Keep credentials, bodies and user-selectable commands out of the worker."""
     monkeypatch.setenv("SP3_DESK", "SP3D" + "a" * 32)
     monkeypatch.setenv("PT_MCP_BRIDGE_TOKEN", "synthetic-private-value")
-    monkeypatch.setattr(binding.subprocess, "Popen", lambda args, **kw: (args, kw))
+    spawn = Mock()
+    monkeypatch.setattr(binding.subprocess, "Popen", spawn)
     target = receipt.NativeTarget(1, 2, 3, 4, tmp_path / "CANCEL")
     batch = binding.bind(DEVICES, RECIPIENT, [ONE])
-    args, options = batch.start(target)
+    assert batch.start(target) is spawn.return_value
+    spawn.assert_called_once()
+    (args,), options = spawn.call_args
     assert args[0] == str(worker._SHELL)
     assert args[1:5] == ["-NoProfile", "-NonInteractive", "-Mta", "-File"]
     assert Path(args[5]) == Path(binding.__file__).with_name("Receipt.ps1")

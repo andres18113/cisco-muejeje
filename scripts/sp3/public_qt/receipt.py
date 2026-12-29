@@ -118,6 +118,8 @@ class _Session:
         )
         diagnostic = reading["Diagnostic"]
         self.facts.update(phase=diagnostic["Phase"], cause=diagnostic["Cause"])
+        if "Window" in reading:
+            self.facts["window"] = reading["Window"]
         tab = reading.get("Tab") or {}
         mail = tab.get("Mail") or {}
         if mail:

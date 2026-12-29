@@ -388,6 +388,34 @@ def decode_recipient(raw: bytes, state: str) -> dict:
     return _recipient(raw, state, "Empty")
 
 
+def _batch_window(value: object, devices: int, reading: dict) -> dict:
+    """Constrain the public recipient diagnostics before exposing any field."""
+    if not (
+        type(value) is dict
+        and set(value) == {"Row", "Clipped", "Reveal", "Visible", "WaitMs", "Selected"}
+        and type(value["Row"]) is int
+        and -1 <= value["Row"] < devices
+        and type(value["Visible"]) is bool
+        and type(value["WaitMs"]) is int
+        and -1 <= value["WaitMs"] <= 3000
+        and all(
+            type(value[k]) is int and -1 <= value[k] <= 1
+            for k in ("Clipped", "Selected")
+        )
+        and value["Reveal"] in ("none", "scroll", "maximize")
+        and (value["Reveal"] == "none" or value["Clipped"] == 1)
+        and (value["Clipped"] == -1 or value["Row"] >= 0)
+        and (not value["Visible"] or value["Clipped"] != -1)
+        and (not reading["Attempted"] or value["Visible"])
+        and (not reading["Shown"] or value["WaitMs"] >= 0)
+        and (value["Selected"] == -1 or not reading["Shown"])
+        and (value["WaitMs"] == -1 or reading["Returned"])
+        and (value["Selected"] == -1 or reading["Returned"])
+    ):
+        raise ValueError("batch window")
+    return value
+
+
 def decode_batch(raw: bytes, state: str, *, profile: str, devices: int) -> dict:
     """Require the public challenge and the exact observed inventory size."""
     if type(devices) is not int:
@@ -412,6 +440,7 @@ def _recipient(
     if configured and not info:
         raise ValueError("missing profile")
     stopped = bool(info and info["Cause"] != "none")
+    window = f.pop("Window", None) if devices is not None else None
     flags = {"Attempted", "Returned", "Shown", "Confirmed", "CloseReturned", "Released"}
     fields = flags | {"List", "Tab"}
     if (
@@ -420,6 +449,8 @@ def _recipient(
         or any(type(f[k]) is not bool for k in flags)
     ):
         raise ValueError("recipient schema")
+    if devices is not None:
+        f["Window"] = _batch_window(window, devices, f)
     if (
         f["List"] is None
         and stopped
