@@ -1,15 +1,16 @@
-"""Use case: generar script PTBuilder."""
+"""Choose the requested topology script without depending on a generator."""
 
-from __future__ import annotations
+from collections.abc import Callable
+
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.generator.ptbuilder_generator import (
-    generate_ptbuilder_script,
-    generate_full_script,
-)
 
 
-def generate_script_uc(plan: TopologyPlan, include_configs: bool = True) -> str:
-    """Genera el script PTBuilder."""
-    if include_configs:
-        return generate_full_script(plan)
-    return generate_ptbuilder_script(plan)
+def generate_script_uc(
+    plan: TopologyPlan,
+    include_configs: bool = True,
+    *,
+    render_full: Callable[[TopologyPlan], str],
+    render_topology: Callable[[TopologyPlan], str],
+) -> str:
+    """Render either the complete script or just the topology, once."""
+    return render_full(plan) if include_configs else render_topology(plan)

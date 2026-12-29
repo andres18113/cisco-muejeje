@@ -32,33 +32,25 @@ from ...domain.models.errors import ErrorCode, PlanError
 from ...domain.models.interface_tuning import InterfaceTuning
 from ...domain.models.netflow import NetflowExporter
 from ...domain.models.plans import TopologyPlan
-from ...domain.models.requests import TopologyRequest
 from ...domain.rules.netflow_rules import (
     validate_netflow,
     validate_netflow_against_topology,
 )
-from ...domain.services.auto_fixer import fix_plan
 from ...domain.services.canvas import (
     CanvasImageError,
     decode_pt_image,
     normalize_format,
 )
-from ...domain.services.estimator import estimate_from_request
-from ...domain.services.explainer import explain_plan
-from ...domain.services.orchestrator import plan_from_request
 from ...domain.services.packet_trace import summarize_trace, traffic_type_label
 from ...domain.services.port_inspect import nat_mode_label, summarize_ports
 from ...domain.services.security_audit import audit_security
 from ...domain.services.topology_diff import diff as topology_diff
 from ...domain.services.topology_diff import health_check
-from ...domain.services.validator import validate_plan
-from ...infrastructure.catalog.aliases import MODEL_ALIASES
 from ...infrastructure.catalog.cables import CABLE_TYPES, infer_cable
 from ...infrastructure.catalog.devices import ALL_MODELS, resolve_model
 from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
 )
-from ...infrastructure.catalog.templates import list_templates
 from ...infrastructure.execution.bridge_preflight import BridgeReadinessPreflight
 from ...infrastructure.execution.bridge_token import (
     get_bridge_token,
@@ -67,7 +59,6 @@ from ...infrastructure.execution.bridge_token import (
     token_is_ephemeral,
     token_was_rotated,
 )
-from ...infrastructure.execution.deploy_executor import DeployExecutor
 from ...infrastructure.execution.file_bridge import FileBridge
 from ...infrastructure.execution.live_bridge import (
     DEFAULT_PORT,
@@ -76,7 +67,6 @@ from ...infrastructure.execution.live_bridge import (
     correlated_http_dispatch,
     correlated_http_send_and_wait,
 )
-from ...infrastructure.execution.manual_executor import ManualExecutor
 from ...infrastructure.execution.packet_tracer_physical_runtime import (
     PacketTracerPhysicalTopologyRuntime,
 )
@@ -118,14 +108,8 @@ from ...infrastructure.execution.transport_outcome import (
 )
 from ...infrastructure.execution.typed_ping import TypedPingExecutor
 from ...infrastructure.generator.classic_ios import render_tuning
-from ...infrastructure.generator.cli_config_generator import (
-    generate_all_configs,
-    generate_pc_config,
-)
 from ...infrastructure.generator.ptbuilder_generator import (
     generate_executable_script,
-    generate_full_script,
-    generate_ptbuilder_script,
 )
 from ...infrastructure.persistence.capability_snapshot_store import (
     CapabilitySnapshotStore,
@@ -134,8 +118,6 @@ from ...infrastructure.persistence.deployment_manifest_store import (
     DeploymentManifestStore,
     ManifestPersistenceError,
 )
-from ...infrastructure.persistence.project_repository import ProjectRepository
-from ...shared.enums import RoutingProtocol, TopologyTemplate
 from ...shared.utils import (
     js_escape,
     normalize_ip,
@@ -145,9 +127,16 @@ from ...shared.utils import (
 from .acl_tools import register_acl_tools
 from .classic_response import configuration_response
 from .classic_transport import ClassicBridge
+from .generation_tools import register_generation_tools
 from .hardening_tools import register_hardening_tools
 from .module_tools import register_module_tools
 from .nat_tools import register_nat_tools
+from .planning_tools import (
+    register_catalog_tools,
+    register_planning_tools,
+    register_validation_tools,
+)
+from .project_tools import register_project_tools
 from .public_surface import PublicMcpSurface
 from .service_tools import register_service_tools
 from .switch_security_tools import register_switch_security_tools
@@ -165,195 +154,8 @@ def register_tools(
 
     capability_discovery_service = None
 
-    # ------------------------------------------------------------------
-    # CONSULTA
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_list_devices() -> str:
-        """
-        Lista todos los dispositivos disponibles en Packet Tracer con sus puertos.
-
-        Usa esto para saber qué modelos, puertos y cables puedes usar.
-        """
-        lines = []
-        for name, model in ALL_MODELS.items():
-            ports = ", ".join(p.full_name for p in model.ports)
-            lines.append(
-                f"**{model.display_name}** (type: `{name}`, category: {model.category})"
-            )
-            lines.append(f"  Puertos: {ports}")
-            lines.append("")
-        lines.append("**Alias disponibles:**")
-        for alias, target in MODEL_ALIASES.items():
-            lines.append(f"  {alias} → {target}")
-        return "\n".join(lines)
-
-    @mcp.tool()
-    def pt_list_templates() -> str:
-        """Lista todas las plantillas de topología disponibles con sus descripciones."""
-        templates = list_templates()
-        lines = []
-        for t in templates:
-            lines.append(f"**{t.name}** (key: `{t.key.value}`)")
-            lines.append(f"  {t.description}")
-            lines.append(
-                f"  Routers: {t.min_routers}-{t.max_routers} (default: {t.default_routers})"
-            )
-            lines.append(
-                f"  PCs/LAN: {t.default_pcs_per_lan}  |  WAN: {'sí' if t.requires_wan else 'no'}"
-            )
-            lines.append(f"  Routing: {t.default_routing.value}")
-            lines.append(f"  Tags: {', '.join(t.tags)}")
-            lines.append("")
-        return "\n".join(lines)
-
-    @mcp.tool()
-    def pt_get_device_details(model_name: str) -> str:
-        """
-        Muestra detalles de un modelo de dispositivo específico.
-
-        Acepta tanto el nombre exacto del modelo (ej: '2911', '2960-24TT')
-        como un alias del catálogo (ej: 'router', 'switch', 'firewall').
-
-        Parámetros:
-        - model_name: nombre del modelo o alias
-        """
-        model = resolve_model(model_name)
-        if not model:
-            return f"Modelo '{model_name}' no encontrado. Usa pt_list_devices para ver modelos."
-        info = {
-            "display_name": model.display_name,
-            "category": model.category,
-            "ports": [
-                {"name": p.full_name, "speed": p.speed.value if p.speed else "N/A"}
-                for p in model.ports
-            ],
-            "total_ports": len(model.ports),
-        }
-        return json.dumps(info, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # ESTIMACIÓN (dry-run)
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_estimate_plan(
-        routers: int = 2,
-        pcs_per_lan: int = 3,
-        laptops_per_lan: int = 0,
-        switches_per_router: int = 1,
-        servers: int = 0,
-        access_points: int = 0,
-        has_wan: bool = False,
-        dhcp: bool = True,
-        routing: str = "static",
-    ) -> str:
-        """
-        Estimación rápida (dry-run) sin generar plan completo.
-
-        Muestra cuántos dispositivos, enlaces y subredes se crearán.
-
-        Parámetros:
-        - routers: Número de routers (1-20)
-        - pcs_per_lan: PCs por LAN
-        - laptops_per_lan: Laptops por LAN (Laptop-PT)
-        - switches_per_router: Switches por router
-        - servers: Servidores
-        - access_points: Access Points (AccessPoint-PT)
-        - has_wan: Incluir WAN
-        - dhcp: Configurar DHCP
-        - routing: static, ospf, eigrp, rip, none
-        """
-        request = TopologyRequest(
-            routers=routers,
-            pcs_per_lan=pcs_per_lan,
-            laptops_per_lan=laptops_per_lan,
-            switches_per_router=switches_per_router,
-            servers=servers,
-            access_points=access_points,
-            has_wan=has_wan,
-            dhcp=dhcp,
-            routing=RoutingProtocol(routing),
-        )
-        est = estimate_from_request(request)
-        return json.dumps(est, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # PLANIFICACIÓN
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_plan_topology(
-        routers: int = 2,
-        pcs_per_lan: int = 3,
-        laptops_per_lan: int = 0,
-        switches_per_router: int = 1,
-        servers: int = 0,
-        access_points: int = 0,
-        has_wan: bool = False,
-        dhcp: bool = True,
-        routing: str = "static",
-        router_model: str = "2911",
-        switch_model: str = "2960-24TT",
-        template: str = "multi_lan",
-        floating_routes: bool = False,
-        ospf_process_id: int = 1,
-        eigrp_as: int = 100,
-        vlans: int = 0,
-        dual_stack: bool = False,
-        ipv6_base: str = "2001:db8::/32",
-        wireless_laptops: bool = False,
-    ) -> str:
-        """
-        Genera un plan completo de topología de red para Packet Tracer.
-
-        Parámetros:
-        - routers: Número de routers (1-20)
-        - pcs_per_lan: PCs por cada LAN
-        - laptops_per_lan: Laptops por cada LAN (Laptop-PT)
-        - switches_per_router: Switches por router (0-4)
-        - servers: Número de servidores
-        - access_points: Número de Access Points (AccessPoint-PT), uno por LAN
-        - has_wan: Incluir conexión WAN (Cloud)
-        - dhcp: Configurar DHCP automáticamente
-        - routing: Protocolo de enrutamiento (static, ospf, eigrp, rip, none)
-        - router_model: Modelo de router (1941, 2901, 2911, ISR4321)
-        - switch_model: Modelo de switch (2960-24TT, 3560-24PS)
-        - template: Plantilla (single_lan, multi_lan, multi_lan_wan, star, hub_spoke,
-          branch_office, router_on_a_stick, three_router_triangle, custom)
-        - floating_routes: Si True con routing=static, agrega rutas de respaldo con AD=254
-          por caminos alternativos (requiere topología con múltiples caminos)
-        - ospf_process_id: ID de proceso OSPF (1-65535, default 1)
-        - eigrp_as: Número de AS para EIGRP (1-65535, default 100)
-        - vlans: Solo template router_on_a_stick. Nº de VLANs a repartir entre los PCs (0 = default 2).
-        - dual_stack: Si True, agrega direccionamiento IPv6 (routers por CLI, hosts por SLAAC).
-        - ipv6_base: Prefijo IPv6 base para dual-stack (default "2001:db8::/32").
-        - wireless_laptops: Si True, las laptops se conectan por WiFi (NIC inalámbrica + AP
-          auto-asociado por LAN) en vez de cable.
-
-        Devuelve el plan JSON completo.
-        """
-        request = TopologyRequest(
-            template=TopologyTemplate(template),
-            routers=routers,
-            pcs_per_lan=pcs_per_lan,
-            laptops_per_lan=laptops_per_lan,
-            switches_per_router=switches_per_router,
-            servers=servers,
-            access_points=access_points,
-            has_wan=has_wan,
-            dhcp=dhcp,
-            routing=RoutingProtocol(routing),
-            router_model=router_model,
-            switch_model=switch_model,
-            floating_routes=floating_routes,
-            ospf_process_id=ospf_process_id,
-            eigrp_as=eigrp_as,
-            vlans=vlans,
-            dual_stack=dual_stack,
-            ipv6_base=ipv6_base,
-            wireless_laptops=wireless_laptops,
-        )
-        plan, _validation = plan_from_request(request)
-        return plan.model_dump_json(indent=2)
+    register_catalog_tools(mcp)
+    register_planning_tools(mcp)
 
     # ------------------------------------------------------------------
     # ENTERPRISE — composición offline del producto
@@ -394,482 +196,14 @@ def register_tools(
         )
         return json.dumps(composed.compact_summary(), indent=2)
 
-    # ------------------------------------------------------------------
-    # VALIDACIÓN
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_validate_plan(plan_json: str) -> str:
-        """
-        Valida un plan de topología. Devuelve errores y warnings tipificados.
-
-        Parámetros:
-        - plan_json: JSON del plan (output de pt_plan_topology)
-        """
-        try:
-            raw = json.loads(plan_json)
-        except json.JSONDecodeError as exc:
-            return json.dumps(
-                {
-                    "valid": False,
-                    "error_count": 1,
-                    "warning_count": 0,
-                    "errors": [
-                        {"code": "INVALID_JSON", "message": f"JSON inválido: {exc.msg}"}
-                    ],
-                    "warnings": [],
-                    "summary": "[ERROR] JSON inválido — no se pudo parsear el plan.",
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        if not isinstance(raw, dict) or "devices" not in raw or not raw.get("devices"):
-            return json.dumps(
-                {
-                    "valid": False,
-                    "error_count": 1,
-                    "warning_count": 0,
-                    "errors": [
-                        {
-                            "code": "EMPTY_PLAN",
-                            "message": "El JSON no contiene un plan válido (falta 'devices' o está vacío). Genera el plan con pt_plan_topology primero.",
-                        }
-                    ],
-                    "warnings": [],
-                    "summary": "[ERROR] Plan vacío o sin estructura — debe incluir al menos un dispositivo.",
-                },
-                indent=2,
-                ensure_ascii=False,
-            )
-
-        plan = TopologyPlan.model_validate_json(plan_json)
-        result = validate_plan(plan)
-
-        output = result.to_dict()
-        if result.is_valid:
-            output["summary"] = "[OK] Plan válido. Sin errores."
-        else:
-            output["summary"] = f"[ERROR] Plan con {len(result.errors)} error(es)."
-        return json.dumps(output, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # AUTO-FIX
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_fix_plan(plan_json: str) -> str:
-        """
-        Intenta corregir errores del plan automáticamente.
-
-        Corrige cables, upgradea routers si faltan puertos, reasigna puertos.
-
-        Parámetros:
-        - plan_json: JSON del plan a corregir
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        fixed_plan, fixes = fix_plan(plan)
-
-        return json.dumps(
-            {
-                "fixes_applied": fixes,
-                "fixes_count": len(fixes),
-                "is_valid": fixed_plan.is_valid,
-                "plan": json.loads(fixed_plan.model_dump_json()),
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    # ------------------------------------------------------------------
-    # EXPLICACIÓN
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_explain_plan(plan_json: str) -> str:
-        """
-        Explica las decisiones del plan en lenguaje natural.
-
-        Útil para entender por qué se eligieron ciertos modelos, IPs, etc.
-
-        Parámetros:
-        - plan_json: JSON del plan
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        explanations = explain_plan(plan)
-        return "\n".join(f"• {e}" for e in explanations)
-
-    # ------------------------------------------------------------------
-    # GENERACIÓN
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_generate_script(plan_json: str, include_configs: bool = True) -> str:
-        """
-        Genera el script JavaScript de PTBuilder.
-
-        Parámetros:
-        - plan_json: JSON del plan
-        - include_configs: si True, incluye configs CLI como comentarios
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        if include_configs:
-            return generate_full_script(plan)
-        return generate_ptbuilder_script(plan)
-
-    @mcp.tool()
-    def pt_generate_configs(plan_json: str) -> str:
-        """
-        Genera las configuraciones CLI (IOS) para todos los routers y switches.
-
-        Parámetros:
-        - plan_json: JSON del plan
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        configs = generate_all_configs(plan)
-
-        result_parts = []
-        for device_name, cli_block in configs.items():
-            result_parts.append(f"=== {device_name} ===")
-            result_parts.append(cli_block)
-            result_parts.append("")
-
-        pcs = [d for d in plan.devices if d.category in ("pc", "server", "laptop")]
-        if pcs:
-            result_parts.append("=== Configuración de hosts ===")
-            use_dhcp = bool(plan.dhcp_pools)
-            for pc in pcs:
-                result_parts.append(generate_pc_config(pc, use_dhcp=use_dhcp))
-                result_parts.append("")
-
-        return "\n".join(result_parts)
-
-    # ------------------------------------------------------------------
-    # FULL BUILD
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_full_build(
-        routers: int = 2,
-        pcs_per_lan: int = 3,
-        laptops_per_lan: int = 0,
-        switches_per_router: int = 1,
-        servers: int = 0,
-        access_points: int = 0,
-        has_wan: bool = False,
-        dhcp: bool = True,
-        routing: str = "static",
-        router_model: str = "2911",
-        switch_model: str = "2960-24TT",
-        template: str = "multi_lan",
-        deploy: bool = True,
-        floating_routes: bool = False,
-        ospf_process_id: int = 1,
-        eigrp_as: int = 100,
-        vlans: int = 0,
-        dual_stack: bool = False,
-        ipv6_base: str = "2001:db8::/32",
-        wireless_laptops: bool = False,
-    ) -> str:
-        """
-        Pipeline completo: planifica, valida, genera, explica, estima y despliega.
-
-        Con deploy=True (default) el despliegue depende de si hay canal a PT:
-        - Si el bridge está conectado, la topología se crea DE VERDAD en Packet
-          Tracer (misma ruta que pt_live_deploy, con verificación y reconcile),
-          y además se exportan los archivos del proyecto a disco.
-        - Si no hay canal, cae al modo manual: copia el script al portapapeles
-          y genera instrucciones paso a paso.
-
-        Parámetros:
-        - routers: Número de routers (1-20)
-        - pcs_per_lan: PCs por LAN
-        - laptops_per_lan: Laptops por LAN (Laptop-PT)
-        - switches_per_router: Switches por router
-        - servers: Servidores
-        - access_points: Access Points (AccessPoint-PT), uno por LAN
-        - has_wan: Incluir WAN
-        - dhcp: Configurar DHCP
-        - routing: static, ospf, eigrp, rip, none
-        - router_model: 1941, 2901, 2911, ISR4321
-        - switch_model: 2960-24TT, 3560-24PS
-        - template: single_lan, multi_lan, multi_lan_wan, star, hub_spoke,
-          branch_office, router_on_a_stick, three_router_triangle, custom
-        - deploy: Si True, copia script al portapapeles y exporta archivos
-        - floating_routes: Si True con routing=static, agrega rutas de respaldo con AD=254
-        - ospf_process_id: ID de proceso OSPF (1-65535, default 1)
-        - eigrp_as: Número de AS para EIGRP (1-65535, default 100)
-        - vlans: Solo router_on_a_stick. Nº de VLANs a repartir entre los PCs (0 = default 2).
-        - dual_stack: Si True, agrega IPv6 (routers por CLI, hosts por SLAAC).
-        - ipv6_base: Prefijo IPv6 base para dual-stack (default "2001:db8::/32").
-        - wireless_laptops: Si True, las laptops se conectan por WiFi (NIC inalámbrica + AP).
-        """
-        request = TopologyRequest(
-            template=TopologyTemplate(template),
-            routers=routers,
-            pcs_per_lan=pcs_per_lan,
-            laptops_per_lan=laptops_per_lan,
-            switches_per_router=switches_per_router,
-            servers=servers,
-            access_points=access_points,
-            has_wan=has_wan,
-            dhcp=dhcp,
-            routing=RoutingProtocol(routing),
-            router_model=router_model,
-            switch_model=switch_model,
-            floating_routes=floating_routes,
-            ospf_process_id=ospf_process_id,
-            eigrp_as=eigrp_as,
-            vlans=vlans,
-            dual_stack=dual_stack,
-            ipv6_base=ipv6_base,
-            wireless_laptops=wireless_laptops,
-        )
-        plan, validation = plan_from_request(request)
-        explanation = explain_plan(plan)
-
-        parts: list[str] = []
-
-        # --- Resumen ---
-        parts.append("=" * 60)
-        parts.append("RESUMEN DE TOPOLOGÍA")
-        parts.append("=" * 60)
-        parts.append(f"Dispositivos: {len(plan.devices)}")
-        parts.append(f"Enlaces: {len(plan.links)}")
-        parts.append(f"DHCP Pools: {len(plan.dhcp_pools)}")
-        parts.append(f"Rutas estáticas: {len(plan.static_routes)}")
-        parts.append(f"OSPF configs: {len(plan.ospf_configs)}")
-        parts.append(f"RIP configs: {len(plan.rip_configs)}")
-        parts.append(f"EIGRP configs: {len(plan.eigrp_configs)}")
-        parts.append("")
-
-        # --- Validación ---
-        if validation.is_valid:
-            parts.append("[OK] Validación: PASS")
-        else:
-            parts.append("[ERROR] Validación: FAIL")
-            for err in validation.errors:
-                parts.append(f"  ERROR [{err.code.value}]: {err.message}")
-        if validation.warnings:
-            for warn in validation.warnings:
-                parts.append(f"  [ADVERTENCIA] [{warn.code.value}]: {warn.message}")
-        parts.append("")
-
-        # --- Explicación ---
-        parts.append("=" * 60)
-        parts.append("EXPLICACIÓN")
-        parts.append("=" * 60)
-        for e in explanation:
-            parts.append(f"• {e}")
-        parts.append("")
-
-        # --- Tabla de direccionamiento ---
-        parts.append("=" * 60)
-        parts.append("TABLA DE DIRECCIONAMIENTO")
-        parts.append("=" * 60)
-        for dev in plan.devices:
-            if dev.interfaces:
-                parts.append(f"{dev.name} ({dev.model}):")
-                for iface, ip in dev.interfaces.items():
-                    parts.append(f"  {iface}: {ip}")
-                if dev.gateway:
-                    parts.append(f"  Gateway: {dev.gateway}")
-            elif dev.gateway:
-                parts.append(f"{dev.name}: DHCP (Gateway: {dev.gateway})")
-        parts.append("")
-
-        # --- Script PTBuilder ---
-        parts.append("=" * 60)
-        parts.append("SCRIPT PTBUILDER")
-        parts.append("=" * 60)
-        parts.append(generate_full_script(plan))
-        parts.append("")
-
-        # --- Configs CLI ---
-        configs = generate_all_configs(plan)
-        parts.append("=" * 60)
-        parts.append("CONFIGURACIONES CLI")
-        parts.append("=" * 60)
-        for device_name, cli_block in configs.items():
-            parts.append(f"\n--- {device_name} ---")
-            parts.append(cli_block)
-
-        pcs = [d for d in plan.devices if d.category in ("pc", "server", "laptop")]
-        if pcs:
-            parts.append("\n--- Hosts ---")
-            use_dhcp = bool(plan.dhcp_pools)
-            for pc in pcs:
-                parts.append(generate_pc_config(pc, use_dhcp=use_dhcp))
-
-        # --- Validaciones sugeridas ---
-        if plan.validations:
-            parts.append("")
-            parts.append("=" * 60)
-            parts.append("VERIFICACIONES SUGERIDAS")
-            parts.append("=" * 60)
-            for v in plan.validations:
-                parts.append(
-                    f"  {v.check_type}: {v.from_device} → {v.to_target} (esperado: {v.expected})"
-                )
-
-        # --- Deploy ---
-        if deploy:
-            parts.append("")
-            parts.append("=" * 60)
-            parts.append("DESPLIEGUE EN PACKET TRACER")
-            parts.append("=" * 60)
-            project_name = f"build_{routers}r_{pcs_per_lan}pc"
-
-            # Con un canal vivo hay que desplegar de verdad. Antes esto SIEMPRE
-            # iba al portapapeles, así que el pipeline "completo" terminaba con
-            # el canvas vacío aunque el bridge estuviera conectado: el usuario
-            # veía "[OK] Validación: PASS" y en PT no había nada.
-            if _pick_channel() != "":
-                parts.append(pt_live_deploy(plan.model_dump_json()))
-                parts.append("")
-                export_result = ManualExecutor(output_dir="projects").execute(
-                    plan, project_name=project_name
-                )
-                parts.append(f"Archivos exportados en: {export_result['project_dir']}")
-                parts.append("  Configs CLI en archivos *_config.txt")
-            else:
-                deploy_exec = DeployExecutor(output_dir="projects")
-                deploy_result = deploy_exec.execute(plan, project_name=project_name)
-                if deploy_result["clipboard"]:
-                    parts.append("SCRIPT COPIADO AL PORTAPAPELES")
-                    parts.append("")
-                    parts.append("Instrucciones:")
-                    parts.append("  1. Abre Packet Tracer")
-                    parts.append("  2. Ve a Extensions > Scripting")
-                    parts.append("  3. Pega (Ctrl+V) y ejecuta")
-                    parts.append("")
-                    parts.append(
-                        f"Archivos exportados en: {deploy_result['project_dir']}"
-                    )
-                    parts.append("  Configs CLI en archivos *_config.txt")
-                else:
-                    parts.append(
-                        f"Archivos exportados en: {deploy_result['project_dir']}"
-                    )
-                    parts.append(
-                        "  Copia topology.js y pegalo en PT > Extensions > Scripting"
-                    )
-                parts.append("")
-                parts.append(deploy_result["instructions"])
-
-        # --- Plan JSON ---
-        parts.append("")
-        parts.append("=" * 60)
-        parts.append("PLAN JSON (para uso programático)")
-        parts.append("=" * 60)
-        parts.append(plan.model_dump_json(indent=2))
-
-        return "\n".join(parts)
-
-    # ------------------------------------------------------------------
-    # EXPORTACIÓN
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_export(
-        plan_json: str,
-        project_name: str = "topology",
-        output_dir: str = "projects",
-    ) -> str:
-        """
-        Exporta el plan a archivos: script JS, configs CLI y JSON.
-
-        Parámetros:
-        - plan_json: JSON del plan
-        - project_name: Nombre del proyecto
-        - output_dir: Directorio de salida
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        executor = ManualExecutor(output_dir=output_dir)
-        result = executor.execute(plan, project_name=project_name)
-
-        lines = [
-            f"Archivos exportados en {result['project_dir']}:",
-        ]
-        for key, path in result["files"].items():
-            lines.append(f"  - {key}: {path}")
-        return "\n".join(lines)
-
-    # ------------------------------------------------------------------
-    # DEPLOY (clipboard + instrucciones)
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_deploy(
-        plan_json: str,
-        project_name: str = "topology",
-        output_dir: str = "projects",
-    ) -> str:
-        """
-        Despliega un plan en Packet Tracer.
-
-        Copia el script al portapapeles de Windows, exporta los archivos de
-        configuracion, y genera instrucciones paso a paso.
-
-        Uso: despues de pt_full_build o pt_plan_topology, pasa el plan JSON
-        aqui para preparar todo para Packet Tracer.
-
-        Parámetros:
-        - plan_json: JSON del plan (output de pt_plan_topology o pt_full_build)
-        - project_name: Nombre del proyecto
-        - output_dir: Directorio de salida
-        """
-        plan = TopologyPlan.model_validate_json(plan_json)
-        executor = DeployExecutor(output_dir=output_dir)
-        result = executor.execute(plan, project_name=project_name)
-
-        parts: list[str] = []
-
-        if result["clipboard"]:
-            parts.append("SCRIPT COPIADO AL PORTAPAPELES")
-            parts.append("Pega directamente en Packet Tracer > Extensions > Scripting")
-        else:
-            parts.append("ARCHIVOS EXPORTADOS (no se pudo copiar al portapapeles)")
-            parts.append(
-                f"Abre {result['project_dir']}/topology.js y copia su contenido"
-            )
-
-        parts.append("")
-        parts.append(f"Proyecto: {result['project_dir']}")
-        parts.append(f"Dispositivos: {result['devices_count']}")
-        parts.append(f"Enlaces: {result['links_count']}")
-        parts.append("")
-
-        for key, path in result["files"].items():
-            parts.append(f"  {key}: {path}")
-
-        parts.append("")
-        parts.append(result["instructions"])
-
-        return "\n".join(parts)
-
-    # ------------------------------------------------------------------
-    # PROYECTOS
-    # ------------------------------------------------------------------
-    @mcp.tool()
-    def pt_list_projects(output_dir: str = "projects") -> str:
-        """
-        Lista los proyectos guardados.
-
-        Parámetros:
-        - output_dir: directorio base de proyectos
-        """
-        repo = ProjectRepository(base_dir=output_dir)
-        projects = repo.list_projects()
-        if not projects:
-            return "No hay proyectos guardados."
-        return json.dumps(projects, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_load_project(project_name: str, output_dir: str = "projects") -> str:
-        """
-        Carga un proyecto guardado.
-
-        Parámetros:
-        - project_name: nombre del proyecto
-        - output_dir: directorio base de proyectos
-        """
-        repo = ProjectRepository(base_dir=output_dir)
-        plan = repo.load_plan(project_name)
-        return plan.model_dump_json(indent=2)
+    register_validation_tools(mcp)
+    # Resolve this registry's bridge callbacks only when a build requests deployment.
+    register_generation_tools(
+        mcp,
+        pick_channel=lambda: _pick_channel(),
+        live_deploy=lambda plan_json: pt_live_deploy(plan_json),
+    )
+    register_project_tools(mcp)
 
     # ------------------------------------------------------------------
     # LIVE DEPLOY (direct to Packet Tracer)

@@ -1,10 +1,12 @@
-"""Use case: generar configuraciones CLI."""
+"""Render device configurations with the selected backend."""
 
-from __future__ import annotations
+from collections.abc import Callable
+
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.generator.cli_config_generator import generate_all_configs
 
 
-def generate_configs_uc(plan: TopologyPlan) -> dict[str, str]:
-    """Genera configuraciones CLI por dispositivo."""
-    return generate_all_configs(plan)
+def generate_configs_uc(
+    plan: TopologyPlan, *, render: Callable[[TopologyPlan], dict[str, str]]
+) -> dict[str, str]:
+    """Return one configuration per device in the renderer's original order."""
+    return render(plan)

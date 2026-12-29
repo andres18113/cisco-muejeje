@@ -28,19 +28,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.compose_enterprise_reference": {
         "infrastructure.catalog.enterprise_topology",
     },
-    "application.use_cases.export_artifacts": {
-        "infrastructure.execution.manual_executor",
-    },
-    "application.use_cases.full_build": {
-        "infrastructure.generator.cli_config_generator",
-        "infrastructure.generator.ptbuilder_generator",
-    },
-    "application.use_cases.generate_configs": {
-        "infrastructure.generator.cli_config_generator",
-    },
-    "application.use_cases.generate_script": {
-        "infrastructure.generator.ptbuilder_generator",
-    },
     "application.use_cases.plan_enterprise_hardware": {
         "infrastructure.catalog.enterprise_capabilities",
     },
