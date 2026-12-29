@@ -417,3 +417,26 @@ invariants in domain models. Correlate that evidence and determine the
 preflight outcome in a pure qualification rule. Ports own reader contracts
 and observations. Keep OS field mapping outside the domain and the
 existing diagnostic strings, process policy and decision order unchanged.
+
+### Faults during voice teardown and STP observation
+
+The native reviewer reproduced three further gaps with offline doubles.
+A missing mode reading was treated as Realtime, an unconfirmed restoration
+was reported as successful, and a single interrupt during device removal
+prevented the remaining owned removals. Require a boolean reading with
+authority before a mode write and an observed matching result before
+claiming restoration. Reject missing or mistyped before and after values
+at the simulation adapter. Never repeat a setter or a removal. Complete
+the already owned cleanup sequence and final inventory on an interrupted
+removal, then propagate the interrupt. Keep phone evidence separate from
+the mode and workspace results.
+
+The same reviewer measured a three-second gate accepting its first FWD at
+four seconds, and a paired gate combining FWD observations from different
+samples. Bound the final sleep and any admitted observation by the actual
+deadline. Preserve the time to first FWD for each port while requiring an
+authoritative joint sample for a claim of simultaneous forwarding. Exercise
+exact deadline, late response, reversion, unreadable samples and timeout
+with the same clocks and no retry of an uncertain operation. Test the
+caller's decision as well as each gate. These are offline corrections.
+No new LIVE permission or reinterpretation of an earlier pass follows.
