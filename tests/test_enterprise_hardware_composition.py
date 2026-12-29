@@ -17,9 +17,7 @@ import pathlib
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-    plan_enterprise_hardware,
-)
+from packet_tracer_mcp.adapters.enterprise import plan_enterprise_hardware
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.hardware import HardwareCandidate
 from tests.test_e95_capability_reconciliation import (
@@ -195,9 +193,13 @@ class TestTheProductionPathCannotFabricateEvidence:
 
     def test_no_fixture_or_supported_shortcut_reaches_the_consumer(self):
         """El consumidor no puede inventar capacidades: solo compone fuentes."""
-        source = (
-            PACKAGE / "application" / "use_cases" / "plan_enterprise_hardware.py"
-        ).read_text(encoding="utf-8")
+        source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                PACKAGE / "application" / "use_cases" / "plan_enterprise_hardware.py",
+                PACKAGE / "adapters" / "enterprise.py",
+            )
+        )
 
         assert ".supported(" not in source
         assert "fixture" not in source.casefold()
@@ -221,6 +223,7 @@ class TestTheProductionPathCannotFabricateEvidence:
             PACKAGE / "domain" / "enterprise" / "services" / "device_selector.py",
             PACKAGE / "domain" / "enterprise" / "services" / "enterprise_designer.py",
             PACKAGE / "application" / "use_cases" / "plan_enterprise_hardware.py",
+            PACKAGE / "adapters" / "enterprise.py",
         )
 
         for path in planning:

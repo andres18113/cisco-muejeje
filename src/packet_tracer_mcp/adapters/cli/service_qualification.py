@@ -59,9 +59,7 @@ from ...application.use_cases.compile_configuration import (
 from ...application.use_cases.compile_services import compile_enterprise_services
 from ...application.use_cases.compose_enterprise_reference import (
     EnterpriseReferenceComposition,
-    compose_enterprise_reference,
 )
-from ...application.use_cases.plan_enterprise_hardware import capability_catalog_for
 from ...application.use_cases.qualify_server_services import (
     CampaignQualificationAuthority,
     IsolationObservation,
@@ -232,6 +230,7 @@ from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_re
 from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
     capacity_predecessor_refusal,
 )
+from ..enterprise import capability_catalog_for, compose_enterprise_reference
 from ..mcp import service_tools
 from ..service_session import (
     SessionControls,
@@ -1738,6 +1737,7 @@ def _forwarding_probe(bound: LedgeredTransport) -> _SerializedForwardingProbe:
 def production_boundaries(governed_root: Path) -> QualificationBoundaries:
     """Compose the LIVE boundaries; constructing them performs no I/O."""
     return QualificationBoundaries(
+        catalog_factory=capability_catalog_for,
         execution_mode=ExecutionMode.LIVE,
         isolation=lambda: _isolation(governed_root),
         runtime_identity=runtime_identity,

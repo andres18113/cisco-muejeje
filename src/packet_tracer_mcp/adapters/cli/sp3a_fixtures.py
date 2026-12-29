@@ -7,11 +7,9 @@ from hashlib import sha256
 from typing import Any
 
 from packet_tracer_mcp.adapters.cli.sp4_fixtures import _inventory
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.application.server_service_qualification.contracts import (
     Q3ProductContract,
-)
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.mail_setup import (
     mail_setup_episode,

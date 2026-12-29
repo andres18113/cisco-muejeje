@@ -15,9 +15,7 @@ from typing import Any
 import pytest
 from service_entry_fixture import BACKEND_VERSION, deployment_manifest, intent_payload
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigurationIssueCode,
 )

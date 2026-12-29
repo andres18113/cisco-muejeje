@@ -494,6 +494,7 @@ def apply_private_product(
         else {}
     )
     return apply_enterprise_services(
+        boundaries.catalog_factory,
         contract.intent_json,
         deployment_id=contract.manifest.deployment_id,
         packet_tracer_version=observed_build,

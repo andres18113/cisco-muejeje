@@ -72,6 +72,7 @@ def test_every_client_is_served_across_vlans_and_sites(
     public, terminal = _run(tmp_path, monkeypatch, workload)
 
     assert public["status"] == "verified", public["blocked_reason"]
+    assert "device_capability_catalog:injected" in public["limitations"]
     checks = _checks(public)
     clients = {name for name, _ in checks}
     assert len(clients) == 6

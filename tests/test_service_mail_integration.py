@@ -38,16 +38,16 @@ from service_entry_fixture import (
 )
 from test_service_mail_script_harness import PASSWORD, _MailEngine, _needs_node
 
+from packet_tracer_mcp.adapters.enterprise import (
+    apply_enterprise_services,
+    compose_enterprise_reference,
+)
 from packet_tracer_mcp.application.ports.service_run_record import (
     RunRecordPersistenceError,
 )
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
-)
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (

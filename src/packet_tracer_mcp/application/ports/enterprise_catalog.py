@@ -43,6 +43,19 @@ class CapabilitySnapshotReader(Protocol):
         """Read independently verified observations for the selected build."""
 
 
+class EnterpriseCatalogFactory(Protocol):
+    """Acquire the default evidence source at the caller's admission boundary."""
+
+    def __call__(
+        self,
+        packet_tracer_version: str | None = None,
+        *,
+        capability_store: CapabilitySnapshotReader | None = None,
+    ) -> ExecutionCatalog:
+        """Bind one exact version, or a provider-free catalog for no version."""
+        ...
+
+
 class PhysicalTopologyCatalog(Protocol):
     """Supply one consistent physical compilation profile and cable policy."""
 

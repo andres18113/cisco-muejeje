@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-    prepare_server_pt_commissioning,
-)
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
 )

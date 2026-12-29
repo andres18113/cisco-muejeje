@@ -15,10 +15,6 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from ...application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
-from ...application.use_cases.plan_enterprise_hardware import capability_catalog_for
 from ...application.use_cases.qualify_server_services import Q3ProductContract
 from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import SetEndpointStaticAddress
@@ -48,6 +44,7 @@ from ...infrastructure.catalog.enterprise_capabilities import (
 from ...infrastructure.catalog.service_capabilities import (
     packet_tracer_service_capabilities,
 )
+from ..enterprise import capability_catalog_for, compose_enterprise_reference
 
 #: The router models the mixed fixture composes and the one capability the
 #: relay plan needs from them that the default catalog does not record.

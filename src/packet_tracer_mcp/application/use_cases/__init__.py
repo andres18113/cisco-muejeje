@@ -79,7 +79,6 @@ from .observe_serial_orientation import (
 from .plan_enterprise_hardware import (
     EnterpriseHardwareComposition as EnterpriseHardwareComposition,
 )
-from .plan_enterprise_hardware import capability_catalog_for as capability_catalog_for
 from .plan_enterprise_hardware import (
     plan_enterprise_hardware as plan_enterprise_hardware,
 )

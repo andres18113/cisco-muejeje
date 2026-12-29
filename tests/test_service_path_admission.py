@@ -11,12 +11,10 @@ from service_entry_fixture import (
     intent_payload,
 )
 
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     _e5_closure,
     _unsupported_paths,
-)
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureAccessPort,

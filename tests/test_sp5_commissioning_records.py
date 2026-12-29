@@ -9,10 +9,10 @@ from typing import TypeVar
 
 import pytest
 
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 from packet_tracer_mcp.application.ports import server_pt_commissioning as records
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     ServerPtCommissioningBundle,
-    prepare_server_pt_commissioning,
 )
 from packet_tracer_mcp.application.use_cases.prequalify_server_pt import (
     ServerPtPrequalificationResult,

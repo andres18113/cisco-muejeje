@@ -15,9 +15,7 @@ moverse por separado.
 
 from __future__ import annotations
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.link_performance import (
     TrafficFlowIntent,
 )

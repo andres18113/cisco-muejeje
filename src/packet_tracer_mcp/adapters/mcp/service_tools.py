@@ -30,7 +30,6 @@ from ...application.ports.service_run_record import (
 from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     TransportSelection,
-    apply_enterprise_services,
 )
 from ...domain.enterprise.models.deployment import EnvironmentFingerprint
 from ...domain.enterprise.models.service_entry import ServiceStageResult
@@ -44,6 +43,7 @@ from ...infrastructure.persistence.deployment_manifest_store import (
 from ...infrastructure.persistence.service_run_record_store import (
     ServiceRunRecordStore,
 )
+from ..enterprise import apply_enterprise_services
 from ..service_session import compose_service_session, observe_source_tree
 
 #: The checkout this package was loaded from. The preflight compares the live

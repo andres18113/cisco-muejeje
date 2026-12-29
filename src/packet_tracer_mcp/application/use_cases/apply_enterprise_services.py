@@ -148,6 +148,7 @@ from ...measurements.service_capabilities import (
     capability_snapshot_hash,
     packet_tracer_service_capabilities,
 )
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.secret_resolver import SecretResolver
 from ..ports.service_run_record import (
     DeploymentManifestPort,
@@ -1227,6 +1228,8 @@ def _fresh_retained_results(
 
 
 def apply_enterprise_services(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     intent_json: str,
     *,
     deployment_id: str,
@@ -1582,6 +1585,7 @@ def apply_enterprise_services(
 
     def compose(records: ServiceCapabilityRecords) -> EnterpriseReferenceComposition:
         return compose_enterprise_reference(
+            catalog_factory,
             intent,
             packet_tracer_version=manifest.backend_version,
             deployment_manifest=manifest,

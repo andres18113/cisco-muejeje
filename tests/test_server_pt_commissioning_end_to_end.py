@@ -23,21 +23,17 @@ from test_server_pt_commissioning import (
 )
 from test_server_pt_prequalification import _Physical, _TrunkProbe
 
-from packet_tracer_mcp.application.ports.service_qualification import OpenedTransport
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
-)
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
     prepare_server_pt_commissioning,
+    run_server_pt_setup,
 )
+from packet_tracer_mcp.application.ports.service_qualification import OpenedTransport
 from packet_tracer_mcp.application.use_cases.prequalify_server_pt import (
     prequalify_server_pt,
 )
 from packet_tracer_mcp.application.use_cases.server_pt_phase_grant import (
     derive_server_pt_phase_grant,
-)
-from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-    run_server_pt_setup,
 )
 from packet_tracer_mcp.domain.enterprise.models.cold_http_acceptance import (
     publication_claim,
@@ -220,9 +216,7 @@ def test_empty_commissioning_reaches_the_product_and_all_30_clients(
     plans.configuration_plan = composed.configuration
     plans.service_plan = composed.services
 
-    from packet_tracer_mcp.application.use_cases.seal_server_pt_acceptance import (
-        seal_server_pt_acceptance,
-    )
+    from packet_tracer_mcp.adapters.enterprise import seal_server_pt_acceptance
 
     sealed = seal_server_pt_acceptance(
         ATTEMPT,
@@ -319,9 +313,7 @@ def test_seal_uses_one_lazy_governed_manifest_reader(
     tmp_path_factory, capsys, monkeypatch, fault, reason
 ):
     """Reject drift before preparing a grant even under an unrelated working directory."""
-    from packet_tracer_mcp.application.use_cases.seal_server_pt_acceptance import (
-        seal_server_pt_acceptance,
-    )
+    from packet_tracer_mcp.adapters.enterprise import seal_server_pt_acceptance
 
     tmp_path = tmp_path_factory.mktemp("seal")
     store, _, setup, source, process, ci = _retained_setup(tmp_path, capsys)

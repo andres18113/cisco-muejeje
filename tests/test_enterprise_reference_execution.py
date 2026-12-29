@@ -19,11 +19,11 @@ from __future__ import annotations
 import ast
 import pathlib
 
+from packet_tracer_mcp.adapters.enterprise import execute_enterprise_reference
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.control_plane import (
     ControlPlaneIntent,

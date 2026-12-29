@@ -77,7 +77,10 @@ from ..ports.cp_scale_qualification import (
     CPScaleVoiceAccessGroupEvidence,
 )
 from ..ports.cp_scale_repository import CPScaleRepositoryState
-from ..ports.enterprise_catalog import CapabilitySnapshotReader
+from ..ports.enterprise_catalog import (
+    CapabilitySnapshotReader,
+    EnterpriseCatalogFactory,
+)
 from ..ports.import_isolation import IsolationPreflight
 from .compose_enterprise_reference import (
     EnterpriseReferenceComposition,
@@ -87,7 +90,6 @@ from .execute_enterprise_reference import (
     EnterpriseExecutionResult,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from .qualify_cp_scale_offline import (
     cp_scale_control_plane_intent,
@@ -464,6 +466,8 @@ ExecutionUseCase = Callable[..., EnterpriseExecutionResult]
 
 
 def qualify_cp_scale_progressive(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     runtimes: EnterpriseRuntimes,
     *,
     environment_fingerprint: EnvironmentFingerprint,
@@ -477,10 +481,11 @@ def qualify_cp_scale_progressive(
     expected_branch: str = EXPECTED_BRANCH,
     expected_upstream: str = EXPECTED_UPSTREAM,
     point_preparer: PointPreparer | None = None,
-    execution_use_case: ExecutionUseCase = execute_enterprise_reference,
+    execution_use_case: ExecutionUseCase,
 ) -> CPScaleLiveQualification:
     """Run A→D, stopping at the first unproven gate or failed scale point."""
     prepare = point_preparer or _default_preparer(
+        catalog_factory=catalog_factory,
         packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
         policy=policy,
@@ -1716,6 +1721,7 @@ def write_cp_scale_live_artifacts(
 
 def _default_preparer(
     *,
+    catalog_factory: EnterpriseCatalogFactory,
     packet_tracer_version: str,
     capability_store: CapabilitySnapshotReader | None,
     policy: HardwarePlanningPolicy | None,
@@ -1723,6 +1729,7 @@ def _default_preparer(
 ) -> PointPreparer:
     def prepare(point: CPScalePoint, intent: EnterpriseIntent) -> CPScalePreparedPoint:
         composition = compose_enterprise_reference(
+            catalog_factory,
             intent,
             packet_tracer_version=packet_tracer_version,
             capability_store=capability_store,

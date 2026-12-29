@@ -65,6 +65,7 @@ from ...domain.enterprise.services.traffic_attribution import (
 from ...domain.models.plans import TopologyPlan
 from ..ports.enterprise_catalog import (
     CapabilitySnapshotReader,
+    EnterpriseCatalogFactory,
     EnterpriseHardwareCatalog,
 )
 from .compile_configuration import compile_enterprise_configuration
@@ -74,7 +75,6 @@ from .compile_services import compile_enterprise_services
 from .compile_voice import compile_enterprise_voice
 from .plan_enterprise_hardware import (
     EnterpriseHardwareComposition,
-    capability_catalog_for,
     plan_enterprise_hardware,
     resolve_topology_capabilities,
 )
@@ -154,6 +154,8 @@ class EnterpriseReferenceComposition:
 
 
 def compose_enterprise_reference(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     intent: EnterpriseIntent,
     *,
     packet_tracer_version: str | None = None,
@@ -184,11 +186,12 @@ def compose_enterprise_reference(
     # version exacta. Construir uno por consumidor abre la puerta a que
     # discrepen sin que nadie lo note.
     if capability_catalog is None:
-        capability_catalog = capability_catalog_for(
+        capability_catalog = catalog_factory(
             packet_tracer_version,
             capability_store=capability_store,
         )
     hardware = plan_enterprise_hardware(
+        catalog_factory,
         enterprise,
         packet_tracer_version=packet_tracer_version,
         capability_catalog=capability_catalog,
@@ -229,6 +232,7 @@ def compose_enterprise_reference(
         )
     ):
         previous_hardware = plan_enterprise_hardware(
+            catalog_factory,
             enterprise,
             packet_tracer_version=packet_tracer_version,
             capability_catalog=capability_catalog,

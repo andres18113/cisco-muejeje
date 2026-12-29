@@ -7,9 +7,7 @@ import pytest
 
 from packet_tracer_mcp.adapters.cli.sp3_named_setup import named_a1_intent
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     ConfigureEmailClient,

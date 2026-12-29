@@ -5,9 +5,6 @@ from hashlib import sha256
 from typing import Any
 
 from ...application.server_service_qualification.contracts import Sp4Fixture
-from ...application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
 from ...application.use_cases.prepare_server_pt_commissioning import SERVER_PT_BUILD
 from ...domain.enterprise.models.configuration import SetEndpointStaticAddress
 from ...domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
@@ -24,6 +21,7 @@ from ...domain.models.plans import TopologyPlan
 from ...infrastructure.catalog.service_capabilities import (
     packet_tracer_service_capabilities,
 )
+from ..enterprise import compose_enterprise_reference
 
 
 def _topology_intent(episode: int, run_id: str) -> dict[str, Any]:

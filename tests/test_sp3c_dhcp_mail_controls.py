@@ -13,6 +13,7 @@ from packet_tracer_mcp.adapters.cli.service_qualification import (
 )
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
 from packet_tracer_mcp.adapters.cli.sp4_fixtures import _inventory
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.adapters.mcp import service_tools
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     _e5_capability_gaps,
@@ -22,7 +23,6 @@ from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
 )
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     EnterpriseReferenceComposition,
-    compose_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.service_path_admission import (
     path_admission,

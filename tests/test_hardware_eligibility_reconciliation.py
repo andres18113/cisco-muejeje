@@ -34,9 +34,7 @@ from __future__ import annotations
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-    capability_catalog_for,
-)
+from packet_tracer_mcp.adapters.enterprise import capability_catalog_for
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,
     DeviceCandidateStatus,

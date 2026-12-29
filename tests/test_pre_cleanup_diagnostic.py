@@ -175,12 +175,12 @@ class TestBlockedRunsNeverDiagnose:
             _GenericOrientationRuntime,
         )
 
-        from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+        from packet_tracer_mcp.adapters.enterprise import (
             compose_enterprise_reference,
+            execute_enterprise_reference,
         )
         from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
             EnterpriseRuntimes,
-            execute_enterprise_reference,
         )
 
         journal: list[str] = []

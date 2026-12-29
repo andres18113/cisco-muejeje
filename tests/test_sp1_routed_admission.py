@@ -24,13 +24,13 @@ from service_entry_fixture import (
 )
 from sp1_routed_fixture import compose, topology_payload, with_services
 
+from packet_tracer_mcp.adapters.enterprise import (
+    apply_enterprise_services,
+    capability_catalog_for,
+)
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
-)
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-    capability_catalog_for,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.service_entry import (

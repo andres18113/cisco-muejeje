@@ -20,9 +20,7 @@ from sp1_routed_fixture import (
     topology_payload,
 )
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.configuration import AddressRange
 from packet_tracer_mcp.domain.enterprise.models.deployment import (

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from packet_tracer_mcp.adapters.enterprise import capability_catalog_for
 from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
     compose_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-    capability_catalog_for,
     plan_enterprise_hardware,
 )
 from packet_tracer_mcp.infrastructure.catalog import enterprise_capabilities
@@ -42,7 +42,9 @@ def test_unversioned_planning_ignores_even_an_available_snapshot_source(monkeypa
         enterprise_capabilities, "CapabilitySnapshotStore", _forbid_store
     )
     snapshots = _Snapshots()
-    result = plan_enterprise_hardware(_enterprise(), capability_store=snapshots)
+    result = plan_enterprise_hardware(
+        capability_catalog_for, _enterprise(), capability_store=snapshots
+    )
     assert result.packet_tracer_version is None
     assert result.switch_candidates and result.router_candidates
     assert not snapshots.reads
@@ -84,12 +86,16 @@ def test_design_refusal_precedes_default_acquisition_and_errors_are_preserved(
         enterprise_capabilities, "CapabilitySnapshotStore", failing_store
     )
     refused = compose_enterprise_reference(
-        _intent(address_space="10.0.0.0/30"), packet_tracer_version=_BUILD
+        capability_catalog_for,
+        _intent(address_space="10.0.0.0/30"),
+        packet_tracer_version=_BUILD,
     )
     assert not refused.valid and refused.hardware is None
     assert calls == []
     with pytest.raises(OSError, match="fixture store unavailable"):
-        compose_enterprise_reference(_intent(), packet_tracer_version=_BUILD)
+        compose_enterprise_reference(
+            capability_catalog_for, _intent(), packet_tracer_version=_BUILD
+        )
     assert calls == ["store"]
 
 
@@ -107,3 +113,139 @@ def test_service_limitations_distinguish_default_and_explicit_catalogs(
     result = harness.run(**options)
     assert harness.mutating_calls
     assert ("device_capability_catalog:injected" in result.limitations) is explicit
+
+
+@pytest.mark.parametrize("injected", [True, False])
+def test_use_case_resolves_the_factory_only_for_an_omitted_catalog(injected):
+    """Use a single source for both hardware categories and topology profiles."""
+    calls = []
+    snapshots = _Snapshots()
+
+    class Catalog(enterprise_capabilities.EnterpriseCapabilityAdapter):
+        def __bool__(self):
+            return False
+
+        def hardware_candidates(self, category, packet_tracer_version=None):
+            """Track which catalog received each hardware request."""
+            calls.append((category, packet_tracer_version))
+            return super().hardware_candidates(category, packet_tracer_version)
+
+    catalog = Catalog()
+
+    def default(version, *, capability_store):
+        calls.append(("factory", version, capability_store))
+        return catalog
+
+    composition = compose_enterprise_reference(
+        default,
+        _intent(),
+        packet_tracer_version=_BUILD,
+        capability_store=snapshots,
+        capability_catalog=catalog if injected else None,
+    )
+    assert composition.valid and composition.capabilities
+    assert calls == [
+        *([] if injected else [("factory", _BUILD, snapshots)]),
+        ("switch", _BUILD),
+        ("router", _BUILD),
+    ]
+    assert not snapshots.reads
+
+
+def test_explicit_hardware_catalog_alone_controls_candidate_selection():
+    """Skip the default even if the explicit catalog has no measured evidence."""
+
+    def forbid(*args, **kwargs):
+        pytest.fail("explicit evidence forbids a fallback catalog")
+
+    result = plan_enterprise_hardware(
+        forbid,
+        _enterprise(),
+        packet_tracer_version=_BUILD,
+        capability_catalog=capability_catalog_for(None),
+    )
+    assert result.packet_tracer_version == _BUILD
+    assert result.switch_candidates and result.router_candidates
+
+
+def test_registered_composition_defers_default_store_until_a_version_is_requested(
+    monkeypatch,
+):
+    """Keep registration, malformed requests and unversioned planning offline."""
+    import json
+
+    from tests.test_enterprise_composition_tool import _intent_json, _registered_tools
+
+    stores = []
+
+    def open_store():
+        snapshots = _Snapshots()
+        stores.append(snapshots)
+        return snapshots
+
+    monkeypatch.setattr(enterprise_capabilities, "CapabilitySnapshotStore", open_store)
+    tool = _registered_tools()["pt_compose_enterprise_reference"]
+    assert set(tool.parameters["properties"]) == {
+        "intent_json",
+        "packet_tracer_version",
+    }
+    assert not json.loads(tool.fn(intent_json="{", packet_tracer_version=_BUILD))[
+        "valid"
+    ]
+    assert json.loads(tool.fn(intent_json=_intent_json()))["valid"]
+    assert not stores
+    summary = json.loads(
+        tool.fn(intent_json=_intent_json(), packet_tracer_version=_BUILD)
+    )
+    assert summary["valid"] and summary["devices"] == 41
+    assert len(stores) == 1
+    assert {version for _, version in stores[0].reads} == {_BUILD}
+
+
+def test_rejected_workspace_withholds_the_default_catalog(monkeypatch):
+    """Keep evidence acquisition behind the original execution preflight."""
+    from tests.test_enterprise_reference_execution import (
+        EnterpriseExecutionStage,
+        PhysicalWorkspaceObservation,
+        _isolated_preflight,
+        _RecordingPhysicalRuntime,
+        _run,
+    )
+
+    monkeypatch.setattr(
+        enterprise_capabilities, "CapabilitySnapshotStore", _forbid_store
+    )
+    physical = _RecordingPhysicalRuntime(
+        workspace=PhysicalWorkspaceObservation(observed=False, message="incomplete")
+    )
+    result = _run(physical, preflight=_isolated_preflight())
+    assert result.stopped_at is EnterpriseExecutionStage.WORKSPACE_INVENTORY
+    assert not result.mutated
+    assert physical.calls == ["observe_workspace"]
+
+
+def test_public_binding_hides_the_default_factory_but_keeps_explicit_catalogs():
+    """Preserve the two Python entry points' caller-selected catalog arguments."""
+    from inspect import signature
+
+    from packet_tracer_mcp.adapters import enterprise
+    from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
+        apply_enterprise_services,
+    )
+
+    for public, operation in (
+        (enterprise.compose_enterprise_reference, compose_enterprise_reference),
+        (enterprise.apply_enterprise_services, apply_enterprise_services),
+    ):
+        core = signature(operation)
+        caller_inputs = list(core.parameters.values())[1:]
+        assert signature(public) == core.replace(parameters=caller_inputs)
+        assert "catalog_factory" not in signature(public).parameters
+    assert (
+        "device_capability_catalog"
+        in signature(enterprise.apply_enterprise_services).parameters
+    )
+    assert (
+        "capability_catalog"
+        in signature(enterprise.compose_enterprise_reference).parameters
+    )

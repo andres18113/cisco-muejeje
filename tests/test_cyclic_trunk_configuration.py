@@ -126,9 +126,7 @@ def test_frozen_v1_service_composition_keeps_its_exact_strict_configuration():
     """Exact legacy manifest recognition preserves C31 verification semantics."""
     from test_hardware_planning_profiles import _frozen_bundle_manifest
 
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-        compose_enterprise_reference,
-    )
+    from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
     from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
 
     bundle, manifest = _frozen_bundle_manifest()
@@ -156,9 +154,7 @@ def test_exact_v1_manifest_keeps_legacy_semantics_when_v2_selects_the_same_model
     from test_hardware_planning_profiles import _frozen_bundle_manifest
     from test_server_pt_commissioning import _qualified_trunk_catalog
 
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-        compose_enterprise_reference,
-    )
+    from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
     from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
 
     bundle, manifest = _frozen_bundle_manifest()

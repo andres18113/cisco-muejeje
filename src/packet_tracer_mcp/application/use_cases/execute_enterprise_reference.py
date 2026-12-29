@@ -70,6 +70,7 @@ from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
 from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
 from ..ports.enterprise_catalog import (
     CapabilitySnapshotReader,
+    EnterpriseCatalogFactory,
     EnterpriseHardwareCatalog,
     ExecutionCatalog,
 )
@@ -92,8 +93,8 @@ from .foundational_evidence import (
 from .observe_serial_orientation import (
     SerialOrientationObserver,
     SerialOrientationResult,
+    SerialOrientationRuntime,
 )
-from .plan_enterprise_hardware import capability_catalog_for
 from .qualify_serial_physical_slice import DisposablePhysicalTopologyRuntime
 
 #: Firma del observador previo a la limpieza. Devuelve lineas legibles; el
@@ -152,7 +153,7 @@ class EnterpriseRuntimes:
     """Los cuatro runtimes de produccion que la secuencia necesita."""
 
     physical: DisposablePhysicalTopologyRuntime
-    serial_orientation: object
+    serial_orientation: SerialOrientationRuntime
     configuration: ConfigurationRuntime
     control_plane: ControlPlaneRuntime
     voice: VoiceRuntime | None = None
@@ -549,6 +550,8 @@ class _ExecutionState:
 
 
 def execute_enterprise_reference(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     intent: EnterpriseIntent,
     runtimes: EnterpriseRuntimes,
     control_plane_intent: ControlPlaneIntent,
@@ -631,7 +634,7 @@ def execute_enterprise_reference(
     source_catalog = (
         capability_catalog
         if capability_catalog is not None
-        else capability_catalog_for(
+        else catalog_factory(
             packet_tracer_version,
             capability_store=capability_store,
         )
@@ -639,6 +642,7 @@ def execute_enterprise_reference(
     execution_catalog = source_catalog.execution_snapshot()
     stage_started = perf_counter_ns()
     composition = compose_enterprise_reference(
+        catalog_factory,
         intent,
         packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
@@ -662,6 +666,7 @@ def execute_enterprise_reference(
         state,
         runtimes,
         control_plane_intent,
+        catalog_factory=catalog_factory,
         intent=intent,
         topology=topology,
         e4_identity=e4_identity,
@@ -747,6 +752,7 @@ def _execute_mutating_stages(
     runtimes: EnterpriseRuntimes,
     control_plane_intent: ControlPlaneIntent,
     *,
+    catalog_factory: EnterpriseCatalogFactory,
     intent: EnterpriseIntent,
     topology,
     e4_identity: str,
@@ -807,6 +813,7 @@ def _execute_mutating_stages(
         stage = EnterpriseExecutionStage.CONFIGURATION_COMPILE
         stage_started = perf_counter_ns()
         composed = compose_enterprise_reference(
+            catalog_factory,
             intent,
             packet_tracer_version=packet_tracer_version,
             capability_store=capability_store,
@@ -932,18 +939,21 @@ def _execute_mutating_stages(
                     "Voice was requested but no voice runtime or plan is available.",
                 )
 
+            configuration_plan = composed.configuration
+            control_plan = composed.control_plane
+
             def complete_voice_signal() -> dict[str, ActionExecutionStatus]:
                 nonlocal configuration_result, foundational_statuses
                 configuration_result = (
                     configuration_applicator.complete_deferred_voice_signals(
-                        composed.configuration,
+                        configuration_plan,
                         configuration_result,
                         deployment_manifest=oriented,
                     )
                 )
                 state.configuration_result = configuration_result
                 foundational_statuses = derive_foundational_statuses(
-                    composed.control_plane,
+                    control_plan,
                     configuration_result=configuration_result,
                     physical_result=state.deployment,
                 )

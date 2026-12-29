@@ -45,14 +45,14 @@ from test_stage3a4_offline_adversarial_matrix import (
     _GenericPhysicalRuntime,
 )
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
+    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.foundational_evidence import (
     derive_foundational_statuses,

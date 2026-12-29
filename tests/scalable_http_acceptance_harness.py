@@ -45,6 +45,7 @@ from packet_tracer_mcp.adapters.cli.cold_http_acceptance import (
     acceptance_session,
     production_boundaries,
 )
+from packet_tracer_mcp.adapters.enterprise import prepare_http_acceptance
 from packet_tracer_mcp.application.ports.service_qualification import OpenedTransport
 from packet_tracer_mcp.application.use_cases.accept_cold_http import (
     AcceptanceBoundaries,
@@ -54,7 +55,6 @@ from packet_tracer_mcp.application.use_cases.accept_cold_http import (
 )
 from packet_tracer_mcp.application.use_cases.prepare_http_acceptance import (
     PreparedScope,
-    prepare_http_acceptance,
 )
 from packet_tracer_mcp.application.use_cases.qualify_server_services import (
     RuntimeIdentity,

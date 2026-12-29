@@ -33,8 +33,9 @@ from __future__ import annotations
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
+    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
@@ -43,7 +44,6 @@ from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.observe_serial_orientation import (
     SerialControllerObservation,

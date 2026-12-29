@@ -17,11 +17,9 @@ from pathlib import Path
 
 import pytest
 
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 from packet_tracer_mcp.application.use_cases.accept_cold_http import (
     MEASURED_EXIT_CODE,
-)
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-    prepare_server_pt_commissioning,
 )
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     C31_CAMPAIGN,
@@ -1014,17 +1012,13 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
     )
     from test_server_pt_prequalification import _Physical, _TrunkProbe
 
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+    from packet_tracer_mcp.adapters.enterprise import (
         compose_enterprise_reference,
+        run_server_pt_setup,
+        seal_server_pt_acceptance,
     )
     from packet_tracer_mcp.application.use_cases.prequalify_server_pt import (
         prequalify_server_pt,
-    )
-    from packet_tracer_mcp.application.use_cases.seal_server_pt_acceptance import (
-        seal_server_pt_acceptance,
-    )
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
     )
     from packet_tracer_mcp.domain.enterprise.models.deployment import (
         EnvironmentFingerprint,

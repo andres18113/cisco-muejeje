@@ -125,6 +125,7 @@ from ..ports.cold_http_acceptance import (
     AcceptanceRunRecordPort,
     ReceiverContinuity,
 )
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.service_qualification import OpenedTransport, QualificationTransport
 from ..ports.service_run_record import DeploymentManifestPort
 from ..server_service_qualification.contracts import RuntimeIdentity
@@ -241,6 +242,7 @@ class AcceptanceBoundaries:
     clock: Callable[[], float]
     sleep: Callable[[float], None]
     now: Callable[[], datetime]
+    catalog_factory: EnterpriseCatalogFactory = field(kw_only=True)
     proposal: ColdHttpProposal = COLD_HTTP_PROPOSAL
     local_observation_seconds: float = LOCAL_OBSERVATION_TIMEOUT_SECONDS
     #: Binds the paired receiver for the per-dispatch reading. `None` reads
@@ -1306,6 +1308,7 @@ def _contact_bound(
         attempt.phase = "product"
         with ledger.effect_of("product"):
             result = apply_enterprise_services(
+                boundaries.catalog_factory,
                 request.intent_json,
                 deployment_id=grant.deployment_id,
                 packet_tracer_version=grant.build,

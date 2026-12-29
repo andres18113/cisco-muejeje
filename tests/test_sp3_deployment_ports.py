@@ -13,6 +13,7 @@ from test_server_pt_commissioning import BUILD, _qualified_trunk_catalog, _setup
 from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
     CPScaleCapabilityAdapters,
 )
+from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 from packet_tracer_mcp.application.use_cases.compile_control_plane import (
     compile_enterprise_control_plane,
 )
@@ -21,9 +22,6 @@ from packet_tracer_mcp.application.use_cases.compose_cp_scale_canonical import (
     CPScaleCanonicalTarget,
     CPScaleForwardingAuthority,
     project_cp_scale_canonical_stage,
-)
-from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-    run_server_pt_setup,
 )
 from packet_tracer_mcp.infrastructure.catalog.control_plane_capabilities import (
     packet_tracer_control_plane_capabilities,
@@ -268,9 +266,7 @@ def test_catalog_identity_is_checked_before_e5(route, fault):
     from packet_tracer_mcp.adapters.cli.cp_scale_composition import (
         compose_cp_scale_canonical,
     )
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-        compose_enterprise_reference,
-    )
+    from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
     from packet_tracer_mcp.domain.enterprise.models.capabilities import (
         CapabilityStatus,
         DeviceCapabilities,

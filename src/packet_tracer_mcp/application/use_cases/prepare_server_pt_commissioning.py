@@ -15,6 +15,7 @@ from ...domain.enterprise.services.hardware_planner import (
     TrunkRequirementProfile,
 )
 from ...domain.enterprise.services.service_policy import derive_service_policy
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.server_pt_commissioning import SERVER_PT_BUILD, ServerPtCommissioningBundle
 from .compile_configuration import compile_enterprise_configuration
 from .compose_enterprise_reference import compose_enterprise_reference
@@ -104,6 +105,8 @@ def _reviewed_live_configuration(plan: ConfigurationPlan) -> None:
 
 
 def prepare_server_pt_commissioning(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     clients: int,
     marker: str,
     *,
@@ -119,6 +122,7 @@ def prepare_server_pt_commissioning(
         raise ValueError("Server-PT commissioning requires the exact measured build")
     intent = server_pt_campus_intent(clients, marker, sites=sites)
     composed = compose_enterprise_reference(
+        catalog_factory,
         intent,
         packet_tracer_version=build,
         policy=HardwarePlanningPolicy(

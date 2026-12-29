@@ -32,6 +32,7 @@ from ...domain.enterprise.models.service_qualification import (
     RepositoryIdentity,
 )
 from ...domain.enterprise.models.service_run_record import SourceTreeIdentity
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.service_run_record import DeploymentManifestPort
 from .prepare_http_acceptance import prepare_http_acceptance
 from .prepare_server_pt_commissioning import (
@@ -112,6 +113,8 @@ class ServerPtAcceptanceSeal:
 
 
 def seal_server_pt_acceptance(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     attempt_id: str,
     *,
     store: AcceptanceRecords,
@@ -174,6 +177,7 @@ def seal_server_pt_acceptance(
     if reloaded != physical.manifest:
         raise ValueError("setup manifest reload differs from E4")
     prepared = prepare_http_acceptance(
+        catalog_factory,
         bundle.intent_json,
         deployment_id=deployment,
         build=bundle.build,

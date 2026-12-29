@@ -17,7 +17,6 @@ directories and absence tests inject a provider-free catalogue.  Neither reads
 
 from __future__ import annotations
 
-import importlib
 import pathlib
 
 import pytest
@@ -32,14 +31,15 @@ from test_stage3a4_offline_adversarial_matrix import (
     _GenericPhysicalRuntime,
 )
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters import enterprise as hardware_composition
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
+    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,
@@ -380,9 +380,6 @@ def test_default_execution_materializes_one_catalog_for_both_compositions(
     monkeypatch,
 ):
     """Rebuilding the default root can change evidence after deployment."""
-    hardware_composition = importlib.import_module(
-        "packet_tracer_mcp.application.use_cases.plan_enterprise_hardware",
-    )
     constructions = 0
     snapshots = []
 

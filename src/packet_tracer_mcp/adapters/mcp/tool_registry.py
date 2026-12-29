@@ -18,9 +18,6 @@ from pydantic import ValidationError
 
 from ...application.use_cases.apply_interface_tuning import apply_interface_tuning_uc
 from ...application.use_cases.capability_discovery import CapabilityDiscoveryService
-from ...application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
 from ...application.use_cases.deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
 )
@@ -124,6 +121,7 @@ from ...shared.utils import (
     resolve_within,
     safe_name_component,
 )
+from ..enterprise import compose_enterprise_reference
 from .acl_tools import register_acl_tools
 from .classic_response import configuration_response
 from .classic_transport import ClassicBridge

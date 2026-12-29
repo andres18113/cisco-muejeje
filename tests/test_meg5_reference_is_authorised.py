@@ -25,9 +25,7 @@ from __future__ import annotations
 import pytest
 from test_enterprise_reference_composition import _intent
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
     _port_evidence_errors,
 )

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-    prepare_server_pt_commissioning,
-)
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 
 
 def test_phase_allowances_fit_the_charter_without_borrowing_acceptance_reserve():
