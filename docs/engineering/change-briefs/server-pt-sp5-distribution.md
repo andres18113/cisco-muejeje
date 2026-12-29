@@ -48,3 +48,12 @@ Native Codex recommended the installed SP-4 fixture and catalog checks.
 Claude Opus 5.6 High identified SDK profile inheritance, omitted synthetic
 token forwarding and ambiguity between locally shared and runner-built
 wheels. The checks above cover those findings.
+
+A second native review built four wheels the first smoke test accepted.
+One lacked the deferred mail worker, one lacked the PowerShell cohort
+helper, one reported a different version and one removed four project
+tools from both discovery paths. Before installation compare the staged
+archive with the checkout, including non-Python package files and project
+metadata. Install the exact copy whose digest was recorded. Compare SDK
+discovery with the reviewed enterprise inventory from merged SP-3 as well
+as the capabilities resource. Reject each of the four variants offline.

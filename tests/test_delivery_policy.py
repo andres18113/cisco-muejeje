@@ -109,6 +109,14 @@ def test_wheel_check_isolates_the_runtime(monkeypatch, tmp_path, capsys):
 
     wheel = tmp_path / "packet_tracer_mcp-0.8.0-py3-none-any.whl"
     wheel.write_bytes(b"distribution")
+    verified = []
+
+    def verify(path):
+        assert path != wheel and path.read_bytes() == wheel.read_bytes()
+        assert not path.is_relative_to(ROOT)
+        verified.append(path)
+
+    monkeypatch.setattr(check_wheel, "_verify_artifact", verify)
     calls = []
 
     def record(command, **kwargs):
@@ -124,6 +132,7 @@ def test_wheel_check_isolates_the_runtime(monkeypatch, tmp_path, capsys):
     environment = Path(sync[2]["UV_PROJECT_ENVIRONMENT"])
     assert not environment.is_relative_to(ROOT)
     assert not environment.exists()
+    assert verified == [environment.parent / wheel.name]
     assert sync[1] == ROOT
     assert sync[0] == [
         "uv",
@@ -144,7 +153,7 @@ def test_wheel_check_isolates_the_runtime(monkeypatch, tmp_path, capsys):
         "--no-deps",
         "--python",
         python,
-        str(wheel),
+        str(verified[0]),
     ]
     assert check[0] == ["uv", "pip", "check", "--python", python]
     assert module[0] == [python, "-I", "-m", "packet_tracer_mcp", "--help"]

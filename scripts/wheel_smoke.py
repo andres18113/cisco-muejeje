@@ -94,10 +94,23 @@ def _service_intent() -> str:
     return fixture.contract.intent_json
 
 
+def _check_enterprise_names(names: list[str]) -> None:
+    """Require the reviewed enterprise inventory independent of the live registry."""
+    inventory = Path(__file__).with_name("enterprise_tools.txt")
+    expected = inventory.read_text(encoding="utf-8").splitlines()
+    if names != expected:
+        missing = sorted(set(expected) - set(names))
+        extra = sorted(set(names) - set(expected))
+        raise RuntimeError(
+            f"unexpected enterprise tools, missing={missing} extra={extra}"
+        )
+
+
 async def _enterprise() -> None:
     async with _server("pt-mcp", "--stdio") as sdk:
         tools = (await sdk.list_tools()).tools
         names = sorted(tool.name for tool in tools)
+        _check_enterprise_names(names)
         [resource] = (await sdk.read_resource("pt://capabilities")).contents
         caps = json.loads(resource.text)
         if (
