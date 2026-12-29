@@ -45,6 +45,10 @@ from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 
+from ...domain.catalog.service_capabilities import (
+    capability_snapshot_hash,
+    packet_tracer_service_capabilities,
+)
 from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import (
     ConfigurationIssueCode,
@@ -143,10 +147,6 @@ from ...domain.enterprise.services.service_path_closure import (
     PathKind,
     PathTopology,
     classify_path,
-)
-from ...infrastructure.catalog.service_capabilities import (
-    capability_snapshot_hash,
-    packet_tracer_service_capabilities,
 )
 from ..ports.secret_resolver import SecretResolver
 from ..ports.service_run_record import (

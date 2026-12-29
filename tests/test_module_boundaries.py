@@ -21,9 +21,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.apply_control_plane": {
         "infrastructure.catalog.control_plane_capabilities",
     },
-    "application.use_cases.apply_enterprise_services": {
-        "infrastructure.catalog.service_capabilities",
-    },
     "application.use_cases.apply_hardening": {
         "infrastructure.generator.hardening_cli_generator",
     },
