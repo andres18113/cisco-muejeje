@@ -4,11 +4,12 @@ import argparse
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from zipfile import ZipFile, ZipInfo
 
 from packet_tracer_mcp.shared.utils import resolve_within
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .build_agent import (
         FILES,
         INTERFACE,
@@ -37,8 +38,11 @@ def _sheet(manifest: dict) -> bytes:
     custom = manifest.get("interface")
     resource_pin = ""
     instructions = "Ensure there are no additional scripts, templates or web assets."
-    verification = """Follow README.md to verify the loaded source, session identity and read-only
-   inventory, then stop and remove the temporary module. For controlled lab writes,
+    verification = """Export the script from a separate stopped import to a new file.
+   Compare its exact bytes using
+   `python -m scripts.build_agent --output STAGE --verify-loaded EXPORTED_JS`.
+   Follow README.md to verify the session identity and read-only inventory,
+   then stop and remove the temporary module. For controlled lab writes,
    compare the external artifact digest and the registered editor source
    against separate trusted pins. See the controlled installation procedure."""
     if custom:
@@ -48,7 +52,8 @@ def _sheet(manifest: dict) -> bytes:
    other assets or privileges. Use this experimental variant for read-only
    qualification only. The standard README describes the single-script build."""
         verification = """Reimport the module in an independent session. Export both inputs
-   separately before starting. Check them against the trusted build with
+   separately before starting. The comparison recalculates the manifest
+   and both assets from the original checkout. Run
    `python -m scripts.build_agent --panel-resource --output STAGE --verify-loaded EXPORTED_JS --verify-interface EXPORTED_HTM`.
    Retain both raw hashes. Only CRLF to LF conversion is accepted.
    Stop on any mismatch or missing input. Verify the session and read-only
@@ -58,6 +63,10 @@ def _sheet(manifest: dict) -> bytes:
 This ZIP contains source inputs for a local build. Packet Tracer creates the
 encrypted .pts file. Use a separately authorized isolated session and follow
 the preflight, stop conditions and cleanup procedure in README.md.
+Run the comparison from the original checkout used to build this kit.
+Replace `STAGE` with the folder containing the original manifest and
+assembled inputs. Keep the independent editor exports separate. Stop if
+any required file is missing or unusable or its contents differ.
 
 | Setting | Value |
 | --- | --- |

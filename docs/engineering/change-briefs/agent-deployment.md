@@ -294,3 +294,10 @@ Reject a BOM, ambiguous JSON or a different identity before accepting the
 comparison. On failure preserve the original exports and check the kit,
 revision and file origins. This offline comparison cannot attest the
 registration, installed privileges or running code.
+
+For all three diagnostic modes, a staged file cannot serve as its own
+export. A missing or unusable file and a content mismatch both produce
+exit status 1 with separate diagnostics. Single-script comparisons
+require exact bytes. The editor newline exception above applies only to
+the two-file resource comparison in this CLI. Admission checks for the
+running controller remain separate.

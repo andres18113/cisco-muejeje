@@ -24,6 +24,23 @@ The build ID identifies those inputs. The manifest also hashes the assembled
 bytes. Cisco's authoring UI must save the actual encrypted `.pts` separately.
 Keep a trusted local copy of the manifest outside the mailbox.
 
+### Check an independent export
+
+Run the diagnostic comparison from the **original checkout** used to build
+the kit. Export the script from a separate stopped import to a new file.
+Keep the original exports and record their raw hashes. Use separate regular
+files without hard links or a byte order mark. A staged file cannot serve
+as its own export.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.build_agent --output dist/lab --verify-loaded readback/main.js
+```
+
+For the default and embedded builds, this command requires byte equality.
+Exit status 1 reports either missing or unusable input, or content that
+differs from the build. Stop in either case and check the file origins
+and selected kit. The controller's separate admission rules appear below.
+
 ### Experimental status panel
 
 For a separate experimental build, pass `--panel` to both build and package
@@ -39,6 +56,9 @@ for both commands in a separate directory. Import exactly `main.js` in
 Script Engine and `Interface0.htm` in Custom Interfaces, with those IDs.
 Keep all global and file interface settings unchanged. From a separate
 stopped import, export both assets and check them before starting.
+The resource check rebuilds the manifest and both assets in memory from
+the original checkout. Only the exported files may differ by CRLF to LF
+conversion. The comparison preserves their bytes.
 
 ```bash
 python -m scripts.build_agent --panel-resource --output dist/agent-resource \

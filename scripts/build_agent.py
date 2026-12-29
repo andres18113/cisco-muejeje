@@ -1,4 +1,4 @@
-"""Prepare deterministic inputs for the Cisco PT Script Module authoring UI."""
+"""Prepare a Cisco Script Module kit or compare independent editor exports."""
 
 import argparse
 import hashlib
@@ -16,6 +16,11 @@ PANEL_FILES = ("index.html", "engine.js")
 INTERFACE = "Interface0.htm"
 _PIN = b"var CM_PANEL_SHA256 = "
 _READ_LIMIT = 1 << 20
+_UNUSABLE = (
+    "A required file is missing or unusable. "
+    "Check the original checkout, kit and independent exports."
+)
+_DIFFERENT = "Source readback differs from the expected build or staged files."
 FILES = (
     "operations.js",
     "lab.js",
@@ -133,7 +138,7 @@ def _single_file(path: Path) -> bytes:
         if not os.path.samestat(entry, opened) or opened.st_nlink != 1:
             raise ValueError("File identity changed")
         data = stream.read(_READ_LIMIT + 1)
-    if len(data) > _READ_LIMIT or data.startswith(BOM_UTF8):
+    if not data or len(data) > _READ_LIMIT or data.startswith(BOM_UTF8):
         raise ValueError("Invalid readback")
     return data
 
@@ -145,44 +150,62 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
-def _editor_matches(export: Path, trusted: bytes) -> bool:
+def _export(path: Path, staged: Path) -> bytes:
+    if path.samefile(staged):
+        raise ValueError("Expected an independent export")
+    return _single_file(path)
+
+
+def _editor_matches(export: bytes, trusted: bytes) -> bool:
     """Compare Windows editor output without rewriting the evidence."""
-    data = _single_file(export).replace(b"\r\n", b"\n")
+    data = export.replace(b"\r\n", b"\n")
     return b"\r" not in data and data == trusted
 
 
-def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) -> bool:
-    """Compare independent editor exports without accepting aliases or an ambiguous kit."""
+def _readback_error(output: Path, loaded: Path, interface: Path | None) -> str | None:
     try:
         raw = _single_file(output / "manifest.json")
         expected = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
         if not isinstance(expected, dict):
-            return False
+            return _UNUSABLE
         main = output / "main.js"
         script = _single_file(main)
+        exported = _export(loaded, main)
         if interface is None:
-            return (
+            matches = (
                 _PIN not in script
                 and "interface" not in expected
                 and not (output / INTERFACE).exists()
                 and expected.get("source_sha256") == _digest(script)
-                and loaded.read_bytes() == script
+                and exported == script
             )
-        # Dict equality alone would equate JSON true and 1.0 with protocol 1.
-        identity, assets = _render(SOURCE, panel=False, panel_resource=True)
-        staged = output / INTERFACE
-        return (
-            type(expected.get("protocol")) is int
-            and expected == identity
-            and script == assets["main.js"]
-            and _single_file(staged) == assets[INTERFACE]
-            and not loaded.samefile(main)
-            and not interface.samefile(staged)
-            and _editor_matches(loaded, script)
-            and _editor_matches(interface, assets[INTERFACE])
-        )
+        else:
+            identity, assets = _render(SOURCE, panel=False, panel_resource=True)
+            staged = output / INTERFACE
+            page = _single_file(staged)
+            exported_page = _export(interface, staged)
+            # Dict equality alone equates JSON true and 1.0 with protocol 1.
+            matches = (
+                type(expected.get("protocol")) is int
+                and expected == identity
+                and script == assets["main.js"]
+                and page == assets[INTERFACE]
+                and _editor_matches(exported, script)
+                and _editor_matches(exported_page, page)
+            )
     except (OSError, ValueError, RecursionError):
-        return False
+        return _UNUSABLE
+    return None if matches else _DIFFERENT
+
+
+def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) -> bool:
+    """Check independent editor exports, returning False for any unusable input.
+
+    Single-script kits require byte equality with the staged script. A separate
+    interface also requires the original build checkout and allows CRLF to LF
+    conversion in both exports. Neither check attests the running module.
+    """
+    return _readback_error(output, loaded, interface) is None
 
 
 def panel_options(parser: argparse.ArgumentParser) -> None:
@@ -216,10 +239,9 @@ def main() -> None:
             parser.error("An embedded panel has no separate interface")
         if args.panel_resource and args.verify_interface is None:
             parser.error("A resource build requires --verify-interface")
-        if not verify_loaded(
-            output, args.verify_loaded, interface=args.verify_interface
-        ):
-            raise SystemExit("Source readback differs from the build manifest")
+        error = _readback_error(output, args.verify_loaded, args.verify_interface)
+        if error:
+            parser.exit(1, error + "\n")
         if args.verify_interface is not None:
             print("Both inputs match under the CRLF-to-LF editor policy")
         else:

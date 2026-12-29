@@ -2,8 +2,12 @@
 
 import codecs
 import json
+import os
 import shutil
+import stat
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,9 +105,11 @@ def test_cli_compares_both_exports_without_rewriting(readback, monkeypatch, caps
     assert "Both inputs match" in capsys.readouterr().out
     path = stage / "manifest.json"
     path.write_bytes(b'{"module":"example"')
-    with pytest.raises(SystemExit, match="Source readback differs"):
+    with pytest.raises(SystemExit) as error:
         main()
-    assert not capsys.readouterr().out
+    assert error.value.code == 1
+    output = capsys.readouterr()
+    assert not output.out and "missing or unusable" in output.err
     assert original == (script.read_bytes(), page.read_bytes())
 
 
@@ -139,3 +145,102 @@ def test_coherent_foreign_kit_is_not_the_local_build(readback, tmp_path):
     assemble(stage, source, panel_resource=True)
     shutil.copyfile(stage / "main.js", script)
     assert not verify_loaded(stage, script, interface=page)
+
+
+@pytest.mark.parametrize("panel", [False, True])
+def test_script_only_requires_an_independent_export(tmp_path, panel):
+    """Byte equality cannot establish an independent readback of the same file."""
+    stage = tmp_path / "stage"
+    assemble(stage, panel=panel)
+    source = stage / "main.js"
+    target = tmp_path / "export.js"
+    assert not verify_loaded(stage, source)
+    target.write_bytes(source.read_bytes())
+    assert verify_loaded(stage, target)
+    target.write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
+    assert not verify_loaded(stage, target)
+    target.write_bytes(source.read_bytes())
+    (tmp_path / "alias").hardlink_to(target)
+    assert not verify_loaded(stage, target)
+
+
+@pytest.mark.parametrize(
+    "fault", ["script", "resource", "absent", "directory", "same", "malformed", "empty"]
+)
+def test_readback_cli_status_and_privacy(readback, fault):
+    """The actual CLI must signal status 1 without leaking local details."""
+    stage, script, page = readback
+    if fault in ("script", "resource"):
+        with (script if fault == "script" else page).open("ab") as stream:
+            stream.write(b"private-data")
+    elif fault == "absent":
+        page.unlink()
+    elif fault == "empty":
+        page.write_bytes(b"")
+    elif fault == "directory":
+        script = stage
+    elif fault == "same":
+        script = stage / "main.js"
+    elif fault == "malformed":
+        (stage / "manifest.json").write_bytes(b"private-data")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "scripts.build_agent",
+            "--panel-resource",
+            "--output",
+            str(stage),
+            "--verify-loaded",
+            str(script),
+            "--verify-interface",
+            str(page),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == 1 and not result.stdout
+    assert "private-data" not in result.stderr and str(stage) not in result.stderr
+    assert "Traceback" not in result.stderr
+    if fault in ("script", "resource"):
+        assert "differs" in result.stderr and "missing or unusable" not in result.stderr
+    else:
+        assert "missing or unusable" in result.stderr and "differs" not in result.stderr
+
+
+def test_reparse_point_is_unusable_on_all_test_platforms(readback, monkeypatch):
+    """Simulate the Windows reparse attribute independently of elevation."""
+    stage, script, page = readback
+    original = type(script).lstat
+
+    def metadata(path):
+        entry = original(path)
+        if path != script:
+            return entry
+        return SimpleNamespace(
+            st_mode=entry.st_mode,
+            st_nlink=1,
+            st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+        )
+
+    monkeypatch.setattr(type(script), "lstat", metadata)
+    assert not verify_loaded(stage, script, interface=page)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows case-insensitive file identity")
+@pytest.mark.parametrize("panel", [False, True])
+def test_windows_case_alias_and_independent_copy(tmp_path, panel):
+    """Reject a case alias on Windows while accepting a separate identical copy."""
+    stage = tmp_path / "stage"
+    assemble(stage, panel=panel)
+    source = stage / "main.js"
+    target = tmp_path / "MAIN.JS"
+    shutil.copy2(source, target)
+    assert verify_loaded(stage, target)
+    alias = stage / "MAIN.JS"
+    if not alias.exists():
+        pytest.skip("Case-sensitive directory")
+    assert alias.samefile(source)
+    assert not verify_loaded(stage, alias)

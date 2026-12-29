@@ -63,3 +63,15 @@ def test_authoring_archive_requires_instructions(tmp_path, source):
     (source / "README.md").write_text("  ", encoding="utf-8")
     with pytest.raises(ValueError):
         package(tmp_path / "dist", source)
+
+
+@pytest.mark.parametrize("options", [{}, {"panel": True}, {"panel_resource": True}])
+def test_readback_guidance_travels_with_the_kit(tmp_path, options):
+    """Provide the comparison prerequisites in both documents for every kit."""
+    with ZipFile(package(tmp_path, **options)) as kit:
+        for name in ("BUILD.md", "README.md"):
+            instructions = kit.read(name)
+            assert b"original checkout" in instructions
+            assert b"--verify-loaded" in instructions
+            if options.get("panel_resource"):
+                assert b"--verify-interface" in instructions
