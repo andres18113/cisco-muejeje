@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
+from typing import TypeGuard
 
 from ...models.errors import ErrorCode, PlanError, ValidationResult
-from ..models.discovery import (
+from ..models.live_session_safety import (
     EphemeralUntitledWorkspaceSafetyEvidence,
     LivePathIdentitySemantics,
     LiveSessionSafetyAdmissionEvidence,
@@ -115,8 +116,8 @@ def _validate_ephemeral_untitled_workspace(
         ("initial saved filename", evidence.initial_saved_filename),
         ("final saved filename", evidence.final_saved_filename),
     )
-    for label, value in saved_filenames:
-        if type(value) is not str or value != "":
+    for label, filename in saved_filenames:
+        if type(filename) is not str or filename != "":
             errors.append(_error(f"Ephemeral LIVE {label} was not exactly empty."))
 
     file_ledgers = (
@@ -127,8 +128,8 @@ def _validate_ephemeral_untitled_workspace(
         ("completed file-operation ledger", evidence.completed_file_operations),
         ("indeterminate file-operation ledger", evidence.indeterminate_file_operations),
     )
-    for label, value in file_ledgers:
-        if not _is_explicitly_empty_tuple(value):
+    for label, ledger in file_ledgers:
+        if not _is_explicitly_empty_tuple(ledger):
             errors.append(_error(f"Ephemeral LIVE {label} was not explicitly empty."))
 
     initial_inventory = evidence.initial_inventory_fingerprint
@@ -182,8 +183,8 @@ def _validate_ephemeral_untitled_workspace(
         ("initial mailbox", evidence.mailbox_entries_before),
         ("final mailbox", evidence.mailbox_entries_after),
     )
-    for label, value in mailboxes:
-        if not _is_explicitly_empty_tuple(value):
+    for label, entries in mailboxes:
+        if not _is_explicitly_empty_tuple(entries):
             errors.append(_error(f"Ephemeral LIVE {label} was not explicitly empty."))
 
     source_identities = (
@@ -223,7 +224,7 @@ def _is_explicitly_empty_tuple(value: tuple[object, ...] | None) -> bool:
     return type(value) is tuple and not value
 
 
-def _is_nonblank_identity(value: object) -> bool:
+def _is_nonblank_identity(value: object) -> TypeGuard[str]:
     return type(value) is str and bool(value.strip())
 
 
