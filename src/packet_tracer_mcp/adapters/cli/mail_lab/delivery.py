@@ -147,7 +147,9 @@ def retrieve(qt, target, devices, recipient, index, batch, boxes, reserve, recor
 
     def capture(phase):
         require(
-            phase == ("save", "baseline", "fetched", "closed")[len(captured)],
+            len(captured) < 4
+            and phase == ("save", "baseline", "fetched", "closed")[len(captured)]
+            and len(effects) == min(3, len(captured) + 1),
             "capture_order",
         )
         boxes.check(phase, fetch=batch if phase == "fetched" else ())
@@ -155,7 +157,11 @@ def retrieve(qt, target, devices, recipient, index, batch, boxes, reserve, recor
         return True
 
     def authorize(effect):
-        require(effect == ("open", "save", "receive")[len(effects)], "receipt_order")
+        require(
+            len(effects) == len(captured) < 3
+            and effect == ("open", "save", "receive")[len(effects)],
+            "receipt_order",
+        )
         effects.append(effect)
         wire.pending = True
         return reserve(f"pc-{index}-{effect}")
