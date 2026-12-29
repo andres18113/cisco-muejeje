@@ -490,3 +490,8 @@ rejection, pre-dispatch failure and native response semantics distinct.
 The IOS parser retains the state column verbatim. A truncated or extended
 forwarding token must not authorize the phone experiment. Test malformed
 prefixes and retain the short and long states in the recorded fixtures.
+
+The Opus recheck passed the builder inventory and requested coverage for
+the retained private builder alias. Include its use in the negative
+control. Exercise all sixteen inactive clients in the engine. Withhold
+the last one, then verify exactly one setter once all sixteen exist.

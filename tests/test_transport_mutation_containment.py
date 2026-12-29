@@ -501,7 +501,7 @@ def _docstrings(tree: ast.AST) -> set[int]:
 
 # The dispatcher also passes the builder as a value to map(). Track uses of
 # the builder itself, including imports under a local alias.
-_ENDPOINT_BUILDERS = {"endpoint_call_script", "native_mode_script"}
+_ENDPOINT_BUILDERS = {"endpoint_call_script", "native_mode_script", "_endpoint_call"}
 
 
 def _endpoint_builders(tree: ast.AST) -> set[str]:
@@ -735,6 +735,7 @@ def test_cp_scale_cleanup_is_mediated_application_orchestration_not_dispatch():
         "from .endpoint_payloads import endpoint_call_script\nsend(endpoint_call_script(action))",
         "from .endpoint_payloads import native_mode_script as render\nsend(render(action))",
         "send(payloads.native_mode_script(action))",
+        "send(runtime._endpoint_call(action))",
         "send(''.join(map(payloads.endpoint_call_script, actions)))",
     ],
 )

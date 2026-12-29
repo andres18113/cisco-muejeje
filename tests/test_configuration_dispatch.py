@@ -389,10 +389,23 @@ def test_a_guard_beyond_its_measured_capacity_renders_no_call():
 def test_complete_native_script_at_and_beyond_the_guard_limit(tmp_path):
     """Only an admissible guard can reach a Packet Tracer query or setter."""
     clients = [(f"PC-{index}", "FastEthernet0") for index in range(17)]
-    engine = NodeEngine(tmp_path)
+    engine = NodeEngine(
+        tmp_path, dhcp_default_pool="native", dhcp_server_initial_enabled=False
+    )
     try:
+        engine.seed_device("SRV", "Server-PT")
+        engine.seed_device("PC-n", "PC-PT")
+        for name, _ in clients[:15]:
+            engine.seed_device(name, "PC-PT")
         allowed = native_mode_script(_native("n", native_inactive_clients=clients[:16]))
         assert json.loads(engine.evaluate(allowed))["attempted"] is False
+        assert engine.snapshot()["dhcp_setter_calls"]["configurePcIpDhcp"] == 0
+        engine.seed_device(clients[15][0], "PC-PT")
+        reply = json.loads(engine.evaluate(allowed))
+        assert reply["attempted"] is True
+        assert reply["post"]["mode"] is True
+        assert engine.snapshot()["dhcp_setter_calls"]["configurePcIpDhcp"] == 1
+        engine.seed_device(clients[16][0], "PC-PT")
         before = engine.snapshot()
         refused = native_mode_script(_native("n", native_inactive_clients=clients))
         assert engine.evaluate(refused) is None
