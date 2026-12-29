@@ -16,6 +16,7 @@ from packet_tracer_mcp.application.use_cases.mail_flow import (
     require,
 )
 from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
+    PhysicalWorkspaceObservation,
     physical_workspace_restoration_matches,
 )
 from packet_tracer_mcp.domain.enterprise.services.mail_dhcp import MailDhcpError
@@ -49,7 +50,8 @@ class Workspace:
         self.devices = []
         self.links = []
         self.configured = False
-        self.baseline = self.state = None
+        self.baseline: PhysicalWorkspaceObservation | None = None
+        self.state: PhysicalWorkspaceObservation | None = None
 
     def _real(self):
         require(
@@ -108,7 +110,8 @@ class Workspace:
             update={"devices": list(project(self.f, actual.devices, self.configured))}
         )
         require(
-            graph.same_graph(
+            self.state is not None
+            and graph.same_graph(
                 actual,
                 self.devices,
                 self.links,
@@ -122,7 +125,8 @@ class Workspace:
     def remove(self):
         """Remove only the devices still proved present. Require two independent readings."""
         self.wire.cleanup()
-        require(self.baseline is not None, "no_baseline")
+        if self.baseline is None:
+            raise Refused("no_baseline")
         current = self.check()
         for i, device in enumerate(reversed(self.devices)):
             current = self._change(current, "remove", device, i)
@@ -205,7 +209,7 @@ def _phase(grant, f, wire, workspace, directory, launch, ticks, reserve, commit,
         samples.append(rows)
         commit("leases", dict(phase=phase, clients=rows))
 
-    transitions = []
+    transitions: list[bool] = []
 
     def before_mail():
         require(not transitions, "duplicate_e6_boundary")

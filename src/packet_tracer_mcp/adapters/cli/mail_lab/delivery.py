@@ -31,9 +31,12 @@ def native_receipt():
     try:
         receipt = import_module("scripts.sp3.public_qt.receipt")
         for name, mod in tuple(sys.modules.items()):
-            if name.startswith("scripts.sp3.") and getattr(mod, "__file__", None):
+            if not name.startswith("scripts.sp3."):
+                continue
+            origin: str | None = getattr(mod, "__file__", None)
+            if origin:
                 expected = ROOT.joinpath(*name.split(".")).with_suffix(".py")
-                require(Path(mod.__file__).resolve() == expected, "qt_origin")
+                require(Path(origin).resolve() == expected, "qt_origin")
     finally:
         sys.path.pop()
     return receipt
@@ -142,8 +145,8 @@ def retrieve(qt, target, devices, recipient, index, batch, boxes, reserve, recor
     """Bind one native Save and Receive to the expected set and its IPC observations."""
     wire = boxes.wire
     expected = tuple((boxes.rows[k][0], boxes.rows[k][2]) for k in batch)
-    captured = []
-    effects = []
+    captured: list[str] = []
+    effects: list[str] = []
 
     def capture(phase):
         require(

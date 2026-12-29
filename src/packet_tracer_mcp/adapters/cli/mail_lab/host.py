@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import IO
 
 from packet_tracer_mcp.application.use_cases.mail_flow import (
     Approval,
@@ -26,7 +26,7 @@ from .history import MAX_RECORD, MailFlowHistory
 from .verdict import complete as evidence_complete
 
 
-def _frame(stream: BinaryIO, deadline: float) -> bytes | None:
+def _frame(stream: IO[bytes], deadline: float) -> bytes | None:
     """Read one bounded line from an unbuffered WSL pipe before the deadline."""
     pending = bytearray()
     while True:
@@ -46,12 +46,13 @@ def _frame(stream: BinaryIO, deadline: float) -> bytes | None:
 
 def _label(data: dict, key: str) -> str:
     value = data.get(key)
+    if type(value) is not str:
+        raise Refused("invalid_label")
     require(
         (
             set(data) == {key}
             or (key == "name" and set(data) == {"name", "calls", "seconds"})
         )
-        and type(value) is str
         and re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", value),
         "invalid_label",
     )
@@ -191,8 +192,8 @@ class MailFlowHost:
         # Never use a process context manager here. A broken pipe must not terminate
         # a worker or retry an action with an unknown outcome.
         assert child.stdin and child.stdout
-        outcome = {}
-        closure = {}
+        outcome: dict[str, object] = {}
+        closure: dict[str, object] = {}
         error = ""
         birth = None
         exited = False

@@ -16,10 +16,11 @@ from packet_tracer_mcp.adapters.service_session import (
     observe_source_tree,
 )
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
+    ServiceInvocationBinding,
     TransportSelection,
     apply_enterprise_services,
 )
-from packet_tracer_mcp.application.use_cases.mail_flow import require
+from packet_tracer_mcp.application.use_cases.mail_flow import Refused, require
 from packet_tracer_mcp.application.use_cases.server_pt_process_evidence import (
     SERVER_PT_BUILD,
 )
@@ -462,7 +463,7 @@ def configure(f, manifest, fixed, wire, grant, directory, transition, record):
         observe_source_tree=source,
         controls=SessionControls(wait_allowance=wire.left),
     )
-    bindings = []
+    bindings: list[ServiceInvocationBinding] = []
 
     def session():
         require(not bindings, "duplicate binding")
@@ -510,6 +511,8 @@ def configure(f, manifest, fixed, wire, grant, directory, transition, record):
             else None,
         ),
     )
+    if result.service_result is None:
+        raise Refused("public_result_unverified")
     require(
         len(bindings) == 1
         and result.status is ServiceRunStatus.PARTIAL
@@ -517,7 +520,6 @@ def configure(f, manifest, fixed, wire, grant, directory, transition, record):
         and result.stage is result.persisted_stage is ServiceStage.COMPLETED
         and not result.persist_error
         and not result.e5_effect_uncertain
-        and result.service_result is not None
         and result.deployment_id == manifest.deployment_id
         and result.packet_tracer_version == SERVER_PT_BUILD
         and result.transport == "http",
