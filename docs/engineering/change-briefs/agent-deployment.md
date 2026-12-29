@@ -275,6 +275,16 @@ outstanding request, per-operation admission and independent reads.
 The panel is read-only by reviewed code. Keep network changes and control
 requests out of the view. Test the panel separately from expansion.
 
+For a completed agent link creation, compare the requested pair in one
+independent, bound topology read. Require a single port per endpoint on
+the requested pair and on any competing cable touching that pair. Strip
+only a valid IPv4 and mask suffix from a device port. Missing, duplicated
+or reused bindings leave verification UNOBSERVABLE. A unique different
+peer or no link between two clearly identified ports is CONTRADICTED.
+Retain the write receipt and reconcile by observation only. Never replay
+the write. This check does not establish cable media, orientation or
+forwarding, or validate unrelated links.
+
 For the separate `Interface0.htm` experiment, restrict the controller to
 observation. The script pin covers a declaration of the expected page hash.
 It cannot establish the page installed by Cisco. Refuse operation mode for

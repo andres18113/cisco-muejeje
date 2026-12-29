@@ -1,5 +1,6 @@
 """Verify exact link endpoints and validate serial media against the catalog."""
 
+from collections import Counter
 from ipaddress import IPv4Address, IPv4Network
 
 from ..domain.catalog.modules import ALL_MODULES
@@ -71,21 +72,30 @@ def _port_name(raw: str) -> str:
 
 
 def link_matches(inventory: dict, args: dict) -> bool:
-    """Require one unambiguous native binding for each requested endpoint."""
+    """Compare a pair, raising AgentError if a relevant port cannot be bound."""
     devices, links = _inventory(inventory)
-    requested = ((args["device_a"], args["port_a"]), (args["device_b"], args["port_b"]))
-    for name, port in requested:
-        if name not in devices:
-            return False
+    requested = {(args["device_a"], args["port_a"]), (args["device_b"], args["port_b"])}
+    if len(requested) != 2:
+        raise AgentError("INVALID_PORT_BINDING")
+
+    relevant = requested.copy()
+    uses: Counter[tuple[str, str]] = Counter()
+    matched = False
+    for item in links:
+        peers = [(item["device_a"], item["port_a"])]
+        if item["device_b"] is not None:
+            peers.append((item["device_b"], item["port_b"]))
+        uses.update(peers)
+        if not requested.isdisjoint(peers):
+            # An alternate peer can disprove the pair only if it too is unique.
+            relevant.update(peers)
+            if set(peers) == requested:
+                matched = True
+
+    for name, port in relevant:
+        if name not in devices or uses[name, port] > 1:
+            raise AgentError("INVALID_PORT_BINDING")
         ports = [_port_name(raw) for raw in devices[name]["ports"]]
         if ports.count(port) != 1:
-            return False
-
-    matches = 0
-    for item in links:
-        peers = ((item["device_a"], item["port_a"]), (item["device_b"], item["port_b"]))
-        if peers in (requested, requested[::-1]):
-            matches += 1
-        elif any(peer in requested for peer in peers):
-            return False
-    return matches == 1
+            raise AgentError("INVALID_PORT_BINDING")
+    return matched
