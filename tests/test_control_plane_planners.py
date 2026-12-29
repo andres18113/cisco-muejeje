@@ -150,6 +150,26 @@ def test_compiled_identity_matches_the_compiler_before_extraction(
     assert hashlib.sha256("\n".join(emitted).encode()).hexdigest() == identity_digest
 
 
+@pytest.mark.parametrize("items", ["failure_domains", "traffic_flows"])
+def test_iterators_cannot_fill_an_initially_empty_capability_catalog(items):
+    """Select the fallback before consuming any caller-provided iterable."""
+    intent, topology, configuration, profiles = _fixture()
+    compiler = ControlPlaneCompiler()
+    original = compiler.compile(intent, topology, configuration, capabilities={})
+    assert original.is_valid and original.issues
+    empty = {}
+
+    def late_evidence():
+        empty.update(profiles)
+        yield from ()
+
+    compiled = compiler.compile(
+        intent, topology, configuration, capabilities=empty, **{items: late_evidence()}
+    )
+    assert empty == profiles
+    assert compiled == original
+
+
 def test_emitted_actions_do_not_share_mutable_state():
     """Changing one emitted action must not reach its siblings."""
     intent, sources, record = _reference()

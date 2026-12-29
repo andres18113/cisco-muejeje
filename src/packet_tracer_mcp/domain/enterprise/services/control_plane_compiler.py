@@ -74,6 +74,8 @@ class ControlPlaneCompiler:
         protocol. All of them run even after an error, so one result reports
         every finding.
         """
+        # Select the fallback before either caller-supplied iterable can run.
+        capabilities = capabilities or {}
         record = PlanningRecord()
         self._validate_sources(intent, topology, configuration, security_plan, record)
         self._validate_intent(intent, record)
@@ -105,9 +107,7 @@ class ControlPlaneCompiler:
         )
         expectations = [*protocols.expectations, *failures.expectations]
 
-        self._gate_capabilities(
-            protocols.actions, expectations, capabilities or {}, record
-        )
+        self._gate_capabilities(protocols.actions, expectations, capabilities, record)
         actions = self._order_actions(protocols.actions, record)
         issues = self._deduplicate_issues(record.issues)
         plan: ControlPlanePlan | None = None
