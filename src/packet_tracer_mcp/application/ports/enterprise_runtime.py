@@ -35,6 +35,15 @@ from ...domain.enterprise.models.voice_runtime import (
 )
 
 
+class ConfigurationDispatchInterrupted(RuntimeError):
+    """A stopped dispatch with the observed prefix and every unsent action."""
+
+    def __init__(self, mutations: Sequence[RuntimeActionMutation]) -> None:
+        """Keep the per-action report separate from the transport exception."""
+        super().__init__("Configuration dispatch was interrupted.")
+        self.mutations = tuple(mutations)
+
+
 class ConfigurationRuntime(Protocol):
     """The port an E5 configuration runtime must implement."""
 
@@ -45,7 +54,7 @@ class ConfigurationRuntime(Protocol):
         self,
         actions: Sequence[ConfigurationAction],
     ) -> list[RuntimeActionMutation]:
-        """Apply one batch and report what was observed per action."""
+        """Report each action or preserve its facts in ConfigurationDispatchInterrupted."""
 
     def verify(
         self,

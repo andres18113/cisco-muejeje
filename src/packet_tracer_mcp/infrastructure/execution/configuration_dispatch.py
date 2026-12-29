@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
+from ...application.ports.enterprise_runtime import ConfigurationDispatchInterrupted
 from ...domain.enterprise.models.configuration import (
     ConfigurationAction,
     ConfigureAccessPort,
@@ -34,6 +35,13 @@ from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationFailureCode,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
+    decide_mutation,
+)
+from ...domain.enterprise.models.execution import (
+    DispatchFact,
+    PostconditionFact,
+    ResultFact,
+    TransitionFact,
 )
 from ..generator.configuration_renderer import RenderedConfigurationBatch
 from .endpoint_payloads import (
@@ -197,6 +205,53 @@ def _batch_outcome(
     ]
 
 
+@dataclass
+class _DispatchProgress:
+    """Retain each send as soon as it returns, including phases of one device."""
+
+    actions: Sequence[ConfigurationAction]
+    rows: dict[str, RuntimeActionMutation] = field(default_factory=dict)
+
+    def record(self, outcomes: Sequence[RuntimeActionMutation]) -> None:
+        """Keep the original per-action facts of one completed batch."""
+        self.rows.update((item.action_id, item) for item in outcomes)
+
+    def stopped(self) -> list[RuntimeActionMutation]:
+        """Report the unsent suffix in caller order without inventing a send."""
+        return [
+            self.rows.get(action.id)
+            or RuntimeActionMutation(
+                action_id=action.id,
+                operation=action.operation,
+                applied=False,
+                dispatch=DispatchFact.NOT_SUBMITTED,
+                failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                message="Skipped after an interrupted configuration batch.",
+            )
+            for action in self.actions
+        ]
+
+    def lost(
+        self, action_ids: Sequence[str], batch_id: str
+    ) -> ConfigurationDispatchInterrupted:
+        """Mark acceptance unknown for the entire unanswered batch."""
+        operations = {action.id: action.operation for action in self.actions}
+        for action_id in action_ids:
+            self.rows[action_id] = RuntimeActionMutation(
+                action_id=action_id,
+                operation=operations[action_id],
+                batch_id=batch_id,
+                applied=False,
+                dispatch=DispatchFact.ACCEPTANCE_UNKNOWN,
+                result=ResultFact.NOT_OBSERVED,
+                postcondition=PostconditionFact.UNOBSERVED,
+                transition=TransitionFact.UNOBSERVED,
+                failure_code=ConfigurationFailureCode.OUTCOME_UNKNOWN,
+                message="Configuration submission could not be confirmed.",
+            )
+        return ConfigurationDispatchInterrupted(self.stopped())
+
+
 class _RenderingRefused(Exception):
     """Carry the device and reason of a refused rendering out of the preflight."""
 
@@ -240,16 +295,19 @@ class ConfigurationDispatcher:
         except _RenderingRefused as refusal:
             return self._refuse(actions, str(refusal))
 
-        outcomes: list[RuntimeActionMutation] = []
+        progress = _DispatchProgress(actions)
         for device_name, batches in rendered.items():
-            outcomes += self._apply_ios(
-                device_name, routed.ios_by_device[device_name], batches
+            self._apply_ios(
+                device_name, routed.ios_by_device[device_name], batches, progress
             )
         for batch in endpoint_batches(routed.endpoints):
-            outcomes += self._apply_endpoints(batch)
-        by_action = {outcome.action_id: outcome for outcome in outcomes}
+            outcomes = self._apply_endpoints(batch, progress)
+            progress.record(outcomes)
+            if any(decide_mutation(row).sticky for row in outcomes):
+                # Guarded mode reports a lost response as a row.
+                return progress.stopped()
         return [
-            by_action.get(action.id)
+            progress.rows.get(action.id)
             or _rejected(
                 action.id, "No Packet Tracer adapter exists for this typed action."
             )
@@ -287,39 +345,71 @@ class ConfigurationDispatcher:
         device_name: str,
         actions: Sequence[ConfigurationAction],
         batches: Sequence[RenderedConfigurationBatch],
-    ) -> list[RuntimeActionMutation]:
+        progress: _DispatchProgress,
+    ) -> None:
         """Send one device's phases in order once its IOS session is ready."""
         if device_name not in self._ready_devices:
-            if not self._is_ready(device_name):
-                return [
-                    _rejected(
-                        action.id,
-                        "IOS did not reach OPERATIONAL_READY before configuration.",
-                        ConfigurationFailureCode.SESSION_FAILED,
+            try:
+                ready = self._is_ready(device_name)
+            except Exception:
+                for action in actions:
+                    progress.rows[action.id] = RuntimeActionMutation(
+                        action_id=action.id,
+                        operation=action.operation,
+                        applied=False,
+                        dispatch=DispatchFact.NOT_SUBMITTED,
+                        failure_code=ConfigurationFailureCode.SESSION_FAILED,
+                        message="IOS readiness failed before configuration.",
                     )
-                    for action in actions
-                ]
+                raise ConfigurationDispatchInterrupted(progress.stopped()) from None
+            if not ready:
+                progress.record(
+                    [
+                        _rejected(
+                            action.id,
+                            "IOS did not reach OPERATIONAL_READY before configuration.",
+                            ConfigurationFailureCode.SESSION_FAILED,
+                        )
+                        for action in actions
+                    ]
+                )
+                return
             self._ready_devices.add(device_name)
-        outcomes: list[RuntimeActionMutation] = []
         for batch in batches:
-            outcomes += _batch_outcome(
-                batch.action_ids,
-                f"{device_name}:{int(batch.phase)}",
-                self._configuration.configure_ios(device_name, batch.ios_payload),
-                accepted="Configuration batch accepted by Packet Tracer.",
-                rejected="Packet Tracer rejected the configuration batch.",
+            batch_id = f"{device_name}:{int(batch.phase)}"
+            try:
+                accepted = self._configuration.configure_ios(
+                    device_name, batch.ios_payload
+                )
+            except Exception:
+                raise progress.lost(batch.action_ids, batch_id) from None
+            progress.record(
+                _batch_outcome(
+                    batch.action_ids,
+                    batch_id,
+                    accepted,
+                    accepted="Configuration batch accepted by Packet Tracer.",
+                    rejected="Packet Tracer rejected the configuration batch.",
+                )
             )
-        return outcomes
 
-    def _apply_endpoints(self, batch: EndpointBatch) -> list[RuntimeActionMutation]:
-        """Send one endpoint batch; a refused one marks only its own actions."""
+    def _apply_endpoints(
+        self, batch: EndpointBatch, progress: _DispatchProgress
+    ) -> list[RuntimeActionMutation]:
+        """Send one endpoint batch. A refusal marks only its own actions."""
         first = batch.actions[0]
         if isinstance(first, SetEndpointDhcp) and _needs_native_guard(first):
             return [self._apply_native_mode(first, batch.batch_id)]
+        action_ids = [action.id for action in batch.actions]
+        script = "".join(map(endpoint_call_script, batch.actions))
+        try:
+            accepted = self._send(script)
+        except Exception:
+            raise progress.lost(action_ids, batch.batch_id) from None
         return _batch_outcome(
-            [action.id for action in batch.actions],
+            action_ids,
             batch.batch_id,
-            self._send("".join(map(endpoint_call_script, batch.actions))),
+            accepted,
             accepted="Endpoint batch accepted by Packet Tracer.",
             rejected="Packet Tracer rejected the endpoint batch.",
         )
