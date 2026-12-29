@@ -15,7 +15,7 @@ from .ports.packet_tracer_agent import (
 _MAX_TARGETS = 1024
 
 
-def _row(target: dict, item: object) -> bool:
+def _row(target: dict, item: object, parsed: dict[str, int]) -> bool:
     if type(item) is not dict or any(item.get(k) != v for k, v in target.items()):
         return False
     if item.keys() == {"name", "port", "error"}:
@@ -24,9 +24,13 @@ def _row(target: dict, item: object) -> bool:
         return False
     try:
         for field in ("address", "mask", "gateway", "dns"):
-            if type(item[field]) is not str:
+            literal = item[field]
+            if type(literal) is not str:
                 return False
-            number = int(ipaddress.IPv4Address(item[field]))
+            number = parsed.get(literal)
+            if number is None:
+                number = int(ipaddress.IPv4Address(literal))
+                parsed[literal] = number
             if field == "mask":
                 inverse = number ^ 0xFFFFFFFF
                 if inverse & (inverse + 1):
@@ -34,6 +38,13 @@ def _row(target: dict, item: object) -> bool:
     except ValueError:
         return False
     return type(item["dhcp"]) is bool
+
+
+def _valid_rows(targets: list[dict], rows: list) -> bool:
+    # Repeated DNS, gateway and mask literals share parsing only within this
+    # receipt. Field semantics still apply to each occurrence.
+    parsed: dict[str, int] = {}
+    return all(_row(t, r, parsed) for t, r in zip(targets, rows, strict=True))
 
 
 def _bound(reply: DispatchResult, identity: AgentIdentity, pages: list[dict]) -> bool:
@@ -106,9 +117,7 @@ def observe_endpoints(agent: PacketTracerAgent, targets: list[dict]) -> dict:
                 or value.keys() != {"results"}
                 or type(value["results"]) is not list
                 or len(value["results"]) != len(chunk)
-                or not all(
-                    _row(t, r) for t, r in zip(chunk, value["results"], strict=True)
-                )
+                or not _valid_rows(chunk, value["results"])
             ):
                 return report("UNKNOWN", "INVALID_READBACK")
             results.extend(value["results"])
