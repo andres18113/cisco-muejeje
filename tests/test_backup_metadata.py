@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def _src() -> str:
-    return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+    return Path("src/packet_tracer_mcp/adapters/mcp/workspace_tools.py").read_text(
         encoding="utf-8"
     )
 

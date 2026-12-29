@@ -51,6 +51,11 @@ _MUTATION_PRIMITIVES = {
 #: apoyaba sólo en las primitivas Python y dejó una familia entera sin
 #: clasificar. Buscar el nombre de la API cierra ese hueco.
 _MUTATING_PT_APIS = {
+    "fileSaveAsNoPrompt(",
+    "fileOpen(",
+    "addNote(",
+    "removeCanvasItem(",
+    "setNetworkDescription(",
     "setPower(",
     "lwAddDevice",
     "lwAddLink",
@@ -273,6 +278,21 @@ CONTAINED_MUTATION_FAMILIES = {
             "TREAT_AS_REPLAY_UNSAFE -- generate_acl_cli emits no preceding "
             "`no access-list N`, so the payload is structurally additive"
         ),
+    },
+    "project_files": {
+        "owner": "adapters/mcp/project_tools.py",
+        "containment": "A guarded command checks the target file when saving or opening.",
+        "ceiling": "A file size or a device count cannot establish project identity.",
+    },
+    "canvas_annotations": {
+        "owner": "adapters/mcp/canvas_tools.py",
+        "containment": "The active session submits a note or a scoped item removal once.",
+        "ceiling": "A timeout leaves annotation changes uncertain.",
+    },
+    "workspace_settings": {
+        "owner": "adapters/mcp/workspace_tools.py",
+        "containment": "Only explicitly requested options or descriptions invoke setters.",
+        "ceiling": "Observed settings cover the active session alone.",
     },
     "mcp_tool_surface": {
         "owner": "adapters/mcp/tool_registry.py",

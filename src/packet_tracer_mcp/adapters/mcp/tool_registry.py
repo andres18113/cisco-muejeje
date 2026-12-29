@@ -11,7 +11,6 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Sequence
-from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import ValidationError
@@ -33,12 +32,6 @@ from ...domain.rules.netflow_rules import (
     validate_netflow,
     validate_netflow_against_topology,
 )
-from ...domain.services.canvas import (
-    CanvasImageError,
-    decode_pt_image,
-    normalize_format,
-)
-from ...domain.services.packet_trace import summarize_trace, traffic_type_label
 from ...domain.services.port_inspect import nat_mode_label, summarize_ports
 from ...domain.services.security_audit import audit_security
 from ...domain.services.topology_diff import diff as topology_diff
@@ -118,11 +111,10 @@ from ...infrastructure.persistence.deployment_manifest_store import (
 from ...shared.utils import (
     js_escape,
     normalize_ip,
-    resolve_within,
-    safe_name_component,
 )
 from ..enterprise import compose_enterprise_reference
 from .acl_tools import register_acl_tools
+from .canvas_tools import register_canvas_tools
 from .classic_response import configuration_response
 from .classic_transport import ClassicBridge
 from .generation_tools import register_generation_tools
@@ -134,11 +126,14 @@ from .planning_tools import (
     register_planning_tools,
     register_validation_tools,
 )
-from .project_tools import register_project_tools
+from .project_tools import register_live_project_tools, register_project_tools
 from .public_surface import PublicMcpSurface
 from .service_tools import register_service_tools
+from .simulation_tools import register_simulation_tools
 from .switch_security_tools import register_switch_security_tools
+from .tool_channel import TIMEOUT_MESSAGE, ToolChannel
 from .vlan_tools import register_vlan_tools
+from .workspace_tools import register_workspace_tools
 
 
 def register_tools(
@@ -405,6 +400,162 @@ def register_tools(
             # Es mitigación, no exactly-once -- ver FileBridge.collect_completed.
             return _file_bridge.send(payload)
         return False
+
+    def _bridge_send_and_wait(
+        js_call: str,
+        timeout: float = 10.0,
+        channel: str | None = None,
+    ) -> str | None:
+        """Manda JS y espera el resultado, por el canal disponible.
+
+        El js_call se envuelve en try/catch: un error no capturado se reporta como
+        'PT_ERROR: ...' vía reportResult en vez de abrir un modal que mate el bridge.
+
+        HTTP y archivo difieren en cómo llega reportResult, así que el envoltorio
+        se arma distinto por canal:
+        - HTTP: report_result_js define un reportResult que hace XHR a /result.
+        - archivo: el Script Engine inyecta un reportResult local que captura el
+          valor y lo escribe al res; acá se manda el js "crudo" con su try/catch.
+        """
+        ch = channel if channel is not None else _pick_channel()
+        guarded = waited_guard(js_call)
+        if ch == "http":
+            return correlated_http_send_and_wait(
+                guarded,
+                timeout,
+                base_url=_BRIDGE_URL,
+                port=_BRIDGE_PORT,
+                token=get_bridge_token(),
+                owner=_bridge_instance,
+                http_post=_http_post,
+                http_get=_http_get,
+            )
+        if ch == "file":
+            return _file_bridge.send_and_wait(guarded, timeout=timeout)
+        return None
+
+    def _bridge_dispatch_and_wait(
+        js_call: str,
+        timeout: float = 10.0,
+        channel: str | None = None,
+    ) -> BridgeDispatchOutcome:
+        """Dispatch on one fixed channel without collapsing transport facts."""
+        ch = channel if channel is not None else _pick_channel()
+        guarded = waited_guard(js_call)
+        if ch == "http":
+
+            def status_only_post(
+                url: str, body: str, post_timeout: float
+            ) -> HttpPostOutcome:
+                status, response = _http_post(url, body, post_timeout)
+                return HttpPostOutcome(
+                    status=status,
+                    body=response,
+                    phase=(
+                        PostPhase.SENT if status is not None else PostPhase.UNDECIDABLE
+                    ),
+                )
+
+            return correlated_http_dispatch(
+                guarded,
+                timeout,
+                base_url=_BRIDGE_URL,
+                port=_BRIDGE_PORT,
+                token=get_bridge_token(),
+                owner=_bridge_instance,
+                http_connect_post=status_only_post,
+                http_get=_http_get,
+            )
+        if ch == "file":
+            return _file_bridge.dispatch_and_wait(guarded, timeout=timeout)
+        return BridgeDispatchOutcome(
+            dispatch=DispatchFact.NOT_SUBMITTED,
+            result=ResultFact.NOT_APPLICABLE,
+            detail="transport_unavailable",
+        )
+
+    def _check_bridge() -> str | None:
+        """Verifica que haya un canal a PT (HTTP o archivo). Mensaje de error o None.
+
+        Los helpers del script engine (lwAddDevice, etc.) los define la extensión
+        (installMcpHelpers en la V5), así que no hay nada que inyectar por canal.
+        """
+        ch = _pick_channel()
+        if ch in ("http", "file"):
+            return None
+        return _unavailable_bridge()
+
+    def _unavailable_bridge() -> str:
+        """Bootstrap for a future call without changing this invocation's channel."""
+        # Ningún canal vivo: arrancar el HTTP por si la ventana está por abrirse.
+        _ensure_bridge()
+        if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
+            return _stale_client_message()
+        return (
+            "Packet Tracer no está conectado por ningún canal.\n"
+            "Abrí la extensión MCP Control Center en PT (Extensions > MCP BUILDER). "
+            "Con la ventana abierta usa HTTP; si la cerrás, el canal por archivo "
+            "toma el relevo mientras PT siga abierto."
+        )
+
+    def _capability_preflight() -> BridgeReadinessPreflight:
+        """Preflight E3.6: bootstrap, espera acotada y token antes de probes."""
+        # Llegar a esta MCP tool prueba que el servidor está disponible. Se
+        # reutiliza _ensure_bridge(), que también usa pt_bridge_status().
+        return BridgeReadinessPreflight(
+            mcp_server_ready=lambda: True,
+            bridge_ready=lambda: _pick_channel() in ("http", "file"),
+            bootstrap_bridge=_ensure_bridge,
+            token_ready=has_persisted_bridge_token,
+        )
+
+    def _capability_discovery(
+        operation_channel: str | None = None,
+        packet_tracer_version: str | None = None,
+    ) -> CapabilityDiscoveryService:
+        """Composition root local: el adapter MCP no contiene probes ni parsers."""
+        nonlocal capability_discovery_service
+        if operation_channel is not None:
+            catalog = EnterpriseCapabilityAdapter()
+            runtime = PacketTracerBridgeProbeRuntime(
+                lambda script, timeout: _bridge_send_and_wait(
+                    script,
+                    timeout=timeout,
+                    channel=operation_channel,
+                ),
+                packet_tracer_version=packet_tracer_version,
+                send=lambda payload: _channel_send(
+                    payload,
+                    channel=operation_channel,
+                ),
+                transport_channel=operation_channel,
+            )
+            return CapabilityDiscoveryService(
+                runtime=runtime,
+                snapshots=CapabilitySnapshotStore(),
+                identity_for=catalog.identity_for,
+                access_ports_for=catalog.access_ports_for,
+            )
+        if capability_discovery_service is None:
+            catalog = EnterpriseCapabilityAdapter()
+            runtime = PacketTracerBridgeProbeRuntime(
+                _bridge_send_and_wait,
+                send=_channel_send,
+                transport_channel=_pick_channel,
+            )
+            capability_discovery_service = CapabilityDiscoveryService(
+                runtime=runtime,
+                snapshots=CapabilitySnapshotStore(),
+                identity_for=catalog.identity_for,
+                access_ports_for=catalog.access_ports_for,
+            )
+        return capability_discovery_service
+
+    bridge = ToolChannel(
+        check=_check_bridge,
+        send_and_wait=_bridge_send_and_wait,
+        select=_operation_transport_selection,
+    )
 
     @mcp.tool()
     def pt_live_deploy(
@@ -843,240 +994,11 @@ def register_tools(
         verdict = "CONECTIVIDAD OK" if result.reachable else "SIN CONECTIVIDAD"
         return f"{from_device} → {target_ip}: {verdict}\n{result.statistics}"
 
-    @mcp.tool()
-    def pt_save_project(filename: str, directory: str = "") -> str:
-        """
-        Guarda la topologia activa de Packet Tracer como archivo .pkt.
+    register_live_project_tools(mcp, bridge)
 
-        Cierra el ciclo: hasta ahora el MCP construia la topologia pero guardarla
-        requeria Ctrl+S a mano.
-
-        Parametros:
-        - filename: nombre del archivo (se le agrega .pkt si falta)
-        - directory: carpeta destino. Vacio = carpeta de guardado de PT.
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        name = safe_name_component(filename.strip(), "topology")
-        if not name.lower().endswith(".pkt"):
-            name += ".pkt"
-
-        js = (
-            "var aw=ipc.appWindow();"
-            f"var dir={json.dumps(directory.strip())};"
-            "if(!dir){dir=String(aw.getDefaultFileSaveLocation());}"
-            "dir=String(dir).replace(/\\\\/g,'/').replace(/\\/+$/,'');"
-            f"var full=dir+'/'+{json.dumps(name)};"
-            "aw.fileSaveAsNoPrompt(full,false);"
-            "var fm=ipc.systemFileManager();"
-            "reportResult(fm.fileExists(full)?('OK:'+full+'|'+fm.getFileSize(full)):('ERR:no se creo '+full));"
-        )
-        result = _bridge_send_and_wait(js, timeout=20.0)
-        if result is None:
-            return "Sin respuesta de PT (timeout) al guardar."
-        if result.startswith("OK:"):
-            path_str, _, size = result[3:].rpartition("|")
-            return f"Proyecto guardado en {path_str} ({size} bytes)."
-        return f"Error de PT al guardar: {result}"
-
-    @mcp.tool()
-    def pt_open_project(path: str) -> str:
-        """
-        Abre un archivo .pkt en Packet Tracer.
-
-        ATENCION: reemplaza la topologia actualmente abierta. Si tiene cambios sin
-        guardar, guardalos antes con pt_save_project.
-
-        Parametros:
-        - path: ruta completa al archivo .pkt
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        target = path.strip().replace("\\", "/")
-        if not target.lower().endswith(".pkt"):
-            return "El archivo debe terminar en .pkt"
-
-        js = (
-            "var fm=ipc.systemFileManager();"
-            f"var p={json.dumps(target)};"
-            "if(!fm.fileExists(p)){reportResult('ERR:no existe '+p);}"
-            "else{ipc.appWindow().fileOpen(p);"
-            "reportResult('OK:'+ipc.network().getDeviceCount());}"
-        )
-        result = _bridge_send_and_wait(js, timeout=30.0)
-        if result is None:
-            return "Sin respuesta de PT (timeout) al abrir."
-        if result.startswith("OK:"):
-            return f"Proyecto abierto: {target} ({result[3:]} dispositivos)."
-        return f"Error de PT al abrir: {result}"
-
-    # ------------------------------------------------------------------
-    # Helpers para tools bidireccionales (send command → wait for result)
-    # ------------------------------------------------------------------
-
-    # Mensaje único de timeout, para no repetir cuatro variantes casi iguales.
-    _TIMEOUT_MSG = (
-        "No response from PT (timeout). Check pt_bridge_status — PT must be open "
-        "with the MCP Control Center extension."
-    )
-
-    # Definido en shared/utils.py: al vivir dentro de esta closure no habia
-    # forma de testearlo, y es justo la clase de funcion que hay que testear.
+    _TIMEOUT_MSG = TIMEOUT_MESSAGE
     _js_escape = js_escape
 
-    def _bridge_send_and_wait(
-        js_call: str,
-        timeout: float = 10.0,
-        channel: str | None = None,
-    ) -> str | None:
-        """Manda JS y espera el resultado, por el canal disponible.
-
-        El js_call se envuelve en try/catch: un error no capturado se reporta como
-        'PT_ERROR: ...' vía reportResult en vez de abrir un modal que mate el bridge.
-
-        HTTP y archivo difieren en cómo llega reportResult, así que el envoltorio
-        se arma distinto por canal:
-        - HTTP: report_result_js define un reportResult que hace XHR a /result.
-        - archivo: el Script Engine inyecta un reportResult local que captura el
-          valor y lo escribe al res; acá se manda el js "crudo" con su try/catch.
-        """
-        ch = channel if channel is not None else _pick_channel()
-        guarded = waited_guard(js_call)
-        if ch == "http":
-            return correlated_http_send_and_wait(
-                guarded,
-                timeout,
-                base_url=_BRIDGE_URL,
-                port=_BRIDGE_PORT,
-                token=get_bridge_token(),
-                owner=_bridge_instance,
-                http_post=_http_post,
-                http_get=_http_get,
-            )
-        if ch == "file":
-            return _file_bridge.send_and_wait(guarded, timeout=timeout)
-        return None
-
-    def _bridge_dispatch_and_wait(
-        js_call: str,
-        timeout: float = 10.0,
-        channel: str | None = None,
-    ) -> BridgeDispatchOutcome:
-        """Dispatch on one fixed channel without collapsing transport facts."""
-        ch = channel if channel is not None else _pick_channel()
-        guarded = waited_guard(js_call)
-        if ch == "http":
-
-            def status_only_post(
-                url: str, body: str, post_timeout: float
-            ) -> HttpPostOutcome:
-                status, response = _http_post(url, body, post_timeout)
-                return HttpPostOutcome(
-                    status=status,
-                    body=response,
-                    phase=(
-                        PostPhase.SENT if status is not None else PostPhase.UNDECIDABLE
-                    ),
-                )
-
-            return correlated_http_dispatch(
-                guarded,
-                timeout,
-                base_url=_BRIDGE_URL,
-                port=_BRIDGE_PORT,
-                token=get_bridge_token(),
-                owner=_bridge_instance,
-                http_connect_post=status_only_post,
-                http_get=_http_get,
-            )
-        if ch == "file":
-            return _file_bridge.dispatch_and_wait(guarded, timeout=timeout)
-        return BridgeDispatchOutcome(
-            dispatch=DispatchFact.NOT_SUBMITTED,
-            result=ResultFact.NOT_APPLICABLE,
-            detail="transport_unavailable",
-        )
-
-    def _check_bridge() -> str | None:
-        """Verifica que haya un canal a PT (HTTP o archivo). Mensaje de error o None.
-
-        Los helpers del script engine (lwAddDevice, etc.) los define la extensión
-        (installMcpHelpers en la V5), así que no hay nada que inyectar por canal.
-        """
-        ch = _pick_channel()
-        if ch in ("http", "file"):
-            return None
-        return _unavailable_bridge()
-
-    def _unavailable_bridge() -> str:
-        """Bootstrap for a future call without changing this invocation's channel."""
-        # Ningún canal vivo: arrancar el HTTP por si la ventana está por abrirse.
-        _ensure_bridge()
-        if _bridge_instance is not None and _bridge_instance.saw_recent_unauthorized:
-            return _stale_client_message()
-        return (
-            "Packet Tracer no está conectado por ningún canal.\n"
-            "Abrí la extensión MCP Control Center en PT (Extensions > MCP BUILDER). "
-            "Con la ventana abierta usa HTTP; si la cerrás, el canal por archivo "
-            "toma el relevo mientras PT siga abierto."
-        )
-
-    def _capability_preflight() -> BridgeReadinessPreflight:
-        """Preflight E3.6: bootstrap, espera acotada y token antes de probes."""
-        # Llegar a esta MCP tool prueba que el servidor está disponible. Se
-        # reutiliza _ensure_bridge(), que también usa pt_bridge_status().
-        return BridgeReadinessPreflight(
-            mcp_server_ready=lambda: True,
-            bridge_ready=lambda: _pick_channel() in ("http", "file"),
-            bootstrap_bridge=_ensure_bridge,
-            token_ready=has_persisted_bridge_token,
-        )
-
-    def _capability_discovery(
-        operation_channel: str | None = None,
-        packet_tracer_version: str | None = None,
-    ) -> CapabilityDiscoveryService:
-        """Composition root local: el adapter MCP no contiene probes ni parsers."""
-        nonlocal capability_discovery_service
-        if operation_channel is not None:
-            catalog = EnterpriseCapabilityAdapter()
-            runtime = PacketTracerBridgeProbeRuntime(
-                lambda script, timeout: _bridge_send_and_wait(
-                    script,
-                    timeout=timeout,
-                    channel=operation_channel,
-                ),
-                packet_tracer_version=packet_tracer_version,
-                send=lambda payload: _channel_send(
-                    payload,
-                    channel=operation_channel,
-                ),
-                transport_channel=operation_channel,
-            )
-            return CapabilityDiscoveryService(
-                runtime=runtime,
-                snapshots=CapabilitySnapshotStore(),
-                identity_for=catalog.identity_for,
-                access_ports_for=catalog.access_ports_for,
-            )
-        if capability_discovery_service is None:
-            catalog = EnterpriseCapabilityAdapter()
-            runtime = PacketTracerBridgeProbeRuntime(
-                _bridge_send_and_wait,
-                send=_channel_send,
-                transport_channel=_pick_channel,
-            )
-            capability_discovery_service = CapabilityDiscoveryService(
-                runtime=runtime,
-                snapshots=CapabilitySnapshotStore(),
-                identity_for=catalog.identity_for,
-                access_ports_for=catalog.access_ports_for,
-            )
-        return capability_discovery_service
 
     # ------------------------------------------------------------------
     # QUERY / INTERACT with existing topology in PT
@@ -2648,661 +2570,15 @@ def register_tools(
             )
         return json.dumps(data, indent=2, ensure_ascii=False)
 
-    # ------------------------------------------------------------------
-    # SIMULACIÓN — modo, paso a paso y lectura del event list
-    # ------------------------------------------------------------------
-
-    @mcp.tool()
-    def pt_simulation_mode(on: bool = True) -> str:
-        """
-        Cambia PT entre modo Realtime y modo Simulación.
-
-        En modo Simulación los paquetes NO avanzan solos: quedan encolados en el
-        event list y hay que moverlos con pt_simulation_step. Eso es lo que
-        permite leer el recorrido paquete por paquete con pt_read_packet_trace.
-
-        Parámetros:
-        - on: True entra a Simulación (default), False vuelve a Realtime.
-
-        Ejemplo: pt_simulation_mode(on=True)
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        # El JS vive debajo de la fachada, en simulation_trace_runtime: el
-        # runtime gobernado de diagnostico lee las MISMAS primitivas y no puede
-        # divergir de lo que esta tool publica.
-        js = simulation_mode_js(on)
-        raw = _bridge_send_and_wait(js, timeout=10.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        mode = "Simulación" if data["after"] else "Realtime"
-        data["summary"] = (
-            f"Modo {mode}. {data['frames']} frame(s) en el event list."
-            if data["before"] != data["after"]
-            else f"Ya estaba en modo {mode}; sin cambios."
-        )
-        return json.dumps(data, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_simulation_step(action: str = "forward", times: int = 1) -> str:
-        """
-        Avanza, retrocede o reinicia la simulación paso a paso.
-
-        Requiere estar en modo Simulación (pt_simulation_mode(on=True)). Cada
-        paso mueve los paquetes un evento; después de avanzar, leé el resultado
-        con pt_read_packet_trace.
-
-        Parámetros:
-        - action: "forward" (default) | "back" | "reset".
-        - times: cuántos pasos dar (1-100, ignorado en "reset").
-
-        Ejemplo: avanzar 5 eventos:
-          pt_simulation_step(action="forward", times=5)
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        act = action.strip().lower()
-        if act not in ("forward", "back", "reset"):
-            return json.dumps(
-                {"error": f"action inválida: '{action}'. Usá forward, back o reset."},
-                ensure_ascii=False,
-            )
-        steps = max(1, min(int(times), 100))
-
-        js = simulation_step_js(act, steps)
-
-        raw = _bridge_send_and_wait(js, timeout=15.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        if not data.get("simulation_mode"):
-            return (
-                "PT está en modo Realtime, así que no hay nada que avanzar. "
-                "Llamá pt_simulation_mode(on=True) primero."
-            )
-        data["action"] = act
-        data["steps"] = 1 if act == "reset" else steps
-        data["summary"] = (
-            f"{act} x{data['steps']} — {data['frames_after']} frame(s) en el event list "
-            f"(antes {data['frames_before']})."
-        )
-        return json.dumps(data, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_read_packet_trace(
-        limit: int = 20,
-        device: str = "",
-        include_decisions: bool = True,
-    ) -> str:
-        """
-        Lee el event list de la simulación: qué hizo cada paquete y POR QUÉ.
-
-        Además del recorrido (dispositivo, puerto de entrada/salida, origen,
-        destino, tipo de tráfico y desenlace) devuelve el log de decisiones que
-        PT genera por capa OSI — el mismo texto del panel "PDU Details" de su
-        GUI. Ahí es donde se ve la causa real de un ping que no anda, por
-        ejemplo: "The next-hop IP address is not in the ARP table."
-
-        Requiere modo Simulación con tráfico generado (pt_simulation_mode(on=True)
-        y después un ping, o pt_simulation_step para que avancen los eventos).
-
-        Parámetros:
-        - limit: máximo de frames a devolver (1-200, default 20).
-        - device: si se indica, solo los frames que pasaron por ese dispositivo.
-        - include_decisions: si False, omite el log por capa (respuesta más corta).
-
-        Ejemplo: ver por qué se cae un ping:
-          pt_read_packet_trace(limit=10)
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        js = packet_trace_js(limit, device, include_decisions)
-
-        raw = _bridge_send_and_wait(js, timeout=20.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        frames = data.get("frames", [])
-        for frame in frames:
-            frame["traffic_type"] = traffic_type_label(
-                frame.pop("traffic_type_raw", None)
-            )
-
-        result = summarize_trace(frames)
-        result["total_in_event_list"] = data.get("total", 0)
-        result["simulation_mode"] = data.get("simulation_mode", False)
-        result["trace"] = frames
-
-        if not data.get("simulation_mode"):
-            result["summary"] = (
-                "PT está en modo Realtime: el event list no retiene paquetes. "
-                "Llamá pt_simulation_mode(on=True) y generá tráfico."
-            )
-        elif not frames:
-            result["summary"] = (
-                "Modo Simulación activo pero sin frames. Generá tráfico "
-                "(por ejemplo pt_verify_connectivity) y volvé a leer."
-            )
-        elif result["clean"]:
-            result["summary"] = (
-                f"{result['frames']} frame(s) leídos, ninguno descartado."
-            )
-        else:
-            reasons = "; ".join(
-                f["reason"] for f in result["failures"][:3] if f["reason"]
-            )
-            result["summary"] = (
-                f"[ADVERTENCIA] {len(result['failures'])} frame(s) no llegaron a destino. {reasons}"
-            )
-        return json.dumps(result, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # CANVAS — captura y anotaciones
-    # ------------------------------------------------------------------
-
-    @mcp.tool()
-    def pt_screenshot(
-        filename: str = "topology",
-        fmt: str = "PNG",
-        output_dir: str = "projects",
-    ) -> str:
-        """
-        Captura el canvas lógico de PT y lo guarda como imagen.
-
-        Devuelve la RUTA del archivo, no la imagen: una captura pesa decenas de
-        miles de bytes y volcarla en la respuesta llenaría el contexto sin que
-        nadie pueda verla.
-
-        PNG comprime mucho mejor un diagrama que JPG (medido: 33 KB contra
-        105 KB del mismo canvas), así que es el default.
-
-        Parámetros:
-        - filename: nombre del archivo, sin extensión. Se sanitiza.
-        - fmt: PNG (default) | JPG | JPEG | BMP.
-        - output_dir: carpeta destino, relativa a la raíz del proyecto.
-
-        Ejemplo: pt_screenshot(filename="lab-ospf")
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        try:
-            image_fmt = normalize_format(fmt)
-        except CanvasImageError as exc:
-            return json.dumps({"error": str(exc)}, ensure_ascii=False)
-
-        js = (
-            "try {"
-            "  var __lw = ipc.appWindow().getActiveWorkspace().getLogicalWorkspace();"
-            f"  reportResult(String(__lw.getWorkspaceImage({json.dumps(image_fmt)})));"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-        # Generoso a propósito: la imagen viaja como texto y son cientos de KB.
-        raw = _bridge_send_and_wait(js, timeout=45.0)
-        if raw is None:
-            return (
-                "Sin respuesta de PT al capturar. En canvases muy grandes la "
-                "imagen puede superar el límite del bridge; probá con fmt='PNG'."
-            )
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-
-        try:
-            blob = decode_pt_image(raw, image_fmt)
-        except CanvasImageError as exc:
-            return f"No se pudo decodificar la imagen: {exc}"
-
-        safe = safe_name_component(filename, fallback="topology")
-        ext = "jpg" if image_fmt in ("JPG", "JPEG") else image_fmt.lower()
-        try:
-            base = Path(safe_name_component(output_dir, fallback="projects"))
-            base.mkdir(parents=True, exist_ok=True)
-            target = resolve_within(base, f"{safe}.{ext}")
-            target.write_bytes(blob)
-        except (OSError, ValueError) as exc:
-            return f"No se pudo escribir la imagen: {exc}"
-
-        return json.dumps(
-            {
-                "path": str(target),
-                "format": image_fmt,
-                "bytes": len(blob),
-                "summary": f"[OK] Captura guardada en {target} ({len(blob):,} bytes).",
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    @mcp.tool()
-    def pt_add_note(x: int, y: int, text: str) -> str:
-        """
-        Escribe una nota de texto sobre el canvas de PT.
-
-        Sirve para documentar la topología en el propio diagrama: etiquetar una
-        subred, marcar un área OSPF, nombrar un enlace troncal. Devuelve el id
-        de la nota, con el que se la puede borrar después.
-
-        Las coordenadas son las mismas del canvas lógico que usan pt_add_device
-        y pt_move_device: routers ~y=100, switches ~y=250, hosts ~y=400.
-
-        El tamaño de fuente NO es configurable: PT lo fija y usa ese parámetro
-        para el orden de apilado, que la tool calcula sola.
-
-        Parámetros:
-        - x, y: posición en el canvas.
-        - text: contenido de la nota.
-
-        Ejemplo: pt_add_note(x=300, y=100, text="LAN 192.168.0.0/24")
-        """
-        err = _check_bridge()
-        if err:
-            return err
-        if not text.strip():
-            return json.dumps({"error": "La nota está vacía."}, ensure_ascii=False)
-
-        # El tercer argumento de addNote es el Z-ORDER, no el tamaño de fuente:
-        # PT expone getIncNoteZOrder() justamente para obtener el siguiente. Se
-        # verificó pasando 12 y 14 — las notas salen del mismo tamaño.
-        js = (
-            "try {"
-            "  var __lw = ipc.appWindow().getActiveWorkspace().getLogicalWorkspace();"
-            "  var __z = (typeof __lw.getIncNoteZOrder === 'function')"
-            "    ? __lw.getIncNoteZOrder() : 0;"
-            f"  reportResult(String(__lw.addNote({int(x)}, {int(y)}, __z, "
-            f"{json.dumps(text)})));"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-        raw = _bridge_send_and_wait(js, timeout=10.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        return json.dumps(
-            {
-                "id": raw.strip(),
-                "summary": f"[OK] Nota agregada en ({x},{y}).",
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    @mcp.tool()
-    def pt_clear_annotations(kind: str = "all") -> str:
-        """
-        Borra las anotaciones del canvas: notas de texto y dibujos.
-
-        NO toca dispositivos ni enlaces, solo los elementos gráficos.
-
-        PT deja ids de nota huérfanos que no libera nunca — sin texto y que se
-        niega a borrar. No son un fallo: el canvas queda visualmente limpio
-        igual, y se reportan aparte como `stale_ids`.
-
-        Parámetros:
-        - kind: "all" (default) borra notas y dibujos; "notes" solo las notas.
-
-        Ejemplo: pt_clear_annotations()
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        what = kind.strip().lower()
-        if what not in ("all", "notes"):
-            return json.dumps(
-                {"error": f"kind inválido: '{kind}'. Usá 'all' o 'notes'."},
-                ensure_ascii=False,
-            )
-        # getCanvasItemIds NO incluye las notas: son conjuntos distintos. Barrer
-        # solo uno dejaba notas en pantalla y encima reportaba remaining=0, que
-        # es peor que no borrar — el usuario cree que quedó limpio.
-        getters = (
-            ["getCanvasNoteIds"]
-            if what == "notes"
-            else [
-                "getCanvasNoteIds",
-                "getCanvasItemIds",
-            ]
-        )
-        js_getters = ", ".join(json.dumps(g) for g in getters)
-        js = (
-            "try {"
-            "  var __lw = ipc.appWindow().getActiveWorkspace().getLogicalWorkspace();"
-            f"  var __gs = [{js_getters}];"
-            "  var __n = 0;"
-            "  for (var __k = 0; __k < __gs.length; __k++) {"
-            "    var __ids = null;"
-            "    try { __ids = __lw[__gs[__k]](); } catch (__ge) { continue; }"
-            "    if (!__ids) continue;"
-            "    for (var __i = 0; __i < __ids.length; __i++) {"
-            "      try { if (__lw.removeCanvasItem(__ids[__i])) __n++; } catch (__re) {}"
-            "    }"
-            "  }"
-            # PT deja IDs de nota huérfanos: sin texto y con removeCanvasItem
-            # devolviendo false. Contarlos como "restantes" haría creer que la
-            # limpieza falló cuando el canvas quedó vacío, así que se separan.
-            "  var __left = 0, __stale = 0;"
-            "  for (var __m = 0; __m < __gs.length; __m++) {"
-            "    var __rest = null;"
-            "    try { __rest = __lw[__gs[__m]]() || []; } catch (__le) { continue; }"
-            "    for (var __q = 0; __q < __rest.length; __q++) {"
-            "      var __has = true;"
-            "      try {"
-            "        if (typeof __lw.getCanvasNoteText === 'function') {"
-            "          __has = String(__lw.getCanvasNoteText(__rest[__q]) || '') !== '';"
-            "        }"
-            "      } catch (__te) {}"
-            "      if (__has) { __left++; } else { __stale++; }"
-            "    }"
-            "  }"
-            "  reportResult(JSON.stringify({ removed: __n, remaining: __left,"
-            "    stale_ids: __stale }));"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-        raw = _bridge_send_and_wait(js, timeout=20.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-        data["kind"] = what
-        stale = data.get("stale_ids", 0)
-        # Los ids huérfanos no son un fallo: PT no los libera nunca y el canvas
-        # queda visualmente limpio igual. Se mencionan sin alarmar.
-        nota = f" ({stale} id(s) huérfano(s) que PT no libera)." if stale else "."
-        data["summary"] = (
-            f"[OK] {data['removed']} anotación(es) borrada(s){nota}"
-            if data.get("removed")
-            else f"No había anotaciones que borrar{nota}"
-        )
-        return json.dumps(data, indent=2, ensure_ascii=False)
-
-    # ------------------------------------------------------------------
-    # BACKUP y METADATA del proyecto
-    # ------------------------------------------------------------------
-
-    # La startup-config vuelve con las líneas separadas por COMAS, no por
-    # saltos. Reconstruirla es lo que la vuelve pegable en una CLI.
-    _MAX_BACKUP_XML = 200_000
-
-    @mcp.tool()
-    def pt_backup_config(device: str, include_xml: bool = False) -> str:
-        """
-        Respalda la configuración de arranque de un dispositivo de PT.
-
-        Devuelve la startup-config real (la que el equipo relee al reiniciar),
-        más su número de serie, config-register, imágenes de arranque y uptime.
-        Sirve para guardar un estado conocido antes de tocar algo, o para
-        comparar dos equipos.
-
-        Parámetros:
-        - device: nombre del router o switch en PT.
-        - include_xml: si True, agrega el volcado completo del dispositivo en XML
-          (topología + config + módulos). Son decenas de miles de caracteres:
-          útil para archivar, pesado para leer.
-
-        Ejemplo: pt_backup_config(device="R1")
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        dev = json.dumps(device.strip())
-        want_xml = "true" if include_xml else "false"
-        js = (
-            "try {"
-            f"  var __d = ipc.network().getDevice({dev});"
-            "  if (!__d) { reportResult(JSON.stringify({ found: false })); }"
-            "  else if (typeof __d.getStartupFile !== 'function') {"
-            "    reportResult(JSON.stringify({ found: true, supported: false }));"
-            "  } else {"
-            "    var __out = { found: true, supported: true,"
-            "      startup: String(__d.getStartupFile() || ''),"
-            "      model: (typeof __d.getModel === 'function') ? __d.getModel() : '',"
-            "      hostname: (typeof __d.getHostName === 'function') ? __d.getHostName() : '',"
-            "      serial: (typeof __d.getSerialNumber === 'function') ? __d.getSerialNumber() : '',"
-            "      config_register: (typeof __d.getConfigRegister === 'function')"
-            "        ? __d.getConfigRegister() : null,"
-            "      uptime: (typeof __d.getUpTime === 'function') ? __d.getUpTime() : null,"
-            "      boot_systems: (typeof __d.getBootSystems === 'function')"
-            "        ? String(__d.getBootSystems() || '') : '' };"
-            f"    if ({want_xml} && typeof __d.serializeToXml === 'function') {{"
-            f"      __out.xml = String(__d.serializeToXml() || '').substring(0, {_MAX_BACKUP_XML});"
-            "    }"
-            "    reportResult(JSON.stringify(__out));"
-            "  }"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-
-        raw = _bridge_send_and_wait(js, timeout=20.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        if not data.get("found"):
-            return (
-                f"'{device}' no existe en la topología activa. "
-                "Usá pt_query_topology para ver los nombres reales."
-            )
-        if not data.get("supported"):
-            return f"'{device}' no tiene startup-config (los hosts de PT no la tienen)."
-
-        startup = data.pop("startup", "")
-        lines = [ln for ln in startup.split(",") if ln != ""]
-        data["startup_config"] = "\n".join(lines)
-        data["startup_lines"] = len(lines)
-        if not lines:
-            data["summary"] = (
-                f"'{device}' no tiene startup-config guardada. "
-                "Corré `write memory` en el equipo antes de respaldar."
-            )
-        else:
-            data["summary"] = (
-                f"{len(lines)} línea(s) de startup-config de '{device}' "
-                f"({data.get('model')}, serial {data.get('serial')})."
-            )
-        return json.dumps(data, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_project_metadata(description: str = "") -> str:
-        """
-        Lee (y opcionalmente escribe) los metadatos del proyecto abierto en PT.
-
-        Devuelve el archivo guardado, la versión de PT que lo escribió y la
-        descripción del proyecto, junto con el conteo de dispositivos y enlaces.
-        Útil para saber con qué se está trabajando antes de modificar algo.
-
-        Parámetros:
-        - description: si se indica, REEMPLAZA la descripción del proyecto.
-          Vacío = solo lectura.
-
-        Ejemplo: pt_project_metadata()
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        new_desc = description.strip()
-        setter = (
-            f"  if (typeof __f.setNetworkDescription === 'function') "
-            f"{{ __f.setNetworkDescription({json.dumps(new_desc)}); }}"
-            if new_desc
-            else ""
-        )
-        js = (
-            "try {"
-            "  var __a = ipc.appWindow();"
-            "  var __f = __a.getActiveFile();"
-            "  if (!__f) { reportResult(JSON.stringify({ found: false })); } else {"
-            + setter
-            + "    var __n = ipc.network();"
-            "    reportResult(JSON.stringify({"
-            "      found: true,"
-            "      saved_filename: String(__f.getSavedFilename() || ''),"
-            "      pt_version: String(__f.getVersion() || ''),"
-            "      description: String(__f.getNetworkDescription() || ''),"
-            "      devices: __n.getDeviceCount(), links: __n.getLinkCount()"
-            "    }));"
-            "  }"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-
-        raw = _bridge_send_and_wait(js, timeout=10.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        if not data.get("found"):
-            return "PT no tiene ningún archivo de red activo."
-
-        data["updated_description"] = bool(new_desc)
-        saved = data.get("saved_filename") or ""
-        data["summary"] = (
-            f"{data['devices']} dispositivo(s), {data['links']} enlace(s). "
-            + (
-                f"Archivo: {saved}."
-                if saved
-                else "Proyecto SIN guardar — usá pt_save_project para persistirlo."
-            )
-            + (" Descripción actualizada." if new_desc else "")
-        )
-        return json.dumps(data, indent=2, ensure_ascii=False)
-
-    @mcp.tool()
-    def pt_workspace_options(
-        auto_cabling: int = -1,
-        external_network_access: int = -1,
-        show_port_labels: int = -1,
-        show_link_lights: int = -1,
-        show_device_labels: int = -1,
-    ) -> str:
-        """
-        Lee y ajusta opciones del workspace de PT que afectan cómo se comporta.
-
-        Sin argumentos es solo lectura. Los flags son tri-estado: 1 activa,
-        0 desactiva, -1 (default) no toca.
-
-        Parámetros:
-        - auto_cabling: el auto-cableado de PT elige el cable y el puerto por vos.
-          Apagalo antes de construir topologías por script si querés control
-          exacto de qué puerto se usa.
-        - external_network_access: permite que PT alcance la red REAL de la
-          máquina. Apagado por defecto; encenderlo saca tráfico del simulador.
-        - show_port_labels / show_link_lights / show_device_labels: qué se ve en
-          el canvas. Importa para que una captura sea legible.
-
-        Ejemplo: apagar auto-cabling antes de un deploy scripteado:
-          pt_workspace_options(auto_cabling=0)
-        """
-        err = _check_bridge()
-        if err:
-            return err
-
-        sets: list[str] = []
-        # OJO con la polaridad: PT expone estas dos en negativo
-        # (`setDisableAutoCabling`, `setHideDevLabel`), así que el flag amistoso
-        # va invertido. Verificado con round-trip contra PT 9.0.0.0810.
-        if auto_cabling in (0, 1):
-            sets.append(
-                f"    if (typeof __o.setDisableAutoCabling === 'function')"
-                f" {{ __o.setDisableAutoCabling({'false' if auto_cabling == 1 else 'true'}); }}"
-            )
-        if show_device_labels in (0, 1):
-            sets.append(
-                f"    if (typeof __o.setHideDevLabel === 'function')"
-                f" {{ __o.setHideDevLabel({'false' if show_device_labels == 1 else 'true'}); }}"
-            )
-        if external_network_access in (0, 1):
-            sets.append(
-                f"    if (typeof __o.setEnableExternalNetworkAccess === 'function')"
-                f" {{ __o.setEnableExternalNetworkAccess({'true' if external_network_access == 1 else 'false'}); }}"
-            )
-        if show_port_labels in (0, 1):
-            sets.append(
-                f"    if (typeof __o.setIsPortShown === 'function')"
-                f" {{ __o.setIsPortShown({'true' if show_port_labels == 1 else 'false'}); }}"
-            )
-        if show_link_lights in (0, 1):
-            sets.append(
-                f"    if (typeof __o.setIsLinkLightShown === 'function')"
-                f" {{ __o.setIsLinkLightShown({'true' if show_link_lights == 1 else 'false'}); }}"
-            )
-
-        js = (
-            "try {"
-            "  var __o = ipc.options();"
-            + "".join(sets)
-            + "  reportResult(JSON.stringify({"
-            "    auto_cabling: !__o.isAutoCablingDisabled(),"
-            "    external_network_access: !!__o.isExternalNetworkAccessEnabled(),"
-            "    show_port_labels: !!__o.isPortShown(),"
-            "    show_link_lights: !!__o.isLinkLightsShown(),"
-            "    show_device_labels: !__o.isHideDevLabel(),"
-            "    using_metric: !!__o.isUsingMetric(),"
-            "    language: String(__o.getCurrentLanguage() || ''),"
-            "    config_path: String(__o.getConfigFilePath() || '')"
-            "  }));"
-            "} catch (__e) { reportResult('ERROR:' + __e); }"
-        )
-
-        raw = _bridge_send_and_wait(js, timeout=10.0)
-        if raw is None:
-            return _TIMEOUT_MSG
-        if raw.startswith("ERROR:"):
-            return f"PT error: {raw}"
-        try:
-            data = json.loads(raw)
-        except Exception as exc:
-            return f"Respuesta ilegible de PT: {exc}"
-
-        data["changed"] = len(sets)
-        notes = []
-        if not data["auto_cabling"]:
-            notes.append("auto-cabling APAGADO (los puertos los elegís vos)")
-        if data["external_network_access"]:
-            notes.append("[ADVERTENCIA] acceso a la red REAL habilitado")
-        data["summary"] = (
-            f"{len(sets)} opción(es) cambiada(s). " if sets else "Solo lectura. "
-        ) + ("; ".join(notes) if notes else "Configuración por defecto.")
-        return json.dumps(data, indent=2, ensure_ascii=False)
+    register_simulation_tools(
+        mcp,
+        bridge,
+        simulation_mode_js=simulation_mode_js,
+        simulation_step_js=simulation_step_js,
+        packet_trace_js=packet_trace_js,
+    )
+    register_canvas_tools(mcp, bridge)
+    register_workspace_tools(mcp, bridge)
 
     # ------------------------------------------------------------------
     # NETFLOW — se configura por API nativa, no por CLI

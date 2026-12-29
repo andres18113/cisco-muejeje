@@ -170,7 +170,7 @@ class TestSimulationReaders:
         ).read_text(encoding="utf-8")
 
     def _facade_src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/simulation_tools.py").read_text(
             encoding="utf-8"
         )
 
