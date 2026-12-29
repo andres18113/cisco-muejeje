@@ -222,8 +222,7 @@ def _modules(value: dict) -> None:
             slot not in observed
             and (
                 card["model"] is None
-                or (isinstance(card["model"], str)
-                and card["model"].strip())
+                or (isinstance(card["model"], str) and card["model"].strip())
             )
         )
         observed.add(slot)
