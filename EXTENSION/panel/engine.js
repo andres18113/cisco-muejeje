@@ -34,6 +34,7 @@ function cmPanelRecord(agent, request, body, start) {
 // Cisco documents the signature, but no exception schema. Only report a
 // bounded hint. Never stringify a native exception or emit its contents.
 function cmPanelCreateStage(error) {
+    var text = "";
     try {
         var code = error && error.code;
         if (code === "EACCES" || code === "EPERM" || code === "PERMISSION_DENIED") {
@@ -41,11 +42,11 @@ function cmPanelCreateStage(error) {
         }
         if (code === "ERR_INVALID_URL" || code === "INVALID_URL") return "CREATE_URL";
         if (error && error.name === "SecurityError") return "CREATE_SECURITY";
-        var text = typeof error === "string" ? error : error && error.message;
+        text = typeof error === "string" ? error : error && error.message;
         text = typeof text === "string" ? text.slice(0, 256) : "";
-        if (/\b(access|permission|privilege) denied\b/i.test(text) ||
-            /\b(insufficient|not enough) (permissions?|privileges?)\b/i.test(text) ||
-            /\bdoes not have (the )?(required )?(permissions?|privileges?)\b/i.test(text)) {
+        if (/\b(access|permissions?|privileges?) (denied|not granted)\b/i.test(text) ||
+            /\b(insufficient|not enough) (security )?(permissions?|privileges?)\b/i.test(text) ||
+            /\bdoes not have (the )?(required )?(security )?(permissions?|privileges?)\b/i.test(text)) {
             return "CREATE_PERMISSION";
         }
         if (/\b(invalid|unsupported|malformed) (url|uri|scheme)\b/i.test(text)) return "CREATE_URL";
@@ -53,7 +54,7 @@ function cmPanelCreateStage(error) {
             return "CREATE_SIGNATURE";
         }
     } catch (unreadable) { /* An opaque rejection has no reliable subtype. */ }
-    return "CREATE";
+    return text ? "CREATE" : "CREATE_OPAQUE";
 }
 
 function cmPanelOpen(agent) {

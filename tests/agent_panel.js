@@ -135,6 +135,11 @@ for (const fileFault of ["throw","refuse","read"]) opening("SHOW_RETURNED", file
 opening("NO_CREATE_METHOD");
 for (const [stage, rejection] of [
     ["CREATE_PERMISSION", Error("permission denied: private URL")],
+    ["CREATE_PERMISSION", Error("Insufficient security privileges")],
+    ["CREATE_PERMISSION", "Not enough security privileges"],
+    ["CREATE_PERMISSION", "Does not have the required security privilege"],
+    ["CREATE_PERMISSION", "Security privileges not granted"],
+    ["CREATE_OPAQUE", {}],
     ["CREATE_PERMISSION", "Insufficient privileges to createWebView private"],
     ["CREATE_PERMISSION", {code: "EACCES", get message() { throw Error("private"); }}],
     ["CREATE_PERMISSION", "Script Module does not have the required privilege: private"],
@@ -143,8 +148,8 @@ for (const [stage, rejection] of [
     ["CREATE_URL", {code: "ERR_INVALID_URL"}],
     ["CREATE_SIGNATURE", TypeError("No matching overloaded function createWebView private")],
     ["CREATE_SECURITY", {name: "SecurityError", message: "private"}],
-    ["CREATE", {get message() { throw Error("private"); }}],
+    ["CREATE_OPAQUE", {get message() { throw Error("private"); }}],
     ["CREATE", Error("private URL in request for permission details")],
     ["CREATE", Error("x".repeat(256) + " invalid URL")],
-    ["CREATE", {toString() { throw Error("private"); }}]
+    ["CREATE_OPAQUE", {toString() { throw Error("private"); }}]
 ]) opening(stage, null, rejection);
