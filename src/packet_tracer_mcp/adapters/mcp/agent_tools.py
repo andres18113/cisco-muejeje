@@ -6,6 +6,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictInt, StrictStr
 
 from ...application.agent_device import create_device
+from ...application.agent_link import check_serial_ports, serial_pair
 from ...application.agent_module import install_hwic, root_cards
 from ...application.ports.packet_tracer_agent import (
     AgentError,
@@ -226,12 +227,20 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         read = AgentRequest("topology.observe", {})
         prior = None
         cable = _ALIASES.get(cable_type.lower(), cable_type.lower())
-        if not cable:
-            try:
+        try:
+            if serial_pair(port1, port2, cable):
+                if device1 == device2:
+                    return _refused("INCOMPATIBLE_CABLE")
+                prior, inventory = _read(agent, read)
+                if prior.identity.session != prior.key.session:
+                    return _refused("UNBOUND_OBSERVATION")
+                check_serial_ports(inventory, (device1, port1), (device2, port2))
+                cable = "serial"
+            elif not cable:
                 prior, inventory = _read(agent, read)
                 cable = _infer(inventory, (device1, device2))
-            except AgentError as exc:
-                return _refused(exc.code)
+        except AgentError as exc:
+            return _refused(exc.code)
         if cable not in PT_CONNECT_TYPE:
             return _refused("UNKNOWN_CABLE")
         request = AgentRequest(
