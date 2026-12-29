@@ -66,3 +66,36 @@ An additional mypy check of the qualification module found the same eighteen
 pre-existing voice evidence typing errors before and after the move. The
 focused archive, voice and import tests passed 43 cases.
 The broader CP-LIVE, CP-SCALE and module-boundary regression passed 839 cases.
+
+## Concurrent first publication on Windows
+
+Risk L. [Run 52494967499](https://github.com/andres18113/cisco-muejeje/actions/runs/52494967499/job/162402800739)
+on `deeb5bb0` observed a false redirect in the sanitized-name collision
+test on Windows Python 3.11.9. The same test failed locally on that
+interpreter. Four concurrent writers in 200 fresh directories produced
+200 winners, 522 expected collisions and 78 rejected paths.
+
+The observed transition was from a missing parent to a missing leaf in
+one non-strict path resolution. [CPython 3.11.9](https://github.com/python/cpython/blob/v3.11.9/Lib/ntpath.py#L645-L684)
+can retain the Windows extended prefix when those errors differ. This
+can fail either containment or exact path comparison.
+
+Serialize before touching disk. For the file store, validate the nearest
+existing ancestor and each newly created directory before descending.
+Resolve the filename only with its parents present. Keep the exact path
+comparison, one exclusive create, sync and permanent reservation on
+failure. Never strip a prefix or retry a write. An injected store still
+gets no filesystem setup. Test first publication, real collisions,
+intermediate redirects, unchanged receipts and faults. No change to
+mail, Packet Tracer or historical artifacts.
+
+On a disposable Windows checkout with CPython 3.11.9 the controlled
+transition changed from errors 3, 2, 2 and a rejected target to 2, 2, 2
+and the exact receipt. Four threads in 500 fresh directories produced
+500 winners and 1,500 expected file collisions. Four independent processes
+in another 200 produced 200 winners and 600 collisions. Every winning
+digest matched its file. Both ancestor and directory junctions were
+rejected with the alternate directory still empty. The local Windows
+account lacked symlink privileges. Linux exercised all four symlink
+cases. These are offline persistence checks. The public mail records
+retain the exact revision and inventory that produced them.

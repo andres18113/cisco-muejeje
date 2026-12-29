@@ -14,11 +14,23 @@ from ...application.ports.cp_scale_archive import (
 from ...shared.utils import resolve_within, safe_name_component
 
 
+def _prepare_directory(directory: Path) -> None:
+    """Check the existing ancestor, then create and check each missing level."""
+    try:
+        directory.lstat()
+    except FileNotFoundError:
+        if directory == directory.parent:
+            raise
+        _prepare_directory(directory.parent)
+        directory.mkdir(exist_ok=True)
+    if directory.is_symlink() or directory.resolve(strict=True) != directory:
+        raise ValueError("CP-SCALE archive directory was redirected.")
+
+
 class _FileArchiveStore:
     def write_once(self, target: Path, payload: bytes) -> int:
         """Reserve one file exclusively and retain it on any uncertain outcome."""
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.parent.resolve() != target.parent:
+        if target.parent.resolve(strict=True) != target.parent:
             raise ValueError("CP-SCALE archive directory was redirected.")
         with target.open("xb") as stream:
             count = stream.write(payload)
@@ -42,11 +54,16 @@ def archive_cp_scale_canonical_evidence(
     safe_phase = safe_name_component(phase, "evidence")
     name = f"{safe_run}-{safe_phase}.json"
     directory = base_dir.absolute()
+    if ".." in directory.parts:
+        raise ValueError("CP-SCALE archive path was redirected.")
+    payload = (cp_scale_evidence_json(evidence) + "\n").encode("utf-8")
+    if store is None:
+        # Avoid a Windows realpath race when parents appear during leaf lookup.
+        _prepare_directory(directory)
     target = resolve_within(directory, name)
     if target != directory / name:
         raise ValueError("CP-SCALE archive path was redirected.")
 
-    payload = (cp_scale_evidence_json(evidence) + "\n").encode("utf-8")
     writer = _FileArchiveStore() if store is None else store
     count = writer.write_once(target, payload)
     if type(count) is not int or count != len(payload):

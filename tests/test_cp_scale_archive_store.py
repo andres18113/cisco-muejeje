@@ -24,6 +24,9 @@ from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
     CPScaleFinalDisposition,
     CPScalePointStatus,
 )
+from packet_tracer_mcp.infrastructure.persistence.cp_scale_archive import (
+    archive_cp_scale_canonical_evidence,
+)
 from packet_tracer_mcp.infrastructure.persistence.cp_scale_live import (
     CPScaleLivePersistence,
 )
@@ -137,27 +140,28 @@ def test_no_receipt_retry_or_disk_fallback_on_store_fault(
     assert not adapter.archive_dir.exists()
 
 
-@pytest.mark.parametrize("redirect", ["directory", "leaf", "outside"])
+@pytest.mark.parametrize("redirect", ["ancestor", "directory", "leaf", "outside"])
 def test_archive_refuses_redirected_paths(tmp_path: Path, redirect: str) -> None:
     """A link cannot select a different archive identity, even inside the archive tree."""
     adapter = CPScaleLivePersistence(tmp_path)
     alternate = tmp_path / "alternate"
-    if redirect == "directory":
+    directory_link = redirect in {"ancestor", "directory"}
+    if directory_link:
         alternate.mkdir()
-        link = adapter.archive_dir
+        link = tmp_path / "docs" if redirect == "ancestor" else adapter.archive_dir
     else:
         link = adapter.archive_dir / "r-cleanup.json"
         if redirect == "leaf":
             alternate = adapter.archive_dir / "other.json"
-    link.parent.mkdir(parents=True)
+    link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        link.symlink_to(alternate, target_is_directory=redirect == "directory")
+        link.symlink_to(alternate, target_is_directory=directory_link)
     except OSError as exc:
         pytest.skip(f"Test host denies symbolic links: {exc}")
     with pytest.raises(ValueError):
         adapter.archive("cleanup", {}, run_identity="r")
     assert link.is_symlink()
-    if redirect == "directory":
+    if directory_link:
         assert not list(alternate.iterdir())
     else:
         assert not alternate.exists()
@@ -180,6 +184,42 @@ def test_serialization_failure_creates_nothing(tmp_path: Path) -> None:
     with pytest.raises(TypeError):
         adapter.archive("cleanup", {"unknown": object()}, run_identity="r")
     assert not adapter.archive_dir.exists()
+
+
+def test_parent_traversal_cannot_prepare_any_directory(tmp_path: Path) -> None:
+    """Reject an ambiguous base before creating even its first component."""
+    with pytest.raises(ValueError, match="redirected"):
+        archive_cp_scale_canonical_evidence(
+            {},
+            base_dir=tmp_path / "unused" / ".." / "reports",
+            run_identity="r",
+            phase="cleanup",
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_first_archive_handles_concurrent_parent_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Model Windows resolving a missing parent and then a missing file."""
+    adapter = CPScaleLivePersistence(tmp_path)
+    directory = adapter.archive_dir
+    target = directory / "one-cleanup.json"
+    resolve = Path.resolve
+
+    def race(path: Path, strict: bool = False) -> Path:
+        if path == target and not strict and not directory.exists():
+            # Another writer creates the parents during the leaf lookup. On
+            # Windows 3.11 realpath can then return an extended spelling.
+            directory.mkdir(parents=True)
+            return directory / "different-spelling" / target.name
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", race)
+    receipt = adapter.archive("cleanup", {"i": 1}, run_identity="one")
+    assert receipt.path == target
+    assert json.loads(target.read_bytes()) == {"i": 1}
+    assert list(directory.iterdir()) == [target]
 
 
 def test_sanitized_collisions_have_one_winner(tmp_path: Path) -> None:
