@@ -55,12 +55,14 @@ from tests.test_configuration_dispatch import (
 
 
 class _Transport:
+    receipt = True
+
     def __init__(self):
         self.calls = []
 
     def send(self, code):
         self.calls.append("send")
-        return True
+        return self.receipt
 
     def send_and_wait(self, code, timeout):
         self.calls.append("send_and_wait")
@@ -207,14 +209,15 @@ def test_channel_substitution_is_refused_before_the_transport(target):
     assert "other" not in exc.value.mutations[0].message
 
 
-def test_web_fixture_stops_on_the_budget_reason_before_enabling_services():
-    """D-WEB handles the original ledger refusal and never reaches E6."""
-    engine, ledger, bound = _bound(0)
+def _web_fixture(stage, allowance):
+    engine, ledger, bound = _bound(allowance)
     stopped = []
     execution = SimpleNamespace(
         ledger=ledger,
         bound=bound,
-        definition=STAGE_DEFINITIONS[QualificationStage.D_WEB],
+        record=SimpleNamespace(limitations=[]),
+        e5_accepted=False,
+        definition=STAGE_DEFINITIONS[stage],
         run=SimpleNamespace(
             boundaries=SimpleNamespace(
                 configuration_runtime=_configuration_runtime,
@@ -223,10 +226,34 @@ def test_web_fixture_stops_on_the_budget_reason_before_enabling_services():
         ),
         stop=stopped.append,
     )
+    return engine, execution, stopped
+
+
+def test_web_fixture_stops_on_the_budget_reason_before_enabling_services():
+    """D-WEB handles the original ledger refusal and never reaches E6."""
+    engine, execution, stopped = _web_fixture(QualificationStage.D_WEB, 0)
     assert not configure_web_fixture(execution)
     assert stopped == ["operation_refused:operation_budget_exhausted"]
-    assert ledger.refused_calls == 1
+    assert execution.ledger.refused_calls == 1
     assert not engine.calls
+
+
+@pytest.mark.parametrize(
+    "stage",
+    [QualificationStage.Q1, QualificationStage.D_WEB, QualificationStage.SP4_PROBE],
+)
+def test_web_fixture_keeps_the_lost_receipt_diagnostic(stage):
+    """An interrupted fixture reaches its own failure branch before E6."""
+    engine, execution, stopped = _web_fixture(stage, 10)
+    execution.ledger.bind_effect_guard(lambda purpose, deadline: "")
+    engine.receipt = False
+    assert not configure_web_fixture(execution)
+    assert not execution.e5_accepted
+    assert stopped == ["outcome_unknown:e5_endpoints"]
+    assert execution.record.limitations == ["e5_endpoint_dispatch:unknown"]
+    assert engine.calls == ["send"]
+    [entry] = execution.ledger.entries
+    assert entry.dispatch == DispatchFact.ACCEPTANCE_UNKNOWN.value
 
 
 @pytest.mark.parametrize("during", ["inventory", "readiness", "submission"])

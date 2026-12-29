@@ -240,14 +240,8 @@ class _DispatchProgress:
         """Separate an unsubmitted batch from the blocked suffix and prior sends."""
         operations = {action.id: action.operation for action in self.actions}
         for action_id in action_ids:
-            self.rows[action_id] = RuntimeActionMutation(
-                action_id=action_id,
-                operation=operations[action_id],
-                batch_id=batch_id,
-                applied=False,
-                dispatch=DispatchFact.NOT_SUBMITTED,
-                failure_code=ConfigurationFailureCode.SESSION_FAILED,
-                message="Configuration stopped before submission.",
+            self.rows[action_id] = RuntimeActionMutation.refused_before_submission(
+                action_id, operations[action_id], batch_id
             )
         return tuple(self.stopped())
 

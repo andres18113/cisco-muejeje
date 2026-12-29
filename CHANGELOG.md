@@ -33,7 +33,9 @@ history is the detailed record.
   application use cases require explicit dependencies. The two CP-SCALE
   report writers also keep their original signatures in this adapter.
   Classic Python callers must supply renderers for `full_build`, script
-  generation and device configuration. See the
+  generation and device configuration. Custom dataclasses implementing
+  the internal `DispatchOutcome` port should use structural typing.
+  See the
   [migration notes](docs/engineering/change-briefs/sp3-architecture.md#python-callers).
   The Git state reader moved to
   `packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend`.

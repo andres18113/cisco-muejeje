@@ -518,6 +518,12 @@ from `packet_tracer_mcp.adapters.mcp.project_tools`. The unbound
 `prequalify_server_pt`, pass `catalog_factory=packet_tracer_enterprise_capability_adapter`
 from `packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities`.
 
+The internal `DispatchOutcome` protocol exposes read-only observations.
+An integration that supplies its own dataclass should define `dispatch`,
+`result`, `body` and `detail` directly, without inheriting the protocol.
+The type checker recognizes the fields structurally. Explicit inheritance
+would install properties without setters on that dataclass.
+
 ### Independent review of the integrated layers
 
 At `8e4ee790` the independent Opus review confirmed the dependency
@@ -659,3 +665,19 @@ Carry the pre-dispatch distinction through service admission too. A typed
 refusal on an unsent action must stop the service stage without claiming
 that the refused call might have run. No relay may isolate a session-level
 stop. An opaque failure retains its conservative classification.
+
+Confirm the same reporting at the two other observed boundaries. When
+the service mutation gate closes before the runtime call, retain a clean
+journal and mark every action in that batch unsubmitted. When the web
+fixture loses an endpoint receipt, preserve the ledger's uncertainty
+and the fixture's stop reason. Check Q1, D-WEB and SP4-P with no E6 call.
+
+The independent Muejeje review of `733d2f49` confirmed the pre-dispatch
+correction and identified both reporting gaps. Five regression checks
+failed on `ee81051c`, including a complete product invocation where a
+closed gate produced an uncertain effect despite zero sends. Use the
+same typed refusal for both admission and dispatch. A web fixture retains
+its endpoint diagnostic and never enters the service stage after losing a
+receipt. The full suite also exposed eight relay tests using an incomplete
+result double. Use the actual configuration result model and verify that
+a session stop cannot be confined to one relay.

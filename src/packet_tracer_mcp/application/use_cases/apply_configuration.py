@@ -83,6 +83,22 @@ class _DispatchState:
     stopped: bool = False
     transport_unknown: bool = False
 
+    def interrupt(
+        self,
+        actions: Sequence[ConfigurationAction],
+        cut: ConfigurationDispatchInterrupted | PreDispatchRefusal,
+    ) -> dict[str, RuntimeActionMutation]:
+        """Preserve the dispatch report, or record a whole-batch gate refusal."""
+        self.stopped = True
+        if cut.mutations or not isinstance(cut, PreDispatchRefusal):
+            return {item.action_id: item for item in cut.mutations}
+        return {
+            action.id: RuntimeActionMutation.refused_before_submission(
+                action.id, action.operation
+            )
+            for action in actions
+        }
+
     def project(
         self, action: ConfigurationAction, mutation: RuntimeActionMutation
     ) -> ActionApplicationResult:
@@ -1518,8 +1534,7 @@ class ConfigurationApplicator:
                 for item in self._runtime.apply_actions(runtime_actions)
             }
         except (ConfigurationDispatchInterrupted, PreDispatchRefusal) as cut:
-            dispatch.stopped = True
-            mutations = {item.action_id: item for item in cut.mutations}
+            mutations = dispatch.interrupt(actions, cut)
         except Exception:
             dispatch.stopped = True
             mutations = {

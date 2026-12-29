@@ -282,6 +282,21 @@ class RuntimeActionMutation(BaseModel):
     #: They diagnose prerequisites but never classify or authorize a mutation.
     observation_details: dict[str, object] = Field(default_factory=dict)
 
+    @classmethod
+    def refused_before_submission(
+        cls, action_id: str, operation: OperationSemantics, batch_id: str = ""
+    ) -> RuntimeActionMutation:
+        """Record the action that a gate stopped before any transport handoff."""
+        return cls(
+            action_id=action_id,
+            operation=operation,
+            batch_id=batch_id,
+            applied=False,
+            dispatch=DispatchFact.NOT_SUBMITTED,
+            failure_code=ConfigurationFailureCode.SESSION_FAILED,
+            message="Configuration stopped before submission.",
+        )
+
     @model_serializer(mode="wrap")
     def serialize_observation_details(
         self, handler: SerializerFunctionWrapHandler

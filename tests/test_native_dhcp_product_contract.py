@@ -23,6 +23,7 @@ from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     _drift_conflicts,
     _e5_closure,
     _e5_effect_is_uncertain,
+    _MutationGate,
 )
 from packet_tracer_mcp.application.use_cases.apply_services import ServiceApplicator
 from packet_tracer_mcp.application.use_cases.service_access_readiness_gate import (
@@ -487,6 +488,25 @@ def _native_mode_response(tmp_path, reply):
         capability_catalog=_native_candidate_capabilities,
     )
     return harness, channel, options
+
+
+def test_closed_service_gate_is_not_a_lost_configuration_send(tmp_path, monkeypatch):
+    """A gate closed at the call boundary denies the whole E5 batch."""
+    harness, channel, options = _native_mode_response(tmp_path, None)
+    check = _MutationGate.ensure_open
+
+    def close_before_submission(gate):
+        gate.close("closed-at-boundary")
+        check(gate)
+
+    monkeypatch.setattr(_MutationGate, "ensure_open", close_before_submission)
+    result = harness.run(run_id="closed-before-mode", **options)
+    assert not channel.events
+    assert not result.e5_effect_uncertain
+    assert result.refusal_code is ServiceEntryRefusal.E5_CONTRADICTION
+    assert not result.configuration_result.execution_journal.transport_unknown
+    assert harness.services.applied == harness.services.verified == []
+    assert result.service_result is None
 
 
 def test_refusal_before_native_mode_stops_services_without_inventing_a_send(tmp_path):

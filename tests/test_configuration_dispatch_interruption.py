@@ -372,6 +372,9 @@ def test_closed_enterprise_gate_still_refuses_before_any_send() -> None:
     result, _ = _run(channel, [_hostname("a", "R1"), _endpoint("b")], gate=gate)
     assert channel.events == []
     assert channel.sends == []
+    assert all(
+        row.dispatch is DispatchFact.NOT_SUBMITTED for row in result.action_results
+    )
     assert (
         result.action_results[0].failure_code is ConfigurationFailureCode.SESSION_FAILED
     )

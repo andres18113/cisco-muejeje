@@ -155,6 +155,7 @@ from ...measurements.service_capabilities import (
     capability_snapshot_hash,
 )
 from ..ports.enterprise_catalog import EnterpriseCatalogFactory
+from ..ports.enterprise_runtime import PreDispatchRefusal
 from ..ports.secret_resolver import SecretResolver
 from ..ports.service_run_record import (
     DeploymentManifestPort,
@@ -233,7 +234,7 @@ def _fresh_nonce() -> str:
     return _random.token_hex(8)
 
 
-class ServiceEffectHalted(RuntimeError):
+class ServiceEffectHalted(PreDispatchRefusal):
     """Raised when a mutating call is attempted after effects were halted."""
 
 
