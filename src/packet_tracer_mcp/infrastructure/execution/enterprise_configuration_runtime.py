@@ -1038,12 +1038,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         tables = IosTableVerification(
             self._ios, wait=self._converge, timeout_seconds=self._l3_timeout
         )
-        objects = DeviceObjectVerification(
-            self._send_and_wait,
-            wait=self._converge,
-            hostname_timeout_seconds=self._hostname_timeout,
-            vlan_timeout_seconds=self._vlan_timeout,
-        )
+        objects = self._device_objects()
         trunk_results = {
             item.expectation_id: item
             for item in TrunkConvergence(
@@ -1066,7 +1061,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         results: list[RuntimeVerification] = []
         for expectation in expectations:
             if expectation.kind is VerificationKind.HOSTNAME:
-                results.append(objects.verify_hostname(expectation))
+                results.append(self._verify_hostname(expectation))
             elif expectation.kind is VerificationKind.VLAN:
                 results.append(objects.verify_vlan(expectation))
             elif expectation.kind in (
@@ -1091,6 +1086,21 @@ class PacketTracerEnterpriseConfigurationRuntime:
             elif expectation.kind is VerificationKind.DHCP_POOL:
                 results.append(unobservable_verification(expectation))
         return results
+
+    def _device_objects(self) -> DeviceObjectVerification:
+        """Bind the device-object reads to this runtime's channel and budgets."""
+        return DeviceObjectVerification(
+            self._send_and_wait,
+            wait=self._converge,
+            hostname_timeout_seconds=self._hostname_timeout,
+            vlan_timeout_seconds=self._vlan_timeout,
+        )
+
+    def _verify_hostname(
+        self, expectation: VerificationExpectation
+    ) -> RuntimeVerification:
+        """Verify one hostname inside this runtime's own wait allowance."""
+        return self._device_objects().verify_hostname(expectation)
 
     #: Established name of the signature that decides a new trunk transition.
     _trunk_observation_signature = staticmethod(trunk_observation_signature)
