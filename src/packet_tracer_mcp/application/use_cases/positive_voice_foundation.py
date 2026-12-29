@@ -35,6 +35,7 @@ from .positive_voice_plan import (
     VOICE_POOL_NAME,
     VOICE_VLAN_ID,
 )
+from .positive_voice_stp import WaitBound
 
 
 @dataclass(frozen=True)
@@ -762,10 +763,7 @@ class FoundationObserver:
     call_control: object
     switch_name: str
     router_name: str
-    clock: Callable[[], float]
-    sleeper: Callable[[float], object]
-    timeout_seconds: float
-    interval_seconds: float
+    bound: WaitBound
 
     def read(
         self, journal: LifecycleJournal, errors: list[str], prefix: str = ""
@@ -918,15 +916,15 @@ class FoundationObserver:
         describe: Callable[[int, int, str, PositiveVoiceFoundation], _TransitionT],
     ) -> _Convergence[_TransitionT]:
         """Sample until `judge` answers VERIFIED or the bound expires."""
-        started = self.clock()
-        deadline = started + self.timeout_seconds
+        started = self.bound.clock()
+        deadline = started + self.bound.timeout_seconds
         samples = 0
         transitions: list[_TransitionT] = []
         while True:
             samples += 1
             foundation = self.read(journal, errors, f"{label}_SAMPLE_{samples}_")
             status = judge(foundation)
-            elapsed_ms = max(0, int((self.clock() - started) * 1000))
+            elapsed_ms = max(0, int((self.bound.clock() - started) * 1000))
             transition = describe(samples, elapsed_ms, status, foundation)
             if (
                 not transitions
@@ -937,13 +935,15 @@ class FoundationObserver:
                 return _Convergence(
                     foundation, status, samples, elapsed_ms, tuple(transitions)
                 )
-            now = self.clock()
+            now = self.bound.clock()
             if now >= deadline:
                 duration_ms = max(0, int((now - started) * 1000))
                 return _Convergence(
                     foundation, status, samples, duration_ms, tuple(transitions)
                 )
-            self.sleeper(min(self.interval_seconds, max(0.0, deadline - now)))
+            self.bound.sleeper(
+                min(self.bound.interval_seconds, max(0.0, deadline - now))
+            )
 
 
 def _shared_transition(

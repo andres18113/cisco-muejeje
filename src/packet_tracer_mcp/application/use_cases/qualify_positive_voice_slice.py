@@ -31,17 +31,47 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass, field
 from time import monotonic, sleep
-from typing import Protocol
 
-from ...domain.enterprise.models.configuration_runtime import RuntimeActionMutation
 from ...domain.enterprise.models.physical_deployment import (
-    PhysicalMutationResult,
     PhysicalWorkspaceObservation,
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan
+from .positive_voice_causal_windows import (
+    CausalWindowEvidence,
+    PairedVoiceSignal,
+    access_preparation_window,
+    bootstrap_window,
+    edge_window,
+    trunk_window,
+)
+from .positive_voice_dhcp import (
+    GatedDhcpAcquisition,
+    GatedDhcpEvidence,
+    PhoneDhcpClients,
+)
+from .positive_voice_dispatch import (
+    apply_batch,
+    apply_voice_bootstrap,
+    mutation_applied,
+)
 from .positive_voice_evidence import (
     ABSENT,
+    ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN,
+    ACQUISITION_NOT_STARTED_CONTROL_DHCP_INVARIANT_UNPROVEN,
+    ACQUISITION_NOT_STARTED_CONTROL_VOICE_SIGNAL_UNPROVEN,
+    ACQUISITION_NOT_STARTED_EDGE_POLICY_DISPATCH_UNPROVEN,
+    ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN,
+    ACQUISITION_NOT_STARTED_INTERVENTION_VOICE_SIGNAL_UNPROVEN,
+    ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC,
+    ACQUISITION_NOT_STARTED_POSTCONTROL_TRUNK_STATE_UNPROVEN,
+    ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN,
+    ACQUISITION_NOT_STARTED_PRECONTROL_FOUNDATION_UNREADY,
+    ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY,
+    ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET,
+    ACQUISITION_NOT_STARTED_SVI_DHCP_PRECONDITION_UNMET,
+    ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN,
+    ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY,
     APPLICATION,
     APPLIED,
     BLOCKING,
@@ -50,10 +80,13 @@ from .positive_voice_evidence import (
     GATE_TIMEOUT,
     NO,
     NONE,
+    NOT_APPLIED,
     NOT_AVAILABLE,
     NOT_ESTABLISHED,
     NOT_REGISTERED,
     OBSERVATION,
+    PORTFAST_APPLIED,
+    PORTFAST_NOT_APPLIED,
     REGISTERED,
     STP_READ_AUTHORITATIVE,
     UNOBSERVABLE,
@@ -62,8 +95,6 @@ from .positive_voice_evidence import (
     LifecycleJournal,
     LifecycleMilestone,
     as_status,
-    flag_status,
-    flag_value_status,
     worst_status,
 )
 from .positive_voice_experiment import (
@@ -88,26 +119,17 @@ from .positive_voice_foundation import (
     SharedFoundationWait,
     VoiceFoundationCallControlRuntime,
     VoiceFoundationConfigurationRuntime,
-    bootstrap_foundation_status,
-    network_foundation_status,
-    pre_control_contrast_status,
-    shared_foundation_status,
 )
 from .positive_voice_phones import (
     PHONE_DHCP_LIFECYCLE_MILESTONES,
-    AccessPortReadback,
     EdgeVoiceSviObservation,
     PhoneAcquisition,
     PhoneDhcpLifecycleEvidence,
-    PhoneDhcpTrigger,
     PhonePreRetriggerEndpointState,
     PhoneSviDhcpTransitionEvidence,
     PositiveVoicePhoneOutcome,
-    compare_vlan,
-    edge_voice_svi_observation,
     phone_dhcp_lifecycle_evidence,
     phone_outcome,
-    pre_retrigger_endpoint_state,
 )
 from .positive_voice_phones import (
     classify_stp_row as _classify_stp_row,
@@ -136,9 +158,39 @@ from .positive_voice_plan import (
     VOICE_VLAN_ID,
     VoiceSlicePlan,
 )
+from .positive_voice_ports import (
+    VoiceCallControlRuntime,
+    VoiceConfigurationRuntime,
+    VoiceControlPlaneRuntime,
+    VoiceEndpointRuntime,
+    VoiceModeRuntime,
+    VoicePhysicalRuntime,
+)
+from .positive_voice_readbacks import (
+    SliceReadbacks,
+)
+from .positive_voice_stp import (
+    STP_FAILURE_COMPLETENESS,
+    STP_FAILURE_EXECUTION,
+    STP_FAILURE_FRESHNESS,
+    STP_FAILURE_IDENTITY,
+    STP_FAILURE_PARSING,
+    STP_FAILURE_QUERY_SESSION,
+    STP_FWD_GATE_INTERVAL_SECONDS,
+    STP_FWD_GATE_TIMEOUT_SECONDS,
+    STP_IDENTITY_CONFIRMED_UNIQUE,
+    PairedStpPortGate,
+    StpForwardingGate,
+    StpGateTransition,
+    StpReadObservation,
+    WaitBound,
+    await_paired_stp_forwarding,
+    await_stp_forwarding,
+)
 
 #: The module's public surface.  Names owned by the collaborators above stay
-#: importable from here, where every existing caller finds them.
+#: importable from here, where every existing caller finds them.  The one
+#: underscored name is what the live-read probe imports.
 __all__ = [
     "ABSENT",
     "ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN",
@@ -265,76 +317,15 @@ __all__ = [
     "VoiceFoundationConfigurationRuntime",
     "VoiceModeRuntime",
     "VoicePhysicalRuntime",
+    "_classify_stp_row",
     "await_paired_stp_forwarding",
     "await_stp_forwarding",
 ]
-
-#: Phone-facing edge PortFast: the ONE variable the causal A/B changes.
-#: `edge_portfast=False` is run 4's behaviour exactly and stays the default, so
-#: the baseline half of the comparison cannot drift away from the experiment it
-#: is the control for.  BPDU Guard is deliberately NOT turned on with it --
-#: `ConfigureStpEdgePort.bpduguard` defaults to True, and taking that default
-#: would change two things at once and answer neither question.
-PORTFAST_APPLIED = "APPLIED"
-NOT_APPLIED = "NOT_APPLIED"
-PORTFAST_NOT_APPLIED = NOT_APPLIED
 
 #: Outcomes of the whole positive control.
 SUCCESS = "SUCCESS"
 SAME_FAILURE = "SAME_FAILURE"
 DIFFERENT_FAILURE = "DIFFERENT_FAILURE"
-
-#: Run-10 fail-closed boundaries.  Each names the precondition that was NOT
-#: met, so the run can never read as another ambiguous SAME_FAILURE: a window
-#: that never opened is a different fact from phones that failed inside one.
-ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET = (
-    "ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET"
-)
-ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC = (
-    "ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC"
-)
-ACQUISITION_NOT_STARTED_SVI_DHCP_PRECONDITION_UNMET = (
-    "ACQUISITION_NOT_STARTED_SVI_DHCP_PRECONDITION_UNMET"
-)
-ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_CONTROL_DHCP_INVARIANT_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_CONTROL_DHCP_INVARIANT_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN"
-)
-#: Run 15 refuses to present the voice VLAN to a phone until the upstream
-#: foundation it will need is VERIFIED.  Presenting it first would test a
-#: network that was not ready instead of the hypothesis.
-ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY = (
-    "ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY"
-)
-ACQUISITION_NOT_STARTED_EDGE_POLICY_DISPATCH_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_EDGE_POLICY_DISPATCH_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_PRECONTROL_FOUNDATION_UNREADY = (
-    "ACQUISITION_NOT_STARTED_PRECONTROL_FOUNDATION_UNREADY"
-)
-ACQUISITION_NOT_STARTED_POSTCONTROL_TRUNK_STATE_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_POSTCONTROL_TRUNK_STATE_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_CONTROL_VOICE_SIGNAL_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_CONTROL_VOICE_SIGNAL_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_INTERVENTION_VOICE_SIGNAL_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_INTERVENTION_VOICE_SIGNAL_UNPROVEN"
-)
-ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY = (
-    "ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY"
-)
-ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN = (
-    "ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN"
-)
 
 #: The four verdicts run 15 can reach, kept apart because they license
 #: different next steps.  Only the first credits the edge policy.
@@ -382,455 +373,6 @@ DHCP_FLAG_TRANSITION_NOT_OBSERVED = "NOT_OBSERVED"
 FRESH_7960_DHCP_TRANSACTION_NOT_INDEPENDENTLY_ESTABLISHED = (
     "NOT_INDEPENDENTLY_ESTABLISHED"
 )
-
-#: Natural STP convergence on this build is the classical listening+learning
-#: walk, so the bound must outlive it with margin; the interval is coarse
-#: because each sample is a full qualified multi-page IOS capture, not a flag.
-STP_FWD_GATE_TIMEOUT_SECONDS = 60.0
-STP_FWD_GATE_INTERVAL_SECONDS = 2.0
-
-STP_FAILURE_EXECUTION = "EXECUTION"
-STP_FAILURE_FRESHNESS = "FRESHNESS"
-STP_FAILURE_COMPLETENESS = "COMPLETENESS"
-STP_FAILURE_IDENTITY = "IDENTITY"
-STP_FAILURE_PARSING = "PARSING"
-STP_FAILURE_QUERY_SESSION = "QUERY_SESSION"
-STP_IDENTITY_CONFIRMED_UNIQUE = "confirmed_unique"
-
-
-@dataclass(frozen=True)
-class StpReadObservation:
-    """Parsed STP state and authority metadata from the SAME IOS result."""
-
-    instances: object | None = None
-    executed: bool | None = None
-    fresh: bool | None = None
-    complete: bool | None = None
-    identity_provenance: str = ""
-    failure_reason: str = ""
-    duration_ms: int = 0
-    failure_dimensions: tuple[str, ...] = ()
-
-    @property
-    def authoritative(self) -> bool:
-        """Return whether this one read may be used as state."""
-        return bool(
-            self.executed is True
-            and self.fresh is True
-            and self.complete is True
-            and self.instances is not None
-            and self.identity_provenance == STP_IDENTITY_CONFIRMED_UNIQUE
-            and not self.failure_dimensions
-        )
-
-    @property
-    def read_authority(self) -> str:
-        """Return the authority label the evidence retains."""
-        return STP_READ_AUTHORITATIVE if self.authoritative else UNOBSERVABLE
-
-
-@dataclass(frozen=True)
-class StpGateTransition:
-    """One meaningful state/authority change, without retaining IOS output."""
-
-    state: str
-    read_authority: str
-    failure_dimensions: tuple[str, ...] = ()
-
-    def as_evidence(self) -> dict:
-        """Return the retained evidence shape for this record."""
-        return {
-            "state": self.state,
-            "read_authority": self.read_authority,
-            "failure_dimensions": list(self.failure_dimensions),
-        }
-
-
-@dataclass(frozen=True)
-class StpForwardingGate:
-    """What the bounded FWD gate observed, kept compact and terminal.
-
-    `observed_states` collapses adjacent repeats, so a port that sat in LIS
-    for twenty samples and then moved reads ("LIS", "LRN", "FORWARDING") --
-    the transitions survive without retaining twenty CLI transcripts.
-    """
-
-    status: str = UNOBSERVABLE
-    observed_states: tuple[str, ...] = ()
-    duration_ms: int = 0
-    samples: int = 0
-    terminal_read_authority: str = UNOBSERVABLE
-    terminal_failure_dimensions: tuple[str, ...] = ()
-    terminal_executed: str = UNOBSERVABLE
-    terminal_fresh: str = UNOBSERVABLE
-    terminal_complete: str = UNOBSERVABLE
-    terminal_identity_provenance: str = ""
-    terminal_failure_reason: str = ""
-    terminal_read_duration_ms: int = 0
-    transitions: tuple[StpGateTransition, ...] = ()
-
-    @property
-    def forwarding_observed(self) -> bool:
-        """Return whether an authoritative sample saw the port forwarding."""
-        return self.status == FORWARDING
-
-    def as_evidence(self) -> dict:
-        """Return the retained evidence shape for this record."""
-        return {
-            "status": self.status,
-            "observed_states": list(self.observed_states),
-            "duration_ms": self.duration_ms,
-            "samples": self.samples,
-            "forwarding_observed": self.forwarding_observed,
-            "terminal_read_authority": self.terminal_read_authority,
-            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
-            "terminal_executed": self.terminal_executed,
-            "terminal_fresh": self.terminal_fresh,
-            "terminal_complete": self.terminal_complete,
-            "terminal_identity_provenance": (self.terminal_identity_provenance),
-            "terminal_failure_reason": self.terminal_failure_reason,
-            "terminal_read_duration_ms": self.terminal_read_duration_ms,
-            "transitions": [item.as_evidence() for item in self.transitions],
-        }
-
-
-def _legacy_stp_observation(configuration, switch_name: str) -> StpReadObservation:
-    """Compatibility for test/internal runtimes that only publish parsed rows.
-
-    The governed LIVE adapter implements ``read_spanning_tree_observation``;
-    this fallback preserves the existing parsed-table contract for older
-    internal callers while making a legacy ``None`` explicitly
-    non-authoritative.  It is not used by the governed LIVE.
-    """
-    instances = configuration.read_spanning_tree(switch_name)
-    if instances is None:
-        return StpReadObservation(
-            failure_reason="The legacy STP read retained no authority metadata.",
-            failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
-        )
-    return StpReadObservation(
-        instances=instances,
-        executed=True,
-        fresh=True,
-        complete=True,
-        identity_provenance="legacy_parsed_read_contract",
-        failure_reason=(
-            "The legacy STP read did not retain confirmed-unique identity."
-        ),
-        failure_dimensions=(STP_FAILURE_IDENTITY,),
-    )
-
-
-def _finish_stp_gate(
-    status: str,
-    observed: list[str],
-    duration_ms: int,
-    samples: int,
-    terminal: StpReadObservation,
-    transitions: list[StpGateTransition],
-) -> StpForwardingGate:
-    return StpForwardingGate(
-        status=status,
-        observed_states=tuple(observed),
-        duration_ms=duration_ms,
-        samples=samples,
-        terminal_read_authority=terminal.read_authority,
-        terminal_failure_dimensions=terminal.failure_dimensions,
-        terminal_executed=flag_status(terminal.executed),
-        terminal_fresh=flag_status(terminal.fresh),
-        terminal_complete=flag_status(terminal.complete),
-        terminal_identity_provenance=terminal.identity_provenance,
-        terminal_failure_reason=terminal.failure_reason[:240],
-        terminal_read_duration_ms=terminal.duration_ms,
-        transitions=tuple(transitions),
-    )
-
-
-def await_stp_forwarding(
-    configuration,
-    switch_name: str,
-    vlan_id: int,
-    interface: str,
-    *,
-    timeout_seconds: float = STP_FWD_GATE_TIMEOUT_SECONDS,
-    interval_seconds: float = STP_FWD_GATE_INTERVAL_SECONDS,
-    clock=monotonic,
-    sleeper=sleep,
-    errors: list[str] | None = None,
-) -> StpForwardingGate:
-    """Poll the qualified STP read until this port forwards in this VLAN.
-
-    Success is one thing only: a fresh+complete+uniquely-attributed capture
-    whose row for this interface in this VLAN's instance reads FORWARDING.
-    LIS, LRN, BLK, ABSENT and UNOBSERVABLE all keep the poll alive until the
-    bound.  An unreadable sample contributes evidence but never state: only a
-    NEW authoritative FWD sample can return success, so neither the last valid
-    state nor a non-authoritative FWD can authorize the following mutation.
-    """
-    started = clock()
-    observed: list[str] = []
-    transitions: list[StpGateTransition] = []
-    samples = 0
-    while True:
-        samples += 1
-        try:
-            diagnostic_read = getattr(
-                configuration,
-                "read_spanning_tree_observation",
-                None,
-            )
-            observation = (
-                diagnostic_read(switch_name)
-                if callable(diagnostic_read)
-                else _legacy_stp_observation(configuration, switch_name)
-            )
-        except Exception as exc:
-            if errors is not None:
-                errors.append(f"stp_gate_read_raised: {exc}")
-            observation = StpReadObservation(
-                failure_reason=f"{type(exc).__name__}: {exc}"[:240],
-                failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
-            )
-        classification = (
-            _classify_stp_row(observation.instances, vlan_id, interface)
-            if observation.authoritative
-            else UNOBSERVABLE
-        )
-        if not observed or observed[-1] != classification:
-            observed.append(classification)
-        transition = StpGateTransition(
-            state=classification,
-            read_authority=observation.read_authority,
-            failure_dimensions=observation.failure_dimensions,
-        )
-        if not transitions or transitions[-1] != transition:
-            transitions.append(transition)
-        duration_ms = int((clock() - started) * 1000)
-        if classification == FORWARDING:
-            return _finish_stp_gate(
-                FORWARDING,
-                observed,
-                duration_ms,
-                samples,
-                observation,
-                transitions,
-            )
-        if clock() - started >= timeout_seconds:
-            return _finish_stp_gate(
-                GATE_TIMEOUT,
-                observed,
-                duration_ms,
-                samples,
-                observation,
-                transitions,
-            )
-        sleeper(interval_seconds)
-
-
-@dataclass(frozen=True)
-class PairedStpPortGate:
-    """One port's share of a gate that measured several ports together.
-
-    The paired gate exists because run 15's whole question is WHEN each port
-    forwards relative to one shared event.  Two sequential single-port gates
-    cannot answer it: the second would start its clock after the first already
-    finished, and the difference it reported would be the harness, not the
-    network.  So one `show spanning-tree` per sample answers every named port,
-    and every time here is measured from the SAME origin -- the moment the
-    voice VLAN was applied.
-    """
-
-    interface: str = ""
-    role: str = ""
-    status: str = UNOBSERVABLE
-    #: The first classification this port produced from an AUTHORITATIVE read.
-    #: An unreadable sample contributes evidence but never state, so this stays
-    #: UNOBSERVABLE until a read with authority answered for this port.
-    first_authoritative_state: str = UNOBSERVABLE
-    observed_states: tuple[str, ...] = ()
-    samples: int = 0
-    duration_ms: int = 0
-    #: Milliseconds from the shared origin.  `None` is "never observed", which
-    #: is a different fact from zero and must not collapse into it.
-    time_to_first_authoritative_ms: int | None = None
-    time_to_forwarding_ms: int | None = None
-    terminal_read_authority: str = UNOBSERVABLE
-    terminal_failure_dimensions: tuple[str, ...] = ()
-    terminal_executed: str = UNOBSERVABLE
-    terminal_fresh: str = UNOBSERVABLE
-    terminal_complete: str = UNOBSERVABLE
-    terminal_identity_provenance: str = ""
-    terminal_failure_reason: str = ""
-    transitions: tuple[StpGateTransition, ...] = ()
-
-    @property
-    def forwarding_observed(self) -> bool:
-        """Return whether an authoritative sample saw this port forwarding."""
-        return self.status == FORWARDING
-
-    @property
-    def authoritative(self) -> bool:
-        """Whether this port was ever classified from a read with authority."""
-        return self.first_authoritative_state != UNOBSERVABLE
-
-    @property
-    def non_forwarding_states(self) -> tuple[str, ...]:
-        """Return the observed states that were read and were not FORWARDING."""
-        return tuple(
-            item
-            for item in self.observed_states
-            if item not in {FORWARDING, UNOBSERVABLE}
-        )
-
-    def as_evidence(self) -> dict:
-        """Return the retained evidence shape for this record."""
-        return {
-            "interface": self.interface,
-            "role": self.role,
-            "status": self.status,
-            "first_authoritative_state": self.first_authoritative_state,
-            "observed_states": list(self.observed_states),
-            "non_forwarding_states": list(self.non_forwarding_states),
-            "samples": self.samples,
-            "duration_ms": self.duration_ms,
-            "time_to_first_authoritative_ms": (self.time_to_first_authoritative_ms),
-            "time_to_forwarding_ms": self.time_to_forwarding_ms,
-            "forwarding_observed": self.forwarding_observed,
-            "authoritative": self.authoritative,
-            "terminal_read_authority": self.terminal_read_authority,
-            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
-            "terminal_executed": self.terminal_executed,
-            "terminal_fresh": self.terminal_fresh,
-            "terminal_complete": self.terminal_complete,
-            "terminal_identity_provenance": (self.terminal_identity_provenance),
-            "terminal_failure_reason": self.terminal_failure_reason,
-            "transitions": [item.as_evidence() for item in self.transitions],
-        }
-
-
-def await_paired_stp_forwarding(
-    configuration,
-    switch_name: str,
-    vlan_id: int,
-    ports: tuple[tuple[str, str], ...],
-    *,
-    timeout_seconds: float,
-    interval_seconds: float,
-    clock,
-    sleeper,
-    started_at: float | None = None,
-    errors: list[str] | None = None,
-    milestone_observer=None,
-) -> dict[str, PairedStpPortGate]:
-    """Poll ONE qualified STP read until every named port forwards, or time out.
-
-    `ports` is ((role, interface), ...).  Every sample classifies every port
-    from the same observation, so the sample count and the clock are shared and
-    the per-port times are comparable by construction.  `milestone_observer` is
-    called at most twice -- once at the first sample that produced authority
-    for any port, and once when the gate terminates -- so a caller can take a
-    bounded endpoint reading at those two moments without a polling matrix.
-    """
-    # The edge-before-voice experiment supplies the voice-VLAN batch boundary
-    # here.  Other callers retain the standalone gate's local origin.
-    started = clock() if started_at is None else started_at
-    observed: dict[str, list[str]] = {role: [] for role, _ in ports}
-    transitions: dict[str, list[StpGateTransition]] = {role: [] for role, _ in ports}
-    first_authoritative: dict[str, str] = {}
-    first_authoritative_ms: dict[str, int] = {}
-    forwarding_ms: dict[str, int] = {}
-    samples = 0
-    observation = StpReadObservation()
-    announced_first = False
-
-    while True:
-        samples += 1
-        try:
-            diagnostic_read = getattr(
-                configuration,
-                "read_spanning_tree_observation",
-                None,
-            )
-            observation = (
-                diagnostic_read(switch_name)
-                if callable(diagnostic_read)
-                else _legacy_stp_observation(configuration, switch_name)
-            )
-        except Exception as exc:
-            if errors is not None:
-                errors.append(f"paired_stp_gate_read_raised: {exc}")
-            observation = StpReadObservation(
-                failure_reason=f"{type(exc).__name__}: {exc}"[:240],
-                failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
-            )
-        elapsed_ms = int((clock() - started) * 1000)
-        authoritative_sample = False
-        for role, interface in ports:
-            classification = (
-                _classify_stp_row(observation.instances, vlan_id, interface)
-                if observation.authoritative
-                else UNOBSERVABLE
-            )
-            if observation.authoritative:
-                authoritative_sample = True
-                if role not in first_authoritative:
-                    first_authoritative[role] = classification
-                    first_authoritative_ms[role] = elapsed_ms
-                if classification == FORWARDING and role not in forwarding_ms:
-                    forwarding_ms[role] = elapsed_ms
-            states = observed[role]
-            if not states or states[-1] != classification:
-                states.append(classification)
-            transition = StpGateTransition(
-                state=classification,
-                read_authority=observation.read_authority,
-                failure_dimensions=observation.failure_dimensions,
-            )
-            if not transitions[role] or transitions[role][-1] != transition:
-                transitions[role].append(transition)
-
-        if authoritative_sample and not announced_first:
-            announced_first = True
-            if milestone_observer is not None:
-                milestone_observer("FIRST_AUTHORITATIVE_STP_SAMPLE")
-
-        every_port_forwarding = len(forwarding_ms) == len(ports)
-        timed_out = clock() - started >= timeout_seconds
-        if every_port_forwarding or timed_out:
-            duration_ms = int((clock() - started) * 1000)
-            if milestone_observer is not None:
-                milestone_observer("AUTHORITATIVE_FWD")
-            return {
-                role: PairedStpPortGate(
-                    interface=interface,
-                    role=role,
-                    status=(
-                        FORWARDING
-                        if role in forwarding_ms
-                        else (GATE_TIMEOUT if timed_out else UNOBSERVABLE)
-                    ),
-                    first_authoritative_state=first_authoritative.get(
-                        role,
-                        UNOBSERVABLE,
-                    ),
-                    observed_states=tuple(observed[role]),
-                    samples=samples,
-                    duration_ms=duration_ms,
-                    time_to_first_authoritative_ms=(first_authoritative_ms.get(role)),
-                    time_to_forwarding_ms=forwarding_ms.get(role),
-                    terminal_read_authority=observation.read_authority,
-                    terminal_failure_dimensions=(observation.failure_dimensions),
-                    terminal_executed=flag_status(observation.executed),
-                    terminal_fresh=flag_status(observation.fresh),
-                    terminal_complete=flag_status(observation.complete),
-                    terminal_identity_provenance=(observation.identity_provenance),
-                    terminal_failure_reason=observation.failure_reason,
-                    transitions=tuple(transitions[role]),
-                )
-                for role, interface in ports
-            }
-        sleeper(interval_seconds)
-
 
 #: The ordered common Voice foundation, from the phone port outwards.  The
 #: walk stops at the FIRST stage that is not VERIFIED and names it; skipping to
@@ -1655,142 +1197,6 @@ class PositiveVoiceSliceResult:
         return "OBSERVED_REVERSED_ADDRESS_OUTCOME"
 
 
-class VoicePhysicalRuntime(Protocol):
-    """Typed physical runtime that owns devices, links and the inventory."""
-
-    def observe_workspace(self) -> PhysicalWorkspaceObservation:
-        """Read the whole workspace inventory."""
-
-    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult:
-        """Create one planned device."""
-
-    def observe_device(self, device: DevicePlan):
-        """Read one planned device."""
-
-    def remove_device(self, device: DevicePlan) -> PhysicalMutationResult:
-        """Remove one planned device."""
-
-    def ensure_link(self, link: LinkPlan) -> PhysicalMutationResult:
-        """Create one planned link."""
-
-
-class VoiceConfigurationRuntime(Protocol):
-    """Typed configuration runtime and the readbacks every slice needs."""
-
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
-        """Apply one typed batch and report one mutation per action."""
-
-    def read_access_port(
-        self,
-        device_name: str,
-        interface: str,
-        expected_access_vlan: int,
-    ):
-        """Read one access port's data and voice VLANs."""
-
-    def read_spanning_tree(self, device_name: str):
-        """Read the parsed STP instances, or None when unread."""
-
-    def read_spanning_tree_observation(
-        self,
-        device_name: str,
-    ) -> StpReadObservation:
-        """Read the STP instances with the authority of that read."""
-
-    def read_dhcp_bindings(self, device_name: str):
-        """Read the DHCP binding rows, or None when unread."""
-
-
-class VoiceCallControlRuntime(Protocol):
-    """Typed call-control runtime."""
-
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
-        """Apply one typed batch and report one mutation per action."""
-
-    def observe_registrations(self, expectations) -> list:
-        """Observe one registration per verification expectation."""
-
-
-class VoiceControlPlaneRuntime(Protocol):
-    """OPTIONAL typed control-plane runtime.  Only the intervention needs it.
-
-    The baseline half of the A/B never calls this, and asking for the
-    intervention without it is refused rather than silently downgraded: a run
-    that reported PortFast while quietly applying none would poison the only
-    comparison this experiment exists to make.
-    """
-
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
-        """Apply one typed batch and report one mutation per action."""
-
-
-class VoiceEndpointRuntime(Protocol):
-    """Typed endpoint runtime for the phone's DHCP client and address."""
-
-    def configure_endpoint_dhcp(self, device_name: str, interface: str) -> bool:
-        """Ask one endpoint to acquire; only True is acceptance."""
-
-    def read_endpoint_address(self, device_name: str, interface: str):
-        """Read one endpoint interface's address evidence."""
-
-    def set_endpoint_dhcp_client_state(
-        self,
-        device_name: str,
-        interface: str,
-        enabled: bool,
-    ):
-        """Set one endpoint interface's DHCP client state."""
-
-
-class VoiceModeRuntime(Protocol):
-    """Typed access to the Realtime/Simulation mode."""
-
-    def read_simulation_state(self):
-        """Read the current mode."""
-
-    def set_simulation_mode(self, on: bool):
-        """Select Simulation (True) or Realtime (False)."""
-
-
-def _mutation_applied(result) -> bool:
-    """Return whether the typed runtime stated this mutation was applied.
-
-    `applied` is the field `PhysicalMutationResult` and `RuntimeActionMutation`
-    both publish, and it is read with NO fail-open default.  A result that does
-    not carry it has stated nothing, and a result that carries some other,
-    older flag has still not stated this one: only `applied` decides.
-    """
-    return bool(getattr(result, "applied", False))
-
-
-@dataclass
-class _WindowEvidence:
-    """What a causal window established, field by field, as it established it.
-
-    Every default is the value of a window that never got that far.  The
-    qualifier publishes this evidence even when the measurement later raises.
-    """
-
-    edge_policy_dispatch: str = PORTFAST_NOT_APPLIED
-    shared_foundation_ready: str = UNOBSERVABLE
-    shared_foundation_wait: SharedFoundationWait | None = None
-    pre_control_foundation: PositiveVoiceFoundation | None = None
-    pre_control_foundation_status: str = UNOBSERVABLE
-    post_control_signal_foundation: PositiveVoiceFoundation | None = None
-    post_control_signal_foundation_status: str = UNOBSERVABLE
-    pre_intervention_foundation: PositiveVoiceFoundation | None = None
-    voice_bootstrap_dispatch: str = NOT_APPLIED
-    control_voice_bootstrap_dispatch: str = UNOBSERVABLE
-    bootstrap_foundation_ready: str = UNOBSERVABLE
-    bootstrap_foundation_wait: BootstrapFoundationWait | None = None
-    control_access_preparation: str = UNOBSERVABLE
-    intervention_access_preparation: str = UNOBSERVABLE
-    control_access_preparation_readback: str = UNOBSERVABLE
-    intervention_access_preparation_readback: str = UNOBSERVABLE
-    port_gates: dict[str, PairedStpPortGate] = field(default_factory=dict)
-    voice_svi: list[EdgeVoiceSviObservation] = field(default_factory=list)
-
-
 @dataclass
 class _SliceRun:
     """One disposable slice: its plan, what it owns and what it has retained.
@@ -1800,7 +1206,6 @@ class _SliceRun:
     """
 
     plan: VoiceSlicePlan
-    foundations: FoundationObserver
     journal: LifecycleJournal = field(default_factory=LifecycleJournal)
     errors: list[str] = field(default_factory=list)
     phones: tuple[DevicePlan, ...] = ()
@@ -1809,18 +1214,8 @@ class _SliceRun:
     phone_dhcp_lifecycle: list[PhoneDhcpLifecycleEvidence] = field(default_factory=list)
     #: The latest lifecycle observation per phone, reused by the outcome pass.
     lifecycle_observations: dict[str, object | None] = field(default_factory=dict)
-    pre_retrigger_endpoint_states: list[PhonePreRetriggerEndpointState] = field(
-        default_factory=list
-    )
-    phone_svi_dhcp_transitions: list[PhoneSviDhcpTransitionEvidence] = field(
-        default_factory=list
-    )
-    retrigger_stp_gates: dict[str, StpForwardingGate] = field(default_factory=dict)
-    dhcp_pre_arm: dict[str, str] = field(default_factory=dict)
-    arm_acceptance: dict[str, str] = field(default_factory=dict)
-    dhcp_post_arm: dict[str, str] = field(default_factory=dict)
-    voice_binding_ipv4s: list[str] = field(default_factory=list)
-    window: _WindowEvidence = field(default_factory=_WindowEvidence)
+    gated: GatedDhcpEvidence = field(default_factory=GatedDhcpEvidence)
+    window: CausalWindowEvidence = field(default_factory=CausalWindowEvidence)
 
 
 @dataclass(frozen=True)
@@ -1829,7 +1224,7 @@ class _Measurement:
 
     original_simulation: bool | None = None
     phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
-    binding_count: int | None = None
+    voice_bindings: tuple[str, ...] | None = None
     realtime_before: bool = False
     realtime_after: bool = False
     foundation: PositiveVoiceFoundation = field(default_factory=PositiveVoiceFoundation)
@@ -1838,7 +1233,7 @@ class _Measurement:
 
 
 class PositiveVoiceSliceQualifier:
-    """Builds the disposable slice, reads the five dimensions, and cleans up."""
+    """Assembles one experiment, orders its measurement and always cleans up."""
 
     def __init__(
         self,
@@ -1893,10 +1288,12 @@ class PositiveVoiceSliceQualifier:
             ),
             access_preparation_roles_reversed=bool(access_preparation_roles_reversed),
         )
-        self._gate_timeout_seconds = gate_timeout_seconds
-        self._gate_interval_seconds = gate_interval_seconds
-        self._gate_clock = gate_clock
-        self._gate_sleeper = gate_sleeper
+        self._gate_bound = WaitBound(
+            timeout_seconds=gate_timeout_seconds,
+            interval_seconds=gate_interval_seconds,
+            clock=gate_clock,
+            sleeper=gate_sleeper,
+        )
 
     def qualify(
         self,
@@ -1931,7 +1328,17 @@ class PositiveVoiceSliceQualifier:
                 ),
             )
 
-        run = self._new_run(router_model, switch_model, phone_model)
+        run = _SliceRun(
+            VoiceSlicePlan(
+                token=self._token,
+                router_model=router_model,
+                switch_model=switch_model,
+                phone_model=phone_model,
+                phone_access_vlans=self._experiment.phone_access_vlans,
+                voice_vlan_withheld=self._experiment.voice_vlan_withheld,
+                unprepared_phone=self._experiment.unprepared_phone,
+            )
+        )
         measurement = _Measurement()
         errors: list[str] = []
         try:
@@ -1960,32 +1367,6 @@ class PositiveVoiceSliceQualifier:
             errors=tuple(errors),
         )
 
-    def _new_run(
-        self, router_model: str, switch_model: str, phone_model: str
-    ) -> _SliceRun:
-        plan = VoiceSlicePlan(
-            token=self._token,
-            router_model=router_model,
-            switch_model=switch_model,
-            phone_model=phone_model,
-            phone_access_vlans=self._experiment.phone_access_vlans,
-            voice_vlan_withheld=self._experiment.voice_vlan_withheld,
-            unprepared_phone=self._experiment.unprepared_phone,
-        )
-        return _SliceRun(
-            plan=plan,
-            foundations=FoundationObserver(
-                configuration=self._configuration,
-                call_control=self._call_control,
-                switch_name=plan.switch_name,
-                router_name=plan.router_name,
-                clock=self._gate_clock,
-                sleeper=self._gate_sleeper,
-                timeout_seconds=self._gate_timeout_seconds,
-                interval_seconds=self._gate_interval_seconds,
-            ),
-        )
-
     def _result(
         self,
         run: _SliceRun,
@@ -2000,6 +1381,7 @@ class PositiveVoiceSliceQualifier:
     ) -> PositiveVoiceSliceResult:
         """Publish one run: what it retained, measured and restored."""
         window = run.window
+        bindings = measurement.voice_bindings
         # Derived from the milestone, never set beside it: a `portfast` field
         # and a journal that disagreed would be exactly the kind of two-sourced
         # claim this qualification refuses everywhere else.
@@ -2020,25 +1402,21 @@ class PositiveVoiceSliceQualifier:
             phones=measurement.phones,
             lifecycle=run.journal.frozen(),
             phone_dhcp_lifecycle=tuple(run.phone_dhcp_lifecycle),
-            pre_retrigger_endpoint_states=tuple(run.pre_retrigger_endpoint_states),
-            phone_svi_dhcp_transitions=tuple(run.phone_svi_dhcp_transitions),
+            pre_retrigger_endpoint_states=tuple(run.gated.pre_retrigger_states),
+            phone_svi_dhcp_transitions=tuple(run.gated.transitions),
             foundation=measurement.foundation,
             portfast=portfast,
             portfast_readback=worst_status(
                 *(item.portfast_readback for item in measurement.phones)
             ),
-            voice_binding_count=measurement.binding_count,
-            voice_binding_ipv4s=(
-                tuple(run.voice_binding_ipv4s)
-                if measurement.binding_count is not None
-                else None
-            ),
+            voice_binding_count=None if bindings is None else len(bindings),
+            voice_binding_ipv4s=bindings,
             realtime_before=measurement.realtime_before,
             realtime_after=measurement.realtime_after,
             experiment=self._experiment.name,
             stp_gate=measurement.stp_gate,
-            control_stp_gate=run.retrigger_stp_gates.get("control"),
-            intervention_stp_gate=run.retrigger_stp_gates.get("intervention"),
+            control_stp_gate=run.gated.retrigger_gates.get("control"),
+            intervention_stp_gate=run.gated.retrigger_gates.get("intervention"),
             control_stp_port_gate=window.port_gates.get("control"),
             intervention_stp_port_gate=window.port_gates.get("intervention"),
             edge_voice_svi_lifecycle=tuple(window.voice_svi),
@@ -2116,35 +1494,52 @@ class PositiveVoiceSliceQualifier:
         plan, journal, errors = run.plan, run.journal, run.errors
         infrastructure = (plan.router(), plan.switch())
         run.phones = plan.phones()
+        clients = PhoneDhcpClients(self._endpoints, plan.phone_names, journal, errors)
+        foundations = FoundationObserver(
+            configuration=self._configuration,
+            call_control=self._call_control,
+            switch_name=plan.switch_name,
+            router_name=plan.router_name,
+            bound=self._gate_bound,
+        )
+        readbacks = SliceReadbacks(
+            self._configuration, self._call_control, plan, errors
+        )
+
         original_simulation = self._read_mode(errors)
         if not self._build_topology(run, infrastructure):
             return _Measurement(original_simulation=original_simulation)
-        self._configure_slice(run)
+        self._configure_slice(run, clients)
 
         # Realtime is the authoritative window for addressing and registration.
         realtime_before = self._realtime(errors, "before")
         self._observe_lifecycle(
             run, "AFTER_REALTIME_VERIFICATION", observable=realtime_before
         )
-        stp_before = self._read_stp(plan.switch_name, errors)
+        stp_before = readbacks.spanning_tree()
         journal.record(
             "REALTIME_VERIFIED_BEFORE_WINDOW",
             realtime_before,
             evidence=OBSERVATION,
         )
 
-        gate, boundary = self._authorize_acquisition(run, realtime_before)
-        registrations = self._run_acquisition_window(run, boundary)
+        gate: StpForwardingGate | None = None
+        signal: PairedVoiceSignal | None = None
+        boundary = ""
+        if self._experiment.voice_vlan_withheld:
+            signal = self._paired_signal(run, clients)
+            boundary = self._run_causal_window(signal, foundations)
+        elif self._experiment.gate_enabled:
+            gate, boundary = self._run_gated_acquisition(run, clients, realtime_before)
+        registrations = self._run_acquisition_window(run, readbacks, signal, boundary)
 
         # The foundation is read AFTER the window, beside the STP and binding
         # reads, for two reasons: the state it observes does not change during
         # the window, and starting the window later would make the next LIVE a
         # different experiment from the one it has to reproduce.
-        stp_after = self._read_stp(plan.switch_name, errors)
-        binding_count = self._read_bindings(
-            plan.router_name, errors, run.voice_binding_ipv4s
-        )
-        foundation = run.foundations.read(journal, errors)
+        stp_after = readbacks.spanning_tree()
+        bindings = readbacks.voice_bindings()
+        foundation = foundations.read(journal, errors)
         realtime_after = self._realtime(errors, "after")
         journal.record(
             "REALTIME_VERIFIED_AFTER_WINDOW",
@@ -2156,15 +1551,16 @@ class PositiveVoiceSliceQualifier:
             phones=tuple(
                 self._phone_outcome(
                     run,
+                    readbacks,
+                    clients,
                     position,
-                    phone,
-                    registrations.get(phone.name),
+                    registrations.get(name),
                     stp_before,
                     stp_after,
                 )
-                for position, phone in enumerate(run.phones, start=1)
+                for position, name in enumerate(plan.phone_names, start=1)
             ),
-            binding_count=binding_count,
+            voice_bindings=bindings,
             realtime_before=realtime_before,
             realtime_after=realtime_after,
             foundation=foundation,
@@ -2205,7 +1601,44 @@ class PositiveVoiceSliceQualifier:
         self._observe_lifecycle(run, "AFTER_PHYSICAL_LINK_CREATION")
         return True
 
-    def _configure_slice(self, run: _SliceRun) -> None:
+    def _create(self, device: DevicePlan, created, errors) -> bool:
+        # Ownership is recorded BEFORE the mutation is invoked, not after it
+        # returns.  The moment the call is in flight the backend effect is
+        # unknown, and a device created by a call that then raised still has to
+        # be cleaned up.  The reserved unique name and the verified empty
+        # semantic baseline are what make this target this slice's to own.
+        created.append(device)
+        try:
+            outcome = self._physical.ensure_device(device)
+        except Exception as exc:
+            errors.append(f"device_create_raised:{device.name}: {exc}")
+            return False
+        if not mutation_applied(outcome):
+            message = getattr(outcome, "message", "")
+            errors.append(f"device_not_created:{device.name}: {message}")
+            return False
+        return True
+
+    def _link(self, link: LinkPlan, owned_links, errors) -> bool:
+        # Owned before invoked, for the same reason as the device: a link whose
+        # call raised may still exist on the backend, and an ownership journal
+        # that only records the calls that returned is a journal that loses
+        # exactly the objects nobody can account for.
+        owned_links.append(
+            f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}"
+        )
+        try:
+            outcome = self._physical.ensure_link(link)
+        except Exception as exc:
+            errors.append(f"link_raised:{link.device_a}->{link.device_b}: {exc}")
+            return False
+        if not mutation_applied(outcome):
+            message = getattr(outcome, "message", "")
+            errors.append(f"link_failed:{link.device_a}->{link.device_b}: {message}")
+            return False
+        return True
+
+    def _configure_slice(self, run: _SliceRun, clients: PhoneDhcpClients) -> None:
         """Apply network, edge and voice batches, then the ungated DHCP arm."""
         journal = run.journal
         self._apply_network_configuration(run)
@@ -2224,7 +1657,7 @@ class PositiveVoiceSliceQualifier:
                 OBSERVATION,
             )
         else:
-            self._apply_voice_foundation(run)
+            apply_voice_bootstrap(self._call_control, run.plan, journal, run.errors)
             if bool(getattr(self._configuration, "voice_signal_completed", False)):
                 journal.record(
                     "WHEN_VOICE_VLAN_APPLIED_AFTER_BOOTSTRAP",
@@ -2250,12 +1683,14 @@ class PositiveVoiceSliceQualifier:
         elif not (
             self._experiment.gate_enabled or self._experiment.voice_vlan_withheld
         ):
-            self._arm_endpoints(run)
+            clients.arm()
 
     def _apply_network_configuration(self, run: _SliceRun) -> None:
         journal = run.journal
-        applied = self._apply(
-            run, self._configuration.apply_actions, run.plan.configuration_actions()
+        applied = apply_batch(
+            self._configuration.apply_actions,
+            run.plan.configuration_actions(),
+            run.errors,
         )
         production_voice_deferred = bool(
             getattr(self._configuration, "voice_signal_deferred", False)
@@ -2297,17 +1732,6 @@ class PositiveVoiceSliceQualifier:
         journal.record("CONFIGURATION_APPLY_ORDER", applied, "L2, L3, then services")
         self._observe_lifecycle(run, "AFTER_NETWORK_CONFIGURATION_BATCH")
 
-    def _apply_voice_foundation(self, run: _SliceRun) -> bool:
-        applied = self._apply(
-            run, self._call_control.apply_actions, run.plan.call_control_actions()
-        )
-        journal = run.journal
-        journal.record("WHEN_OPTION150_APPLIED", applied, VOICE_GATEWAY)
-        journal.record("WHEN_CME_ENABLED", applied, "telephony-service")
-        journal.record("WHEN_PHONE_BINDING_EXISTS", applied, ", ".join(EXTENSIONS))
-        journal.record("WHEN_CNF_FILES_GENERATED", applied, "create cnf-files")
-        return applied
-
     def _apply_edge_portfast(self, run: _SliceRun) -> None:
         """Dispatch the intervention.  Nothing happens here in the baseline."""
         if not self._experiment.edge_portfast:
@@ -2321,8 +1745,10 @@ class PositiveVoiceSliceQualifier:
             )
             return
         ports = run.plan.phone_ports
-        applied = self._apply(
-            run, self._control_plane.apply_actions, run.plan.edge_port_actions(ports)
+        applied = apply_batch(
+            self._control_plane.apply_actions,
+            run.plan.edge_port_actions(ports),
+            run.errors,
         )
         run.journal.record(
             "WHEN_EDGE_PORTFAST_APPLIED",
@@ -2331,34 +1757,58 @@ class PositiveVoiceSliceQualifier:
         )
 
     # ------------------------------------------------------------------
-    # Authorizing the acquisition window.  Each path returns the fail-closed
-    # boundary it stopped at, or the empty string when the window may open.
+    # The acquisition.  It opens only past an empty fail-closed boundary.
     # ------------------------------------------------------------------
 
-    def _authorize_acquisition(
-        self, run: _SliceRun, realtime_before: bool
-    ) -> tuple[StpForwardingGate | None, str]:
+    def _paired_signal(
+        self, run: _SliceRun, clients: PhoneDhcpClients
+    ) -> PairedVoiceSignal:
+        control_port, intervention_port = self._experiment.control_and_intervention(
+            run.plan.phone_ports
+        )
+        return PairedVoiceSignal(
+            configuration=self._configuration,
+            plan=run.plan,
+            clients=clients,
+            bound=self._gate_bound,
+            evidence=run.window,
+            control_port=control_port,
+            intervention_port=intervention_port,
+        )
+
+    def _run_causal_window(
+        self, signal: PairedVoiceSignal, foundations: FoundationObserver
+    ) -> str:
+        """Run the one selected window; return the boundary it stopped at."""
         experiment = self._experiment
         if experiment.access_preparation_before_voice_vlan:
-            return None, self._access_preparation_before_voice_vlan_window(run)
+            return access_preparation_window(signal, foundations)
         if experiment.bootstrap_before_voice_vlan:
-            return None, self._bootstrap_before_voice_vlan_window(run)
+            return bootstrap_window(signal, foundations, self._call_control)
         if experiment.trunk_before_voice_vlan:
-            return None, self._trunk_before_voice_vlan_window(run)
-        if experiment.edge_before_voice_vlan:
-            return None, self._edge_before_voice_vlan_window(run)
-        if not experiment.gate_enabled:
-            return None, ""
+            return trunk_window(signal, foundations)
+        return edge_window(signal, foundations, self._control_plane)
+
+    def _run_gated_acquisition(
+        self, run: _SliceRun, clients: PhoneDhcpClients, realtime_before: bool
+    ) -> tuple[StpForwardingGate, str]:
+        """Run the one selected gated mode; return its gate and boundary."""
+        experiment = self._experiment
+        acquisition = GatedDhcpAcquisition(
+            configuration=self._configuration,
+            plan=run.plan,
+            clients=clients,
+            bound=self._gate_bound,
+            evidence=run.gated,
+        )
+        if experiment.phone_svi_dhcp_retrigger:
+            return acquisition.retrigger()
 
         self._observe_lifecycle(
             run, "IMMEDIATELY_BEFORE_STP_FWD_GATE", observable=realtime_before
         )
-        if experiment.phone_svi_dhcp_retrigger:
-            return self._gate_phone_svi_retrigger(run)
         watched = experiment.phone_access_vlans.index(VOICE_VLAN_ID)
-        gate = self._await_phone_port(
-            run, "intervention", run.plan.phone_ports[watched]
-        )
+        gate = acquisition.await_port("intervention", run.plan.phone_ports[watched])
         self._observe_lifecycle(
             run,
             "IMMEDIATELY_AFTER_AUTHORITATIVE_FWD",
@@ -2368,434 +1818,68 @@ class PositiveVoiceSliceQualifier:
             return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
         if experiment.phone_dhcp_lifecycle:
             return gate, ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC
-        return gate, self._arm_behind_gate(run)
+        return gate, acquisition.arm_fresh()
 
-    def _await_phone_port(
-        self, run: _SliceRun, role: str, interface: str
-    ) -> StpForwardingGate:
-        gate = await_stp_forwarding(
-            self._configuration,
-            run.plan.switch_name,
-            VOICE_VLAN_ID,
-            interface,
-            timeout_seconds=self._gate_timeout_seconds,
-            interval_seconds=self._gate_interval_seconds,
-            clock=self._gate_clock,
-            sleeper=self._gate_sleeper,
-            errors=run.errors,
-        )
-        run.journal.record(
-            f"WHEN_{role.upper()}_STP_FWD_OBSERVED",
-            gate.forwarding_observed,
-            " -> ".join(gate.observed_states),
-            OBSERVATION,
-        )
-        return gate
-
-    def _gate_phone_svi_retrigger(
-        self, run: _SliceRun
-    ) -> tuple[StpForwardingGate, str]:
-        """Require BOTH ports forwarding, control first, before the retrigger."""
-        control_port, intervention_port = run.plan.phone_ports
-        gate = self._await_phone_port(run, "control", control_port)
-        run.retrigger_stp_gates["control"] = gate
-        if not gate.forwarding_observed:
-            return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
-        gate = self._await_phone_port(run, "intervention", intervention_port)
-        run.retrigger_stp_gates["intervention"] = gate
-        if not gate.forwarding_observed:
-            return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
-        return gate, self._retrigger_phone_svi(run)
-
-    def _retrigger_phone_svi(self, run: _SliceRun) -> str:
-        # One existing endpoint observation per phone supplies BOTH the DHCP
-        # and address baseline.  A second read here would reintroduce the
-        # temporal confound this gate closes.
-        states = run.pre_retrigger_endpoint_states
-        for phone in run.phones:
-            observation = self._read_phone_svi(
-                phone.name, run.errors, "pre_retrigger_endpoint_unreadable"
-            )
-            states.append(pre_retrigger_endpoint_state(phone.name, observation))
-        run.dhcp_pre_arm.update({item.phone: item.dhcp_enabled for item in states})
-        authorized = all(item.valid for item in states)
-        run.journal.record(
-            "WHEN_PRE_RETRIGGER_ENDPOINT_BASELINE_OBSERVED",
-            authorized,
-            ", ".join(
-                f"{item.phone}:svi={item.svi_present},"
-                f"channel={item.address_channel},"
-                f"dhcp={item.dhcp_enabled},"
-                f"ipv4={item.ipv4!r},addressed={item.addressed}"
-                for item in states
-            ),
-            OBSERVATION,
-        )
-        if not authorized:
-            return ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN
-
-        control_phone, intervention_phone = run.phones
-        transition = self._transition_phone_svi_dhcp_client(
-            run, control_phone.name, intervention_phone.name
-        )
-        run.phone_svi_dhcp_transitions.append(transition)
-        if transition.p2_transition_valid and transition.control_post_enabled != YES:
-            return ACQUISITION_NOT_STARTED_CONTROL_DHCP_INVARIANT_UNPROVEN
-        if not transition.valid:
-            return ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN
-        return ""
-
-    def _arm_behind_gate(self, run: _SliceRun) -> str:
-        """Require PRE NO, an accepted arm and POST YES on every phone."""
-        self._read_dhcp_flags(run, run.dhcp_pre_arm, "WHEN_ENDPOINT_DHCP_PRE_ARM_READ")
-        # This experiment needs a PRE-NO state because its device-level
-        # configurePcIp path only asks for ON.
-        if any(value != NO for value in run.dhcp_pre_arm.values()):
-            return ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
-        armed = self._arm_endpoints(run, run.arm_acceptance)
-        self._read_dhcp_flags(
-            run, run.dhcp_post_arm, "WHEN_ENDPOINT_DHCP_POST_ARM_READ"
-        )
-        transition_valid = armed and all(
-            value == YES for value in run.dhcp_post_arm.values()
-        )
-        run.journal.record(
-            "WHEN_ENDPOINT_DHCP_FLAG_TRANSITION_VALID",
-            transition_valid,
-            "PRE NO + ARM_ACCEPTED + POST YES for every phone",
-            OBSERVATION,
-        )
-        if not transition_valid:
-            return ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
-        return ""
-
-    def _read_dhcp_flags(
-        self, run: _SliceRun, flags: dict[str, str], milestone: str
-    ) -> None:
-        for phone in run.phones:
-            flags[phone.name] = self._read_endpoint_dhcp_flag(phone.name, run.errors)
-        run.journal.record(
-            milestone,
-            all(value != UNOBSERVABLE for value in flags.values()),
-            ", ".join(f"{name}:{value}" for name, value in flags.items()),
-            OBSERVATION,
-        )
-
-    def _access_preparation_before_voice_vlan_window(self, run: _SliceRun) -> str:
-        """Signal prepared and unprepared access ports in one late batch."""
-        window, journal = run.window, run.journal
-        if not self._await_shared_foundation(run, "WHEN_SHARED_FOUNDATION_READY"):
-            return ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY
-
-        ports = run.plan.phone_ports
-        control_port, intervention_port = self._experiment.control_and_intervention(
-            ports
-        )
-        window.control_access_preparation = NOT_APPLIED
-        window.intervention_access_preparation = APPLIED
-        control_readback = self._read_access_preparation_status(run, control_port)
-        intervention_readback = self._read_access_preparation_status(
-            run, intervention_port
-        )
-        window.control_access_preparation_readback = control_readback
-        window.intervention_access_preparation_readback = intervention_readback
-        asymmetric = (
-            control_readback == CONTRADICTED and intervention_readback == VERIFIED
-        )
-        journal.record(
-            "WHEN_ACCESS_PREPARATION_ASYMMETRY_OBSERVED",
-            asymmetric,
-            (
-                f"control {control_port}:{control_readback}; "
-                f"intervention {intervention_port}:{intervention_readback}"
-            ),
-            OBSERVATION,
-        )
-        if not asymmetric:
-            return ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN
-
-        applied = self._signal_voice_vlan(run, ports)
-        boundary_started = self._gate_clock()
-        journal.record(
-            "WHEN_VOICE_VLAN_APPLICATION_BOUNDARY",
-            applied,
-            (
-                f"one batch: unprepared control {control_port}; "
-                f"data-prepared intervention {intervention_port}"
-            ),
-        )
-        if not applied:
-            return ACQUISITION_NOT_STARTED_INTERVENTION_VOICE_SIGNAL_UNPROVEN
-        self._retain_window_voice_svi(run, "IMMEDIATELY_AFTER_VOICE_VLAN")
-        return self._await_paired_ports(
-            run, control_port, intervention_port, boundary_started
-        )
-
-    def _bootstrap_before_voice_vlan_window(self, run: _SliceRun) -> str:
-        """Signal one phone on each side of the Voice bootstrap dispatch."""
-        window, journal, errors = run.window, run.journal, run.errors
-        pre_control = run.foundations.read(
-            journal, errors, "PRE_BOOTSTRAP_CONTROL_SIGNAL_"
-        )
-        network_ready = network_foundation_status(pre_control)
-        window.pre_control_foundation = pre_control
-        window.pre_control_foundation_status = network_ready
-        journal.record(
-            "WHEN_NETWORK_FOUNDATION_READY_BEFORE_CONTROL",
-            network_ready == VERIFIED,
-            network_ready,
-            OBSERVATION,
-        )
-        if network_ready != VERIFIED:
-            return ACQUISITION_NOT_STARTED_PRECONTROL_FOUNDATION_UNREADY
-
-        window.control_voice_bootstrap_dispatch = NOT_APPLIED
-        control_port, intervention_port = self._experiment.control_and_intervention(
-            run.plan.phone_ports
-        )
-        if not self._signal_control(run, control_port):
-            return ACQUISITION_NOT_STARTED_CONTROL_VOICE_SIGNAL_UNPROVEN
-        self._retain_window_voice_svi(run, "CONTROL_IMMEDIATELY_AFTER_VOICE_VLAN")
-
-        bootstrap_applied = self._apply_voice_foundation(run)
-        window.voice_bootstrap_dispatch = APPLIED if bootstrap_applied else NOT_APPLIED
-        if not bootstrap_applied:
-            return ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY
-
-        pre_intervention, bootstrap_wait = run.foundations.await_bootstrap(
-            journal, errors
-        )
-        bootstrap_ready = bootstrap_foundation_status(pre_intervention)
-        window.pre_intervention_foundation = pre_intervention
-        window.bootstrap_foundation_ready = bootstrap_ready
-        window.bootstrap_foundation_wait = bootstrap_wait
-        journal.record(
-            "WHEN_VOICE_BOOTSTRAP_READY_BEFORE_INTERVENTION",
-            bootstrap_ready == VERIFIED,
-            bootstrap_ready,
-            OBSERVATION,
-        )
-        if bootstrap_ready != VERIFIED:
-            return ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY
-        return self._signal_intervention(run, control_port, intervention_port)
-
-    def _trunk_before_voice_vlan_window(self, run: _SliceRun) -> str:
-        """Signal one phone on each side of one observed trunk transition."""
-        window, journal, errors = run.window, run.journal, run.errors
-        pre_control = run.foundations.read(journal, errors, "PRE_CONTROL_VOICE_SIGNAL_")
-        pre_status = pre_control_contrast_status(pre_control)
-        window.pre_control_foundation = pre_control
-        window.pre_control_foundation_status = pre_status
-        journal.record(
-            "WHEN_PRECONTROL_FOUNDATION_READY",
-            pre_status == VERIFIED,
-            pre_status,
-            OBSERVATION,
-        )
-        if pre_status != VERIFIED:
-            return ACQUISITION_NOT_STARTED_PRECONTROL_FOUNDATION_UNREADY
-
-        control_port, intervention_port = self._experiment.control_and_intervention(
-            run.plan.phone_ports
-        )
-        if not self._signal_control(run, control_port):
-            return ACQUISITION_NOT_STARTED_CONTROL_VOICE_SIGNAL_UNPROVEN
-
-        post_signal = run.foundations.read(
-            journal, errors, "POST_CONTROL_VOICE_SIGNAL_"
-        )
-        post_signal_status = pre_control_contrast_status(post_signal)
-        window.post_control_signal_foundation = post_signal
-        window.post_control_signal_foundation_status = post_signal_status
-        journal.record(
-            "WHEN_POSTCONTROL_TRUNK_STILL_NOT_FORWARDING",
-            post_signal_status == VERIFIED,
-            post_signal_status,
-            OBSERVATION,
-        )
-        if post_signal_status != VERIFIED:
-            return ACQUISITION_NOT_STARTED_POSTCONTROL_TRUNK_STATE_UNPROVEN
-        self._retain_window_voice_svi(run, "CONTROL_IMMEDIATELY_AFTER_VOICE_VLAN")
-
-        if not self._await_shared_foundation(
-            run,
-            "WHEN_SHARED_FOUNDATION_READY_AFTER_CONTROL",
-            before_intervention=True,
-        ):
-            return ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY
-        return self._signal_intervention(run, control_port, intervention_port)
-
-    def _edge_before_voice_vlan_window(self, run: _SliceRun) -> str:
-        """Run 15, in the order the hypothesis requires.
-
-        The foundation is verified while no phone has been told about a voice
-        VLAN; the edge policy reaches ONE port; then the same voice VLAN
-        reaches both ports in one batch, and that instant is the origin every
-        later time is measured from.
-        """
-        if not self._await_shared_foundation(run, "WHEN_SHARED_FOUNDATION_READY"):
-            return ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY
-
-        ports = run.plan.phone_ports
-        control_port, intervention_port = self._experiment.control_and_intervention(
-            ports
-        )
-        dispatched = self._dispatch_edge_policy(run, (intervention_port,))
-        run.window.edge_policy_dispatch = (
-            PORTFAST_APPLIED if dispatched else PORTFAST_NOT_APPLIED
-        )
-        if not dispatched:
-            return ACQUISITION_NOT_STARTED_EDGE_POLICY_DISPATCH_UNPROVEN
-
-        # THE CAUSAL CLOCK BOUNDARY.
-        applied = self._signal_voice_vlan(run, ports)
-        boundary_started = self._gate_clock()
-        run.journal.record(
-            "WHEN_VOICE_VLAN_APPLICATION_BOUNDARY",
-            applied,
-            f"voice vlan {VOICE_VLAN_ID}: {control_port}, {intervention_port}",
-        )
-        if not applied:
-            return ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY
-        self._retain_window_voice_svi(run, "IMMEDIATELY_AFTER_VOICE_VLAN")
-        return self._await_paired_ports(
-            run, control_port, intervention_port, boundary_started
-        )
-
-    def _await_shared_foundation(
-        self, run: _SliceRun, milestone: str, *, before_intervention: bool = False
-    ) -> bool:
-        """Read the upstream network repeatedly BEFORE a signal can need it.
-
-        UNKNOWN and a real contradiction both keep the waiter closed; only one
-        current VERIFIED sample can authorize the mutation behind it.
-        """
-        foundation, wait = run.foundations.await_shared(run.journal, run.errors)
-        ready = shared_foundation_status(foundation)
-        run.window.shared_foundation_ready = ready
-        run.window.shared_foundation_wait = wait
-        if before_intervention:
-            run.window.pre_intervention_foundation = foundation
-        run.journal.record(milestone, ready == VERIFIED, ready, OBSERVATION)
-        return ready == VERIFIED
-
-    def _dispatch_edge_policy(self, run: _SliceRun, ports: tuple[str, ...]) -> bool:
-        """Dispatch the typed edge policy to exactly the named ports.
-
-        Returns what the typed runtime ACCEPTED, which is dispatch and never
-        runtime state.  Whether the switch is treating the port as an edge port
-        is read separately, off the STP Type column, or stays UNOBSERVABLE.
-        """
-        if self._control_plane is None:
-            # Refused at construction; nothing was dispatched here either.
-            return False
-        applied = self._apply(
-            run, self._control_plane.apply_actions, run.plan.edge_port_actions(ports)
-        )
-        run.journal.record(
-            "WHEN_EDGE_POLICY_DISPATCHED",
-            applied,
-            "portfast on, bpduguard off: " + ", ".join(ports),
-        )
-        return applied
-
-    def _signal_voice_vlan(self, run: _SliceRun, ports: tuple[str, ...]) -> bool:
-        return self._apply(
-            run,
-            self._configuration.apply_actions,
-            run.plan.voice_signal_actions(ports),
-        )
-
-    def _signal_control(self, run: _SliceRun, control_port: str) -> bool:
-        applied = self._signal_voice_vlan(run, (control_port,))
-        run.journal.record(
-            "WHEN_CONTROL_VOICE_VLAN_APPLIED",
-            applied,
-            f"voice vlan {VOICE_VLAN_ID}: {control_port}",
-        )
-        return applied
-
-    def _signal_intervention(
-        self, run: _SliceRun, control_port: str, intervention_port: str
-    ) -> str:
-        """Signal the second phone and measure both ports from that instant."""
-        applied = self._signal_voice_vlan(run, (intervention_port,))
-        boundary_started = self._gate_clock()
-        run.journal.record(
-            "WHEN_INTERVENTION_VOICE_VLAN_APPLIED",
-            applied,
-            f"voice vlan {VOICE_VLAN_ID}: {intervention_port}",
-        )
-        if not applied:
-            return ACQUISITION_NOT_STARTED_INTERVENTION_VOICE_SIGNAL_UNPROVEN
-        self._retain_window_voice_svi(run, "INTERVENTION_IMMEDIATELY_AFTER_VOICE_VLAN")
-        return self._await_paired_ports(
-            run, control_port, intervention_port, boundary_started
-        )
-
-    def _await_paired_ports(
+    def _run_acquisition_window(
         self,
         run: _SliceRun,
-        control_port: str,
-        intervention_port: str,
-        started_at: float,
-    ) -> str:
-        """Require both ports forwarding, timed from one shared origin."""
-        gates = await_paired_stp_forwarding(
-            self._configuration,
-            run.plan.switch_name,
-            VOICE_VLAN_ID,
-            (("control", control_port), ("intervention", intervention_port)),
-            timeout_seconds=self._gate_timeout_seconds,
-            interval_seconds=self._gate_interval_seconds,
-            clock=self._gate_clock,
-            sleeper=self._gate_sleeper,
-            started_at=started_at,
-            errors=run.errors,
-            milestone_observer=lambda name: self._retain_window_voice_svi(run, name),
-        )
-        run.window.port_gates.update(gates)
-        for role in ("control", "intervention"):
-            item = gates[role]
-            run.journal.record(
-                f"WHEN_{role.upper()}_STP_STATE_AFTER_VOICE_VLAN",
-                item.forwarding_observed,
-                f"{item.interface}:"
-                f"first={item.first_authoritative_state},"
-                f"states={' -> '.join(item.observed_states)},"
-                f"fwd_ms={item.time_to_forwarding_ms}",
-                OBSERVATION,
-            )
-        if not all(item.forwarding_observed for item in gates.values()):
-            # Both halves must be comparable.  A control that never forwarded
-            # cannot be told apart from one whose port was never read.
-            return ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
-        return ""
-
-    def _run_acquisition_window(self, run: _SliceRun, boundary: str) -> dict:
+        readbacks: SliceReadbacks,
+        signal: PairedVoiceSignal | None,
+        boundary: str,
+    ) -> dict[str, object]:
         if boundary:
             # Fail closed: the causal acquisition was not authorized, so no
             # window opens.  A partially accepted batch must not read as
             # phones that failed inside an experiment that never started.
             run.journal.record("ACQUISITION_WINDOW_RUN", False, boundary, OBSERVATION)
             return {}
-        registrations = self._observe_registrations(run)
+        registrations = readbacks.registrations()
         run.journal.record(
             "ACQUISITION_WINDOW_RUN",
             True,
             "registration convergence",
             OBSERVATION,
         )
-        if self._experiment.voice_vlan_withheld:
+        if signal is not None:
             # The last of run 15's four milestones.  It is taken only when the
             # window actually ran: a milestone named after a window that never
             # opened would be evidence of nothing.
-            self._retain_window_voice_svi(run, "END_OF_ACQUISITION_WINDOW")
+            signal.retain_svi("END_OF_ACQUISITION_WINDOW")
         return registrations
 
-    # ------------------------------------------------------------------
-    # Endpoint effects and reads.
-    # ------------------------------------------------------------------
+    def _phone_outcome(
+        self,
+        run: _SliceRun,
+        readbacks: SliceReadbacks,
+        clients: PhoneDhcpClients,
+        position: int,
+        registration: object | None,
+        stp_before: list | None,
+        stp_after: list | None,
+    ) -> PositiveVoicePhoneOutcome:
+        """Take one phone's closing reads and combine them into its outcome."""
+        name = run.plan.phone_names[position - 1]
+        access_port = readbacks.access_port(position)
+        acquisition = PhoneAcquisition.from_registration(registration)
+        if not acquisition.ipv4:
+            # The lifecycle diagnostic bounds its endpoint reads, so it reuses
+            # the last one it took instead of adding another here.
+            acquisition = acquisition.completed_by(
+                run.lifecycle_observations.get(name)
+                if self._experiment.phone_dhcp_lifecycle
+                else clients.read_svi(name, "endpoint_address_unreadable")
+            )
+        return phone_outcome(
+            phone_name=name,
+            extension=run.plan.extension(position),
+            interface=run.plan.phone_ports[position - 1],
+            expected_access_vlan=run.plan.phone_access_vlans[position - 1],
+            access_port=access_port,
+            acquisition=acquisition,
+            trigger=run.gated.trigger_for(name),
+            stp_before=stp_before,
+            stp_after=stp_after,
+        )
 
     def _observe_lifecycle(
         self, run: _SliceRun, milestone: str, *, observable: bool = True
@@ -2848,155 +1932,6 @@ class PositiveVoiceSliceQualifier:
             )
         return observations
 
-    def _retain_window_voice_svi(self, run: _SliceRun, milestone: str) -> None:
-        """One bounded existing SVI read per phone, at one named milestone."""
-        for phone in run.phones:
-            observation = self._read_phone_svi(
-                phone.name, run.errors, f"edge_voice_svi_unreadable:{milestone}"
-            )
-            run.window.voice_svi.append(
-                edge_voice_svi_observation(milestone, phone.name, observation)
-            )
-
-    def _read_phone_svi(self, device_name: str, errors: list[str], label: str):
-        """Read the SVI this plan addresses a phone on; None is an unread one."""
-        try:
-            return self._endpoints.read_endpoint_address(
-                device_name, PHONE_ADDRESSING_INTERFACE
-            )
-        except Exception as exc:
-            errors.append(f"{label}:{device_name}: {exc}")
-            return None
-
-    def _read_endpoint_dhcp_flag(self, device_name: str, errors: list[str]) -> str:
-        """Read the phone's own DHCP flag, on the SVI this plan addresses it on.
-
-        Read through the SAME endpoint surface the outcome pass uses -- no new
-        observer -- at a moment it was never read before.  None anywhere in
-        the chain is an unread channel, and an unread channel is never NO.
-        """
-        observation = self._read_phone_svi(
-            device_name, errors, "endpoint_dhcp_flag_unreadable"
-        )
-        return flag_value_status(getattr(observation, "dhcp_enabled", None))
-
-    def _arm_endpoints(
-        self, run: _SliceRun, acceptance: dict[str, str] | None = None
-    ) -> bool:
-        """Ask every phone to acquire, through the typed endpoint runtime.
-
-        The runtime answers with a bool, and only True is its acceptance.  An
-        exception-only check would journal a milestone for a refusal it never
-        looked at, and the milestone would then be evidence of nothing.  What
-        it claims even so is acceptance, not that the phone is now soliciting:
-        whether DHCP is on is read on its own surface.
-        """
-        armed = True
-        for phone in run.phones:
-            accepted = False
-            try:
-                accepted = (
-                    self._endpoints.configure_endpoint_dhcp(
-                        phone.name, PHONE_ADDRESSING_INTERFACE
-                    )
-                    is True
-                )
-                if not accepted:
-                    run.errors.append(f"endpoint_dhcp_not_accepted:{phone.name}")
-            except Exception as exc:
-                run.errors.append(f"endpoint_dhcp_failed:{phone.name}: {exc}")
-            if acceptance is not None:
-                acceptance[phone.name] = YES if accepted else NO
-            armed = armed and accepted
-        run.journal.record(
-            "WHEN_ENDPOINT_DHCP_ARMED",
-            armed,
-            "typed endpoint runtime accepted every phone",
-        )
-        return armed
-
-    def _transition_phone_svi_dhcp_client(
-        self, run: _SliceRun, control_name: str, intervention_name: str
-    ) -> PhoneSviDhcpTransitionEvidence:
-        """Perform one explicit YES -> NO -> YES intervention, fail closed."""
-        disable_before, disable_accepted, disabled = self._set_phone_dhcp_client(
-            intervention_name, False, run.errors
-        )
-        run.journal.record(
-            "WHEN_INTERVENTION_SVI_DHCP_DISABLED",
-            disable_accepted == YES and disabled == NO,
-            f"{intervention_name}:accepted={disable_accepted},readback={disabled}",
-            OBSERVATION,
-        )
-        enable_before = enable_accepted = reenabled = UNOBSERVABLE
-        if (disable_before, disable_accepted, disabled) == (YES, YES, NO):
-            enable_before, enable_accepted, reenabled = self._set_phone_dhcp_client(
-                intervention_name, True, run.errors
-            )
-        run.journal.record(
-            "WHEN_INTERVENTION_SVI_DHCP_REENABLED",
-            enable_accepted == YES and reenabled == YES,
-            f"{intervention_name}:accepted={enable_accepted},readback={reenabled}",
-            OBSERVATION,
-        )
-        control_post_enabled = UNOBSERVABLE
-        # Reaching YES/YES here already implies the disable half held.
-        if (enable_before, enable_accepted, reenabled) == (NO, YES, YES):
-            control_post_enabled = self._read_endpoint_dhcp_flag(
-                control_name, run.errors
-            )
-        run.journal.record(
-            "WHEN_CONTROL_SVI_DHCP_POST_INTERVENTION_READ",
-            control_post_enabled == YES,
-            f"{control_name}:{control_post_enabled}",
-            OBSERVATION,
-        )
-        return PhoneSviDhcpTransitionEvidence(
-            phone=intervention_name,
-            control_phone=control_name,
-            control_pre_enabled=run.dhcp_pre_arm[control_name],
-            control_post_enabled=control_post_enabled,
-            pre_enabled=run.dhcp_pre_arm[intervention_name],
-            disable_before=disable_before,
-            disable_accepted=disable_accepted,
-            disabled_readback=disabled,
-            enable_before=enable_before,
-            enable_accepted=enable_accepted,
-            reenabled_readback=reenabled,
-        )
-
-    def _set_phone_dhcp_client(
-        self, device_name: str, enabled: bool, errors: list[str]
-    ) -> tuple[str, str, str]:
-        """Dispatch one client-state change; return before, accepted, after.
-
-        What the mutation already stated stays retained if reading the rest of
-        it raises, and a call that raised is never an accepted one.
-        """
-        before = after = UNOBSERVABLE
-        try:
-            mutation = self._endpoints.set_endpoint_dhcp_client_state(
-                device_name, PHONE_ADDRESSING_INTERFACE, enabled
-            )
-            before = flag_value_status(getattr(mutation, "before_enabled", None))
-            accepted = YES if mutation.accepted is True else NO
-            after = flag_value_status(getattr(mutation, "after_enabled", None))
-        except Exception as exc:
-            action = "enable" if enabled else "disable"
-            errors.append(f"endpoint_svi_dhcp_{action}_failed:{device_name}: {exc}")
-            accepted = NO
-        return before, accepted, after
-
-    def _read_access_preparation_status(self, run: _SliceRun, interface: str) -> str:
-        try:
-            observed = self._configuration.read_access_port(
-                run.plan.switch_name, interface, DATA_VLAN_ID
-            )
-        except Exception as exc:
-            run.errors.append(f"access_preparation_unreadable:{interface}: {exc}")
-            return UNOBSERVABLE
-        return compare_vlan(getattr(observed, "data_vlan_id", None), DATA_VLAN_ID)
-
     def _read_mode(self, errors: list[str]) -> bool | None:
         try:
             state = self._mode.read_simulation_state()
@@ -3016,160 +1951,3 @@ class PositiveVoiceSliceQualifier:
             errors.append(f"realtime_unobserved_{label}")
             return False
         return not bool(getattr(state, "simulation_mode", False))
-
-    def _create(self, device: DevicePlan, created, errors) -> bool:
-        # Ownership is recorded BEFORE the mutation is invoked, not after it
-        # returns.  The moment the call is in flight the backend effect is
-        # unknown, and a device created by a call that then raised still has to
-        # be cleaned up.  The reserved unique name and the verified empty
-        # semantic baseline are what make this target this slice's to own.
-        created.append(device)
-        try:
-            outcome = self._physical.ensure_device(device)
-        except Exception as exc:
-            errors.append(f"device_create_raised:{device.name}: {exc}")
-            return False
-        if not _mutation_applied(outcome):
-            message = getattr(outcome, "message", "")
-            errors.append(f"device_not_created:{device.name}: {message}")
-            return False
-        return True
-
-    def _link(self, link: LinkPlan, owned_links, errors) -> bool:
-        # Owned before invoked, for the same reason as the device: a link whose
-        # call raised may still exist on the backend, and an ownership journal
-        # that only records the calls that returned is a journal that loses
-        # exactly the objects nobody can account for.
-        owned_links.append(
-            f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}"
-        )
-        try:
-            outcome = self._physical.ensure_link(link)
-        except Exception as exc:
-            errors.append(f"link_raised:{link.device_a}->{link.device_b}: {exc}")
-            return False
-        if not _mutation_applied(outcome):
-            message = getattr(outcome, "message", "")
-            errors.append(f"link_failed:{link.device_a}->{link.device_b}: {message}")
-            return False
-        return True
-
-    def _apply(self, run: _SliceRun, runner, actions) -> bool:
-        """Judge a typed batch by the field the runtime actually publishes.
-
-        A batch that comes back short of one mutation per action is the same
-        missing statement: the actions with no result were never judged, and
-        calling the batch applied would be judging them by their absence.
-        """
-        try:
-            results = runner(actions)
-        except Exception as exc:
-            run.errors.append(f"apply_raised: {type(exc).__name__}: {exc}")
-            return False
-        mutations = list(results or ())
-        errors: list[str] = []
-        if len(mutations) != len(actions):
-            errors.append(
-                f"apply_incomplete: {len(mutations)} mutations for "
-                f"{len(actions)} actions"
-            )
-        for item in mutations:
-            if _mutation_applied(item):
-                continue
-            action_id = getattr(item, "action_id", "")
-            message = getattr(item, "message", "")
-            errors.append(f"action_failed:{action_id}: {message}")
-        run.errors.extend(errors)
-        return not errors
-
-    def _read_stp(self, switch_name: str, errors: list[str]):
-        """None means the table was never read; it never means no rows."""
-        try:
-            return self._configuration.read_spanning_tree(switch_name)
-        except Exception as exc:
-            errors.append(f"stp_unreadable: {exc}")
-            return None
-
-    def _read_bindings(
-        self,
-        router_name: str,
-        errors: list[str],
-        retained: list[str],
-    ) -> int | None:
-        try:
-            rows = self._configuration.read_dhcp_bindings(router_name)
-        except Exception as exc:
-            errors.append(f"dhcp_bindings_unreadable: {exc}")
-            return None
-        if rows is None:
-            return None
-        prefix = VOICE_NETWORK.rsplit(".", 1)[0] + "."
-        retained.extend(
-            value
-            for row in rows
-            if (value := str(getattr(row, "ip_address", "") or "").strip()).startswith(
-                prefix
-            )
-        )
-        return len(retained)
-
-    def _observe_registrations(self, run: _SliceRun) -> dict:
-        """Ask the production registration runtime in its own contract."""
-        expectations = run.plan.registration_expectations()
-        try:
-            observed = self._call_control.observe_registrations(expectations)
-        except Exception as exc:
-            run.errors.append(f"registration_unobservable: {exc}")
-            return {}
-        # A runtime that answers short leaves the remaining phones unobserved.
-        return {
-            expectation.endpoint_device_name: item
-            for expectation, item in zip(expectations, observed or (), strict=False)
-        }
-
-    def _phone_outcome(
-        self,
-        run: _SliceRun,
-        position: int,
-        phone: DevicePlan,
-        registration: object | None,
-        stp_before: list | None,
-        stp_after: list | None,
-    ) -> PositiveVoicePhoneOutcome:
-        """Take one phone's closing reads and combine them into its outcome."""
-        interface = run.plan.phone_ports[position - 1]
-        expected_access_vlan = run.plan.phone_access_vlans[position - 1]
-        try:
-            port = self._configuration.read_access_port(
-                run.plan.switch_name, interface, expected_access_vlan
-            )
-        except Exception as exc:
-            run.errors.append(f"access_port_unreadable:{interface}: {exc}")
-            port = None
-        access_port = AccessPortReadback.of(port, expected_access_vlan)
-        acquisition = PhoneAcquisition.from_registration(registration)
-        if not acquisition.ipv4:
-            # The lifecycle diagnostic bounds its endpoint reads, so it reuses
-            # the last one it took instead of adding another here.
-            acquisition = acquisition.completed_by(
-                run.lifecycle_observations.get(phone.name)
-                if self._experiment.phone_dhcp_lifecycle
-                else self._read_phone_svi(
-                    phone.name, run.errors, "endpoint_address_unreadable"
-                )
-            )
-        return phone_outcome(
-            phone_name=phone.name,
-            extension=run.plan.extension(position),
-            interface=interface,
-            expected_access_vlan=expected_access_vlan,
-            access_port=access_port,
-            acquisition=acquisition,
-            trigger=PhoneDhcpTrigger(
-                pre_arm=run.dhcp_pre_arm.get(phone.name, UNOBSERVABLE),
-                call_accepted=run.arm_acceptance.get(phone.name, UNOBSERVABLE),
-                post_arm=run.dhcp_post_arm.get(phone.name, UNOBSERVABLE),
-            ),
-            stp_before=stp_before,
-            stp_after=stp_after,
-        )

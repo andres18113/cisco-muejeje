@@ -150,6 +150,13 @@ class VoiceSlicePlan:
             f"FastEthernet0/{position}" for position in range(1, self.phone_count + 1)
         )
 
+    @property
+    def phone_names(self) -> tuple[str, ...]:
+        """Return the phones' reserved names, in phone order."""
+        return tuple(
+            self._phone_name(position) for position in range(1, self.phone_count + 1)
+        )
+
     def _name(self, suffix: str) -> str:
         return f"{POSITIVE_VOICE_PREFIX}{self.token}_{suffix}"
 

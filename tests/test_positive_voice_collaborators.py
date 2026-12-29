@@ -21,6 +21,8 @@ from packet_tracer_mcp.application.use_cases import (
     positive_voice_foundation,
     positive_voice_phones,
     positive_voice_plan,
+    positive_voice_readbacks,
+    positive_voice_stp,
     qualify_positive_voice_slice,
 )
 from packet_tracer_mcp.application.use_cases.positive_voice_evidence import (
@@ -65,6 +67,7 @@ from packet_tracer_mcp.application.use_cases.positive_voice_plan import (
     VOICE_VLAN_ID,
     VoiceSlicePlan,
 )
+from packet_tracer_mcp.application.use_cases.positive_voice_stp import WaitBound
 from tests.test_positive_voice_slice import (
     _CallControl,
     _Configuration,
@@ -79,6 +82,8 @@ COLLABORATORS = (
     positive_voice_foundation,
     positive_voice_phones,
     positive_voice_plan,
+    positive_voice_readbacks,
+    positive_voice_stp,
 )
 DATA_PAIR = (DATA_VLAN_ID, DATA_VLAN_ID)
 MIXED_PAIR = (DATA_VLAN_ID, VOICE_VLAN_ID)
@@ -451,10 +456,12 @@ def _observer(runtime, clock=None, timeout=5.0) -> FoundationObserver:
         call_control=runtime,
         switch_name="SW",
         router_name="R",
-        clock=clock,
-        sleeper=clock.sleep,
-        timeout_seconds=timeout,
-        interval_seconds=2.0,
+        bound=WaitBound(
+            timeout_seconds=timeout,
+            interval_seconds=2.0,
+            clock=clock,
+            sleeper=clock.sleep,
+        ),
     )
 
 
