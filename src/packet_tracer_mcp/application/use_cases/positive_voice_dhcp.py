@@ -220,7 +220,9 @@ class GatedDhcpAcquisition:
     bound: WaitBound
     evidence: GatedDhcpEvidence
 
-    def await_port(self, role: str, interface: str) -> StpForwardingGate:
+    def await_port(
+        self, role: str, interface: str, *, control_interface: str | None = None
+    ) -> StpForwardingGate:
         """Wait for one role's port to forward in the voice VLAN."""
         gate = await_stp_forwarding(
             self.configuration,
@@ -232,6 +234,7 @@ class GatedDhcpAcquisition:
             clock=self.bound.clock,
             sleeper=self.bound.sleeper,
             errors=self.clients.errors,
+            control_interface=control_interface,
         )
         self.clients.journal.record(
             f"WHEN_{role.upper()}_STP_FWD_OBSERVED",
@@ -270,7 +273,15 @@ class GatedDhcpAcquisition:
         for role, interface in zip(
             ("control", "intervention"), self.plan.phone_ports, strict=True
         ):
-            gate = gates[role] = self.await_port(role, interface)
+            # Retain the independent control gate for diagnosis. The later
+            # intervention read must still show both ports forwarding.
+            gate = gates[role] = self.await_port(
+                role,
+                interface,
+                control_interface=self.plan.phone_ports[0]
+                if role == "intervention"
+                else None,
+            )
             if not gate.forwarding_observed:
                 self.evidence.gate = gate
                 return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET

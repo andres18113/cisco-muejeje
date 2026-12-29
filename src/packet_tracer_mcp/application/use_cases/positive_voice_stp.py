@@ -107,7 +107,7 @@ class StpForwardingGate:
 
     @property
     def forwarding_observed(self) -> bool:
-        """Return whether an authoritative sample saw the port forwarding."""
+        """Return whether a timely sample met the required forwarding condition."""
         return self.status == FORWARDING
 
     def as_evidence(self) -> dict:
@@ -157,6 +157,32 @@ def _legacy_stp_observation(configuration, switch_name: str) -> StpReadObservati
     )
 
 
+def _read_stp(
+    configuration,
+    switch_name: str,
+    errors: list[str] | None,
+    error_label: str,
+) -> StpReadObservation:
+    try:
+        diagnostic_read = getattr(
+            configuration,
+            "read_spanning_tree_observation",
+            None,
+        )
+        return (
+            diagnostic_read(switch_name)
+            if callable(diagnostic_read)
+            else _legacy_stp_observation(configuration, switch_name)
+        )
+    except Exception as exc:
+        if errors is not None:
+            errors.append(f"{error_label}: {exc}")
+        return StpReadObservation(
+            failure_reason=f"{type(exc).__name__}: {exc}"[:240],
+            failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
+        )
+
+
 def _finish_stp_gate(
     status: str,
     observed: list[str],
@@ -193,6 +219,7 @@ def await_stp_forwarding(
     clock=monotonic,
     sleeper=sleep,
     errors: list[str] | None = None,
+    control_interface: str | None = None,
 ) -> StpForwardingGate:
     """Poll the qualified STP read until this port forwards in this VLAN.
 
@@ -202,31 +229,21 @@ def await_stp_forwarding(
     bound.  An unreadable sample contributes evidence but never state: only a
     NEW authoritative FWD sample can return success, so neither the last valid
     state nor a non-authoritative FWD can authorize the following mutation.
+    A retrigger requires the control port to still forward in that same read.
+    A late response remains in the diagnostic trace but cannot open the gate.
     """
+    bound = WaitBound(timeout_seconds, interval_seconds, clock, sleeper)
     started = clock()
+    deadline = started + timeout_seconds
     observed: list[str] = []
     transitions: list[StpGateTransition] = []
     samples = 0
     while True:
         samples += 1
-        try:
-            diagnostic_read = getattr(
-                configuration,
-                "read_spanning_tree_observation",
-                None,
-            )
-            observation = (
-                diagnostic_read(switch_name)
-                if callable(diagnostic_read)
-                else _legacy_stp_observation(configuration, switch_name)
-            )
-        except Exception as exc:
-            if errors is not None:
-                errors.append(f"stp_gate_read_raised: {exc}")
-            observation = StpReadObservation(
-                failure_reason=f"{type(exc).__name__}: {exc}"[:240],
-                failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
-            )
+        observation = _read_stp(
+            configuration, switch_name, errors, "stp_gate_read_raised"
+        )
+        completed = clock()
         classification = (
             classify_stp_row(observation.instances, vlan_id, interface)
             if observation.authoritative
@@ -241,26 +258,32 @@ def await_stp_forwarding(
         )
         if not transitions or transitions[-1] != transition:
             transitions.append(transition)
-        duration_ms = int((clock() - started) * 1000)
-        if classification == FORWARDING:
+        if (
+            completed <= deadline
+            and classification == FORWARDING
+            and (
+                control_interface is None
+                or classify_stp_row(observation.instances, vlan_id, control_interface)
+                == FORWARDING
+            )
+        ):
             return _finish_stp_gate(
                 FORWARDING,
                 observed,
-                duration_ms,
+                int((completed - started) * 1000),
                 samples,
                 observation,
                 transitions,
             )
-        if clock() - started >= timeout_seconds:
+        if completed >= deadline or not bound.wait_for_next_sample(deadline):
             return _finish_stp_gate(
                 GATE_TIMEOUT,
                 observed,
-                duration_ms,
+                int((clock() - started) * 1000),
                 samples,
                 observation,
                 transitions,
             )
-        sleeper(interval_seconds)
 
 
 @dataclass(frozen=True)
@@ -301,7 +324,7 @@ class PairedStpPortGate:
 
     @property
     def forwarding_observed(self) -> bool:
-        """Return whether an authoritative sample saw this port forwarding."""
+        """Return whether the final sample saw this port forwarding on time."""
         return self.status == FORWARDING
 
     @property
@@ -363,13 +386,15 @@ def await_paired_stp_forwarding(
     `ports` is ((role, interface), ...).  Every sample classifies every port
     from the same observation, so the sample count and the clock are shared and
     the per-port times are comparable by construction.  `milestone_observer` is
-    called at most twice -- once at the first sample that produced authority
-    for any port, and once when the gate terminates -- so a caller can take a
-    bounded endpoint reading at those two moments without a polling matrix.
+    called at most twice, at first authority and at joint forwarding within
+    the window. First observations are independent measurements and cannot
+    replace a current joint sample after a port reverts or authority is lost.
     """
     # The edge-before-voice experiment supplies the voice-VLAN batch boundary
     # here.  Other callers retain the standalone gate's local origin.
+    bound = WaitBound(timeout_seconds, interval_seconds, clock, sleeper)
     started = clock() if started_at is None else started_at
+    deadline = started + timeout_seconds
     observed: dict[str, list[str]] = {role: [] for role, _ in ports}
     transitions: dict[str, list[StpGateTransition]] = {role: [] for role, _ in ports}
     first_authoritative: dict[str, str] = {}
@@ -379,28 +404,16 @@ def await_paired_stp_forwarding(
     observation = StpReadObservation()
     announced_first = False
 
-    while True:
+    forwarding_now: set[str] = set()
+    may_read = started_at is None or clock() <= deadline
+    while may_read:
         samples += 1
-        try:
-            diagnostic_read = getattr(
-                configuration,
-                "read_spanning_tree_observation",
-                None,
-            )
-            observation = (
-                diagnostic_read(switch_name)
-                if callable(diagnostic_read)
-                else _legacy_stp_observation(configuration, switch_name)
-            )
-        except Exception as exc:
-            if errors is not None:
-                errors.append(f"paired_stp_gate_read_raised: {exc}")
-            observation = StpReadObservation(
-                failure_reason=f"{type(exc).__name__}: {exc}"[:240],
-                failure_dimensions=(STP_FAILURE_QUERY_SESSION,),
-            )
-        elapsed_ms = int((clock() - started) * 1000)
-        authoritative_sample = False
+        observation = _read_stp(
+            configuration, switch_name, errors, "paired_stp_gate_read_raised"
+        )
+        completed = clock()
+        elapsed_ms = int((completed - started) * 1000)
+        forwarding_now.clear()
         for role, interface in ports:
             classification = (
                 classify_stp_row(observation.instances, vlan_id, interface)
@@ -408,12 +421,13 @@ def await_paired_stp_forwarding(
                 else UNOBSERVABLE
             )
             if observation.authoritative:
-                authoritative_sample = True
                 if role not in first_authoritative:
                     first_authoritative[role] = classification
                     first_authoritative_ms[role] = elapsed_ms
-                if classification == FORWARDING and role not in forwarding_ms:
-                    forwarding_ms[role] = elapsed_ms
+                if classification == FORWARDING:
+                    forwarding_ms.setdefault(role, elapsed_ms)
+                    if completed <= deadline:
+                        forwarding_now.add(role)
             states = observed[role]
             if not states or states[-1] != classification:
                 states.append(classification)
@@ -425,47 +439,47 @@ def await_paired_stp_forwarding(
             if not transitions[role] or transitions[role][-1] != transition:
                 transitions[role].append(transition)
 
-        if authoritative_sample and not announced_first:
+        if observation.authoritative and completed <= deadline and not announced_first:
             announced_first = True
             if milestone_observer is not None:
                 milestone_observer("FIRST_AUTHORITATIVE_STP_SAMPLE")
 
-        every_port_forwarding = len(forwarding_ms) == len(ports)
-        timed_out = clock() - started >= timeout_seconds
-        if every_port_forwarding or timed_out:
-            duration_ms = int((clock() - started) * 1000)
-            if milestone_observer is not None:
-                milestone_observer("AUTHORITATIVE_FWD")
-            return {
-                role: PairedStpPortGate(
-                    interface=interface,
-                    role=role,
-                    status=(
-                        FORWARDING
-                        if role in forwarding_ms
-                        else (GATE_TIMEOUT if timed_out else UNOBSERVABLE)
-                    ),
-                    first_authoritative_state=first_authoritative.get(
-                        role,
-                        UNOBSERVABLE,
-                    ),
-                    observed_states=tuple(observed[role]),
-                    samples=samples,
-                    duration_ms=duration_ms,
-                    time_to_first_authoritative_ms=(first_authoritative_ms.get(role)),
-                    time_to_forwarding_ms=forwarding_ms.get(role),
-                    terminal_read_authority=observation.read_authority,
-                    terminal_failure_dimensions=(observation.failure_dimensions),
-                    terminal_executed=flag_status(observation.executed),
-                    terminal_fresh=flag_status(observation.fresh),
-                    terminal_complete=flag_status(observation.complete),
-                    terminal_identity_provenance=(observation.identity_provenance),
-                    terminal_failure_reason=observation.failure_reason,
-                    transitions=tuple(transitions[role]),
-                )
-                for role, interface in ports
-            }
-        sleeper(interval_seconds)
+        if len(forwarding_now) == len(ports):
+            break
+        may_read = completed < deadline and bound.wait_for_next_sample(deadline)
+
+    duration_ms = int((clock() - started) * 1000)
+    if (
+        forwarding_now
+        and len(forwarding_now) == len(ports)
+        and milestone_observer is not None
+    ):
+        milestone_observer("AUTHORITATIVE_FWD")
+    return {
+        role: PairedStpPortGate(
+            interface=interface,
+            role=role,
+            status=FORWARDING if role in forwarding_now else GATE_TIMEOUT,
+            first_authoritative_state=first_authoritative.get(
+                role,
+                UNOBSERVABLE,
+            ),
+            observed_states=tuple(observed[role]),
+            samples=samples,
+            duration_ms=duration_ms,
+            time_to_first_authoritative_ms=(first_authoritative_ms.get(role)),
+            time_to_forwarding_ms=forwarding_ms.get(role),
+            terminal_read_authority=observation.read_authority,
+            terminal_failure_dimensions=(observation.failure_dimensions),
+            terminal_executed=flag_status(observation.executed),
+            terminal_fresh=flag_status(observation.fresh),
+            terminal_complete=flag_status(observation.complete),
+            terminal_identity_provenance=(observation.identity_provenance),
+            terminal_failure_reason=observation.failure_reason,
+            transitions=tuple(transitions[role]),
+        )
+        for role, interface in ports
+    }
 
 
 @dataclass(frozen=True)
@@ -476,3 +490,16 @@ class WaitBound:
     interval_seconds: float
     clock: Callable[[], float]
     sleeper: Callable[[float], object]
+
+    def wait_for_next_sample(self, deadline: float) -> bool:
+        """Wait at most until the deadline, keeping the configured cadence.
+
+        A partial final interval exhausts the window without bringing a later
+        poll forward. A full interval may end exactly at the deadline. Check
+        the actual wake time as a scheduler can resume us late.
+        """
+        remaining = deadline - self.clock()
+        if remaining <= 0:
+            return False
+        self.sleeper(min(self.interval_seconds, remaining))
+        return self.interval_seconds <= remaining and self.clock() <= deadline
