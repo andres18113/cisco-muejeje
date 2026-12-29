@@ -41,6 +41,11 @@ def configure(git: str) -> None:
         )
         if os.environ["PATH"].split(";")[0] != git:
             os.environ["PATH"] = git + ";" + os.environ["PATH"]
+    # Multiple inherited editions register conflicting TypeData in Windows PowerShell.
+    # Use the matching inbox cmdlets for this process tree only.
+    os.environ["PSModulePath"] = str(
+        Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/Modules"
+    )
     os.environ["PT_MCP_GOVERNED_ROOT"] = str(ROOT)
     require(
         ImportIsolationPreflight(ROOT).ensure_isolated().isolated, "native_identity"

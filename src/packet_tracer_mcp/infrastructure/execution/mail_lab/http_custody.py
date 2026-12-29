@@ -190,7 +190,7 @@ class HttpCustody:
         """Require exact idle counts and a consumed reply after the last simple send."""
         return self._check(boundary=True)
 
-    def transmit(self, method, *args, plain=False):
+    def transmit(self, method, *args, plain=False, before_handoff=None):
         """Call a bound method once and return its original result, including failures."""
         h = self.http
         if not (
@@ -209,7 +209,10 @@ class HttpCustody:
         before = self.received
         self.busy = True
         try:
-            value = method(*args)
+            if plain:
+                value = method(*args)
+            else:
+                value = method(*args, before_handoff=before_handoff)
             if plain:
                 self.plain += 1
                 self.observed_after = before

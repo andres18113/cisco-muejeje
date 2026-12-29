@@ -175,7 +175,11 @@ def test_all_leases_before_during_and_after_mail(lab, count):
     )
     assert dhcp.observe() == dhcp.observe() == leases
     assert len(lab.reservations) == count + 2
-    assert lab.reservations[-2:] == ["dhcp-pool", "dhcp-enable"]
+    assert lab.reservations == [
+        "dhcp-pool",
+        *(f"dhcp-mode-PC{i:02d}" for i in range(1, count + 1)),
+        "dhcp-enable",
+    ]
     assert sum(k.endswith("-leases") for k in lab.records) == 3
     with pytest.raises(MailDhcpError, match="activation_already_started"):
         dhcp.activate()
@@ -224,6 +228,8 @@ def test_admission_precedes_effects(lab, fault):
     else:
 
         def change_port(name):
+            if name == "dhcp-pool":
+                return
             assert name == "dhcp-mode-PC01"
             args = [
                 "HQ-DEFAULT-PC-01",
@@ -253,8 +259,11 @@ def test_uncertain_effect_blocks_replay(lab, effect):
         dhcp.activate()
     assert lab.reservations[-1] == effect
     before = lab.engine.snapshot()["dhcp_setter_calls"]
-    assert before["configurePcIpDhcp"] == (2 if "mode" in effect else 3)
-    assert before["setMaxUsers"] == int("mode" not in effect)
+    assert (
+        before["configurePcIpDhcp"]
+        == {"dhcp-mode-PC02": 2, "dhcp-pool": 0, "dhcp-enable": 3}[effect]
+    )
+    assert before["setMaxUsers"] == 1
     assert before["setEnable"] == int(effect == "dhcp-enable")
     with pytest.raises(MailDhcpError, match="activation_already_started"):
         dhcp.activate()

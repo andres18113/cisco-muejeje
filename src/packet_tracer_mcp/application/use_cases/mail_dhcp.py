@@ -126,7 +126,7 @@ class MailDhcp:
         return leases
 
     def activate(self) -> tuple[MailLease, ...]:
-        """Replace static addresses, observe loss, configure, enable and acquire."""
+        """Configure the pool, transition every PC, then enable and acquire."""
         if self._started:
             raise MailDhcpError("activation_already_started")
         self._started = True
@@ -140,11 +140,13 @@ class MailDhcp:
                 for row, pc in zip(baseline, plan.clients, strict=True)
             ):
                 raise MailDhcpError("static_baseline_mismatch")
+            # Install the SP-2 pool while service is off. Observe clients leave
+            # their static addresses before releasing leases on the server.
+            port.apply(plan.pool)
+            port.check_server()
             for pc, row in zip(plan.clients, baseline, strict=True):
                 port.switch(pc, row.mac)
             self._wait(acquiring=False)
-            port.check_server(initial=True)
-            port.apply(plan.pool)
             port.check_server()
             if not clients_ready(plan, self._clients(), acquiring=False):
                 raise MailDhcpError("not_pending_before_enable")
