@@ -54,8 +54,7 @@ from ..models.service_plan import (
     SendMailMessage,
     ServerDhcpPoolRequirement,
     ServiceAction,
-    ServiceCapabilityProfile,
-    ServiceCapabilityRecords,
+    ServiceCapabilityRecord,
     ServiceCompileResult,
     ServiceCompileSummary,
     ServiceDefinition,
@@ -80,7 +79,7 @@ from .native_dhcp_policy import (
     native_policy_within_scope,
 )
 from .server_name_binding import server_name_issues
-from .service_capability_resolution import resolve_action_capability
+from .service_capability_resolution import profile_for, resolve_action_capability
 
 _HOSTNAME_RE = re.compile(
     r"(?=^.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
@@ -301,7 +300,7 @@ class ServiceCompiler:
         topology: TopologyPlan,
         configuration: ConfigurationPlan,
         *,
-        capabilities: dict[str, ServiceCapabilityProfile] | None = None,
+        capabilities: Mapping[str, ServiceCapabilityRecord] | None = None,
     ) -> ServiceCompileResult:
         """Compile services for one enterprise, topology and configuration."""
         issues: list[ConfigurationIssue] = []
@@ -592,7 +591,19 @@ class ServiceCompiler:
                             dhcp_mode_action_ids=dhcp_mode_action_ids,
                         )
 
-            profile = capabilities.get(f"{host.model}:{service_type.value}")
+            profile = profile_for(
+                capabilities, model=host.model, service_type=service_type
+            )
+            profile_key = f"{host.model}:{service_type.value}"
+            if profile is None and profile_key in capabilities:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.CAPABILITY_UNVERIFIED,
+                        f"Expected a service capability profile at {profile_key}.",
+                        service_id,
+                    )
+                )
+                continue
             if profile and profile.compile_support is CapabilityStatus.UNSUPPORTED:
                 issues.append(
                     _warning(
@@ -1425,7 +1436,7 @@ class ServiceCompiler:
         configuration: ConfigurationPlan,
         topology: TopologyPlan,
         devices: dict[str, DevicePlan],
-        capabilities: ServiceCapabilityRecords,
+        capabilities: Mapping[str, ServiceCapabilityRecord],
         issues: list[ConfigurationIssue],
     ) -> list[ServiceAction]:
         """Compile one validated same-segment Server-PT DHCP service."""
