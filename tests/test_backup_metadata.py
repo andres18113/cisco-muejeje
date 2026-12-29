@@ -54,7 +54,7 @@ class TestProjectMetadata:
         """Sin argumento la tool es de solo lectura."""
         src = _src()
         assert 'description: str = ""' in src
-        assert "if new_desc else \"\"" in src
+        assert 'if new_desc else ""' in src
 
     def test_description_goes_through_json_dumps(self):
         """Serialize descriptions as JavaScript data."""
@@ -75,14 +75,20 @@ class TestWorkspaceOptions:
     def test_negative_polarity_setters_are_inverted(self):
         """Invert the two negative setters for cabling and device labels."""
         src = _src()
-        assert "setDisableAutoCabling({'false' if auto_cabling == 1 else 'true'})" in src
-        assert "setHideDevLabel({'false' if show_device_labels == 1 else 'true'})" in src
+        assert (
+            "setDisableAutoCabling({'false' if auto_cabling == 1 else 'true'})" in src
+        )
+        assert (
+            "setHideDevLabel({'false' if show_device_labels == 1 else 'true'})" in src
+        )
 
     def test_positive_polarity_setters_are_not_inverted(self):
         """Pass positive flags through unchanged."""
         src = _src()
         assert "setIsPortShown({'true' if show_port_labels == 1 else 'false'})" in src
-        assert "setIsLinkLightShown({'true' if show_link_lights == 1 else 'false'})" in src
+        assert (
+            "setIsLinkLightShown({'true' if show_link_lights == 1 else 'false'})" in src
+        )
 
     def test_readback_undoes_the_inversion(self):
         """Lo que se devuelve tiene que estar en la misma polaridad que el input."""
@@ -93,8 +99,13 @@ class TestWorkspaceOptions:
     def test_all_flags_default_to_no_change(self):
         """Leave unspecified settings untouched."""
         src = _src()
-        for flag in ("auto_cabling", "external_network_access", "show_port_labels",
-                     "show_link_lights", "show_device_labels"):
+        for flag in (
+            "auto_cabling",
+            "external_network_access",
+            "show_port_labels",
+            "show_link_lights",
+            "show_device_labels",
+        ):
             assert f"{flag}: int = -1" in src
 
     def test_external_network_access_is_called_out(self):

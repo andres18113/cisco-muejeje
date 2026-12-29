@@ -67,7 +67,9 @@ def _manifest(
     )
 
 
-def test_verified_manifest_roundtrips_and_is_queryable_by_both_identities(tmp_path: Path):
+def test_verified_manifest_roundtrips_and_is_queryable_by_both_identities(
+    tmp_path: Path,
+):
     """Read a saved manifest by either identity."""
     base_dir = tmp_path / "deployment-manifests"
     store = DeploymentManifestStore(base_dir)
@@ -76,14 +78,17 @@ def test_verified_manifest_roundtrips_and_is_queryable_by_both_identities(tmp_pa
     saved_path = store.save_verified(manifest)
 
     assert saved_path.resolve().is_relative_to(base_dir.resolve())
-    assert DeploymentManifest.model_validate_json(
-        saved_path.read_text(encoding="utf-8")
-    ) == manifest
+    assert (
+        DeploymentManifest.model_validate_json(saved_path.read_text(encoding="utf-8"))
+        == manifest
+    )
     assert store.latest_by_deployment_id(manifest.deployment_id) == manifest
     assert store.find_by_semantic_hash(manifest.semantic_hash) == [manifest]
 
 
-def test_manifest_store_confines_untrusted_deployment_id_to_base_directory(tmp_path: Path):
+def test_manifest_store_confines_untrusted_deployment_id_to_base_directory(
+    tmp_path: Path,
+):
     """Keep every deployment under the configured storage root."""
     base_dir = tmp_path / "deployment-manifests"
     store = DeploymentManifestStore(base_dir)
@@ -123,7 +128,9 @@ def test_same_semantics_from_new_runtime_session_is_append_only(tmp_path: Path):
     assert len(list((tmp_path / "deployment-manifests").rglob("*.json"))) == 2
 
 
-def test_existing_content_addressed_record_is_never_silently_overwritten(tmp_path: Path):
+def test_existing_content_addressed_record_is_never_silently_overwritten(
+    tmp_path: Path,
+):
     """Preserve a conflicting record for investigation."""
     store = DeploymentManifestStore(tmp_path / "deployment-manifests")
     manifest = _manifest()

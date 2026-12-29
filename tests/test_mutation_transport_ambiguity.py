@@ -36,11 +36,14 @@ class _CountingChannel:
 
 # -- lo que el transporte puede afirmar ----------------------------------
 
+
 def test_a_queued_mutation_is_dispatched_exactly_once():
     """Sin reintento ciego: un envio, un despacho."""
     channel = _CountingChannel()
 
-    assert PacketTracerConfigurationRuntime(channel).configure_ios("R1", "router rip\nversion 2")
+    assert PacketTracerConfigurationRuntime(channel).configure_ios(
+        "R1", "router rip\nversion 2"
+    )
 
     assert len(channel.payloads) == 1
 
@@ -49,7 +52,9 @@ def test_a_failed_enqueue_is_not_retried():
     """Si no se pudo encolar, no se reintenta por dentro del transporte."""
     channel = _CountingChannel(queues=False)
 
-    assert not PacketTracerConfigurationRuntime(channel).configure_ios("R1", "router rip")
+    assert not PacketTracerConfigurationRuntime(channel).configure_ios(
+        "R1", "router rip"
+    )
 
     assert len(channel.payloads) == 1
 
@@ -84,6 +89,7 @@ def test_a_failed_enqueue_never_reaches_packet_tracer():
 
 
 # -- lo que la aplicacion hace con ese hecho ------------------------------
+
 
 def _mutation_status(applied: bool):
     from packet_tracer_mcp.application.use_cases.apply_configuration import (
@@ -124,6 +130,7 @@ def test_the_applied_status_is_a_dispatch_fact_and_needs_readback_to_mean_effect
 
 # -- presupuesto de ping: default declarado, y piso para producto ---------
 
+
 def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor():
     """`SAFE_PING_TIMEOUT_S` es el DEFAULT del ejecutor y el piso de producto.
 
@@ -143,9 +150,13 @@ def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor()
         TypedPingExecutor,
     )
 
-    executor_default = inspect.signature(
-        TypedPingExecutor.__init__,
-    ).parameters["timeout_seconds"].default
+    executor_default = (
+        inspect.signature(
+            TypedPingExecutor.__init__,
+        )
+        .parameters["timeout_seconds"]
+        .default
+    )
     assert executor_default == SAFE_PING_TIMEOUT_S
 
     for module, owner in (
@@ -155,9 +166,13 @@ def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor()
         runtime = getattr(module, owner, None)
         if runtime is None:  # pragma: no cover - nombre cambiado
             continue
-        budget = inspect.signature(
-            runtime.__init__,
-        ).parameters["behavior_timeout_seconds"].default
+        budget = (
+            inspect.signature(
+                runtime.__init__,
+            )
+            .parameters["behavior_timeout_seconds"]
+            .default
+        )
         assert budget >= SAFE_PING_TIMEOUT_S, (
             f"{owner} construye el ping con {budget}s, por debajo del piso "
             f"medido de {SAFE_PING_TIMEOUT_S}s"

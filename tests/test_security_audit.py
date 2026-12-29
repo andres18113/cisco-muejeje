@@ -61,13 +61,17 @@ class TestSecurityAuditBaseline:
 
     def test_bare_device_reports_the_obvious_gaps(self):
         """Report missing controls on an unconfigured device."""
-        result = audit_security([_device(
-            enable_secret_set=False,
-            enable_secret_algo=None,
-            service_password_encryption=False,
-            banner_set=False,
-            users=[],
-        )])
+        result = audit_security(
+            [
+                _device(
+                    enable_secret_set=False,
+                    enable_secret_algo=None,
+                    service_password_encryption=False,
+                    banner_set=False,
+                    users=[],
+                )
+            ]
+        )
         assert not result["secure"]
         assert "NO_ENABLE_SECRET" in _codes(result)
         assert "NO_SERVICE_PASSWORD_ENCRYPTION" in _codes(result)
@@ -76,13 +80,17 @@ class TestSecurityAuditBaseline:
 
     def test_every_finding_carries_a_suggestion(self):
         """El consumidor es un LLM que tiene que poder autocorregirse."""
-        result = audit_security([_device(
-            enable_secret_set=False,
-            service_password_encryption=False,
-            banner_set=False,
-            users=[{"name": "oper", "algo": "type7"}],
-            config_register=CONFIG_REGISTER_BYPASS,
-        )])
+        result = audit_security(
+            [
+                _device(
+                    enable_secret_set=False,
+                    service_password_encryption=False,
+                    banner_set=False,
+                    users=[{"name": "oper", "algo": "type7"}],
+                    config_register=CONFIG_REGISTER_BYPASS,
+                )
+            ]
+        )
         assert result["findings"]
         for f in result["findings"]:
             assert f["suggestion"].strip()
@@ -119,7 +127,9 @@ class TestCredentialAlgorithms:
     @pytest.mark.parametrize("algo", ["scrypt", "pbkdf2"])
     def test_modern_hashes_raise_nothing(self, algo):
         """Accept modern credential formats."""
-        result = audit_security([_device(enable_secret_algo=algo, users=[{"name": "a", "algo": algo}])])
+        result = audit_security(
+            [_device(enable_secret_algo=algo, users=[{"name": "a", "algo": algo}])]
+        )
         assert result["findings"] == []
 
     def test_enable_password_flagged_even_with_a_secret(self):
@@ -154,11 +164,13 @@ class TestAggregation:
 
     def test_counts_and_ordering(self):
         """Count and order findings by severity."""
-        result = audit_security([
-            _device(name="R1", enable_secret_set=False),          # high
-            _device(name="R2", service_password_encryption=False),  # medium
-            _device(name="R3", banner_set=False),                   # low
-        ])
+        result = audit_security(
+            [
+                _device(name="R1", enable_secret_set=False),  # high
+                _device(name="R2", service_password_encryption=False),  # medium
+                _device(name="R3", banner_set=False),  # low
+            ]
+        )
         assert result["devices_audited"] == 3
         assert result["counts"] == {"high": 1, "medium": 1, "low": 1}
         # Lo grave primero: el LLM puede truncar la lista.
@@ -175,9 +187,9 @@ class TestSecurityAuditReader:
     """Check the bridge reads used by the audit."""
 
     def _src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/security_audit_tools.py").read_text(
-            encoding="utf-8"
-        )
+        return Path(
+            "src/packet_tracer_mcp/adapters/mcp/security_audit_tools.py"
+        ).read_text(encoding="utf-8")
 
     def _js(self) -> str:
         src = self._src()

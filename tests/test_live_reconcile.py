@@ -80,7 +80,9 @@ class TestReconcileWiring:
         def select(*, require_command_path):
             selections.append(require_command_path)
             fallback = (
-                TransportName.FILE if selected == TransportName.HTTP else TransportName.HTTP
+                TransportName.FILE
+                if selected == TransportName.HTTP
+                else TransportName.HTTP
             )
             return TransportSelection(selected, fallback, "both available")
 
@@ -101,7 +103,9 @@ class TestReconcileWiring:
         def verify(wait, expectation, timeout_seconds):
             assert timeout_seconds == 4.0
             exact = wait("link", timeout_seconds) == "OK"
-            status = LinkObservationStatus.EXACT if exact else LinkObservationStatus.NO_LINK
+            status = (
+                LinkObservationStatus.EXACT if exact else LinkObservationStatus.NO_LINK
+            )
             return LinkConvergenceResult(exact, 1, 0.0, LinkReadback(status, exact))
 
         monkeypatch.setattr(deployment_tools, "verify_exact_link_convergence", verify)

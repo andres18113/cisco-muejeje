@@ -59,7 +59,8 @@ def test_static_routes_include_multihop_destinations():
     plan, _ = plan_from_request(req)
 
     r1_to_r3_lans = [
-        r for r in plan.static_routes
+        r
+        for r in plan.static_routes
         if r.router == "R1" and r.destination == "192.168.2.0"
     ]
     assert len(r1_to_r3_lans) >= 1
@@ -143,9 +144,8 @@ def test_query_pt_devices_no_longer_calls_undefined_querytopology():
     helper, así que quedaban silenciosamente deshabilitadas. Ahora se usa _live_devices()
     con JS inline real (JSON.stringify). Este guard evita reintroducir el bug.
     """
-    src = (
-        Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py")
-        .read_text(encoding="utf-8")
+    src = Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        encoding="utf-8"
     )
     assert '"queryTopology()"' not in src, "la llamada muerta a queryTopology() volvió"
     assert "_LIVE_DEVICES_JS" in src
@@ -156,9 +156,17 @@ def test_script_engine_defines_all_helpers():
     """Require the extension to install the helpers used by file deployments."""
     js = Path("EXTENSION/script-engine/main.js").read_text(encoding="utf-8")
     assert "function installMcpHelpers()" in js
-    for fn in ("addModule", "lwAddDevice", "lwAddLink", "configurePcIp",
-               "configurePcIpv6", "swapLaptopToWireless"):
-        assert f"GLOBAL.{fn} = function" in js, f"falta el helper {fn} en installMcpHelpers"
+    for fn in (
+        "addModule",
+        "lwAddDevice",
+        "lwAddLink",
+        "configurePcIp",
+        "configurePcIpv6",
+        "swapLaptopToWireless",
+    ):
+        assert f"GLOBAL.{fn} = function" in js, (
+            f"falta el helper {fn} en installMcpHelpers"
+        )
 
 
 class TestSetPortSecurityKnobs:

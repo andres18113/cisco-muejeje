@@ -16,13 +16,22 @@ from packet_tracer_mcp.domain.services.port_inspect import (
 
 
 def _port(**overrides) -> dict:
-    base = {"name": "GigabitEthernet0/0", "up": True, "protocol_up": True, "linked": True}
+    base = {
+        "name": "GigabitEthernet0/0",
+        "up": True,
+        "protocol_up": True,
+        "linked": True,
+    }
     base.update(overrides)
     return base
 
 
 def _dev(name: str = "R1", ports=None) -> dict:
-    return {"name": name, "model": "2911", "ports": ports if ports is not None else [_port()]}
+    return {
+        "name": name,
+        "model": "2911",
+        "ports": ports if ports is not None else [_port()],
+    }
 
 
 class TestNatModeLabel:
@@ -48,11 +57,17 @@ class TestSummarizePorts:
 
     def test_counts(self):
         """Count reported port states."""
-        result = summarize_ports([_dev(ports=[
-            _port(name="Gi0/0", up=True, linked=True),
-            _port(name="Gi0/1", up=False, linked=False),
-            _port(name="Gi0/2", up=True, linked=False),
-        ])])
+        result = summarize_ports(
+            [
+                _dev(
+                    ports=[
+                        _port(name="Gi0/0", up=True, linked=True),
+                        _port(name="Gi0/1", up=False, linked=False),
+                        _port(name="Gi0/2", up=True, linked=False),
+                    ]
+                )
+            ]
+        )
         assert result["devices_inspected"] == 1
         assert result["ports_total"] == 3
         assert result["ports_up"] == 2
@@ -84,11 +99,16 @@ class TestSummarizePorts:
 
     def test_down_and_unlinked_is_not_an_anomaly(self):
         """Un puerto libre y apagado es lo normal, no un hallazgo."""
-        assert summarize_ports([_dev(ports=[_port(up=False, linked=False)])])["anomalies"] == []
+        assert (
+            summarize_ports([_dev(ports=[_port(up=False, linked=False)])])["anomalies"]
+            == []
+        )
 
     def test_anomalies_are_not_double_counted(self):
         """linked_but_down y protocol_down son exclusivos: un puerto da un hallazgo."""
-        result = summarize_ports([_dev(ports=[_port(up=False, protocol_up=False, linked=True)])])
+        result = summarize_ports(
+            [_dev(ports=[_port(up=False, protocol_up=False, linked=True)])]
+        )
         assert len(result["anomalies"]) == 1
 
     def test_missing_protocol_up_defaults_to_ok(self):
@@ -99,10 +119,12 @@ class TestSummarizePorts:
 
     def test_multiple_devices(self):
         """Aggregate observations across devices."""
-        result = summarize_ports([
-            _dev("R1", [_port(up=False, linked=True)]),
-            _dev("R2", [_port()]),
-        ])
+        result = summarize_ports(
+            [
+                _dev("R1", [_port(up=False, linked=True)]),
+                _dev("R2", [_port()]),
+            ]
+        )
         assert result["devices_inspected"] == 2
         assert [a["device"] for a in result["anomalies"]] == ["R1"]
 
@@ -118,7 +140,13 @@ class TestPhase1Readers:
     def test_port_getters_are_feature_detected(self):
         """Guard model-specific methods that may open a modal if unavailable."""
         src = self._src()
-        for method in ("isProtocolUp", "getMacAddress", "getNatMode", "getAclInID", "getMtu"):
+        for method in (
+            "isProtocolUp",
+            "getMacAddress",
+            "getNatMode",
+            "getAclInID",
+            "getMtu",
+        ):
             assert f"typeof __p.{method} === 'function'" in src
 
     def test_power_control_is_feature_detected(self):

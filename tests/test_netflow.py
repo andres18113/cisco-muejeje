@@ -46,12 +46,16 @@ class TestNetflowValidation:
 
     def test_empty_name_is_rejected(self):
         """Require an exporter name."""
-        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(validate_netflow(_cfg(name="   ")))
+        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(
+            validate_netflow(_cfg(name="   "))
+        )
 
     @pytest.mark.parametrize("bad", ["A\nB", "A\rB"])
     def test_newline_in_name_is_rejected_not_escaped(self, bad):
         """El nombre viaja dentro de un literal JS de una sola línea."""
-        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(validate_netflow(_cfg(name=bad)))
+        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(
+            validate_netflow(_cfg(name=bad))
+        )
 
     @pytest.mark.parametrize("bad", ["999.1.1.1", "192.168.0", "no-una-ip", "::1"])
     def test_invalid_destination_is_rejected(self, bad):
@@ -62,7 +66,9 @@ class TestNetflowValidation:
     @pytest.mark.parametrize("port", [0, -1, 65536])
     def test_port_out_of_range(self, port):
         """Reject ports outside the supported range."""
-        assert ErrorCode.NETFLOW_INVALID_PORT in _codes(validate_netflow(_cfg(udp_port=port)))
+        assert ErrorCode.NETFLOW_INVALID_PORT in _codes(
+            validate_netflow(_cfg(udp_port=port))
+        )
 
     @pytest.mark.parametrize("version", [5, 9])
     def test_supported_versions(self, version):
@@ -73,7 +79,9 @@ class TestNetflowValidation:
     @pytest.mark.parametrize("version", [1, 7, 10])
     def test_unsupported_version_is_rejected(self, version):
         """Reject unknown versions."""
-        assert ErrorCode.NETFLOW_INVALID_VERSION in _codes(validate_netflow(_cfg(version=version)))
+        assert ErrorCode.NETFLOW_INVALID_VERSION in _codes(
+            validate_netflow(_cfg(version=version))
+        )
 
     def test_missing_destination_warns_but_is_valid(self):
         """Se puede crear el exportador y completarlo después; PT lo marca incompleto."""
@@ -83,11 +91,15 @@ class TestNetflowValidation:
 
     def test_bad_monitor_name_is_rejected(self):
         """Validate monitor names."""
-        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(validate_netflow(_cfg(monitors=["ok", ""])))
+        assert ErrorCode.NETFLOW_INVALID_NAME in _codes(
+            validate_netflow(_cfg(monitors=["ok", ""]))
+        )
 
     def test_every_error_carries_a_suggestion(self):
         """Supply recovery guidance for each validation error."""
-        result = validate_netflow(_cfg(name="", destination_ip="x", udp_port=0, version=3))
+        result = validate_netflow(
+            _cfg(name="", destination_ip="x", udp_port=0, version=3)
+        )
         assert result.errors
         for err in result.errors:
             assert err.suggestion.strip()
@@ -96,8 +108,13 @@ class TestNetflowValidation:
 class TestNetflowAgainstTopology:
     """Check exporter references against the observed devices."""
 
-    LIVE: ClassVar[list[dict[str, object]]] = [{"name": "R1", "model": "2911", "ports": [
-        {"name": "GigabitEthernet0/0"}, {"name": "GigabitEthernet0/1"}]}]
+    LIVE: ClassVar[list[dict[str, object]]] = [
+        {
+            "name": "R1",
+            "model": "2911",
+            "ports": [{"name": "GigabitEthernet0/0"}, {"name": "GigabitEthernet0/1"}],
+        }
+    ]
 
     def test_device_must_exist(self):
         """Require the selected device in the topology."""
@@ -107,19 +124,22 @@ class TestNetflowAgainstTopology:
     def test_source_port_must_exist(self):
         """Reject a source port missing on that device."""
         result = validate_netflow_against_topology(
-            _cfg(source_port="GigabitEthernet0/5"), self.LIVE)
+            _cfg(source_port="GigabitEthernet0/5"), self.LIVE
+        )
         assert ErrorCode.NETFLOW_PORT_NOT_FOUND in _codes(result)
 
     def test_real_source_port_passes(self):
         """Accept a port reported for the device."""
         result = validate_netflow_against_topology(
-            _cfg(source_port="GigabitEthernet0/0"), self.LIVE)
+            _cfg(source_port="GigabitEthernet0/0"), self.LIVE
+        )
         assert result.is_valid
 
     def test_unreadable_ports_fail_open(self):
         """Rechazar una config correcta por una lectura incompleta sería peor."""
         result = validate_netflow_against_topology(
-            _cfg(source_port="GigabitEthernet0/0"), [{"name": "R1", "model": "2911"}])
+            _cfg(source_port="GigabitEthernet0/0"), [{"name": "R1", "model": "2911"}]
+        )
         assert result.is_valid
 
 

@@ -35,14 +35,16 @@ def _link_payload(*, exact: bool, reason: str) -> str:
         {"device": "R1", "port": "GigabitEthernet0/0"},
         {"device": "SW1", "port": "GigabitEthernet0/1"},
     ]
-    return json.dumps({
-        "exact": exact,
-        "reason": reason,
-        "both_ports_bound": exact,
-        "same_link": exact,
-        "observed_link_a": endpoints if exact else [],
-        "observed_link_b": list(reversed(endpoints)) if exact else [],
-    })
+    return json.dumps(
+        {
+            "exact": exact,
+            "reason": reason,
+            "both_ports_bound": exact,
+            "same_link": exact,
+            "observed_link_a": endpoints if exact else [],
+            "observed_link_b": list(reversed(endpoints)) if exact else [],
+        }
+    )
 
 
 def test_exact_link_js_reads_both_links_and_serializes_every_endpoint():
@@ -62,24 +64,27 @@ def test_exact_link_js_reads_both_links_and_serializes_every_endpoint():
     assert ".getName()" in script
     assert ".getModel()" in script
     assert (
-        "__o.same_link&&__matches(__o.observed_link_a)&&"
-        "__matches(__o.observed_link_b)"
+        "__o.same_link&&__matches(__o.observed_link_a)&&__matches(__o.observed_link_b)"
     ) in script
 
 
 def test_one_sided_or_wrong_peer_never_counts_as_exact_link_evidence():
     """Require reciprocal evidence from the intended peers."""
-    observation = parse_exact_link_readback(json.dumps({
-        "exact": False,
-        "reason": "ENDPOINT_MISMATCH",
-        "both_ports_bound": True,
-        "same_link": False,
-        "observed_link_a": [
-            {"device": "R1", "port": "GigabitEthernet0/0"},
-            {"device": "OTHER", "port": "GigabitEthernet0/1"},
-        ],
-        "observed_link_b": [],
-    }))
+    observation = parse_exact_link_readback(
+        json.dumps(
+            {
+                "exact": False,
+                "reason": "ENDPOINT_MISMATCH",
+                "both_ports_bound": True,
+                "same_link": False,
+                "observed_link_a": [
+                    {"device": "R1", "port": "GigabitEthernet0/0"},
+                    {"device": "OTHER", "port": "GigabitEthernet0/1"},
+                ],
+                "observed_link_b": [],
+            }
+        )
+    )
 
     assert observation.exact is False
     assert observation.status is LinkObservationStatus.ENDPOINT_MISMATCH
@@ -92,14 +97,18 @@ def test_matching_endpoints_from_distinct_link_objects_are_not_exact():
         {"device": "SW1", "port": "GigabitEthernet0/1"},
     ]
 
-    observation = parse_exact_link_readback(json.dumps({
-        "exact": True,
-        "reason": "EXACT",
-        "both_ports_bound": True,
-        "same_link": False,
-        "observed_link_a": endpoints,
-        "observed_link_b": list(reversed(endpoints)),
-    }))
+    observation = parse_exact_link_readback(
+        json.dumps(
+            {
+                "exact": True,
+                "reason": "EXACT",
+                "both_ports_bound": True,
+                "same_link": False,
+                "observed_link_a": endpoints,
+                "observed_link_b": list(reversed(endpoints)),
+            }
+        )
+    )
 
     assert not observation.exact
     assert not observation.same_link
@@ -108,10 +117,12 @@ def test_matching_endpoints_from_distinct_link_objects_are_not_exact():
 
 def test_link_convergence_waits_for_exact_current_readback():
     """Poll until current evidence matches both ends."""
-    replies = iter([
-        _link_payload(exact=False, reason="NO_LINK"),
-        _link_payload(exact=True, reason="EXACT"),
-    ])
+    replies = iter(
+        [
+            _link_payload(exact=False, reason="NO_LINK"),
+            _link_payload(exact=True, reason="EXACT"),
+        ]
+    )
     seen: list[tuple[str, float]] = []
 
     def send(script: str, timeout: float) -> str:
@@ -133,20 +144,22 @@ def test_link_convergence_waits_for_exact_current_readback():
 
 def test_link_convergence_rejects_an_exact_flag_for_the_wrong_peer_pair():
     """Reject unrelated endpoints even when the exact flag is true."""
-    wrong = json.dumps({
-        "exact": True,
-        "reason": "EXACT",
-        "both_ports_bound": True,
-        "same_link": True,
-        "observed_link_a": [
-            {"device": "R1", "port": "GigabitEthernet0/0"},
-            {"device": "WRONG", "port": "GigabitEthernet0/1"},
-        ],
-        "observed_link_b": [
-            {"device": "WRONG", "port": "GigabitEthernet0/1"},
-            {"device": "R1", "port": "GigabitEthernet0/0"},
-        ],
-    })
+    wrong = json.dumps(
+        {
+            "exact": True,
+            "reason": "EXACT",
+            "both_ports_bound": True,
+            "same_link": True,
+            "observed_link_a": [
+                {"device": "R1", "port": "GigabitEthernet0/0"},
+                {"device": "WRONG", "port": "GigabitEthernet0/1"},
+            ],
+            "observed_link_b": [
+                {"device": "WRONG", "port": "GigabitEthernet0/1"},
+                {"device": "R1", "port": "GigabitEthernet0/0"},
+            ],
+        }
+    )
     now = [0.0]
 
     result = verify_exact_link_convergence(
@@ -167,20 +180,22 @@ def test_link_convergence_rejects_model_drift_when_model_identity_is_required():
         endpoint_a=LinkEndpoint("R1", "GigabitEthernet0/0", "2911"),
         endpoint_b=LinkEndpoint("SW1", "GigabitEthernet0/1", "2960-24TT"),
     )
-    wrong_model = json.dumps({
-        "exact": True,
-        "reason": "EXACT",
-        "both_ports_bound": True,
-        "same_link": True,
-        "observed_link_a": [
-            {"device": "R1", "port": "GigabitEthernet0/0", "model": "1841"},
-            {"device": "SW1", "port": "GigabitEthernet0/1", "model": "2960-24TT"},
-        ],
-        "observed_link_b": [
-            {"device": "SW1", "port": "GigabitEthernet0/1", "model": "2960-24TT"},
-            {"device": "R1", "port": "GigabitEthernet0/0", "model": "1841"},
-        ],
-    })
+    wrong_model = json.dumps(
+        {
+            "exact": True,
+            "reason": "EXACT",
+            "both_ports_bound": True,
+            "same_link": True,
+            "observed_link_a": [
+                {"device": "R1", "port": "GigabitEthernet0/0", "model": "1841"},
+                {"device": "SW1", "port": "GigabitEthernet0/1", "model": "2960-24TT"},
+            ],
+            "observed_link_b": [
+                {"device": "SW1", "port": "GigabitEthernet0/1", "model": "2960-24TT"},
+                {"device": "R1", "port": "GigabitEthernet0/0", "model": "1841"},
+            ],
+        }
+    )
     now = [0.0]
 
     result = verify_exact_link_convergence(
@@ -435,10 +450,13 @@ class TestExactLinkIdentityUsesUuid:
             LinkExpectation,
             build_exact_link_readback_js,
         )
-        return build_exact_link_readback_js(LinkExpectation(
-            endpoint_a=LinkEndpoint("R1", "GigabitEthernet0/0"),
-            endpoint_b=LinkEndpoint("R2", "GigabitEthernet0/0"),
-        ))
+
+        return build_exact_link_readback_js(
+            LinkExpectation(
+                endpoint_a=LinkEndpoint("R1", "GigabitEthernet0/0"),
+                endpoint_b=LinkEndpoint("R2", "GigabitEthernet0/0"),
+            )
+        )
 
     def test_the_declared_identity_is_compared_before_object_identity(self):
         """Prefer the declared link UUID to JavaScript reference identity."""
