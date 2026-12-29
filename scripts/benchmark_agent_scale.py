@@ -134,8 +134,10 @@ async def _measure(agent: _ClockedMailbox, rows: list[dict], samples: int) -> di
 
 def benchmark(samples: int, count: int, tick_ms: int) -> dict:
     """Run bounded paired sweeps with a private filesystem and a fresh kernel."""
-    if not (1 <= samples <= 20 and 1 <= count <= 113 and tick_ms in (2, 100)):
-        raise ValueError("Require 1..20 samples, 1..113 targets and a 2 or 100 ms tick")
+    if not (1 <= samples <= 20 and 1 <= count <= 113 and tick_ms in (0, 2, 100)):
+        raise ValueError(
+            "Require 1..20 samples, 1..113 targets and production cadence (0) or a 2 or 100 ms tick"
+        )
     if (samples + 1) * (count + 1) * tick_ms > 180_000:
         raise ValueError("Excessive tick budget, reduce samples or targets")
     node = shutil.which("node")
@@ -147,7 +149,7 @@ def benchmark(samples: int, count: int, tick_ms: int) -> dict:
         manifest = assemble(base)
         (base / "fixture.json").write_text(json.dumps(rows), encoding="utf-8")
         mailbox = base / "packet-tracer-mcp" / "agent" / "v1"
-        poll = 0.02 if tick_ms == 100 else 0.002
+        poll = 0.002 if tick_ms == 2 else 0.02
         agent = _ClockedMailbox(manifest["build"], mailbox, poll=poll)
         child = subprocess.Popen(
             [
@@ -164,7 +166,7 @@ def benchmark(samples: int, count: int, tick_ms: int) -> dict:
                     raise RuntimeError("Node kernel unavailable")
                 time.sleep(0.01)
             result = asyncio.run(_measure(agent, rows, samples))
-            result.update(tick_ms=tick_ms, poll_ms=int(poll * 1000))
+            result.update(tick_ms=tick_ms or None, poll_ms=int(poll * 1000))
             return result
         finally:
             if child.poll() is None:
@@ -181,7 +183,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--targets", type=int, default=113)
-    parser.add_argument("--tick-ms", type=int, choices=(2, 100), default=100)
+    parser.add_argument(
+        "--tick-ms",
+        type=int,
+        choices=(0, 2, 100),
+        default=0,
+        help="0 uses the production scheduler",
+    )
     args = parser.parse_args()
     print(
         json.dumps(benchmark(args.samples, args.targets, args.tick_ms), sort_keys=True)

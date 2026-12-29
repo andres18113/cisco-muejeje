@@ -304,3 +304,19 @@ console.log("Agent lifecycle, admission, replay, expiry and failure tests passed
     assert.equal(f.effects, 1);
     assert.equal(JSON.parse(f.disk.get(f.out)).outcome, "COMPLETED");
 }
+
+// Bursts only follow a published receipt. Idle polling stays bounded.
+{
+    const f = fixture();
+    function next() {
+        const before = f.now;
+        f.step();
+        return f.now - before;
+    }
+    assert.deepEqual(Array.from({length: 5}, next), [12, 24, 48, 96, 100]);
+    assert.equal(f.send("topology.observe").outcome, "COMPLETED");
+    assert.equal(next(), 12);
+    assert.equal(next(), 24);
+    assert.equal(f.reads, 1);
+    f.stop();
+}
