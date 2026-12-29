@@ -21,10 +21,17 @@ def test_canonical_creation_boundaries(report):
     """Identify the subset that reaches creation before any IPC effect."""
     models = report["by_model"]
     assert report["offline"] and report["devices"] == 314 and len(models) == 14
-    assert report["creation_entry"] == 105 and report["creation_blocked"] == 209
+    assert report["creation_entry"] == 119 and report["creation_blocked"] == 195
+    assert report["explicit_native_types"] == {"3560-24PS": 16}
+    assert report["category_only_comparison"] == {
+        "creation_entry": 108,
+        "links_blocked_by_model": 215,
+    }
     assert models["PC-PT"]["creation"] == {"REACHED_ENTRY": 104}
     assert models["2960-24TT"]["creation"] == {"REACHED_ENTRY": 1}
-    assert models["3560-24PS"]["creation"] == {"MODEL_UNAVAILABLE": 11}
+    assert models["3560-24PS"]["creation"] == {"REACHED_ENTRY": 11}
+    assert models["2811"]["creation"] == {"REACHED_ENTRY": 3}
+    assert models["3650-24PS"]["creation"] == {"MODEL_UNAVAILABLE": 3}
     assert models["7960"]["poe"] == 69
     assert sum(m["wireless"] for m in models.values()) == 95
     assert "2911" not in models and "Server-PT" not in models
@@ -32,14 +39,22 @@ def test_canonical_creation_boundaries(report):
 
 def test_link_requirements_and_module_guard(report):
     """Count each link only once even if both ends lack the same model."""
-    assert report["links"] == report["links_blocked_by_model"] == 219
+    assert report["links"] == 219 and report["links_blocked_by_model"] == 104
     pairs = report["link_requirements"]
     assert sum(p["count"] for p in pairs if p["valid_shape"]) == 219
+    assert sum(p["count"] for p in pairs if p["models_admitted"]) == 115
+    assert (
+        sum(
+            p["count"] for p in pairs if p["models_admitted"] and p["cable"] == "serial"
+        )
+        == 3
+    )
     assert report["new_pairs_if_model_admitted"] == {
-        "3560-24PS": 110,
-        "2811": 4,
-        "3650-24PS": 2,
-        "7960": 2,
+        "7960": 59,
+        "AccessPoint-PT": 15,
+        "Printer-PT": 8,
+        "3650-24PS": 5,
+        "Laptop-PT": 3,
     }
     assert report["module_requirements"] == [
         dict(

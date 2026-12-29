@@ -2,11 +2,11 @@
 
 Run python -m tests.agent_deviceplan from the checkout. The report separates
 model admission, link prerequisites, module guards and action requirements.
-At bfb92daf, 209/314 devices and 219/219 links lack model admission.
-Qualify 3560-24PS creation, identity, ports, teardown and native shutdown
-first. This could clear the model prerequisite for 110 links, without
-proving connectivity, PoE or any configuration effect. The independent
-probes do not exercise authorization, cumulative limits or transport.
+The explicit lab types for 3560-24PS and 2811 leave 195/314 devices and
+104/219 links outside model admission. Three additional serial links need
+NM-4A/S. The next model to qualify is 7960, with 59 potential pairs and
+separate PoE and voice requirements. The independent probes do not exercise
+authorization, cumulative limits, transport or native effects.
 """
 
 import json
@@ -28,6 +28,8 @@ from tests.poe_delivery_capabilities import (
     compose_delivery_qualified_cp_scale_canonical,
 )
 
+_LAB_TYPES = {"3560-24PS": PT_DEVICE_TYPE["multilayer_switch"]}
+
 # Candidate operations only. For example, setting a data VLAN does not
 # satisfy the separate voice VLAN requirement. Reads never count as writes.
 _CANDIDATES = {
@@ -42,16 +44,19 @@ _CANDIDATES = {
 }
 
 
-def _device(name: str, model: str, x: int, y: int) -> dict:
+def _device(name: str, model: str, x: int, y: int, *, explicit: bool = True) -> dict:
     catalog = resolve_model(model)
     if catalog is None or catalog.pt_type != model:
         raise ValueError("No exact catalog model")
+    # pt_lab_create accepts an explicit native type. A catalog category
+    # describes a role and can merge different native types.
+    native_type = PT_DEVICE_TYPE[catalog.category]
+    if explicit:
+        native_type = _LAB_TYPES.get(model, native_type)
     return arguments(
         AgentRequest(
             "lab.create",
-            dict(
-                name=name, type=PT_DEVICE_TYPE[catalog.category], model=model, x=x, y=y
-            ),
+            dict(name=name, type=native_type, model=model, x=x, y=y),
         )
     )
 
@@ -85,6 +90,9 @@ def coverage() -> dict:
     devices = {d.name: _device(d.name, d.model, d.x, d.y) for d in topology.devices}
     if len(devices) != len(topology.devices):
         raise ValueError("Duplicate device name")
+    category_devices = [
+        _device(d.name, d.model, d.x, d.y, explicit=False) for d in topology.devices
+    ]
     modules = [
         dict(
             target=devices[m.device],
@@ -114,7 +122,7 @@ def coverage() -> dict:
     ]
     result = _probe(
         dict(
-            devices=list(devices.values()),
+            devices=[*devices.values(), *category_devices],
             modules=modules,
             links=links,
             pt=MEASURED_BACKEND_VERSION,
@@ -122,7 +130,13 @@ def coverage() -> dict:
     )
     creation: dict[str, Counter] = defaultdict(Counter)
     admitted = set()
-    for device, code in zip(topology.devices, result["creation"], strict=True):
+    category_admitted = set()
+    codes = result["creation"]
+    for device, code, category_code in zip(
+        topology.devices, codes[: len(devices)], codes[len(devices) :], strict=True
+    ):
+        if category_code == "REACHED_ENTRY":
+            category_admitted.add(device.name)
         creation[device.model][code] += 1
         if code == "REACHED_ENTRY":
             admitted.add(device.name)
@@ -156,6 +170,16 @@ def coverage() -> dict:
         "build": result["build"],
         "pt": MEASURED_BACKEND_VERSION,
         "devices": len(devices),
+        "operation": "lab.create",
+        "explicit_native_types": _LAB_TYPES.copy(),
+        "category_only_comparison": {
+            "creation_entry": len(category_admitted),
+            "links_blocked_by_model": sum(
+                link.device_a not in category_admitted
+                or link.device_b not in category_admitted
+                for link in topology.links
+            ),
+        },
         "creation_entry": len(admitted),
         "creation_blocked": len(devices) - len(admitted),
         "by_model": {
