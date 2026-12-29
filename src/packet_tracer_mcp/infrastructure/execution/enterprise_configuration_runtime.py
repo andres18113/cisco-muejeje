@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from math import isfinite
 from time import monotonic, sleep
 from typing import Any
@@ -66,11 +64,16 @@ from ...domain.enterprise.services.trunk_continuity import (
 )
 from ...shared.utils import same_interface_name
 from ..generator.configuration_renderer import PacketTracerIosRenderer
-from . import forwarding_evidence, voice_access_forwarding
+from . import access_port_decision, forwarding_evidence, voice_access_forwarding
 from .access_forwarding_observer import (
     AccessForwardingBounds,
     AccessForwardingObserver,
     requested_interfaces,
+)
+from .access_port_decision import (
+    AccessPortClaim,
+    access_port_read_js,
+    decide_access_port,
 )
 from .bounded_terminal_channel import (
     INSUFFICIENT_DISPATCH_TIME,
@@ -80,6 +83,12 @@ from .bounded_terminal_channel import (
 from .configuration_runtime import PacketTracerConfigurationRuntime
 from .device_lifecycle import StateConvergenceWaiter
 from .endpoint_address_observer import PacketTracerEndpointAddressObserver
+from .endpoint_addressing_decision import (
+    EndpointAddressHistory,
+    decide_endpoint_addressing,
+    endpoint_address_matches,
+    endpoint_facts,
+)
 from .endpoint_dhcp_mode_observer import PacketTracerEndpointDhcpModeObserver
 from .forwarding_rounds import (
     BoundedForwardingReader,
@@ -95,11 +104,15 @@ from .ios_terminal import (
     OperationalQueryId,
     console_excerpt,
     parse_serial_controller,
-    parse_show_interfaces_trunk,
-    parse_show_ip_dhcp_pool,
     parse_show_ip_interface_brief,
     parse_show_ip_interface_helpers,
-    parse_show_ip_route,
+)
+from .registered_table_readback import (
+    DhcpPoolReadbackObservation,
+    TrunkReadbackObservation,
+    dhcp_pool_readback,
+    static_route_decision,
+    trunk_readback,
 )
 from .runtime_inventory import normalize_runtime_inventory
 from .simulation_time_convergence import (
@@ -165,6 +178,8 @@ ACCESS_FORWARDING_INTERVAL_SECONDS = 1.0
 ACCESS_FORWARDING_SAMPLE_CALLS = 6
 #: Established import names for collaborators that now own these definitions.
 _AccessSampleTiming = AccessSampleTiming
+ADMIN_OP_MODE_ACCESS = access_port_decision.ADMIN_OP_MODE_ACCESS
+MEASURED_ADMIN_OP_MODES = access_port_decision.MEASURED_ADMIN_OP_MODES
 _routed_reading = forwarding_evidence.routed_reading
 access_forwarding_extension_budget = (
     forwarding_evidence.access_forwarding_extension_budget
@@ -177,75 +192,6 @@ spanning_tree_vlan_instance = forwarding_evidence.spanning_tree_vlan_instance
 voice_access_learning_extension_is_authorized = (
     voice_access_forwarding.voice_access_learning_extension_is_authorized
 )
-
-
-@dataclass(frozen=True)
-class TrunkReadbackObservation:
-    """One exact, registered and read-only trunk observation.
-
-    The four VLAN dimensions intentionally remain independent. ``None`` means
-    that dimension was not exposed by a fresh complete query; an empty tuple is
-    an observed empty IOS section.
-    """
-
-    device_name: str
-    requested_interface: str
-    interface: str = ""
-    status: str = ""
-    native_vlan: int | None = None
-    allowed_vlans: tuple[int, ...] | None = None
-    active_vlans: tuple[int, ...] | None = None
-    forwarding_vlans: tuple[int, ...] | None = None
-    executed: bool = False
-    fresh_output_observed: bool = False
-    fresh_evidence: bool = False
-    output_complete: bool = False
-    device_identity_provenance: str = DeviceIdentityProvenance.NOT_OBSERVED.value
-    failure_reason: str = ""
-
-
-@dataclass(frozen=True)
-class DhcpPoolReadbackObservation:
-    """Independent fields from one fresh complete global pool table."""
-
-    device_name: str
-    requested_pool_name: str
-    requested_range_start: str
-    requested_range_end: str
-    pool_present: bool | None = None
-    requested_range_covered: bool | None = None
-    range_start: str = ""
-    range_end: str = ""
-    subnet_ranges: tuple[tuple[str, str], ...] = ()
-    total_addresses: int | None = None
-    leased_addresses: int | None = None
-    excluded_addresses: int | None = None
-    available_addresses: int | None = None
-    fresh_evidence: bool = False
-    output_complete: bool = False
-    identity_confirmed: bool = False
-    failure_reason: str = ""
-
-
-#: `SwitchPort.getAdminOpMode()` para `switchport mode access`. MEDIDO, no
-#: supuesto: cualificación en vivo sobre PT `9.0.1.0858` / `2950T-24`, tres
-#: puertos en la misma pasada, cada código corroborado por la lectura IOS
-#: independiente `show interfaces <if> switchport` de esa misma sesión.
-#:
-#: Se mide el CÓDIGO, no un nombre. Un código fuera de esta tabla no es un modo
-#: desconocido que se pueda tratar como no-acceso: es un modo que nadie midió,
-#: y el campo sale UNOBSERVABLE.
-#:
-#: `isAccessPort()` existe en el mismo objeto y NO sirve para esto: devuelve
-#: True tanto para `static access` como para `dynamic desirable`. Usarlo como
-#: gate del modo convertiría un puerto sin configurar en un puerto de acceso
-#: verificado.
-ADMIN_OP_MODE_ACCESS = 3
-MEASURED_ADMIN_OP_MODES = {
-    0: "dynamic desirable",
-    2: "trunk",
-    ADMIN_OP_MODE_ACCESS: "static access",
-}
 
 
 #: The most raw text one captured read keeps. A full routing table of the
@@ -382,49 +328,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             device_name,
             OperationalQueryId.SHOW_INTERFACES_TRUNK,
         )
-        row = (
-            next(
-                (
-                    item
-                    for item in parse_show_interfaces_trunk(show.output)
-                    if same_interface_name(item.interface, interface)
-                ),
-                None,
-            )
-            if show.executed
-            else None
-        )
-        fresh = bool(show.executed and show.fresh_output_observed)
-        complete = bool(show.output_complete)
-        reason = show.failure_reason
-        if not reason and not fresh:
-            reason = "No fresh current show interfaces trunk output was observed."
-        if not reason and not complete:
-            reason = "The show interfaces trunk output was incomplete."
-        if (
-            not reason
-            and show.device_identity_provenance
-            != DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
-        ):
-            reason = "The trunk table was not attributed to one device."
-        if not reason and row is None:
-            reason = f"The fresh trunk table did not contain {interface!r}."
-        return TrunkReadbackObservation(
-            device_name=device_name,
-            requested_interface=interface,
-            interface=row.interface if row is not None else "",
-            status=row.status if row is not None else "",
-            native_vlan=row.native_vlan if row is not None else None,
-            allowed_vlans=row.allowed_vlans if row is not None else None,
-            active_vlans=row.active_vlans if row is not None else None,
-            forwarding_vlans=(row.forwarding_vlans if row is not None else None),
-            executed=bool(show.executed),
-            fresh_output_observed=bool(show.fresh_output_observed),
-            fresh_evidence=fresh,
-            output_complete=complete,
-            device_identity_provenance=show.device_identity_provenance,
-            failure_reason=reason,
-        )
+        return trunk_readback(show, device_name, interface)
 
     def wait_for_voice_access_forwarding(
         self,
@@ -771,106 +675,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             device_name,
             OperationalQueryId.SHOW_IP_DHCP_POOL,
         )
-        fresh = bool(show.executed and show.fresh_output_observed)
-        complete = bool(show.output_complete)
-        identity = (
-            show.device_identity_provenance
-            == DeviceIdentityProvenance.CONFIRMED_UNIQUE.value
-        )
-        reason = show.failure_reason
-        if not reason and not fresh:
-            reason = "No fresh current show ip dhcp pool output was observed."
-        if not reason and not complete:
-            reason = "The show ip dhcp pool output was incomplete."
-        if not reason and not identity:
-            reason = "The DHCP pool table was not attributed to one device."
-        pools = (
-            parse_show_ip_dhcp_pool(show.output)
-            if fresh and complete and identity
-            else None
-        )
-        if pools is None:
-            return DhcpPoolReadbackObservation(
-                device_name=device_name,
-                requested_pool_name=pool_name,
-                requested_range_start=lease_start,
-                requested_range_end=lease_end,
-                fresh_evidence=fresh,
-                output_complete=complete,
-                identity_confirmed=identity,
-                failure_reason=(reason or "The DHCP pool table did not parse."),
-            )
-
-        # `parse_show_ip_dhcp_pool` refuses a table holding two casefold-equal
-        # pool identities, so matching the requested name the same way stays
-        # unambiguous -- and letter case alone can never publish an absence,
-        # which the ladder would read as a finding about the router.
-        wanted = pool_name.casefold()
-        selected = next(
-            (item for item in pools if item.name.casefold() == wanted),
-            None,
-        )
-        if selected is None:
-            return DhcpPoolReadbackObservation(
-                device_name=device_name,
-                requested_pool_name=pool_name,
-                requested_range_start=lease_start,
-                requested_range_end=lease_end,
-                pool_present=False,
-                fresh_evidence=True,
-                output_complete=True,
-                identity_confirmed=True,
-                failure_reason=f"Pool {pool_name!r} was absent from the table.",
-            )
-        try:
-            requested_start = ipaddress.IPv4Address(lease_start)
-            requested_end = ipaddress.IPv4Address(lease_end)
-        except ipaddress.AddressValueError:
-            return DhcpPoolReadbackObservation(
-                device_name=device_name,
-                requested_pool_name=pool_name,
-                requested_range_start=lease_start,
-                requested_range_end=lease_end,
-                pool_present=True,
-                fresh_evidence=True,
-                output_complete=True,
-                identity_confirmed=True,
-                failure_reason="The requested lease range was not valid IPv4.",
-            )
-        ranges = tuple((item.range_start, item.range_end) for item in selected.subnets)
-        covering = next(
-            (
-                item
-                for item in selected.subnets
-                if (
-                    ipaddress.IPv4Address(item.range_start)
-                    <= requested_start
-                    <= requested_end
-                    <= ipaddress.IPv4Address(item.range_end)
-                )
-            ),
-            None,
-        )
-        only = selected.subnets[0] if len(selected.subnets) == 1 else None
-        displayed = covering or only
-        return DhcpPoolReadbackObservation(
-            device_name=device_name,
-            requested_pool_name=pool_name,
-            requested_range_start=lease_start,
-            requested_range_end=lease_end,
-            pool_present=True,
-            requested_range_covered=covering is not None,
-            range_start=displayed.range_start if displayed is not None else "",
-            range_end=displayed.range_end if displayed is not None else "",
-            subnet_ranges=ranges,
-            total_addresses=selected.total_addresses,
-            leased_addresses=selected.leased_addresses,
-            excluded_addresses=selected.excluded_addresses,
-            available_addresses=selected.available_addresses,
-            fresh_evidence=True,
-            output_complete=True,
-            identity_confirmed=True,
-        )
+        return dhcp_pool_readback(show, device_name, pool_name, lease_start, lease_end)
 
     @staticmethod
     def _refuse_batch(
@@ -1811,22 +1616,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
         next_hop = str(expectation.expected["next_hop"])
 
         def decide(show: IosCommandResult) -> tuple[bool, str]:
-            if not (show.executed and show.fresh_output_observed):
-                return False, show.failure_reason or "route_table_not_fresh"
-            if not show.output_complete:
-                return False, "route_table_incomplete"
-            table = parse_show_ip_route(show.output)
-            if not table.parse_complete:
-                return False, "route_table_unparsed"
-            if table.routing_enabled is False:
-                return False, "ipv4_routing_disabled"
-            static = [row for row in table.exact(network, prefix) if row.code == "S"]
-            hops = sorted({row.next_hop for row in static})
-            if hops == [next_hop]:
-                return True, ""
-            if not hops:
-                return False, "static_route_absent"
-            return False, "static_route_next_hop_differs:" + ",".join(hops)
+            return static_route_decision(show, network, prefix, next_hop)
 
         show, convergence, converged = self._converged_ios_query(
             expectation,
@@ -1866,64 +1656,18 @@ class PacketTracerEnterpriseConfigurationRuntime:
         self,
         expectation: VerificationExpectation,
     ) -> RuntimeVerification:
-        """Lee el puerto como OBJETO, que es donde este backend lo expone.
+        """Read the port as an OBJECT, which is where this backend exposes it.
 
-        `show interfaces <if> switchport` trae los mismos campos y fue capturado
-        en la misma cualificación, pero pagina incluso acotado a UNA interfaz:
-        la captura cerró en `--More--` con `output_complete=False`. Esa consulta
-        NO está en `_PAGINATION_QUALIFIED_QUERIES` y no se la agrega por
-        conveniencia, así que no puede sostener una afirmación completa. La
-        lectura de objeto no tiene pager y devuelve el registro entero o nada.
-
-        Cada campo se decide por separado. Una observación parcial no verifica
-        el todo: modo sin VLAN es una afirmación más angosta y se reporta así.
-
-        La VLAN de voz sólo se lee cuando la expectativa la reclama, y con el
-        getter MEDIDO sobre este build: `getVoipVlanId` responde `function` en
-        los puertos físicos de un switch en PT 9.0.1.0858 y `undefined` en una
-        SVI o en un puerto de AP. Que el getter exista no dice que su valor
-        signifique lo que su nombre sugiere, así que el lector COMPARA contra lo
-        esperado; un valor ilegible o ausente queda UNOBSERVABLE y nunca
-        contradice.
+        `show interfaces <if> switchport` carries the same fields and was
+        captured in the same qualification, but it pages even when limited to
+        ONE interface: that capture ended at `--More--` with
+        `output_complete=False`. The query is NOT in
+        `_PAGINATION_QUALIFIED_QUERIES` and is not added there for
+        convenience, so it cannot support a complete claim. The object read
+        has no pager and returns the whole record or nothing.
         """
-        expected_interface = str(expectation.expected["interface"])
-        expected_vlan = int(expectation.expected["vlan_id"])
-        expected_voice = expectation.expected.get("voice_vlan_id")
-        device = json.dumps(expectation.device_name)
-        port = json.dumps(expected_interface)
-        js = "".join(
-            (
-                "try{var __d=ipc.network().getDevice(",
-                device,
-                ");",
-                "if(!__d){reportResult(JSON.stringify({device_found:false,port_found:false}));}",
-                "else{var __p=(typeof __d.getPort===",
-                json.dumps("function"),
-                ")?__d.getPort(",
-                port,
-                "):null;",
-                "if(!__p){reportResult(JSON.stringify({device_found:true,port_found:false}));}",
-                "else{var __r={device_found:true,port_found:true,complete:true};",
-                "try{__r.owner_device_name=String(__p.getOwnerDevice().getName());}catch(__oe){__r.complete=false;}",
-                "try{__r.interface=String(__p.getName());}catch(__ne){__r.complete=false;}",
-                "try{__r.admin_op_mode=__p.getAdminOpMode();}catch(__me){__r.complete=false;}",
-                "try{__r.access_vlan=__p.getAccessVlan();}catch(__ve){__r.complete=false;}",
-                # El error del getter de voz se retiene aparte y NO baja `complete`:
-                # un puerto sin ese getter no invalida lo que los otros cuatro sí
-                # establecieron.
-                (
-                    "try{__r.voice_vlan=__p.getVoipVlanId();}"
-                    "catch(__vve){__r.voice_vlan_error=String(__vve);}"
-                    if expected_voice is not None
-                    else ""
-                ),
-                "reportResult(JSON.stringify(__r));}}}",
-                "catch(__e){reportResult(",
-                json.dumps("ERROR:"),
-                "+__e);}",
-            )
-        )
-        observation = self._access_port_observation(js)
+        claim = AccessPortClaim.of(expectation)
+        observation = self._access_port_observation(access_port_read_js(claim))
         if observation is None or observation.get("port_found") is not True:
             return self._unobservable(
                 expectation,
@@ -1934,91 +1678,15 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 ),
                 extra_fields=("switchport_mode", "device_identity"),
             )
-
-        # Completa significa dos cosas, y las dos hacen falta: que ningún getter
-        # haya fallado, y que estén TODAS las claves del contrato. Un getter que
-        # devuelve `undefined` no dispara el `catch`, así que no baja el flag --
-        # pero `JSON.stringify` le borra la clave, y esa ausencia es la única
-        # señal que queda.
-        required_keys = [
-            "owner_device_name",
-            "interface",
-            "admin_op_mode",
-            "access_vlan",
-        ]
-        if expected_voice is not None:
-            required_keys.append("voice_vlan")
-        complete = observation.get("complete") is True and all(
-            key in observation for key in required_keys
-        )
-        fields = {
-            "device_identity": _field_status(
-                observation.get("owner_device_name"),
-                _as_text,
-                lambda value: value == expectation.device_name,
-            ),
-            "interface": _field_status(
-                observation.get("interface"),
-                _as_text,
-                lambda value: self._same_interface(value, expected_interface),
-            ),
-            "switchport_mode": self._switchport_mode_field(
-                observation.get("admin_op_mode"),
-            ),
-            "vlan_id": _field_status(
-                observation.get("access_vlan"),
-                _as_vlan_id,
-                lambda value: value == expected_vlan,
-            ),
-        }
-        if expected_voice is not None:
-            # Decidido sobre SU propia evidencia. Ningún campo se marca desde
-            # otro: `vlan_id` VERIFIED con `voice_vlan_id` UNOBSERVABLE es un
-            # resultado válido y más angosto, no una verificación a medias que
-            # se pueda redondear hacia arriba.
-            fields["voice_vlan_id"] = _field_status(
-                observation.get("voice_vlan"),
-                _as_vlan_id,
-                lambda value: value == int(expected_voice),
-            )
-        statuses = set(fields.values())
-        if FieldVerificationStatus.FAILED in statuses:
-            status = ActionExecutionStatus.FAILED
-        elif statuses == {FieldVerificationStatus.VERIFIED} and complete:
-            status = ActionExecutionStatus.VERIFIED
-        else:
-            status = ActionExecutionStatus.PARTIAL
+        decision = decide_access_port(claim, observation)
         return RuntimeVerification(
             expectation_id=expectation.id,
-            status=status,
+            status=decision.status,
             evidence_method="switch_port_object_state",
             fresh_evidence=True,
-            fields=fields,
-            message=(
-                ""
-                if status is ActionExecutionStatus.VERIFIED
-                else "The access-port observation did not establish every field."
-                + (
-                    # Una contradicción conserva el número observado, pero un
-                    # payload ilegible sólo expone su tipo. El bridge no puede
-                    # convertir un objeto arbitrario en un volcado sin límite.
-                    _voice_vlan_evidence_message(observation, int(expected_voice))
-                    if expected_voice is not None
-                    else ""
-                )
-            ),
+            fields=decision.fields,
+            message=decision.message,
         )
-
-    @staticmethod
-    def _switchport_mode_field(value: object) -> FieldVerificationStatus:
-        """Un código medido decide; uno que nadie midió no afirma nada."""
-        if not isinstance(value, int) or isinstance(value, bool):
-            return FieldVerificationStatus.UNOBSERVABLE
-        if value == ADMIN_OP_MODE_ACCESS:
-            return FieldVerificationStatus.VERIFIED
-        if value in MEASURED_ADMIN_OP_MODES:
-            return FieldVerificationStatus.FAILED
-        return FieldVerificationStatus.UNOBSERVABLE
 
     def _access_port_observation(self, js: str) -> dict | None:
         raw = self._send_and_wait(js, 6.0)
@@ -2189,57 +1857,19 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 expectation,
                 message="The expectation names no addressed interface to read.",
             )
-        latest: dict[str, object] = {}
-        transitions: list[dict[str, object]] = []
-        signature: tuple[object, ...] | None = None
-        sample_round = 0
+        history = EndpointAddressHistory()
 
         def inspect() -> dict:
-            nonlocal sample_round, signature
-            sample_round += 1
-            read = self._endpoint_addresses.observe(
-                expectation.device_name,
-                interface,
+            history.sample_round += 1
+            facts = endpoint_facts(
+                self._endpoint_addresses.observe(expectation.device_name, interface)
             )
-            observed = {
-                "found": read.device_found,
-                "port_found": read.port_found,
-                "interface": read.interface,
-                "address_channel": read.address_channel,
-                "ipv4": read.ipv4,
-                "netmask": read.netmask,
-                # PT 9.0.1 evidence confirms only IP/mask getters. Gateway and
-                # DNS remain deliberately unobservable.
-                "gateway": None,
-                "dns": None,
-                "fresh_evidence": read.fresh_evidence,
-                "failure_reason": read.failure_reason,
+            history.record(facts)
+            return {
+                "found": facts["device_found"],
+                "configuration_channel": endpoint_address_matches(expected, facts),
+                "failure_reason": facts["failure_reason"],
             }
-            observed["configuration_channel"] = self._endpoint_matches(
-                expected, observed
-            )
-            transition = {
-                "device_found": observed["found"],
-                "port_found": observed["port_found"],
-                "address_channel": observed["address_channel"],
-                "interface": observed["interface"],
-                "ipv4": observed["ipv4"],
-                "netmask": observed["netmask"],
-                "fresh_evidence": observed["fresh_evidence"],
-                "failure_reason": observed["failure_reason"],
-            }
-            current_signature = tuple(transition.values())
-            if current_signature != signature:
-                transitions.append(
-                    {
-                        "sample_round": sample_round,
-                        **transition,
-                    }
-                )
-                signature = current_signature
-            latest.clear()
-            latest.update(observed)
-            return observed
 
         convergence = StateConvergenceWaiter(
             inspect,
@@ -2247,7 +1877,7 @@ class PacketTracerEnterpriseConfigurationRuntime:
             interval_seconds=self._convergence_interval,
             **self._wait_controls(),
         ).wait()
-        observed = dict(latest)
+        observed = history.last
         if not observed.get("port_found"):
             return self._unobservable(
                 expectation,
@@ -2275,42 +1905,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     "channel, so nothing about its addressing was read."
                 ),
             )
-        ipv4_ok = self._ipv4_matches(expected, str(observed.get("ipv4") or ""))
-        mask_ok = str(observed.get("netmask") or "") == str(
-            expected.get("netmask") or ""
-        )
-        fields = {
-            "ipv4": FieldVerificationStatus.VERIFIED
-            if ipv4_ok
-            else FieldVerificationStatus.FAILED,
-            "netmask": FieldVerificationStatus.VERIFIED
-            if mask_ok
-            else FieldVerificationStatus.FAILED,
-        }
-        for field in ("gateway", "dns"):
-            value = observed.get(field)
-            wanted = expected.get(field)
-            if value is None:
-                fields[field] = FieldVerificationStatus.UNOBSERVABLE
-            elif not wanted:
-                fields[field] = FieldVerificationStatus.UNKNOWN
-            else:
-                fields[field] = (
-                    FieldVerificationStatus.VERIFIED
-                    if str(value) == str(wanted)
-                    else FieldVerificationStatus.FAILED
-                )
-        converged = convergence.state is DeviceInitializationState.CONFIGURATION_READY
-        core_verified = converged and ipv4_ok and mask_ok
-        partial = any(
-            value is FieldVerificationStatus.UNOBSERVABLE for value in fields.values()
-        )
-        status = (
-            ActionExecutionStatus.PARTIAL
-            if core_verified and partial
-            else ActionExecutionStatus.VERIFIED
-            if core_verified
-            else ActionExecutionStatus.FAILED
+        status, fields = decide_endpoint_addressing(
+            expected,
+            observed,
+            converged=(
+                convergence.state is DeviceInitializationState.CONFIGURATION_READY
+            ),
         )
         return RuntimeVerification(
             expectation_id=expectation.id,
@@ -2324,17 +1924,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
                 final_status=status,
                 last_observable_state=json.dumps(
                     {
-                        key: observed.get(key)
-                        for key in (
-                            "found",
-                            "port_found",
-                            "address_channel",
-                            "interface",
-                            "ipv4",
-                            "netmask",
-                            "fresh_evidence",
-                            "failure_reason",
-                        )
+                        "found" if key == "device_found" else key: value
+                        for key, value in observed.items()
                     },
                     sort_keys=True,
                     separators=(",", ":"),
@@ -2343,48 +1934,12 @@ class PacketTracerEnterpriseConfigurationRuntime:
                     "kind": "endpoint_addressing",
                     "device_name": expectation.device_name,
                     "interface": interface,
-                    "sample_rounds": sample_round,
-                    "transitions": transitions,
-                    "last_observation": {
-                        "device_found": observed.get("found"),
-                        "port_found": observed.get("port_found"),
-                        "address_channel": observed.get("address_channel"),
-                        "interface": observed.get("interface"),
-                        "ipv4": observed.get("ipv4"),
-                        "netmask": observed.get("netmask"),
-                        "fresh_evidence": observed.get("fresh_evidence"),
-                        "failure_reason": observed.get("failure_reason"),
-                    },
+                    "sample_rounds": history.sample_round,
+                    "transitions": history.transitions,
+                    "last_observation": observed,
                 },
             ),
         )
-
-    @staticmethod
-    def _endpoint_matches(expected: dict, observed: dict) -> bool:
-        return PacketTracerEnterpriseConfigurationRuntime._ipv4_matches(
-            expected,
-            str(observed.get("ipv4") or ""),
-        ) and str(observed.get("netmask") or "") == str(expected.get("netmask") or "")
-
-    @staticmethod
-    def _ipv4_matches(expected: dict, value: str) -> bool:
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError:
-            return False
-        if expected.get("mode") == "static":
-            return value == expected.get("ipv4")
-        try:
-            network = ipaddress.ip_network(
-                f"{expected.get('network')}/{expected.get('prefix')}",
-                strict=True,
-            )
-        except ValueError:
-            return False
-        return address in network and address not in {
-            network.network_address,
-            network.broadcast_address,
-        }
 
     @staticmethod
     def _unobservable(
@@ -2469,69 +2024,3 @@ def _relay_read_stage(show: IosCommandResult) -> str:
         if show.failure_reason.startswith(prefix):
             return stage
     return "other"
-
-
-def _field_status(value: object, read, matches) -> FieldVerificationStatus:
-    """Ausente no es contradicho. ILEGIBLE tampoco. Legible y distinto sí.
-
-    Los tres estados son distintos y colapsarlos en dos fue un defecto real:
-    `getAccessVlan()` vuelve sin envolver, así que un retorno que
-    `JSON.stringify` renderice como `"742"` o `{}` llegaba acá y salía FAILED
-    -- diciéndole al operador que el puerto CONTRADICE lo esperado a partir de
-    una observación que no estableció nada. `read` devuelve el valor
-    normalizado o `None` si el tipo no es el que el getter promete.
-    """
-    if value is None:
-        return FieldVerificationStatus.UNOBSERVABLE
-    readable = read(value)
-    if readable is None:
-        return FieldVerificationStatus.UNOBSERVABLE
-    return (
-        FieldVerificationStatus.VERIFIED
-        if matches(readable)
-        else FieldVerificationStatus.FAILED
-    )
-
-
-def _voice_vlan_evidence_message(observation: dict, expected: int) -> str:
-    """Describe evidencia de voz con forma tipada y acotada.
-
-    Un número legible se conserva para diagnosticar una contradicción. Un error
-    del getter o un valor estructurado sólo aporta su clase de evidencia; nunca
-    se interpola el error ni el objeto entregado por Packet Tracer.
-    """
-    if "voice_vlan" not in observation:
-        observed = (
-            "getter unavailable" if "voice_vlan_error" in observation else "unavailable"
-        )
-    else:
-        raw = observation["voice_vlan"]
-        readable = _as_vlan_id(raw)
-        observed = (
-            f"observed {readable}"
-            if readable is not None
-            else f"unreadable {type(raw).__name__[:32]}"
-        )
-    return f" Voice VLAN evidence: {observed} (expected {expected})."
-
-
-def _as_text(value: object) -> str | None:
-    """Coerce only a non-empty string to observable text.
-
-    Un número o un objeto no se puede leer como nombre.
-    """
-    return value if isinstance(value, str) and value else None
-
-
-def _as_vlan_id(value: object) -> int | None:
-    """Coerce only an integer-valued number to a VLAN id.
-
-    Una cadena, un booleano o un objeto no son un id comparable.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    return None
