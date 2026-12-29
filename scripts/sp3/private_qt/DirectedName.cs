@@ -4,7 +4,7 @@ public sealed class ClickFacts {
     public bool Bound, Down, Up, CaptureFree;
 }
 
-public static class DirectedName {
+public static partial class DirectedName {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] struct Box { public int Left,Top,Right,Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct Gui {
@@ -53,6 +53,12 @@ public static class DirectedName {
     }
 
     static bool InsideList(System.Windows.Rect cell,AutomationElement grid,IntPtr list,int pid,Action guard) {
+        System.Windows.Rect client;
+        var area=TableArea(grid,list,pid,guard,out client);
+        return InsideTable(cell,area,client);
+    }
+
+    static System.Windows.Rect TableArea(AutomationElement grid,IntPtr list,int pid,Action guard,out System.Windows.Rect client) {
         guard();
         if(grid.Current.ProcessId!=pid || !grid.Current.IsEnabled ||
            !false.Equals(grid.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true)))
@@ -64,7 +70,8 @@ public static class DirectedName {
         var origin=new Point();
         if(area.IsEmpty || !GetClientRect(list,out box) || box.Right<=0 || box.Bottom<=0 ||
             !ClientToScreen(list,ref origin)) throw new InvalidOperationException();
-        return InsideTable(cell,area,new System.Windows.Rect(origin.X,origin.Y,box.Right,box.Bottom));
+        client=new System.Windows.Rect(origin.X,origin.Y,box.Right,box.Bottom);
+        return area;
     }
 
     internal static bool VisibleInList(AutomationElement cell,AutomationElement grid,IntPtr list,int pid,Action guard) {

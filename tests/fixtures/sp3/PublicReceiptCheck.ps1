@@ -29,6 +29,13 @@ public static class PublicReceiptCheck {
         Need(!DirectedName.InsideTable(visible,table,new System.Windows.Rect(10,10,400,200)));
         Need(!DirectedName.InsideTable(System.Windows.Rect.Empty,table,list));
         Need(!DirectedName.InsideTable(new System.Windows.Rect(380,110,30,24),table,list));
+        Need(DirectedName.WheelCenter(visible,table,list));
+        Need(!DirectedName.WheelCenter(new System.Windows.Rect(40,245,190,24),table,list));
+        Need(!DirectedName.WheelCenter(new System.Windows.Rect(40,70,190,24),table,list));
+        Need(DirectedName.ScreenPoint(-32768,32767).ToInt32()==0x7fff8000);
+        Need(DirectedName.ScreenPoint(32767,-32768).ToInt32()==unchecked((int)0x80007fff));
+        Refused(()=>DirectedName.ScreenPoint(-32769,0));
+        Refused(()=>DirectedName.ScreenPoint(0,32768));
         var unsupported=new WindowFacts();
         Action forbidden=delegate { throw new Exception("unexpected action"); };
         Need(!ListProbe.RevealOnce(unsupported,()=>false,()=>null,()=>null,forbidden,forbidden));
@@ -98,8 +105,72 @@ public static class PublicReceiptCheck {
         Refused(()=>Recipient.Visit(facts,invoke,null,null,null,null,facts.Click));
         Need(sends==2 && samples==1);
     }
+    static void Progress(int n,int row,int width,int jump) {
+        int first=row<width ? n-width : 0;
+        int sends=0,observations=0;
+        int direction=first>row ? 120 : -120;
+        var facts=new WindowFacts { Row=row,Clipped=1,Reveal=jump==1 ? "none" : "maximize" };
+        Func<VisibleRows> read=delegate {
+            ++observations;
+            return new VisibleRows { First=first,Last=first+width-1 };
+        };
+        Func<VisibleRows,int,Func<bool>> prepare=delegate(VisibleRows band,int delta) {
+            Need(delta==direction && band.First==first && band.Last==first+width-1);
+            return delegate {
+                ++sends;
+                Need(facts.Steps==sends && facts.Changed==sends-1);
+                first=Math.Max(0,Math.Min(n-width,first+(delta<0 ? jump : -jump)));
+                return true;
+            };
+        };
+        Need(ListProbe.AdvanceRows(facts,n,read,prepare,()=>{}));
+        Need(sends>0 && sends<n && observations==sends+1 && facts.Steps==sends && facts.Changed==sends);
+        Need(first<=row && row<first+width && (row<facts.First || row>facts.Last));
+        Refused(()=>ListProbe.AdvanceRows(facts,n,read,prepare,()=>{}));
+        Need(sends==facts.Steps);
+    }
+    static void StopWheel(string mode) {
+        int sends=0,selectionFailures=0;
+        var facts=new WindowFacts { Row=9,Clipped=1,SelectionRejected=()=>{++selectionFailures;} };
+        Func<VisibleRows> read=delegate {
+            var band=new VisibleRows { First=3,Last=7 };
+            if(mode=="missing") return new VisibleRows();
+            if(mode=="horizontal") band.Last=9;
+            if(mode=="unsupported") band.SelectionKnown=false;
+            if(mode=="selected") band.Selection=1u<<9;
+            if(sends==0 || mode=="still") return band;
+            band.First=mode=="reverse" ? 0 : mode=="overshoot" ? 10 : 6;
+            band.Last=band.First+4;
+            if(mode=="selection") band.Selection=1u<<3;
+            if(mode=="geometry") band.Area=new System.Windows.Rect(1,2,3,4);
+            return band;
+        };
+        Func<VisibleRows,int,Func<bool>> prepare=delegate(VisibleRows band,int delta) {
+            Need(delta==-120 && sends==0);
+            if(mode=="cancel") throw new InvalidOperationException();
+            if(mode=="no_anchor") return null;
+            return delegate { ++sends;return mode!="timeout"; };
+        };
+        Func<bool> attempt=()=>ListProbe.AdvanceRows(facts,25,read,prepare,()=>{});
+        if(mode=="cancel") Refused(()=>attempt());
+        else Need(!attempt());
+        bool noSend=mode=="cancel" || mode=="no_anchor" || mode=="missing" ||
+            mode=="horizontal" || mode=="unsupported" || mode=="selected";
+        Need(facts.Steps==sends && sends==(noSend ? 0 : 1) && facts.Changed==0);
+        Need(selectionFailures==(mode=="unsupported" || mode=="selection" || mode=="selected" ? 1 : 0));
+        if(mode=="missing") Need(facts.First==-1 && facts.Last==-1);
+        else {
+            Need(facts.First==3 && facts.Last==(mode=="horizontal" ? 9 : 7));
+            Refused(()=>attempt());
+        }
+    }
     public static string Check() {
         Geometry();
+        foreach(int n in new int[]{25,32}) for(int row=0;row<n;row++)
+            foreach(int step in new int[]{1,3}) Progress(n,row,5,step);
+        foreach(string mode in new string[]{"cancel","timeout","still","reverse","overshoot","selection",
+                                            "geometry","missing","horizontal","unsupported","selected","no_anchor"})
+            StopWheel(mode);
         foreach(string mode in new string[]{"visible","scroll","maximize","blocked","lost","denied"})
             Reveal(mode);
         foreach(string mode in new string[]{"delayed","absent","changed","other","cancel"})

@@ -41,9 +41,11 @@ public sealed partial class ClickResult : RecipientFacts {
 // screen coordinates, device names or provider values.
 public sealed class WindowFacts {
     public int Row=-1, Clipped=-1, WaitMs=-1, Selected=-1;
+    public int Steps, First=-1, Last=-1, Changed;
     public string Reveal="none";
     public bool Visible;
     internal Func<int> Selection { get; set; }
+    internal Action SelectionRejected { get; set; }
 }
 
 public static class Recipient {

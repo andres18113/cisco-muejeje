@@ -3,6 +3,10 @@ public sealed class TableFacts {
     public int Nodes, Grids, Tables, First, Second, Private;
     public string Reason = "incomplete";
     internal int Rows=-1, Columns=-1, Matched;
+    // Bound on the original complete scan. These local references and labels
+    // never enter the diagnostic or PowerShell result.
+    internal AutomationElement[] NameCells;
+    internal string[] Names;
     internal readonly List<int> Shapes=new List<int>();
     static int Bounded(int n) { return Math.Min(193,Math.Max(-1,n)); }
     internal void Dimension(int rows,int columns,bool candidate) {
@@ -136,8 +140,17 @@ public static class DeviceTable {
         // ListProbe separately requires both recipient cells visible and stable
         // before preparing any directed input. Passive rows may be clipped.
         bool visible=scope.Batch==null;
+        if(!visible && scope.Shape(rows,width)) {
+            facts.NameCells=new AutomationElement[rows];
+            facts.Names=new string[rows];
+        }
         int target=scope.Match(rows,width,
-            i=>Label(Cell(node,grid,i,0,pid,guard,visible),pid,guard),
+            delegate(int i) {
+                var cell=Cell(node,grid,i,0,pid,guard,visible);
+                var name=Label(cell,pid,guard);
+                if(!visible) { facts.NameCells[i]=cell;facts.Names[i]=name; }
+                return name;
+            },
             i=>Label(Cell(node,grid,i,1,pid,guard,visible),pid,guard),facts);
         guard();
         Require(grid.Current.RowCount==rows && grid.Current.ColumnCount==width,"cell");
