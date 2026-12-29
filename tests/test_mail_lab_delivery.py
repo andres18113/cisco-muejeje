@@ -2,13 +2,21 @@
 
 import json
 import time
+from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 
-from packet_tracer_mcp.adapters.cli.mail_lab import delivery, identity, transport
+from packet_tracer_mcp.adapters.cli.mail_lab import (
+    delivery,
+    identity,
+    projection,
+    session,
+    transport,
+    verdict,
+)
 from packet_tracer_mcp.adapters.cli.mail_lab.setup import layout
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import mail_exchange_fixture
 from packet_tracer_mcp.application.ports.secret_resolver import SecretValue
@@ -20,6 +28,15 @@ from packet_tracer_mcp.application.use_cases.mail_flow import (
 from packet_tracer_mcp.domain.enterprise.models.execution import (
     DispatchFact,
     ResultFact,
+)
+from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
+    PhysicalWorkspaceDeviceObservation,
+    PhysicalWorkspaceLinkObservation,
+    PhysicalWorkspaceObservation,
+)
+from packet_tracer_mcp.domain.enterprise.services.mail_dhcp import (
+    MailLease,
+    plan_mail_dhcp,
 )
 from packet_tracer_mcp.infrastructure.execution.transport_outcome import (
     BridgeDispatchOutcome,
@@ -359,3 +376,160 @@ def test_one_delayed_deposit_costs_only_an_extra_read(monkeypatch, tmp_path):
     lab = _Lab(monkeypatch, tmp_path, fault="late")
     assert lab.run()["reads"] == 17
     assert lab.sent == [0, 1]
+
+
+class _Physical:
+    def __init__(self, f):
+        self.f = f
+        self.devices = {}
+        self.links = []
+        self.configured = False
+
+    def change(self, before, kind, item):
+        assert before == self.observe_workspace()
+        if kind == "device":
+            binding = next(
+                d for d in self.f.manifest.bindings if d.deployed_name == item.name
+            )
+            self.devices[item.name] = PhysicalWorkspaceDeviceObservation(
+                name=item.name, model=item.model, ports=list(binding.ports)
+            )
+        elif kind == "link":
+            self.links.append(
+                PhysicalWorkspaceLinkObservation(
+                    device_a=item.device_a,
+                    port_a=item.port_a,
+                    device_b=item.device_b,
+                    port_b=item.port_b,
+                )
+            )
+        else:
+            assert kind == "remove"
+            self.links = [
+                link
+                for link in self.links
+                if item.name not in (link.device_a, link.device_b)
+            ]
+            self.devices.pop(item.name)
+        return self.observe_workspace()
+
+    def observe_workspace(self):
+        logical = projection._logical_ports(self.f) if self.configured else {}
+        return PhysicalWorkspaceObservation(
+            devices=[
+                device.model_copy(
+                    update={"ports": [*device.ports, *logical.get(name, {})]}
+                )
+                for name, device in self.devices.items()
+            ],
+            links=list(self.links),
+        )
+
+
+def _install_session(monkeypatch, lab):
+    f = lab.f
+    lab.token = _TOKEN
+    lab.target.validate = lambda: None
+    lab.NativeTarget = lambda *_: lab.target
+    physical = _Physical(f)
+    previous = lab.transmit
+    lab.http.transmit = lambda method, js, *a, **kw: (
+        '{"real":true}' if js == session._REALTIME else previous(method, js, *a, **kw)
+    )
+    monkeypatch.setattr(session.graph, "Topology", lambda _: physical)
+    monkeypatch.setattr(session, "persisted_token", lambda: _TOKEN)
+    monkeypatch.setattr(session, "native_receipt", lambda: lab)
+    monkeypatch.setattr(session.setup, "manifest_for", lambda f, _: f.manifest)
+
+    def configure(f, manifest, fixed, wire, grant, directory, transition, record):
+        physical.configured = True
+        transition()
+        record("durable", {"record_sha256": "5" * 64})
+        return lab, "5" * 64
+
+    def routes(f, wire, managed, reserve, record):
+        for i, _ in enumerate(f.clients):
+            record("routing_ping", {"pc": i, "state": "reachable"})
+        return dict(
+            clients=len(f.clients),
+            pings=len(f.clients),
+            ip_reachability=True,
+            vlan_forwarding=True,
+            bidirectional_paths=True,
+        )
+
+    def dhcp(*args, reserve, **kwargs):
+        _, plan = plan_mail_dhcp(
+            f.configuration_plan, f.clients, f.mail_host, tuple(f.inventory)
+        )
+        assert plan is not None
+
+        def sample():
+            return tuple(
+                MailLease(
+                    pc.device_name,
+                    pc.ipv4,
+                    pc.netmask,
+                    plan.pool.gateway,
+                    plan.pool.dns_server,
+                    "synthetic",
+                    f.mail_host,
+                    "720",
+                    720.0,
+                    plan.server.ipv4,
+                    "synthetic",
+                    pc.interface,
+                    plan.pool.pool_name,
+                    True,
+                    True,
+                )
+                for pc in plan.clients
+            )
+
+        def activate():
+            reserve("dhcp-pool")
+            for i in range(len(plan.clients)):
+                reserve(f"dhcp-mode-PC{i + 1:02d}")
+            reserve("dhcp-enable")
+            return sample()
+
+        return SimpleNamespace(activate=activate, observe=sample)
+
+    monkeypatch.setattr(session.setup, "configure", configure)
+    monkeypatch.setattr(session, "verify_routes", routes)
+    monkeypatch.setattr(session.PacketTracerMailDhcp, "from_plan", dhcp)
+
+
+@pytest.mark.parametrize("profile", ["pair", "dhcp3", "vlan6", "sites9", "lan20"])
+def test_witnessed_session_and_independent_crosschecks(monkeypatch, tmp_path, profile):
+    """Run a complete synthetic job. Missing or altered observations deny credit."""
+    lab = _Lab(monkeypatch, tmp_path, profile)
+    _install_session(monkeypatch, lab)
+    for effect in ("private-desktop", "process-launch"):
+        lab.reserve(effect)
+    out = session.run(
+        lab.grant,
+        lab.guard,
+        time.monotonic() + 600,
+        {"pid": 8192, "document_handle": 1, "log_handle": 2},
+        3,
+        tmp_path,
+        lab.log,
+    )
+    lab.reserve("process-close")
+    assert not [d for k, d in lab.events if k == "failure"]
+    assert verdict.complete(lab.grant, lab.events, out)
+    assert not verdict.complete(lab.grant, lab.events[:-1], out)
+    first = next(i for i, (k, _) in enumerate(lab.events) if k == "deposit")
+    assert not verdict.complete(
+        lab.grant, lab.events[:first] + lab.events[first + 1 :], out
+    )
+    bad = deepcopy(out)
+    bad["messages"][0]["body_sha256"] = "0" * 64
+    assert not verdict.complete(lab.grant, lab.events, bad)
+    if profile == "dhcp3":
+        events = deepcopy(lab.events)
+        next(d for k, d in events if k == "leases" and d["phase"] == "before_receive")[
+            "clients"
+        ][1]["gateway"] = "0.0.0.0"
+        assert not verdict.complete(lab.grant, events, out)
