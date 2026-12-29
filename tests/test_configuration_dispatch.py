@@ -37,6 +37,7 @@ from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime
 from packet_tracer_mcp.infrastructure.execution.native_mode_decision import (
     decide_native_mode,
 )
+from tests.service_qualification_engine import NodeEngine
 
 ENDPOINT_PHASE = ConfigurationPhase.ENDPOINT_ADDRESSING
 ADDRESSED = {"mode": True, "ip": "192.0.2.9", "mask": "255.255.255.0"}
@@ -271,6 +272,7 @@ def test_a_guarded_action_is_always_sent_alone_and_in_order():
         {"native_effective_pool_name": "other"},
         {"native_server_device_name": ""},
         {"native_server_interface": ""},
+        {"native_inactive_clients": [(f"PC-{n}", "FastEthernet0") for n in range(17)]},
     ],
 )
 def test_an_unreadable_binding_is_never_submitted(missing):
@@ -382,6 +384,22 @@ def test_a_guard_beyond_its_measured_capacity_renders_no_call():
 
     assert "configurePcIp(" in allowed
     assert refused == "try{}catch(__e){}"
+
+
+def test_complete_native_script_at_and_beyond_the_guard_limit(tmp_path):
+    """Only an admissible guard can reach a Packet Tracer query or setter."""
+    clients = [(f"PC-{index}", "FastEthernet0") for index in range(17)]
+    engine = NodeEngine(tmp_path)
+    try:
+        allowed = native_mode_script(_native("n", native_inactive_clients=clients[:16]))
+        assert json.loads(engine.evaluate(allowed))["attempted"] is False
+        before = engine.snapshot()
+        refused = native_mode_script(_native("n", native_inactive_clients=clients))
+        assert engine.evaluate(refused) is None
+        assert engine.snapshot() == before
+        assert refused == "try{}catch(__e){}"
+    finally:
+        engine.close()
 
 
 def test_a_readiness_gate_replaced_after_construction_decides_dispatch():

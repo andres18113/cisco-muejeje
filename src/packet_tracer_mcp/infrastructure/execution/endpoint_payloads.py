@@ -12,11 +12,10 @@ from ...domain.enterprise.models.configuration import (
     SetEndpointDhcp,
     SetEndpointStaticAddress,
 )
+from ...domain.enterprise.services.native_dhcp_policy import MAX_NATIVE_INACTIVE_CLIENTS
 
 #: The only server pool whose native client mode has a measured guard.
 NATIVE_POOL_NAME = "serverPool"
-#: Foreign clients one guard may prove inactive in the same evaluation.
-MAX_NATIVE_INACTIVE_CLIENTS = 16
 _INERT_CALL = "try{}catch(__e){}"
 
 
@@ -26,6 +25,7 @@ def native_binding_is_supported(action: SetEndpointDhcp) -> bool:
         action.native_effective_pool_name == NATIVE_POOL_NAME
         and action.native_server_device_name
         and action.native_server_interface
+        and len(action.native_inactive_clients) <= MAX_NATIVE_INACTIVE_CLIENTS
     )
 
 
@@ -35,10 +35,7 @@ def endpoint_call_script(action: SetEndpointStaticAddress | SetEndpointDhcp) -> 
         return "try{" + _static_address_call(action) + "}catch(__e){}"
     if not action.native_effective_pool_name:
         return "try{" + _dhcp_mode_call(action) + "}catch(__e){}"
-    if (
-        not native_binding_is_supported(action)
-        or len(action.native_inactive_clients) > MAX_NATIVE_INACTIVE_CLIENTS
-    ):
+    if not native_binding_is_supported(action):
         return _INERT_CALL
     return _guarded_dhcp_mode_call(action)
 
@@ -127,6 +124,8 @@ def _guarded_dhcp_mode_call(action: SetEndpointDhcp) -> str:
 
 def native_mode_script(action: SetEndpointDhcp) -> str:
     """Bracket the guarded call between two reads and report all three."""
+    if not native_binding_is_supported(action):
+        return _INERT_CALL
     name = json.dumps(action.device_name)
     interface = json.dumps(action.interface)
     return (

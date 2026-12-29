@@ -445,3 +445,19 @@ exact deadline, late response, reversion, unreadable samples and timeout
 with the same clocks and no retry of an uncertain operation. Test the
 caller's decision as well as each gate. These are offline corrections.
 No new LIVE permission or reinterpretation of an earlier pass follows.
+
+### Endpoint dispatch coverage
+
+Independent Opus review found that moving endpoint script literals into a
+pure builder hid the sending sites from the containment inventory. Require
+the inventory to detect both builders as values, including qualified and
+aliased uses. Map the owning facade and the dispatcher separately. A
+synthetic sender outside the classified families must fail the sweep.
+
+A direct E5 caller can supply more inactive clients than the compiler
+admits. Use the same domain ceiling at both boundaries. Unsupported
+bindings and oversized guards must produce no submission, and neither
+script builder may emit a setter or rely on undeclared guard state.
+Evaluate the complete script in the offline engine at and above the limit.
+Also check how a transport exception after an accepted batch is represented
+before deciding whether that contract needs a separate change.

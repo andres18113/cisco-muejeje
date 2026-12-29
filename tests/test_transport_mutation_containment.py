@@ -143,6 +143,14 @@ CONTAINED_MUTATION_FAMILIES = {
         ),
         "ceiling": "acknowledgement is not effect; an independent read-back decides",
     },
+    "configuration_facade": {
+        "owner": "infrastructure/execution/enterprise_configuration_runtime.py",
+        "containment": (
+            "holds the channel and exposes the endpoint builder. "
+            "Typed actions pass through the configuration dispatcher"
+        ),
+        "ceiling": "Only an independent matching observation can prove effect.",
+    },
     "configuration": {
         "owner": "infrastructure/execution/configuration_dispatch.py",
         "containment": (
@@ -491,6 +499,23 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return marked
 
 
+# The dispatcher also passes the builder as a value to map(). Track uses of
+# the builder itself, including imports under a local alias.
+_ENDPOINT_BUILDERS = {"endpoint_call_script", "native_mode_script"}
+
+
+def _endpoint_builders(tree: ast.AST) -> set[str]:
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            names.add(node.attr)
+    return names & _ENDPOINT_BUILDERS
+
+
 def _modules_dispatching_mutations() -> dict[str, set[str]]:
     """Descubre desde el AST qué módulos despachan mutaciones, y con qué."""
     found: dict[str, set[str]] = {}
@@ -504,6 +529,7 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in _MUTATION_PRIMITIVES
         }
+        used.update(_endpoint_builders(tree))
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Call)
@@ -624,6 +650,13 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     dispatching = _modules_dispatching_mutations()
 
     assert any(not item.startswith("infrastructure/execution/") for item in dispatching)
+    assert {"endpoint_call_script", "native_mode_script"} <= dispatching[
+        "infrastructure/execution/configuration_dispatch.py"
+    ]
+    assert (
+        "endpoint_call_script"
+        in dispatching["infrastructure/execution/enterprise_configuration_runtime.py"]
+    )
     assert "application/use_cases/apply_acl.py" in dispatching
     assert "application/use_cases/apply_interface_tuning.py" in dispatching
     assert "adapters/mcp/acl_tools.py" in dispatching
@@ -694,6 +727,25 @@ def test_cp_scale_cleanup_is_mediated_application_orchestration_not_dispatch():
     assert module not in _modules_dispatching_mutations()
     assert module not in _owners()
     assert module.startswith(_ORCHESTRATION_LAYER)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from .endpoint_payloads import endpoint_call_script\nsend(endpoint_call_script(action))",
+        "from .endpoint_payloads import native_mode_script as render\nsend(render(action))",
+        "send(payloads.native_mode_script(action))",
+        "send(''.join(map(payloads.endpoint_call_script, actions)))",
+    ],
+)
+def test_unclassified_senders_of_generated_endpoint_scripts_fail_the_sweep(
+    tmp_path, monkeypatch, source
+):
+    """Detect generated endpoint traffic even without embedded Packet Tracer calls."""
+    (tmp_path / "unclassified.py").write_text(source, encoding="utf-8")
+    monkeypatch.setattr(f"{__name__}.PACKAGE", tmp_path)
+    with pytest.raises(AssertionError, match=r"unclassified\.py"):
+        test_every_module_that_dispatches_a_mutation_is_a_classified_family()
 
 
 def test_an_orchestrator_outside_the_application_roots_is_rejected(
