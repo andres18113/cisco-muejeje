@@ -3,17 +3,39 @@
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
-from configparser import ConfigParser
+from email.message import Message
 from email.parser import BytesHeaderParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _check_requirements(metadata: Message, project: dict) -> None:
+    """Match the pinned builder's headers before the lock can mask omissions."""
+    if metadata.get_all("Requires-Python") != [project["requires-python"]]:
+        raise ValueError("Requires-Python differs from the project")
+    extras = project["optional-dependencies"]
+    if sorted(metadata.get_all("Provides-Extra", [])) != sorted(extras):
+        raise ValueError("Provides-Extra differs from the project")
+
+    def header(requirement: str) -> str:
+        # The project uses only named packages with simple version bounds.
+        # Hatchling emits normalized names and lexically ordered bounds.
+        name, bounds = re.split(r"(?=[<=>!~])", requirement, maxsplit=1)
+        return name.lower() + ",".join(sorted(bounds.split(",")))
+
+    required = [header(req) for req in project["dependencies"]]
+    for group, requirements in extras.items():
+        required.extend(f"{header(req)}; extra == '{group}'" for req in requirements)
+    if sorted(metadata.get_all("Requires-Dist", [])) != sorted(required):
+        raise ValueError("Requires-Dist differs from the project")
 
 
 def _verify_artifact(wheel: Path) -> None:
@@ -46,15 +68,19 @@ def _verify_artifact(wheel: Path) -> None:
             "Version"
         ) != [project["version"]]:
             raise ValueError("distribution name or version differs from the checkout")
+        _check_requirements(metadata, project)
+        for filename in ("LICENSE", "NOTICE.md"):
+            key = info + "licenses/" + filename
+            if (
+                key not in entries
+                or archive.read(key) != (ROOT / filename).read_bytes()
+            ):
+                raise ValueError(f"missing or changed {filename}")
         if info + "entry_points.txt" not in entries:
             raise ValueError("missing entry points")
-        points = ConfigParser(interpolation=None)
-        points.optionxform = str
-        points.read_string(archive.read(info + "entry_points.txt").decode("utf-8"))
-        if (
-            set(points.sections()) != {"console_scripts"}
-            or dict(points["console_scripts"]) != project["scripts"]
-        ):
+        lines = archive.read(info + "entry_points.txt").decode("utf-8").splitlines()
+        commands = [f"{name} = {call}" for name, call in project["scripts"].items()]
+        if lines[:1] != ["[console_scripts]"] or sorted(lines[1:]) != sorted(commands):
             raise ValueError("installed entry points differ from the project")
         payload = {name for name in entries if not name.startswith(info)}
         different = payload.symmetric_difference(files)

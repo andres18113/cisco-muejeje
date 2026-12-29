@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from packaging.requirements import Requirement
 
 from scripts import check_wheel, wheel_smoke
 
@@ -14,7 +15,16 @@ _REGISTRY = "packet_tracer_mcp/adapters/mcp/tool_registry.py"
 
 
 def _build(
-    workspace, *, omit="", wrong_version=False, replace="", extra="", wrong_script=False
+    workspace,
+    *,
+    omit="",
+    wrong_version=False,
+    replace="",
+    extra="",
+    wrong_script=False,
+    missing_deps=False,
+    wrong_python=False,
+    missing_notice=False,
 ):
     project = tomllib.loads((check_wheel.ROOT / "pyproject.toml").read_text())[
         "project"
@@ -40,12 +50,31 @@ def _build(
     if wrong_script:
         scripts["pt-mcp-mail"] = scripts["pt-mcp"]
     target = workspace / f"{dist}-py3-none-any.whl"
+    headers = [f"Name: {project['name']}", f"Version: {version}"]
+    python = "<3.10" if wrong_python else project["requires-python"]
+    headers.append(f"Requires-Python: {python}")
+    if not missing_deps:
+        headers.extend(
+            f"Requires-Dist: {Requirement(req)}" for req in project["dependencies"]
+        )
+    for group, requirements in project["optional-dependencies"].items():
+        headers.append(f"Provides-Extra: {group}")
+        headers.extend(
+            f"Requires-Dist: {str(Requirement(req)).lower()}; extra == '{group}'"
+            for req in requirements
+        )
     with ZipFile(target, "w") as artifact:
+        for filename in ("LICENSE", "NOTICE.md"):
+            if missing_notice and filename == "NOTICE.md":
+                continue
+            artifact.write(
+                workspace / filename, f"{dist}.dist-info/licenses/{filename}"
+            )
         for name, data in files.items():
             artifact.writestr(name, data)
         artifact.writestr(
             f"{dist}.dist-info/METADATA",
-            f"Name: {project['name']}\nVersion: {version}\n",
+            "\n".join(headers) + "\n",
         )
         artifact.writestr(
             f"{dist}.dist-info/entry_points.txt",
@@ -57,8 +86,8 @@ def _build(
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     """Use a private copy of the actual version and entry point declarations."""
-    filename = "pyproject.toml"
-    (tmp_path / filename).write_bytes((check_wheel.ROOT / filename).read_bytes())
+    for filename in ("pyproject.toml", "NOTICE.md", "LICENSE"):
+        (tmp_path / filename).write_bytes((check_wheel.ROOT / filename).read_bytes())
     monkeypatch.setattr(check_wheel, "ROOT", tmp_path)
     return tmp_path
 
@@ -81,6 +110,9 @@ def test_distribution_matches_the_full_package_including_native_resources(worksp
         ({"extra": "packet_tracer_mcp/unexpected.py"}, "unexpected.py"),
         ({"wrong_version": True}, "version"),
         ({"wrong_script": True}, "entry points"),
+        ({"missing_deps": True}, "Requires-Dist"),
+        ({"wrong_python": True}, "Requires-Python"),
+        ({"missing_notice": True}, "NOTICE.md"),
     ],
 )
 def test_distribution_rejects_drift_before_install(workspace, variant, reason):

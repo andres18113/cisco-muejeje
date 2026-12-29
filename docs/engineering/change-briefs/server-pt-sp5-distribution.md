@@ -57,3 +57,9 @@ archive with the checkout, including non-Python package files and project
 metadata. Install the exact copy whose digest was recorded. Compare SDK
 discovery with the reviewed enterprise inventory from merged SP-3 as well
 as the capabilities resource. Reject each of the four variants offline.
+
+The locked test environment can hide missing runtime dependency declarations.
+A wheel without either runtime requirement passed there and failed to start
+after installation in an empty environment. Check Python support, dependency
+and extra headers, entry points and the two distribution notices before
+installing. Check startup once from a bare environment as well.
