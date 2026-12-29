@@ -35,15 +35,15 @@ console of each device. Automating it raises three technical problems:
 ```text
 MCP client
    │  stdio, or streamable-http on 127.0.0.1:39000
-adapters/mcp        tool and resource registries, public-surface selection
+adapters/mcp        public tool families and session configuration
    │
-application         use cases, Enterprise pipeline, CP-SCALE / CP-LIVE contracts
-   │
-domain              Pydantic models, validation rules, planning services (no I/O)
-   │
-infrastructure      catalog, generators (Script Engine JS, IOS CLI), execution
-   │                runtimes, HTTP bridge, file bridge, persistence
-   │  HTTP bridge on 127.0.0.1:54321 (token)  ·  file mailbox under %LOCALAPPDATA%
+application         use cases and Enterprise workflows
+   ├── domain        planning, validation and evidence decisions
+   ├── measurements  recorded capabilities and observation readers
+   └── ports         contracts for execution and storage
+          │
+infrastructure      generators, execution runtimes and persistence
+          │  HTTP on 127.0.0.1:54321 or file mailbox under %LOCALAPPDATA%
 MCP Control Center extension (.pts) → Packet Tracer Script Engine → devices
 ```
 
@@ -282,6 +282,7 @@ those hashes.
 | Path | Contents |
 | --- | --- |
 | `src/packet_tracer_mcp/domain/` | Pydantic models, validation rules, planning services |
+| `src/packet_tracer_mcp/measurements/` | Recorded backend facts and deterministic projections |
 | `src/packet_tracer_mcp/application/` | Use cases, Enterprise pipeline, CP-SCALE / CP-LIVE contracts |
 | `src/packet_tracer_mcp/infrastructure/` | Catalog, generators, execution runtimes, HTTP and file bridges, persistence |
 | `src/packet_tracer_mcp/adapters/mcp/` | MCP tool and resource registries, public-surface selection |
