@@ -68,7 +68,10 @@ function mock(wrap = lifetime().wrap) {
     const logical = {
         addDevice(t, model, x) {
             trace.push("add");
-            devices.push(device("new", x));
+            const next = device("new", x);
+            next.getType = () => t;
+            next.getModel = () => model;
+            devices.push(next);
             return "new";
         },
         removeDevice(name) {
@@ -501,4 +504,56 @@ for (const side of [0, 1]) {
     assert.throws(() => install.run(args, () => { entered = true; }),
         error => install.refusalCode(error) === "MODULE_INSTALL_UNAVAILABLE");
     assert.equal(entered, false);
+}
+
+
+// Exercise the packaged ownership guard with a fresh wrapper at every lookup.
+for (const scenario of ["success", "replace", "ambiguous"]) {
+    const f = mock();
+    const spec = {...a, name: "R1", model: "2911", type: 0};
+    f.run("create", spec);
+    const d = f.devices[0];
+    let power = true;
+    const ports = ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"];
+    const board = {
+        getSlotPath: () => "0", getModuleType: () => 18, getModuleNameAsString: () => "None",
+        getSlotCount: () => 4, getModuleCount: () => 0, getSlotTypeAt: () => 2,
+        getPortCount: () => 3
+    };
+    d.getRootModule = () => ({
+        getSlotCount: () => 1, getSlotTypeAt: () => 18,
+        getModuleCount: () => 1, getModuleAt: () => board
+    });
+    d.getPortCount = () => ports.length;
+    d.getPortAt = i => ({getName: () => ports[i], getLink: () => null});
+    d.getPower = () => power;
+    d.isBooting = () => false;
+    d.setPower = on => { f.trace.push(on); power = on; };
+    d.addModule = (...args) => {
+        assert.equal(power, false);
+        f.trace.push(args);
+        ports.push("Serial0/0/1", "Serial0/0/0");
+        return true;
+    };
+    const op = f.ops["module.install"];
+    const args = {name: spec.name, slot: "0/0", model: "HWIC-2T", power_cycle: true};
+    let entered = 0;
+    const call = () => op.run(args, () => ++entered);
+    if (scenario === "replace") {
+        board.getSlotTypeAt = () => { d.serial = "foreign"; return 2; };
+        assert.throws(call);
+        assert.equal(entered, 0);
+        assert.deepEqual(f.trace, ["add", "rename"]);
+    } else if (scenario === "ambiguous") {
+        d.addModule = () => { f.trace.push("attempt"); throw Error("lost acknowledgement"); };
+        assert.throws(call);
+        assert.throws(call, error => op.refusalCode(error) === "MODULE_INSTALL_UNAVAILABLE");
+        assert.equal(entered, 1);
+        assert.deepEqual(f.trace, ["add", "rename", false, "attempt", true]);
+    } else {
+        assert.deepEqual(JSON.parse(JSON.stringify(call())), {applied: true, port_effect: true});
+        assert.throws(call);
+        assert.equal(entered, 1);
+        assert.deepEqual(f.trace, ["add", "rename", false, ["0/0", 2, "HWIC-2T"], true]);
+    }
 }
