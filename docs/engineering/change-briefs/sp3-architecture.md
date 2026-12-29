@@ -266,3 +266,35 @@ independent native and Claude review. No new native operation, grant,
 change to historical evidence or extension distribution. Reject drift
 and revert the affected change before publication if parity cannot be
 established. Future native work needs a fresh inventory and authority.
+
+### Expanded SP-5 scope from the owner's inventory
+
+The integrated SP-3 tree has 38 application imports of infrastructure and
+37 reverse module pairs outside application ports. The owner requested
+both directions and the eight named symbols. Preserve the exact import
+guard and measure inclusive AST spans from each definition. Resolve a
+dependency by moving a decision to its owner or injecting a real contract.
+Do not hide crossings in dynamic imports, shared globals or facade modules.
+Retain the existing compatibility surface, fail-closed behavior and original
+evidence. Do not use a line limit as a substitute for a behavior check.
+
+- Split ControlPlaneCompiler by protocol and failure planning. Compare
+  compiled actions, order, diagnostics and capability limits.
+- Extract voice slice preparation, decisions and observations while keeping
+  one owner of effect order, termination and cleanup. Keep the configuration
+  runtime's forwarding and trunk waits, clocks, admission and event evidence
+  intact as their policies move to focused collaborators.
+- In the registry also separate module handlers and registrations. Split
+  the mail routing probe, HTTP custody and receipt persistence by ownership.
+  Preserve canonical strings, process identity, single dispatch, resource
+  lifetime, atomic reservation, replay refusal and read-only status.
+- Complete prequalification, including the commissioning evidence contract.
+  Follow the remaining boundary list through catalog, generation, runtime,
+  observation, replay, checkpoint and persistence consumers. Preserve lazy
+  acquisition, import isolation, immutable records and negative controls.
+  Verify the actual entry paths and prior failure examples after integration.
+
+Use isolated, reviewable commits with focused offline characterization.
+Do not merge a behavior drift or assume static identity from green tests.
+Report remaining debt and any limitation explicitly. Delivery includes
+a fresh review of the combined code and distribution.
