@@ -56,9 +56,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.plan_enterprise_hardware": {
         "infrastructure.catalog.enterprise_capabilities",
     },
-    "application.use_cases.prequalify_server_pt": {
-        "infrastructure.catalog.enterprise_capabilities",
-    },
     "application.use_cases.qualify_access_port_readback": {
         "infrastructure.execution.access_port_probe",
         "infrastructure.execution.ios_terminal",

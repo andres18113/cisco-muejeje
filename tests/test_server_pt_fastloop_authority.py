@@ -1031,6 +1031,9 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
     )
     from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
     from packet_tracer_mcp.domain.models.plans import TopologyPlan
+    from packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities import (
+        packet_tracer_enterprise_capability_adapter,
+    )
     from packet_tracer_mcp.infrastructure.catalog.server_pt_commissioning_evidence import (
         scoped_setup_evidence,
     )
@@ -1043,7 +1046,10 @@ def test_an_experimental_setup_seals_and_measures_through_the_same_product(
     store = ServerPtCommissioningStore(root, FASTLOOP_CAMPAIGN.campaign_id)
     backend = _Physical()
     preliminary = prequalify_server_pt(
-        backend, _TrunkProbe(backend), attempt_token=attempt[:8]
+        backend,
+        _TrunkProbe(backend),
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
+        attempt_token=attempt[:8],
     )
     store.save_prequalification(attempt, preliminary)
     catalog, ports = scoped_setup_evidence(preliminary)

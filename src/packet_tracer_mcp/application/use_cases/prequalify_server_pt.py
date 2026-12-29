@@ -8,9 +8,7 @@ from contextlib import AbstractContextManager, nullcontext
 
 from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.port_qualification import PortInventoryTarget
-from ...infrastructure.catalog.enterprise_capabilities import (
-    packet_tracer_enterprise_capability_adapter,
-)
+from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 from ..ports.server_pt_commissioning import (
     SERVER_PT_BUILD,
     ServerPtPrequalificationResult,
@@ -27,6 +25,7 @@ def prequalify_server_pt(
     trunk_runtime,
     *,
     attempt_token: str,
+    catalog_factory: Callable[[str], EnterpriseHardwareCatalog],
     cleanup_scope: Callable[[], AbstractContextManager[None]] | None = None,
 ) -> ServerPtPrequalificationResult:
     """Use existing qualifiers on one Server-PT and one 2950T-24 in turn."""
@@ -57,7 +56,7 @@ def prequalify_server_pt(
     if result.server_port_inventory is None:
         result.errors.append("server_port_inventory_unobservable")
         return result
-    catalog = packet_tracer_enterprise_capability_adapter(SERVER_PT_BUILD)
+    catalog = catalog_factory(SERVER_PT_BUILD)
     capabilities = catalog.capabilities_for("2950T-24", SERVER_PT_BUILD)
     if (
         capabilities is None

@@ -49,6 +49,9 @@ from packet_tracer_mcp.domain.enterprise.services.hardware_planner import (
     TrunkRequirementProfile,
 )
 from packet_tracer_mcp.domain.models.plans import TopologyPlan
+from packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities import (
+    packet_tracer_enterprise_capability_adapter,
+)
 from packet_tracer_mcp.infrastructure.catalog.server_pt_commissioning_evidence import (
     scoped_setup_evidence,
 )
@@ -78,6 +81,7 @@ def _retained_setup(tmp_path, capsys):
     preliminary = prequalify_server_pt(
         preliminary_backend,
         _TrunkProbe(preliminary_backend),
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
         attempt_token=ATTEMPT[:8],
     )
     assert preliminary.ready_for_catalog_review

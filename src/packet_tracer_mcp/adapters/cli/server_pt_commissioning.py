@@ -126,6 +126,9 @@ from ...domain.enterprise.models.service_qualification import (
     diagnostic_lifecycle_continuity,
 )
 from ...domain.models.plans import TopologyPlan
+from ...infrastructure.catalog.enterprise_capabilities import (
+    packet_tracer_enterprise_capability_adapter,
+)
 from ...infrastructure.catalog.server_pt_commissioning_evidence import (
     scoped_setup_evidence,
 )
@@ -2890,6 +2893,7 @@ def _qualify(
             result = prequalify_server_pt(
                 physical,
                 probe,
+                catalog_factory=packet_tracer_enterprise_capability_adapter,
                 attempt_token=attempt_id[:8],
                 cleanup_scope=bound.channel.cleanup_scope,
             )

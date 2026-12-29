@@ -23,6 +23,9 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceDeviceObservation,
     PhysicalWorkspaceObservation,
 )
+from packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities import (
+    packet_tracer_enterprise_capability_adapter,
+)
 
 
 class _Physical:
@@ -120,7 +123,12 @@ def test_prequalification_retains_both_results_and_two_restoration_reads(
 
     physical = _Physical()
     probe = _TrunkProbe(physical)
-    result = prequalify_server_pt(physical, probe, attempt_token="0f1e2d")
+    result = prequalify_server_pt(
+        physical,
+        probe,
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
+        attempt_token="0f1e2d",
+    )
 
     assert result.ready_for_catalog_review is True
     assert result.server_port_inventory is not None
@@ -144,7 +152,10 @@ def test_unknown_trunk_result_stays_unqualified_after_cleanup():
 
     physical = _Physical()
     result = prequalify_server_pt(
-        physical, _TrunkProbe(physical, supported=False), attempt_token="0f1e2d"
+        physical,
+        _TrunkProbe(physical, supported=False),
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
+        attempt_token="0f1e2d",
     )
 
     assert result.ready_for_catalog_review is False
@@ -167,7 +178,12 @@ def test_duplicate_trunk_name_is_never_deleted_without_creation_proof():
             return RuntimeDeviceObservation(found=False, error="duplicate probe name")
 
     probe = Duplicate(physical)
-    result = prequalify_server_pt(physical, probe, attempt_token="0f1e2d")
+    result = prequalify_server_pt(
+        physical,
+        probe,
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
+        attempt_token="0f1e2d",
+    )
 
     assert result.ready_for_catalog_review is False
     assert probe.calls == ["duplicate"]
@@ -204,6 +220,7 @@ def test_owned_cleanup_uses_the_reserved_phase_scope():
     result = prequalify_server_pt(
         physical,
         Probe(physical),
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
         attempt_token="0f1e2d",
         cleanup_scope=cleanup_scope,
     )
@@ -242,14 +259,65 @@ def test_scoped_evidence_admits_setup_without_global_capability_promotion():
 
     physical = _Physical()
     result = prequalify_server_pt(
-        physical, _TrunkProbe(physical), attempt_token="0f1e2d"
+        physical,
+        _TrunkProbe(physical),
+        catalog_factory=packet_tracer_enterprise_capability_adapter,
+        attempt_token="0f1e2d",
     )
     catalog, ports = scoped_setup_evidence(result)
 
-    assert catalog.capabilities_for("2950T-24", "9.0.1.0858").supports_trunk is (
-        CapabilityStatus.SUPPORTED
-    )
+    capabilities = catalog.capabilities_for("2950T-24", "9.0.1.0858")
+    assert capabilities is not None
+    assert capabilities.supports_trunk is CapabilityStatus.SUPPORTED
     assert ports("Server-PT", backend_version="9.0.1.0858").permits(["FastEthernet0"])
     assert not backend_verified_port_inventory(
         "Server-PT", backend_version="9.0.1.0858"
     ).backend_verified
+
+
+def test_catalog_read_follows_server_cleanup_and_precedes_any_trunk_effect():
+    """Refuse to attempt the trunk probe when the exact build lacks VLAN evidence."""
+    from unittest.mock import Mock
+
+    from packet_tracer_mcp.application.ports.enterprise_catalog import (
+        EnterpriseHardwareCatalog,
+    )
+    from packet_tracer_mcp.application.use_cases.prequalify_server_pt import (
+        prequalify_server_pt,
+    )
+
+    physical = _Physical()
+    probe = _TrunkProbe(physical)
+    catalog = Mock(spec=EnterpriseHardwareCatalog)
+    catalog.capabilities_for.return_value = None
+    requests: list[str] = []
+
+    def open_catalog(build: str) -> EnterpriseHardwareCatalog:
+        assert any(event.startswith("remove:") for event in physical.events)
+        assert not physical.devices
+        assert not probe.calls
+        requests.append(build)
+        return catalog
+
+    invalid = prequalify_server_pt(
+        physical,
+        probe,
+        attempt_token="invalid",
+        catalog_factory=open_catalog,
+    )
+    assert invalid.errors == ["invalid_prequalification_token"]
+    assert not requests
+    assert not physical.events
+
+    result = prequalify_server_pt(
+        physical,
+        probe,
+        attempt_token="0f1e2d",
+        catalog_factory=open_catalog,
+    )
+    assert result.errors == ["trunk_vlan_prerequisite_not_verified"]
+    assert not result.ready_for_catalog_review
+    assert requests == ["9.0.1.0858"]
+    catalog.capabilities_for.assert_called_once_with("2950T-24", "9.0.1.0858")
+    assert not probe.calls
+    assert not physical.devices
