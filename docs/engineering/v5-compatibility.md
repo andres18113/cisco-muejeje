@@ -1,9 +1,12 @@
 # V5 replacement inventory
 
-Risk M for this offline comparison within the [deployment contract](change-briefs/agent-deployment.md).
-Compare tracked declarations, callers, advertised schemas and pure renderers.
-Reject unmapped helpers and UI functions. Never dispatch, evaluate a snippet,
-inspect installed modules or infer behavioral equivalence from a name.
+V5 remains the default under the [deployment contract](change-briefs/agent-deployment.md).
+The offline comparison (risk M) covers tracked declarations, callers,
+advertised schemas and pure renderers. Reject unmapped helpers and UI
+functions. Keep the comparison free of dispatch, snippet execution and
+installed-module inspection. Separate native trials below cover specific
+exports only. Full CP-SCALE deployment and comparative native latency
+remain open.
 
 ## Reproduce the inventory
 
@@ -23,9 +26,9 @@ CP-LIVE runners and installed artifacts fall outside this comparison.
   advertised input and output schemas. A missing side and its equality flags
   are null. Equality includes titles, defaults and required fields.
   `related_agent_tools` lists narrower operations for investigation.
-- `counts` and `read_only` come from the current composition. At 704594ad
-  enterprise advertised 64 tools, observation 3 and opt-in 31 including those
-  three. Of 92 distinct names, 61 were enterprise-only and 28 agent-only.
+- At `fe75aed6`, `counts` reports 64 enterprise tools and 32 opt-in agent
+  tools, including the three in `read_only`. The union has 92 names. Of
+  these, 60 are enterprise-only, 28 agent-only and four shared.
 - `topology_examples` compares the enterprise Python display formatter with
   the typed agent renderer. Empty and ordinary addressed-device examples
   match. Synthetic name `R|1` splits the legacy wire record into different
@@ -41,8 +44,10 @@ CP-LIVE runners and installed artifacts fall outside this comparison.
 
 ## MCP and helper boundaries
 
-Only `pt_query_topology` matched both schemas at the base. Compare fresh
-populated device, port, address and link inventories before acceptance.
+Both input and output schemas match for `pt_query_topology` and
+`pt_list_modules`. The latter also returns the same catalog results for
+the tested filters. Compare fresh device, port, address and link inventories
+before accepting topology equivalence.
 `pt_add_device` adds `allow_existing`. `pt_add_link` preserves inputs.
 Both switch from text to structured results. Compare refusal, submission,
 receipt and independent verification separately. Pair verification does
@@ -51,7 +56,8 @@ not identify the cable. No write was invoked for comparison.
 Helper caller lists include conditional script generation in
 `generation_tools.py`, project export and clipboard preparation through
 `project_tools.py`, and classic deployment in `deployment_tools.py`.
-They describe public paths to generated calls, not runtime traces.
+They identify where public operations can generate calls. Actual execution
+requires independent evidence.
 The enterprise topology tools directly reference external `addDevice`
 and `addLink`, distinct from the tracked logical workspace helpers.
 Batch module installation uses the device API and external type table.
@@ -65,6 +71,56 @@ The single module path calls the global helper.
 | configurePcIp | Check exact interface, mask, gateway, DNS and lease separately. Avoid silent port fallback. |
 | configurePcIpv6 | Missing SLAAC operation. Require observed RA and resulting address. |
 | swapLaptopToWireless | No automatic NIC removal or replacement. Association and power restoration remain unqualified. |
+
+## Native observations by export
+
+The operator recorded these isolated imports on Windows Packet Tracer
+`9.0.1.0858`. Each source revision produced a separate export. The short
+export identifiers locate the records only. Use the full trusted digest for
+installation. Receipt counts include reads.
+
+| Source | Export | Import PID | Receipts | Observed scope |
+| --- | --- | --- | --- | --- |
+| `771de0bf` | `a95345f3` | 15952 | 34 | Owned 2911, HWIC-2T requested at `0/0`, restored power and two new serial ports |
+| `771de0bf` | `a95345f3` | 9024 | 33 | Independent repeat of the same power and serial port checks |
+| `d53c829f` | `f17f245a` | 44952 | 29/29 | 2811 type 0 with 3 ports, 3560-24PS type 16 with 27 ports, PC-PT type 8, link and IPv4 readback |
+| `85960bd7` | `bd99fcfd` | 23616 | 9/9 | 3650-24PS type 16 with 29 ports |
+
+For each listed import, both observers recorded Packet Tracer exit code
+zero. The helper exited zero and the 60-second follow-up found no associated
+crash. The 2911 checks observed the addition of `Serial0/0/0` and
+`Serial0/0/1`. Card identity and placement remain unobservable. The 3650
+trial used an explicit native type. The integrated agent mapping resolves
+both `3650` and `3650-24PS` to `3650-24PS` type 16. The public alias test
+at `fe75aed6` ran offline. These trials do not qualify a combined build.
+
+The separate experimental panel trial at `c33fed10` recorded `CREATE`
+with unchanged permissions. This stage precedes the call to
+`createWebView`. No subsequent stage confirmed a usable view. Native
+display and interaction remain unverified.
+
+## CP-SCALE prerequisites at fe75aed6
+
+Run `.venv/bin/python -m tests.agent_deviceplan` with Node available.
+The synthetic fixture stops at the creation boundary before any native
+effect. It counts each link once by the models at its two ends.
+
+| Check | Offline result | Remaining requirement |
+| --- | --- | --- |
+| Stock creation | 191 of 314 devices reach entry | 104 PC-PT, 69 phones, 11 3560-24PS, 3 3650-24PS, 3 2811 and 1 2960-24TT still require a full deployment together. |
+| Link prerequisites | Both models admitted for 191 of 219 pairs | Verify free ports, cable, both peers and operation on the intended build. The other 28 pairs need 17 access points, 8 printers and 3 laptops. |
+| Multilayer branch | 19 links touch three 3650-24PS switches | MLS3 and MLS4 provide access, MLS7 distribution. The 19 comprise 5 infrastructure links, 12 phone links and 2 access point links. |
+| Voice | 69 instances of 7960 reach the type 12 guard | Native phone creation, PoE, voice VLANs, registration and calls remain unqualified on the agent. |
+| WAN | Three serial pairs pass the model check | Each 2811 needs NM-4A/S at root slot `1`, which the agent refuses. Require all four ports `Serial1/0` through `Serial1/3` even though only the first two carry links. |
+
+The 123 blocked devices include the 28 access points, printers and laptops
+above plus 95 wireless endpoints. These comprise 42 Smoke Detectors,
+26 Webcams, 22 Motion Detectors, 3 Temperature Monitors and 2 Humiture
+Monitors. The 2911 hardware trial
+cannot qualify the 2811. The agent can select serial cable code 8106 for
+catalogued free ports in simulated tests. It cannot establish DCE/DTE
+orientation from endpoint order. The classic path requires fresh controller
+observations at both ends or validated inheritance of unchanged bindings.
 
 ## Control Center and exclusions
 

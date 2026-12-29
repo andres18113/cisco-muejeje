@@ -1,7 +1,8 @@
 # Cisco-Muejeje Agent 1.1.0
 
 This is an experimental standalone PT Script Module for **Windows Packet Tracer
-9.0.1.0858**. It has a fixed operation registry and runs without a webview.
+9.0.1.0858**. It has a fixed operation registry. The default build runs
+without a webview.
 There is no V5, V6, PTBuilder, raw JavaScript or legacy HTTP dependency in
 this module. The existing server and mail workflows remain separate.
 
@@ -22,6 +23,17 @@ The offline build concatenates original reviewed sources in a fixed order.
 The build ID identifies those inputs. The manifest also hashes the assembled
 bytes. Cisco's authoring UI must save the actual encrypted `.pts` separately.
 Keep a trusted local copy of the manifest outside the mailbox.
+
+### Experimental status panel
+
+For a separate experimental build, pass `--panel` to both build and package
+commands and choose a separate output directory. Import only that build's
+assembled `main.js`. The read-only design displays counts from the last
+topology observation and up to 12 recent operations. It has no control for
+sending commands. The native trial at `c33fed10` recorded `CREATE` in
+`panel.json` with unchanged permissions. This marker precedes the call to
+create a view. Visibility and interaction remain unverified. Qualify this
+build separately, including native shutdown.
 
 ## Controller
 
@@ -47,16 +59,36 @@ unsaved lab under exclusive control. A power cycle can lose unsaved changes.
 The module refuses writes to pre-existing devices. No general CLI, mail
 credentials or automatic recovery of partially applied changes are supported.
 
-On the stock 9.0.1.0858 lab build, creation accepts only 2911 (0),
-2960-24TT (1), PC-PT (8) and Server-PT (9). These pairs were observed on
-the target installation. The preflight no longer consults the native device
-factory because even a read-only lookup reproduced a shutdown crash.
-Do not use this catalog as proof of availability on a modified installation.
-The experimental hardware path is limited to a newly created, owned,
-unlinked stock 2911 and HWIC-2T in 0/0, with explicit power-cycle consent.
-The host checks power, boot completion and the exact two new serial ports.
-Card identity and physical placement remain unobservable.
-Keep the existing default backend for workloads outside this lab scope.
+On stock 9.0.1.0858, the creation guard accepts eight exact model/type
+pairs. These are admission rules. Confirm each native result independently.
+
+| Native type | Models | Scope |
+| --- | --- | --- |
+| 0 | 2811, 2911 | Only the 2911 has a bounded expansion path. |
+| 1 | 2960-24TT | Stock creation |
+| 8 | PC-PT | Stock creation and separate IPv4 readback |
+| 9 | Server-PT | Stock creation and a subset of service settings |
+| 12 | 7960 | Experimental candidate. Native creation, PoE and voice remain unqualified. |
+| 16 | 3560-24PS, 3650-24PS | Separate native imports observed 27 and 29 ports respectively. |
+
+The agent resolves the public alias `3650` to `3650-24PS` type 16.
+The alias mapping was tested offline. The native trial used the exact pair.
+
+Creation avoids the hardware factory because even a read-only lookup
+reproduced a shutdown crash. The table cannot establish availability on
+modified installations. Hardware changes require explicit power-cycle
+consent and a newly created, owned, unlinked stock 2911. For HWIC-2T
+requested at `0/0`, two imports of the same export verified restored power
+and the addition of `Serial0/0/0` and `Serial0/0/1`. Card identity and
+placement remain unobservable. The host waits for boot completion and
+checks the full port inventories independently.
+
+CP-SCALE requires NM-4A/S in slot `1` on three 2811 routers. This expansion
+and serial DCE/DTE verification remain unavailable. The offline fixture
+admits 191 of 314 device requests and both endpoint models for 191 of 219
+links. These counts cannot establish deployment or performance. Keep V5
+as the default. See `docs/engineering/v5-compatibility.md` in the repository
+for each export's scope and the remaining model and workload gaps.
 
 1. Protect the source manifest and independently recorded .pts SHA-256
    outside the mailbox. Inspect the registered On Demand module with all
@@ -147,8 +179,10 @@ authorized for the current attempt after local checks and independent review.
    stronger property pending until a dedicated measurement demonstrates it.
 4. **Idle, 10 minutes.** Observe heartbeat freshness and idle CPU against an
    unloaded baseline. Check UI responsiveness and continued access to the
-   empty workspace. This build requests 100 ms timers. Measure actual behavior
-   before tuning. No mutation should be requested or confirmed during T2.
+   empty workspace. Polling starts at 100 ms. After a receipt is published,
+   the requested delay drops to 12 ms and doubles on idle ticks up to 100 ms.
+   Measure actual behavior before tuning. No mutation should be requested
+   or confirmed during T2.
 5. **Cleanup, 5 minutes.** Stop and remove only the module from this attempt,
    retain the exported artifact and evidence, and compare workspace and module
    inventory to the starting state. Observe `state: stopped` if published.
@@ -270,7 +304,7 @@ native validation in the target runtime. No code from PTBuilder was imported.
 | class_hardware_factory.html, class_device_factory.html, class_device_descriptor.html | devices(), getDescriptor(type,model), getModel(), getType() |
 
 The existing MCP topology and export tools establish display requirements for
-port labels and antenna links. The first-party creation path uses the four stock pairs
+port labels and antenna links. The first-party creation path uses the pairs
 listed above and checks the live result after creation. The factory
 references in the table are for the shutdown investigation only.
 
