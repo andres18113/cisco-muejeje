@@ -8,7 +8,6 @@ pipeline.
 from __future__ import annotations
 
 import json
-import subprocess
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -64,6 +63,7 @@ from ..ports.cp_scale_archive import (
 from ..ports.cp_scale_archive import (
     cp_scale_evidence_json,
 )
+from ..ports.cp_scale_repository import CPScaleRepositoryState
 from ..ports.enterprise_catalog import CapabilitySnapshotReader
 from ..ports.import_isolation import IsolationPreflight
 from .compose_enterprise_reference import (
@@ -532,15 +532,6 @@ class CPScaleDimensionMetric(BaseModel):
     message: str = ""
 
 
-class CPScaleRepositoryState(BaseModel):
-    """Repository provenance or the error that prevented its observation."""
-
-    branch: str = ""
-    upstream: str = ""
-    head: str = ""
-    error: str = ""
-
-
 @dataclass(frozen=True)
 class CPScalePreparedPoint:
     """Prepared intent and composition for a progressive measurement."""
@@ -787,17 +778,6 @@ def qualify_cp_scale_progressive(
         reliable_workload_envelope=reliable_envelope,
         closure="MECHANICALLY_VERIFIED_ENVELOPE",
     )
-
-
-def read_git_repository_state(root: Path) -> CPScaleRepositoryState:
-    """Read the exact branch/upstream/HEAD without mutating repository state."""
-    try:
-        branch = _git(root, "branch", "--show-current")
-        upstream = _git(root, "rev-parse", "--abbrev-ref", "@{upstream}")
-        head = _git(root, "rev-parse", "HEAD")
-        return CPScaleRepositoryState(branch=branch, upstream=upstream, head=head)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        return CPScaleRepositoryState(error=str(exc))
 
 
 def canonical_bridge_polling_error(status: dict) -> str:
@@ -1992,14 +1972,3 @@ def _not_run(
         status=CPScalePointStatus.NOT_RUN,
         dimensions=_not_run_dimensions("an earlier progressive scale point stopped"),
     )
-
-
-def _git(root: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", *args],
-        cwd=root,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return completed.stdout.strip()

@@ -16,19 +16,23 @@ from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import
     EnterpriseRuntimes,
 )
 from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
-    CPScaleLivePointResult,
-    CPScaleLiveQualification,
     CPScalePointStatus,
     CPScalePreparedPoint,
     CPScaleRepositoryState,
     canonical_stage_workspace_error,
     qualify_cp_scale_progressive,
-    read_git_repository_state,
     write_cp_scale_live_artifacts,
 )
+from packet_tracer_mcp.domain.enterprise.models.compilation import (
+    EnterpriseCompileSummary,
+)
 from packet_tracer_mcp.domain.enterprise.models.control_plane import ControlPlaneIntent
-from packet_tracer_mcp.domain.enterprise.models.compilation import EnterpriseCompileSummary
 from packet_tracer_mcp.domain.enterprise.models.deployment import EnvironmentFingerprint
+from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
+    PhysicalWorkspaceDeviceObservation,
+    PhysicalWorkspaceLinkObservation,
+    PhysicalWorkspaceObservation,
+)
 from packet_tracer_mcp.domain.enterprise.models.voice_plan import VoiceIntent
 from packet_tracer_mcp.domain.enterprise.scenarios.cp_scale import CPScalePoint
 from packet_tracer_mcp.domain.enterprise.services.enterprise_designer import (
@@ -39,15 +43,12 @@ from packet_tracer_mcp.domain.models.plans import (
     LinkPlan,
     TopologyPlan,
 )
-from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
-    PhysicalWorkspaceDeviceObservation,
-    PhysicalWorkspaceLinkObservation,
-    PhysicalWorkspaceObservation,
+from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (
+    read_git_repository_state,
 )
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
-
 
 _FINGERPRINT = EnvironmentFingerprint(
     backend_version="9.0.1.0858",
@@ -108,7 +109,8 @@ def _execution(status=EnterpriseExecutionStatus.COMPLETED):
         status=status,
         stopped_at=(
             EnterpriseExecutionStage.COMPLETED
-            if completed else EnterpriseExecutionStage.CONFIGURATION_APPLY
+            if completed
+            else EnterpriseExecutionStage.CONFIGURATION_APPLY
         ),
         cleanup_confirmed_twice=True if completed else False,
         inventory_restored=True if completed else False,
@@ -117,6 +119,7 @@ def _execution(status=EnterpriseExecutionStatus.COMPLETED):
 
 
 def test_repository_or_fingerprint_mismatch_blocks_before_any_executor_call():
+    """Reject a mismatched repository or fingerprint before execution."""
     calls = []
 
     result = qualify_cp_scale_progressive(
@@ -146,6 +149,7 @@ def test_repository_or_fingerprint_mismatch_blocks_before_any_executor_call():
 
 
 def test_progressive_runner_stops_at_first_failure_and_retains_lower_envelope():
+    """Stop at the failed point and retain the lower qualified envelope."""
     calls = []
 
     def execute(intent, *args, **kwargs):
@@ -153,7 +157,8 @@ def test_progressive_runner_stops_at_first_failure_and_retains_lower_envelope():
         calls.append(point)
         return _execution(
             EnterpriseExecutionStatus.FAILED
-            if point is CPScalePoint.C else EnterpriseExecutionStatus.COMPLETED
+            if point is CPScalePoint.C
+            else EnterpriseExecutionStatus.COMPLETED
         )
 
     result = qualify_cp_scale_progressive(
@@ -180,6 +185,7 @@ def test_progressive_runner_stops_at_first_failure_and_retains_lower_envelope():
 
 
 def test_full_progression_keeps_wireless_and_iot_function_claims_bounded(tmp_path):
+    """Keep wireless and IoT claims bounded across the complete sequence."""
     result = qualify_cp_scale_progressive(
         _RUNTIMES,
         environment_fingerprint=_FINGERPRINT,
@@ -203,7 +209,11 @@ def test_full_progression_keeps_wireless_and_iot_function_claims_bounded(tmp_pat
     output = write_cp_scale_live_artifacts(result, tmp_path, "progressive evidence")
     assert output == tmp_path / "progressive_evidence"
     assert {item.name for item in output.iterdir()} == {
-        "summary.json", "point-a.json", "point-b.json", "point-c.json", "point-d.json",
+        "summary.json",
+        "point-a.json",
+        "point-b.json",
+        "point-c.json",
+        "point-d.json",
     }
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     assert summary["reliable_workload_envelope"] == 279
@@ -230,20 +240,31 @@ def test_repository_reader_observes_an_explicit_governed_upstream(tmp_path):
     _git(repository, "add", "proof.txt")
     _git(
         repository,
-        "-c", "user.name=CI Test",
-        "-c", "user.email=ci-test@example.invalid",
-        "commit", "-m", "governed fixture",
+        "-c",
+        "user.name=CI Test",
+        "-c",
+        "user.email=ci-test@example.invalid",
+        "commit",
+        "-m",
+        "governed fixture",
     )
     _git(
-        repository, "remote", "add", "cisco",
+        repository,
+        "remote",
+        "add",
+        "cisco",
         "https://github.com/andres18113/cisco-muejeje.git",
     )
     _git(
-        repository, "update-ref",
-        "refs/remotes/cisco/feature/runtime-ripv2", "HEAD",
+        repository,
+        "update-ref",
+        "refs/remotes/cisco/feature/runtime-ripv2",
+        "HEAD",
     )
     _git(
-        repository, "branch", "--set-upstream-to",
+        repository,
+        "branch",
+        "--set-upstream-to",
         "cisco/feature/runtime-ripv2",
     )
 
@@ -256,69 +277,98 @@ def test_repository_reader_observes_an_explicit_governed_upstream(tmp_path):
 
 
 def test_canonical_stage_resume_gate_requires_exact_device_and_link_ownership():
+    """Require exact ownership of devices and links before resuming."""
     topology = TopologyPlan(
         id="owned-stage",
         devices=[
             DevicePlan(id="r4", name="Router4", model="2811", category="router"),
             DevicePlan(
-                id="sw10", name="Switch10", model="2960-24TT", category="switch",
+                id="sw10",
+                name="Switch10",
+                model="2960-24TT",
+                category="switch",
             ),
         ],
-        links=[LinkPlan(
-            id="edge",
-            device_a="Router4",
-            port_a="FastEthernet0/0",
-            device_b="Switch10",
-            port_b="GigabitEthernet0/1",
-            device_a_id="r4",
-            device_b_id="sw10",
-        )],
+        links=[
+            LinkPlan(
+                id="edge",
+                device_a="Router4",
+                port_a="FastEthernet0/0",
+                device_b="Switch10",
+                port_b="GigabitEthernet0/1",
+                device_a_id="r4",
+                device_b_id="sw10",
+            )
+        ],
     )
     exact = PhysicalWorkspaceObservation(
         devices=[
             PhysicalWorkspaceDeviceObservation(
-                name="Router4", model="2811", ports=["FastEthernet0/0"],
+                name="Router4",
+                model="2811",
+                ports=["FastEthernet0/0"],
             ),
             PhysicalWorkspaceDeviceObservation(
-                name="Switch10", model="2960-24TT", ports=["GigabitEthernet0/1"],
+                name="Switch10",
+                model="2960-24TT",
+                ports=["GigabitEthernet0/1"],
             ),
         ],
-        links=[PhysicalWorkspaceLinkObservation(
-            device_a="Switch10",
-            port_a="GigabitEthernet0/1",
-            device_b="Router4",
-            port_b="FastEthernet0/0",
-        )],
+        links=[
+            PhysicalWorkspaceLinkObservation(
+                device_a="Switch10",
+                port_a="GigabitEthernet0/1",
+                device_b="Router4",
+                port_b="FastEthernet0/0",
+            )
+        ],
         message="fresh_complete_workspace_inventory",
     )
 
     assert canonical_stage_workspace_error(exact, topology) == ""
-    assert "model" in canonical_stage_workspace_error(
-        exact.model_copy(update={
-            "devices": [
-                exact.devices[0],
-                exact.devices[1].model_copy(update={"model": "3560-24PS"}),
-            ],
-        }),
-        topology,
-    ).casefold()
-    assert "link" in canonical_stage_workspace_error(
-        exact.model_copy(update={"links": []}), topology,
-    ).casefold()
-    assert "device" in canonical_stage_workspace_error(
-        exact.model_copy(update={
-            "devices": [
-                *exact.devices,
-                PhysicalWorkspaceDeviceObservation(
-                    name="ManualPC", model="PC-PT", ports=["FastEthernet0"],
-                ),
-            ],
-        }),
-        topology,
-    ).casefold()
+    assert (
+        "model"
+        in canonical_stage_workspace_error(
+            exact.model_copy(
+                update={
+                    "devices": [
+                        exact.devices[0],
+                        exact.devices[1].model_copy(update={"model": "3560-24PS"}),
+                    ],
+                }
+            ),
+            topology,
+        ).casefold()
+    )
+    assert (
+        "link"
+        in canonical_stage_workspace_error(
+            exact.model_copy(update={"links": []}),
+            topology,
+        ).casefold()
+    )
+    assert (
+        "device"
+        in canonical_stage_workspace_error(
+            exact.model_copy(
+                update={
+                    "devices": [
+                        *exact.devices,
+                        PhysicalWorkspaceDeviceObservation(
+                            name="ManualPC",
+                            model="PC-PT",
+                            ports=["FastEthernet0"],
+                        ),
+                    ],
+                }
+            ),
+            topology,
+        ).casefold()
+    )
 
 
 def test_canonical_stage_resume_gate_accepts_only_owned_implicit_antennas():
+    """Reject implicit antennas without an owned device."""
     topology = TopologyPlan(
         id="wireless-stage",
         devices=[
@@ -340,30 +390,42 @@ def test_canonical_stage_resume_gate_accepts_only_owned_implicit_antennas():
     exact = PhysicalWorkspaceObservation(
         devices=[
             PhysicalWorkspaceDeviceObservation(
-                name="AP1", model="AccessPoint-PT", ports=["Port 0", "Port 1"],
+                name="AP1",
+                model="AccessPoint-PT",
+                ports=["Port 0", "Port 1"],
             ),
             PhysicalWorkspaceDeviceObservation(
-                name="SMOKE1", model="Smoke Detector", ports=["Wireless0"],
+                name="SMOKE1",
+                model="Smoke Detector",
+                ports=["Wireless0"],
             ),
         ],
         links=[
             PhysicalWorkspaceLinkObservation(
-                class_name="Antenna", device_a="AP1", port_a="Port 1",
+                class_name="Antenna",
+                device_a="AP1",
+                port_a="Port 1",
             ),
             PhysicalWorkspaceLinkObservation(
-                class_name="Antenna", device_a="SMOKE1", port_a="Wireless0",
+                class_name="Antenna",
+                device_a="SMOKE1",
+                port_a="Wireless0",
             ),
         ],
         message="fresh_complete_workspace_inventory",
     )
 
     assert canonical_stage_workspace_error(exact, topology) == ""
-    foreign = exact.model_copy(update={
-        "links": [
-            *exact.links,
-            PhysicalWorkspaceLinkObservation(
-                class_name="Antenna", device_a="ManualAP", port_a="Port 1",
-            ),
-        ],
-    })
+    foreign = exact.model_copy(
+        update={
+            "links": [
+                *exact.links,
+                PhysicalWorkspaceLinkObservation(
+                    class_name="Antenna",
+                    device_a="ManualAP",
+                    port_a="Port 1",
+                ),
+            ],
+        }
+    )
     assert "antenna" in canonical_stage_workspace_error(foreign, topology).casefold()

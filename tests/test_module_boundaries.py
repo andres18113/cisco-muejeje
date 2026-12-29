@@ -42,11 +42,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
         "application.cp_scale_live.contracts",
         "application.cp_scale_live.errors",
     },
-    "infrastructure.execution.cp_scale_live_backend": {
-        "application.cp_scale_live.checkpoint",
-        "application.cp_scale_live.errors",
-        "application.use_cases.qualify_cp_scale_live",
-    },
     "infrastructure.execution.cp_scale_live_preflight": {
         "application.cp_scale_live.admission",
         "application.cp_scale_live.contracts",
