@@ -426,7 +426,12 @@ was reported as successful, and a single interrupt during device removal
 prevented the remaining owned removals. Require a boolean reading with
 authority before a mode write and an observed matching result before
 claiming restoration. Reject missing or mistyped before and after values
-at the simulation adapter. Never repeat a setter or a removal. Complete
+at the simulation adapter. A command-only mode provider returning no
+observation needs one fresh read to publish a restoration result.
+An interrupted measurement skips that extra read. An explicit negative
+or contradictory observation is final. Treat unsuccessful removals and
+already absent devices separately from acknowledged removals. The final
+inventory decides whether the workspace matches its original state. Never repeat a setter or a removal. Complete
 the already owned cleanup sequence and final inventory on an interrupted
 removal, then propagate the interrupt. Keep phone evidence separate from
 the mode and workspace results.

@@ -34,9 +34,8 @@ from time import monotonic, sleep
 
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
-    physical_workspace_restoration_matches,
 )
-from ...domain.models.plans import DevicePlan, LinkPlan
+from ...domain.models.plans import DevicePlan
 from .positive_voice_causal_windows import (
     CausalWindowEvidence,
     PairedVoiceSignal,
@@ -53,7 +52,6 @@ from .positive_voice_dhcp import (
 from .positive_voice_dispatch import (
     apply_batch,
     apply_voice_bootstrap,
-    mutation_applied,
 )
 from .positive_voice_evidence import (
     ABSENT,
@@ -187,6 +185,7 @@ from .positive_voice_stp import (
     await_paired_stp_forwarding,
     await_stp_forwarding,
 )
+from .positive_voice_workspace import VoiceRestoration, VoiceWorkspace
 
 #: The module's public surface.  Names owned by the collaborators above stay
 #: importable from here, where every existing caller finds them.  The one
@@ -1206,18 +1205,15 @@ class _SliceRun:
     """
 
     plan: VoiceSlicePlan
+    workspace: VoiceWorkspace
     journal: LifecycleJournal = field(default_factory=LifecycleJournal)
     errors: list[str] = field(default_factory=list)
     phones: tuple[DevicePlan, ...] = ()
-    created: list[DevicePlan] = field(default_factory=list)
-    owned_links: list[str] = field(default_factory=list)
     phone_dhcp_lifecycle: list[PhoneDhcpLifecycleEvidence] = field(default_factory=list)
     #: The latest lifecycle observation per phone, reused by the outcome pass.
     lifecycle_observations: dict[str, object | None] = field(default_factory=dict)
     gated: GatedDhcpEvidence = field(default_factory=GatedDhcpEvidence)
     window: CausalWindowEvidence = field(default_factory=CausalWindowEvidence)
-    #: The operator's mode as first read; None means there is none to restore.
-    original_simulation: bool | None = None
     #: Set by the dispatch that opens the window, never inferred from a boundary.
     acquisition_started: bool = False
     #: Why no window was authorized, when an experiment decided that.
@@ -1336,51 +1332,31 @@ class PositiveVoiceSliceQualifier:
                 phone_access_vlans=self._experiment.phone_access_vlans,
                 voice_vlan_withheld=self._experiment.voice_vlan_withheld,
                 unprepared_phone=self._experiment.unprepared_phone,
-            )
+            ),
+            VoiceWorkspace(self._physical, self._mode, baseline),
         )
         # Only a pass that ended publishes phones, so every verdict about an
         # interrupted one stays UNOBSERVABLE whatever else it retained.
         phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
         errors = run.errors
+        publishing = True
         try:
             phones = self._measure(run)
+        except KeyboardInterrupt:
+            publishing = False
+            raise
         except Exception as exc:
             errors.append(f"positive_voice_raised: {type(exc).__name__}: {exc}")
         finally:
-            # Nested so that an interrupted mode restore still removes devices.
-            try:
-                realtime_restored, restore_errors = self._restore_mode(
-                    run.original_simulation
-                )
-                errors.extend(restore_errors)
-            finally:
-                removed, cleanup_errors, final, restored = self._cleanup(
-                    run.created, baseline
-                )
-                errors.extend(cleanup_errors)
+            restoration = run.workspace.release(errors, publishing=publishing)
 
-        return self._result(
-            run,
-            phones,
-            baseline_inventory=baseline,
-            final_inventory=final,
-            workspace_restored=restored,
-            realtime_restored=realtime_restored,
-            removed=tuple(removed),
-            errors=tuple(errors),
-        )
+        return self._result(run, phones, restoration)
 
     def _result(
         self,
         run: _SliceRun,
         phones: tuple[PositiveVoicePhoneOutcome, ...],
-        *,
-        baseline_inventory: PhysicalWorkspaceObservation,
-        final_inventory: PhysicalWorkspaceObservation | None,
-        workspace_restored: bool,
-        realtime_restored: bool,
-        removed: tuple[str, ...],
-        errors: tuple[str, ...],
+        restoration: VoiceRestoration,
     ) -> PositiveVoiceSliceResult:
         """Publish one run: what it retained, measured and restored."""
         window = run.window
@@ -1452,42 +1428,14 @@ class PositiveVoiceSliceQualifier:
             ),
             acquisition_started=run.acquisition_started,
             acquisition_boundary=run.boundary,
-            baseline_inventory=baseline_inventory,
-            final_inventory=final_inventory,
-            workspace_restored=workspace_restored,
-            realtime_restored=realtime_restored,
-            owned_links=tuple(run.owned_links),
-            removed=removed,
-            errors=errors,
+            baseline_inventory=run.workspace.baseline,
+            final_inventory=restoration.final_inventory,
+            workspace_restored=restoration.workspace_restored,
+            realtime_restored=restoration.mode_restored,
+            owned_links=tuple(run.workspace.owned_links),
+            removed=restoration.removed,
+            errors=tuple(run.errors),
         )
-
-    def _restore_mode(self, original: bool | None) -> tuple[bool, list[str]]:
-        """Realtime is the authoritative window; leaving Simulation on is a leak."""
-        if original is None:
-            return True, []
-        try:
-            self._mode.set_simulation_mode(bool(original))
-        except Exception as exc:
-            return False, [f"mode_restore_failed: {exc}"]
-        return True, []
-
-    def _cleanup(self, created, baseline):
-        removed: list[str] = []
-        errors: list[str] = []
-        for device in reversed(created):
-            try:
-                self._physical.remove_device(device)
-                removed.append(device.name)
-            except Exception as exc:
-                errors.append(f"cleanup_failed:{device.name}: {exc}")
-        final = None
-        restored = False
-        try:
-            final = self._physical.observe_workspace()
-            restored = physical_workspace_restoration_matches(baseline, final)
-        except Exception as exc:
-            errors.append(f"final_inventory_failed: {exc}")
-        return removed, errors, final, restored
 
     # ------------------------------------------------------------------
     # The measured pass.  Order here IS the lifecycle record.
@@ -1509,13 +1457,13 @@ class PositiveVoiceSliceQualifier:
             self._configuration, self._call_control, plan, errors
         )
 
-        run.original_simulation = self._read_mode(errors)
+        run.workspace.capture_mode(errors)
         if not self._build_topology(run, infrastructure):
             return ()
         self._configure_slice(run, clients)
 
         # Realtime is the authoritative window for addressing and registration.
-        run.realtime_before = self._realtime(errors, "before")
+        run.realtime_before = run.workspace.realtime(errors, "before")
         self._observe_lifecycle(
             run, "AFTER_REALTIME_VERIFICATION", observable=run.realtime_before
         )
@@ -1541,7 +1489,7 @@ class PositiveVoiceSliceQualifier:
         stp_after = readbacks.spanning_tree()
         run.voice_bindings = readbacks.voice_bindings()
         run.foundation = foundations.read(journal, errors)
-        run.realtime_after = self._realtime(errors, "after")
+        run.realtime_after = run.workspace.realtime(errors, "after")
         journal.record(
             "REALTIME_VERIFIED_AFTER_WINDOW",
             run.realtime_after,
@@ -1566,11 +1514,11 @@ class PositiveVoiceSliceQualifier:
         """Create the devices, then the links; stop at the first refusal."""
         journal, errors = run.journal, run.errors
         for device in infrastructure:
-            if not self._create(device, run.created, errors):
+            if not run.workspace.create(device, errors):
                 return False
         journal.record("DEVICE_CREATE_ORDER", True, "router, switch, then phones")
         for device in run.phones:
-            if not self._create(device, run.created, errors):
+            if not run.workspace.create(device, errors):
                 return False
         journal.record("WHEN_PHONE_EXISTS", True, ", ".join(p.name for p in run.phones))
         self._observe_lifecycle(run, "AFTER_PHONE_CREATION")
@@ -1586,48 +1534,11 @@ class PositiveVoiceSliceQualifier:
             OBSERVATION,
         )
         for link in run.plan.links():
-            if not self._link(link, run.owned_links, errors):
+            if not run.workspace.link(link, errors):
                 return False
         journal.record("LINK_CREATE_ORDER", True, "uplink first, then phone links")
         journal.record("WHEN_PHONE_IS_LINKED", True, ", ".join(run.plan.phone_ports))
         self._observe_lifecycle(run, "AFTER_PHYSICAL_LINK_CREATION")
-        return True
-
-    def _create(self, device: DevicePlan, created, errors) -> bool:
-        # Ownership is recorded BEFORE the mutation is invoked, not after it
-        # returns.  The moment the call is in flight the backend effect is
-        # unknown, and a device created by a call that then raised still has to
-        # be cleaned up.  The reserved unique name and the verified empty
-        # semantic baseline are what make this target this slice's to own.
-        created.append(device)
-        try:
-            outcome = self._physical.ensure_device(device)
-        except Exception as exc:
-            errors.append(f"device_create_raised:{device.name}: {exc}")
-            return False
-        if not mutation_applied(outcome):
-            message = getattr(outcome, "message", "")
-            errors.append(f"device_not_created:{device.name}: {message}")
-            return False
-        return True
-
-    def _link(self, link: LinkPlan, owned_links, errors) -> bool:
-        # Owned before invoked, for the same reason as the device: a link whose
-        # call raised may still exist on the backend, and an ownership journal
-        # that only records the calls that returned is a journal that loses
-        # exactly the objects nobody can account for.
-        owned_links.append(
-            f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}"
-        )
-        try:
-            outcome = self._physical.ensure_link(link)
-        except Exception as exc:
-            errors.append(f"link_raised:{link.device_a}->{link.device_b}: {exc}")
-            return False
-        if not mutation_applied(outcome):
-            message = getattr(outcome, "message", "")
-            errors.append(f"link_failed:{link.device_a}->{link.device_b}: {message}")
-            return False
         return True
 
     def _configure_slice(self, run: _SliceRun, clients: PhoneDhcpClients) -> None:
@@ -1925,23 +1836,3 @@ class PositiveVoiceSliceQualifier:
                 phone_dhcp_lifecycle_evidence(milestone, phone.name, observation)
             )
         return observations
-
-    def _read_mode(self, errors: list[str]) -> bool | None:
-        try:
-            state = self._mode.read_simulation_state()
-        except Exception as exc:
-            errors.append(f"simulation_state_unreadable: {exc}")
-            return None
-        return bool(getattr(state, "simulation_mode", False))
-
-    def _realtime(self, errors: list[str], label: str) -> bool:
-        """Read the mode.  Realtime is verified, never inferred from not switching."""
-        try:
-            state = self._mode.read_simulation_state()
-        except Exception as exc:
-            errors.append(f"realtime_unreadable_{label}: {exc}")
-            return False
-        if not bool(getattr(state, "observed", True)):
-            errors.append(f"realtime_unobserved_{label}")
-            return False
-        return not bool(getattr(state, "simulation_mode", False))

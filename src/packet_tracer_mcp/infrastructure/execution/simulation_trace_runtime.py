@@ -75,6 +75,7 @@ _STEP_CALLS = {
 # adaptador publico y el runtime gobernado compartan UNA sola definicion.
 # ----------------------------------------------------------------------
 
+
 def simulation_state_js() -> str:
     """JS que LEE el estado de simulacion y no lo toca.
 
@@ -115,7 +116,8 @@ def simulation_step_js(action: str, times: int) -> str:
     """JS que avanza, retrocede o reinicia. `action` ya debe estar validada."""
     call = _STEP_CALLS[action]
     loop = (
-        call if action == "reset"
+        call
+        if action == "reset"
         else f"for (var __i = 0; __i < {int(times)}; __i++) {{ {call} }}"
     )
     return (
@@ -220,6 +222,7 @@ def packet_trace_js(limit: int, device: str, include_decisions: bool) -> str:
 # evidencia se nombra, no se rellena.
 # ----------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class SimulationStateObservation:
     """Estado de simulacion LEIDO, sin haberlo cambiado para leerlo.
@@ -304,6 +307,7 @@ class TracedHop:
 
     @property
     def failed(self) -> bool:
+        """Report whether the hop has a recorded failure status."""
         return self.status in FAILURE_STATUSES
 
 
@@ -331,6 +335,7 @@ class PacketTraceObservation:
 
     @property
     def failing_hops(self) -> tuple[TracedHop, ...]:
+        """List unsuccessful hops in their observed order."""
         return tuple(hop for hop in self.hops if hop.failed)
 
     @property
@@ -348,7 +353,8 @@ class PacketTraceObservation:
         """Una linea legible con el primer fallo, o por que no hay ninguno."""
         if not self.observed:
             return (
-                f"no_trace_observed: {self.message}" if self.message
+                f"no_trace_observed: {self.message}"
+                if self.message
                 else "no_trace_observed"
             )
         if not self.simulation_mode:
@@ -392,6 +398,7 @@ class SimulationTraceRuntime:
         step_timeout_seconds: float = 15.0,
         trace_timeout_seconds: float = 20.0,
     ) -> None:
+        """Bind each request to the supplied transport and deadlines."""
         self._send_and_wait = send_and_wait
         self._mode_timeout_seconds = mode_timeout_seconds
         self._step_timeout_seconds = step_timeout_seconds
@@ -401,7 +408,8 @@ class SimulationTraceRuntime:
     def read_simulation_state(self) -> SimulationStateObservation:
         """Lee el modo sin tocarlo. Es la unica lectura valida para restaurar."""
         payload, error = self._payload(
-            simulation_state_js(), self._mode_timeout_seconds,
+            simulation_state_js(),
+            self._mode_timeout_seconds,
         )
         if payload is None:
             return SimulationStateObservation(observed=False, message=error)
@@ -422,21 +430,32 @@ class SimulationTraceRuntime:
 
     # -- modo ----------------------------------------------------------
     def set_simulation_mode(self, on: bool) -> SimulationModeObservation:
+        """Request one mode change and require both boolean readings."""
         payload, error = self._payload(
-            simulation_mode_js(on), self._mode_timeout_seconds,
+            simulation_mode_js(on),
+            self._mode_timeout_seconds,
         )
         if payload is None:
             return SimulationModeObservation(observed=False, message=error)
+        before, after = payload.get("before"), payload.get("after")
+        if not isinstance(before, bool) or not isinstance(after, bool):
+            return SimulationModeObservation(
+                observed=False,
+                message="the bridge did not confirm both simulation modes",
+            )
         return SimulationModeObservation(
             observed=True,
-            before=bool(payload.get("before")),
-            after=bool(payload.get("after")),
+            before=before,
+            after=after,
             frames=_int(payload.get("frames")),
             message="simulation_mode_readback",
         )
 
     # -- paso ----------------------------------------------------------
-    def step(self, action: str = "forward", times: int = 1) -> SimulationStepObservation:
+    def step(
+        self, action: str = "forward", times: int = 1
+    ) -> SimulationStepObservation:
+        """Run one bounded simulation step."""
         normalized = action.strip().casefold()
         if normalized not in _STEP_CALLS:
             return SimulationStepObservation(
@@ -445,7 +464,8 @@ class SimulationTraceRuntime:
             )
         steps = 1 if normalized == "reset" else max(1, min(int(times), 100))
         payload, error = self._payload(
-            simulation_step_js(normalized, steps), self._step_timeout_seconds,
+            simulation_step_js(normalized, steps),
+            self._step_timeout_seconds,
         )
         if payload is None:
             return SimulationStepObservation(observed=False, message=error)
@@ -467,8 +487,13 @@ class SimulationTraceRuntime:
 
     # -- trace ---------------------------------------------------------
     def read_trace(
-        self, *, limit: int = 20, device: str = "", include_decisions: bool = True,
+        self,
+        *,
+        limit: int = 20,
+        device: str = "",
+        include_decisions: bool = True,
     ) -> PacketTraceObservation:
+        """Read the captured frames and their optional forwarding decisions."""
         payload, error = self._payload(
             packet_trace_js(limit, device, include_decisions),
             self._trace_timeout_seconds,
@@ -478,7 +503,8 @@ class SimulationTraceRuntime:
         raw_frames = payload.get("frames")
         frames = (
             [item for item in raw_frames if isinstance(item, dict)]
-            if isinstance(raw_frames, list) else []
+            if isinstance(raw_frames, list)
+            else []
         )
         for frame in frames:
             # NO se hace `pop`: la etiqueta se agrega al lado del crudo, nunca
@@ -550,7 +576,8 @@ def _decisions(value) -> tuple[TraceDecision, ...]:
             inbound=bool(item.get("inbound")),
             description=_text(item.get("description")),
         )
-        for item in value if isinstance(item, dict)
+        for item in value
+        if isinstance(item, dict)
     )
 
 
