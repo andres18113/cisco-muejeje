@@ -175,14 +175,14 @@ class TestSecurityAuditReader:
     """Check the bridge reads used by the audit."""
 
     def _src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/security_audit_tools.py").read_text(
             encoding="utf-8"
         )
 
     def _js(self) -> str:
         src = self._src()
         block = src.split("_SECURITY_AUDIT_JS = (", 1)[1]
-        return block.split("\n    )", 1)[0]
+        return block.split("\n)", 1)[0]
 
     def test_reader_never_ships_a_credential(self):
         """El hash no puede cruzar el bridge: terminaría en el contexto del LLM.

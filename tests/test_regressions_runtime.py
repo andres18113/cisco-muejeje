@@ -171,7 +171,7 @@ class TestSetPortSecurityKnobs:
     """
 
     def _src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/port_tools.py").read_text(
             encoding="utf-8"
         )
 

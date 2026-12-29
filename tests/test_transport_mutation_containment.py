@@ -56,6 +56,8 @@ _MUTATING_PT_APIS = {
     "addNote(",
     "removeCanvasItem(",
     "setNetworkDescription(",
+    "createNFExporter(",
+    "removeNFExporter(",
     "setPower(",
     "lwAddDevice",
     "lwAddLink",
@@ -251,7 +253,7 @@ CONTAINED_MUTATION_FAMILIES = {
             ),
             "ceiling": "A queued IOS command proves neither application nor safe retry.",
         }
-        for family in ("nat", "vlan", "switch_security", "hardening")
+        for family in ("nat", "vlan", "switch_security", "hardening", "tuning")
     },
     **{
         f"legacy_{family}": {
@@ -278,6 +280,16 @@ CONTAINED_MUTATION_FAMILIES = {
             "TREAT_AS_REPLAY_UNSAFE -- generate_acl_cli emits no preceding "
             "`no access-list N`, so the payload is structurally additive"
         ),
+    },
+    "flow_exporters": {
+        "owner": "adapters/mcp/flow_tools.py",
+        "containment": "NetFlow dispatch uses the same channel as topology validation.",
+        "ceiling": "A configured exporter does not establish collector delivery.",
+    },
+    "device_ports": {
+        "owner": "adapters/mcp/port_tools.py",
+        "containment": "Check port capabilities and guard the power transition.",
+        "ceiling": "Device power alone cannot establish a completed boot.",
     },
     "project_files": {
         "owner": "adapters/mcp/project_tools.py",
@@ -592,7 +604,7 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     assert "adapters/mcp/module_tools.py" in dispatching
     for family in (
         "acl_tools",
-        "tool_registry",
+        "tuning_tools",
         "nat_tools",
         "vlan_tools",
         "switch_security_tools",

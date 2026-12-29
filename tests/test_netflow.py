@@ -124,10 +124,10 @@ class TestNetflowAgainstTopology:
 
 
 class TestPhase3Readers:
-    """Guards sobre el JS. Closures en register_tools → verificación por texto."""
+    """Check NetFlow readback and the read-only QoS script."""
 
     def _src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/flow_tools.py").read_text(
             encoding="utf-8"
         )
 

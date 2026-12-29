@@ -240,7 +240,7 @@ def test_default_instructions_do_not_teach_the_hidden_raw_tool():
 
 def test_normal_qos_tool_does_not_recommend_the_hidden_raw_tool():
     """An ordinary tool never recommends the hidden raw tool as a workaround."""
-    registry = (PACKAGE / "adapters" / "mcp" / "tool_registry.py").read_text(
+    registry = (PACKAGE / "adapters" / "mcp" / "flow_tools.py").read_text(
         encoding="utf-8",
     )
     qos_tool = registry.split("def pt_read_qos")[1]
