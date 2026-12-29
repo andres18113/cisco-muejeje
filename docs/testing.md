@@ -12,6 +12,39 @@ ephemeral port and a synthetic `PT_MCP_BRIDGE_TOKEN`. For SP-3, the
 [LIVE plan](engineering/server-pt-sp3-mission.md) links each claim to its
 evidence and gives a small reproducible offline check.
 
+## Offline panel checks
+
+Run `python -m pytest -q tests/test_agent_panel_visible.py` in the checkout
+environment. CI replays synthetic Overview samples and checks the HTML digest
+against both the inline script and the packaged `Interface0.htm`. This path
+needs no browser, Windows profile, desktop capture or running simulator.
+
+For an optional fresh comparison, use Playwright 1.66.1 and its matching
+Chromium in the local test environment. With those tools already installed,
+the following commands run offline from the repository root.
+
+```bash
+python -m tests.agent_panel_fixtures
+python tests/agent_panel_accessibility.py
+```
+
+The generator compares both kits in light and dark mode before accepting
+one shared fixture. It reads visible DOM text and ordered accessibility
+names from synthetic pages. It never connects to a desktop or a live bridge.
+After an intentional UI change, regenerate with
+`python -m tests.agent_panel_fixtures --write`, review the diff in
+`tests/fixtures/agent_panel_visible.json` and repeat the checks.
+
+`tests.agent_panel_visible.compare_visible` accepts text or ordered names.
+Supply a trusted build ID, a capture time, the expected checkpoint time,
+the current time and an age limit in monotonic milliseconds. Set
+`after_two=True` only after independent completion of `hello` and
+`topology.observe` for an empty workspace. The expected transition is
+`READY_IDLE` to `READY_TWO`. A compact view hiding the build prefix leaves
+the observation inconclusive. Chromium names do not establish whether a
+native WebView will expose Windows UI Automation data. The visible prefix
+alone cannot identify the installed package.
+
 ## Running the delivery suite
 
 Use the editable installation in this checkout. Run from the project root.
