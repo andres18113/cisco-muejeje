@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
-from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from math import isfinite
 from time import monotonic, sleep
@@ -12,26 +10,10 @@ from typing import Any
 
 from ...domain.enterprise.models.configuration import (
     ConfigurationAction,
-    ConfigureAccessPort,
-    ConfigureDhcpPool,
-    ConfigureDhcpRelay,
-    ConfigureEthernetLinkMode,
-    ConfigureHostname,
-    ConfigureInterfaceBandwidth,
-    ConfigureRoutedInterface,
-    ConfigureSerialClock,
-    ConfigureStaticRoute,
-    ConfigureSubinterface,
-    ConfigureSvi,
-    ConfigureTrunk,
-    CreateVlan,
-    SetEndpointDhcp,
-    SetEndpointStaticAddress,
     VerificationExpectation,
     VerificationKind,
 )
 from ...domain.enterprise.models.configuration_runtime import (
-    ConfigurationFailureCode,
     DhcpRelayObservation,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
@@ -40,13 +22,6 @@ from ...domain.enterprise.models.configuration_runtime import (
 from ...domain.enterprise.models.discovery import (
     DeviceInitializationResult,
     DeviceInitializationState,
-)
-from ...domain.enterprise.models.execution import (
-    DispatchFact,
-    FootprintFact,
-    PostconditionFact,
-    ResultFact,
-    TransitionFact,
 )
 from ...domain.enterprise.models.forwarding import (
     AccessForwardingObservation,
@@ -62,6 +37,7 @@ from ...domain.enterprise.services.trunk_continuity import (
 from ..generator.configuration_renderer import PacketTracerIosRenderer
 from . import (
     access_port_decision,
+    configuration_dispatch,
     forwarding_evidence,
     registered_text_capture,
     voice_access_forwarding,
@@ -76,12 +52,14 @@ from .bounded_terminal_channel import (
     AccessSampleTiming,
     BoundedTerminalChannel,
 )
+from .configuration_dispatch import ConfigurationDispatcher
 from .configuration_runtime import PacketTracerConfigurationRuntime
 from .device_lifecycle import StateConvergenceWaiter
 from .device_object_verification import DeviceObjectVerification
 from .dhcp_relay_readback import decide_dhcp_relay, read_dhcp_relay
 from .endpoint_address_observer import PacketTracerEndpointAddressObserver
 from .endpoint_dhcp_mode_observer import PacketTracerEndpointDhcpModeObserver
+from .endpoint_payloads import endpoint_call_script
 from .endpoint_verification import verify_endpoint_addressing, verify_endpoint_dhcp_mode
 from .forwarding_rounds import (
     BoundedForwardingReader,
@@ -115,31 +93,6 @@ from .trunk_observation import trunk_observation_signature
 from .verification_outcomes import unobservable_verification
 from .voice_access_forwarding import VoiceAccessForwardingWait
 
-# Acciones que se aplican por el canal IOS. Faltaban aqui las tres de
-# rendimiento de enlace, de modo que el runtime las descartaba antes
-# incluso de llegar al renderer: el mismo fallo mudo, una capa mas abajo.
-_IOS_ACTIONS = (
-    ConfigureHostname,
-    CreateVlan,
-    ConfigureAccessPort,
-    ConfigureTrunk,
-    ConfigureRoutedInterface,
-    ConfigureSvi,
-    ConfigureSubinterface,
-    ConfigureDhcpPool,
-    ConfigureDhcpRelay,
-    ConfigureSerialClock,
-    ConfigureInterfaceBandwidth,
-    ConfigureEthernetLinkMode,
-    ConfigureStaticRoute,
-)
-_ENDPOINT_ACTIONS = (SetEndpointStaticAddress, SetEndpointDhcp)
-#: Endpoint addressing calls per fire-and-forget send. One call renders to
-#: about two hundred bytes, so one script stays near thirteen kilobytes however
-#: many endpoints a plan addresses; a plan within it sends exactly as before.
-MAX_ENDPOINT_CALLS_PER_SEND = 64
-
-
 # A trunk verification now claims operational STP forwarding, not merely that
 # IOS accepted `switchport mode trunk`.  A fresh PT 9.0.1.0858 run still had all
 # expected VLANs allowed and active, but none forwarding, when the former 8 s
@@ -166,6 +119,9 @@ ACCESS_FORWARDING_INTERVAL_SECONDS = 1.0
 #: incomplete rather than being allowed to spend an unbounded ledger.
 ACCESS_FORWARDING_SAMPLE_CALLS = 6
 #: Established import names for collaborators that now own these definitions.
+_IOS_ACTIONS = configuration_dispatch.IOS_ACTIONS
+_ENDPOINT_ACTIONS = configuration_dispatch.ENDPOINT_ACTIONS
+MAX_ENDPOINT_CALLS_PER_SEND = configuration_dispatch.MAX_ENDPOINT_CALLS_PER_SEND
 _AccessSampleTiming = AccessSampleTiming
 ADMIN_OP_MODE_ACCESS = access_port_decision.ADMIN_OP_MODE_ACCESS
 MEASURED_ADMIN_OP_MODES = access_port_decision.MEASURED_ADMIN_OP_MODES
@@ -243,7 +199,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
             endpoint_dhcp_mode_observer
             or PacketTracerEndpointDhcpModeObserver(send_and_wait)
         )
-        self._configuration = PacketTracerConfigurationRuntime(send)
         self._wait_allowance = wait_allowance
         self._ios = (
             ControlledIosExecutor(
@@ -277,7 +232,6 @@ class PacketTracerEnterpriseConfigurationRuntime:
             or SimulationTraceRuntime(self._forwarding_channel).read_simulation_state
         )
         self._forwarding_aux_is_injected = simulation_time_observer is not None
-        self._renderer = PacketTracerIosRenderer()
         self._targets: dict[str, RuntimeConfigurationTarget] = {}
         self._hostname_timeout = hostname_timeout_seconds
         self._vlan_timeout = vlan_timeout_seconds
@@ -288,13 +242,23 @@ class PacketTracerEnterpriseConfigurationRuntime:
         self._ios_boot_timeout = ios_boot_timeout_seconds
         self._l3_timeout = l3_timeout_seconds
         self._convergence_interval = convergence_interval_seconds
-        self._ios_readiness = ios_readiness or self._wait_for_ios
         self._trunk_transition_observer = trunk_transition_observer
         self._pvst_learning_extension = BoundedPvstLearningExtension(
             simulation_state_reader,
             interval_seconds=convergence_interval_seconds,
         )
-        self._ready_ios_devices: set[str] = set()
+        self._ios_readiness = ios_readiness or self._wait_for_ios
+        # Readiness is looked up at dispatch: a composition may replace the
+        # gate of a runtime it has already built.
+        self._dispatcher = ConfigurationDispatcher(
+            configuration=PacketTracerConfigurationRuntime(send),
+            renderer=PacketTracerIosRenderer(),
+            send=send,
+            send_and_wait=send_and_wait,
+            load_targets=self._known_targets,
+            is_ready=lambda device_name: self._ios_readiness(device_name),
+            native_timeout_seconds=endpoint_timeout_seconds,
+        )
 
     def inventory(self) -> list[RuntimeConfigurationTarget]:
         """Return and index the normalized runtime inventory."""
@@ -611,167 +575,18 @@ class PacketTracerEnterpriseConfigurationRuntime:
         )
         return dhcp_pool_readback(show, device_name, pool_name, lease_start, lease_end)
 
-    @staticmethod
-    def _refuse_batch(
-        actions: Sequence[ConfigurationAction],
-        message: str,
-    ) -> list[RuntimeActionMutation]:
-        """Rechaza el lote entero sin haber tocado ningun dispositivo."""
-        return [
-            RuntimeActionMutation(
-                action_id=action.id,
-                applied=False,
-                failure_code=ConfigurationFailureCode.APPLICATION_FAILED,
-                message=message,
-            )
-            for action in actions
-        ]
-
     def apply_actions(
         self,
         actions: Sequence[ConfigurationAction],
     ) -> list[RuntimeActionMutation]:
         """Apply one preflighted configuration batch through its owning channel."""
-        results: dict[str, RuntimeActionMutation] = {}
-        ios_by_device: dict[str, list[ConfigurationAction]] = defaultdict(list)
-        endpoints: list[SetEndpointStaticAddress | SetEndpointDhcp] = []
-        unroutable: list[ConfigurationAction] = []
-        for action in actions:
-            if isinstance(action, _IOS_ACTIONS):
-                ios_by_device[action.device_name].append(action)
-            elif isinstance(action, _ENDPOINT_ACTIONS):
-                endpoints.append(action)
-            else:
-                unroutable.append(action)
+        return self._dispatcher.apply(actions)
 
-        # Enrutabilidad y renderizabilidad se comprueban sobre TODO el lote
-        # antes de la primera mutacion. Fallar a mitad dejaria la red en un
-        # estado que nadie pidio, y ese estado es peor que no haber empezado.
-        if unroutable:
-            return self._refuse_batch(
-                actions,
-                "No runtime channel handles "
-                + ", ".join(sorted({type(item).__name__ for item in unroutable}))
-                + "; the batch was refused before any device was touched.",
-            )
-
-        if ios_by_device and not self._targets:
+    def _known_targets(self) -> Mapping[str, RuntimeConfigurationTarget]:
+        """Return the indexed targets, reading the inventory only when empty."""
+        if not self._targets:
             self.inventory()
-
-        prerendered: dict[str, list] = {}
-        for device_name, device_actions in sorted(ios_by_device.items()):
-            target = self._targets.get(device_name)
-            try:
-                prerendered[device_name] = self._renderer.render_device_batches(
-                    device_name,
-                    target.model if target else "",
-                    device_actions,
-                )
-            except ValueError as exc:
-                return self._refuse_batch(
-                    actions,
-                    f"{device_name}: {exc}; the batch was refused before any "
-                    "device was touched.",
-                )
-
-        for device_name, device_actions in sorted(ios_by_device.items()):
-            if device_name not in self._ready_ios_devices:
-                if not self._ios_readiness(device_name):
-                    for action in device_actions:
-                        results[action.id] = RuntimeActionMutation(
-                            action_id=action.id,
-                            applied=False,
-                            failure_code=ConfigurationFailureCode.SESSION_FAILED,
-                            message="IOS did not reach OPERATIONAL_READY before configuration.",
-                        )
-                    continue
-                self._ready_ios_devices.add(device_name)
-            # Ya renderizado en el preflight: aqui solo queda aplicar.
-            for batch in prerendered[device_name]:
-                applied = self._configuration.configure_ios(
-                    device_name, batch.ios_payload
-                )
-                batch_id = f"{device_name}:{int(batch.phase)}"
-                for action_id in batch.action_ids:
-                    results[action_id] = RuntimeActionMutation(
-                        action_id=action_id,
-                        applied=applied,
-                        failure_code=(
-                            ConfigurationFailureCode.NONE
-                            if applied
-                            else ConfigurationFailureCode.APPLICATION_FAILED
-                        ),
-                        message=(
-                            "Configuration batch accepted by Packet Tracer."
-                            if applied
-                            else "Packet Tracer rejected the configuration batch."
-                        ),
-                        batch_id=batch_id,
-                    )
-
-        ordered = sorted(endpoints, key=lambda item: item.id)
-        chunks: list[list[SetEndpointStaticAddress | SetEndpointDhcp]] = []
-        ordinary: list[SetEndpointStaticAddress | SetEndpointDhcp] = []
-        for action in ordered:
-            guarded = isinstance(action, SetEndpointDhcp) and bool(
-                action.native_effective_pool_name
-            )
-            if guarded:
-                if ordinary:
-                    chunks.append(ordinary)
-                    ordinary = []
-                chunks.append([action])
-            else:
-                ordinary.append(action)
-                if len(ordinary) == MAX_ENDPOINT_CALLS_PER_SEND:
-                    chunks.append(ordinary)
-                    ordinary = []
-        if ordinary:
-            chunks.append(ordinary)
-        for index, chunk in enumerate(chunks):
-            # Script size is bounded by the call count of one send. A chunk
-            # the engine refuses marks only its own actions; the others keep
-            # their own outcome, and a lone chunk keeps the historical id.
-            batch_id = "endpoints:" + str(int(chunk[0].phase))
-            if len(chunks) > 1:
-                batch_id += f":{index}"
-            if (
-                len(chunk) == 1
-                and isinstance(chunk[0], SetEndpointDhcp)
-                and (chunk[0].native_effective_pool_name)
-            ):
-                results[chunk[0].id] = self._guarded_native_mode(chunk[0], batch_id)
-                continue
-            payload = "".join(self._endpoint_call(action) for action in chunk)
-            applied = bool(payload) and self._send(payload)
-            for action in chunk:
-                results[action.id] = RuntimeActionMutation(
-                    action_id=action.id,
-                    applied=applied,
-                    failure_code=(
-                        ConfigurationFailureCode.NONE
-                        if applied
-                        else ConfigurationFailureCode.APPLICATION_FAILED
-                    ),
-                    message=(
-                        "Endpoint batch accepted by Packet Tracer."
-                        if applied
-                        else "Packet Tracer rejected the endpoint batch."
-                    ),
-                    batch_id=batch_id,
-                )
-        return [
-            results.get(
-                action.id,
-                RuntimeActionMutation(
-                    action_id=action.id,
-                    applied=False,
-                    failure_code=ConfigurationFailureCode.APPLICATION_FAILED,
-                    message="No Packet Tracer adapter exists for this typed action.",
-                ),
-            )
-            for action in actions
-        ]
+        return self._targets
 
     def _wait_for_ios(self, device_name: str) -> bool:
         readiness = self._ios.wait_until_ready(
@@ -796,239 +611,8 @@ class PacketTracerEnterpriseConfigurationRuntime:
             "remaining_seconds": self._wait_allowance,
         }
 
-    @staticmethod
-    def _endpoint_call(action: SetEndpointStaticAddress | SetEndpointDhcp) -> str:
-        name = json.dumps(action.device_name)
-        interface = json.dumps(action.interface)
-        if isinstance(action, SetEndpointDhcp):
-            call = (
-                "configurePcIp("
-                + ",".join((name, "true", "null", "null", "null", "null", interface))
-                + ");"
-            )
-            if action.native_effective_pool_name:
-                if (
-                    action.native_effective_pool_name != "serverPool"
-                    or not action.native_server_device_name
-                    or not action.native_server_interface
-                    or len(action.native_inactive_clients) > 16
-                ):
-                    return "try{}catch(__e){}"
-                server = json.dumps(action.native_server_device_name)
-                server_interface = json.dumps(action.native_server_interface)
-                inactive = json.dumps(
-                    [list(item) for item in action.native_inactive_clients]
-                )
-                return (
-                    "var __nativeAttempted=false,__nativeError='';"
-                    "var __others=" + inactive + ",__inactiveClear=true;"
-                    "try{var __sd=ipc.network().getDevice("
-                    + server
-                    + ");var __sm=__sd&&__sd.getProcess('DhcpServerMain');"
-                    "var __sp=__sm&&__sm.getDhcpServerProcessByPortName("
-                    + server_interface
-                    + ");var __q=__sp&&__sp.getPool('serverPool');"
-                    "var __cd=ipc.network().getDevice("
-                    + name
-                    + ");var __cp=null;if(__cd){var __n=__cd.getPortCount();"
-                    "if(typeof __n==='number'&&__n>=0&&__n<=32){"
-                    "for(var __i=0;__i<__n;__i++){var __v=__cd.getPortAt(__i);"
-                    "if(__v&&String(__v.getName())==="
-                    + interface
-                    + "){__cp=__v;break;}}}}"
-                    "for(var __j=0;__j<__others.length;__j++){"
-                    "var __od=ipc.network().getDevice(__others[__j][0]),__op=null;"
-                    "if(!__od){__inactiveClear=false;break;}"
-                    "var __count=__od.getPortCount();"
-                    "if(typeof __count!=='number'||__count<0||__count>32){"
-                    "__inactiveClear=false;break;}"
-                    "for(var __k=0;__k<__count;__k++){var __p=__od.getPortAt(__k);"
-                    "if(__p&&String(__p.getName())===__others[__j][1]){"
-                    "__op=__p;break;}}"
-                    "if(!__op||__op.isDhcpClientOn()!==false){"
-                    "__inactiveClear=false;break;}"
-                    "var __otherIp=String(__op.getIpAddress());"
-                    "var __otherMask=String(__op.getSubnetMask());"
-                    "if((__otherIp!==''&&__otherIp!=='0.0.0.0')||"
-                    "(__otherMask!==''&&__otherMask!=='0.0.0.0')){"
-                    "__inactiveClear=false;break;}}"
-                    "if(__inactiveClear&&__sp&&__q&&__cp&&__sp.isEnable()===false&&"
-                    "__sp.getPoolCount()===1&&"
-                    "String(__q.getDhcpPoolName())==='serverPool'&&"
-                    "__sp.getExcludedAddressCount()===0&&"
-                    "__cp.isDhcpClientOn()===false){"
-                    "var __ip=String(__cp.getIpAddress());"
-                    "var __mask=String(__cp.getSubnetMask());"
-                    "if((__ip===''||__ip==='0.0.0.0')&&"
-                    "(__mask===''||__mask==='0.0.0.0')){"
-                    "__nativeAttempted=true;"
-                    + call
-                    + "}}}catch(__e){__nativeError=String(__e&&__e.message?"
-                    "__e.message:__e).substring(0,200);}"
-                )
-        else:
-            arguments = ",".join(
-                (
-                    name,
-                    "false",
-                    json.dumps(action.ipv4),
-                    json.dumps(action.netmask),
-                    json.dumps(action.gateway),
-                    json.dumps(action.dns_server or ""),
-                    interface,
-                )
-            )
-            call = "configurePcIp(" + arguments + ");"
-        return "try{" + call + "}catch(__e){}"
-
-    def _guarded_native_mode(
-        self, action: SetEndpointDhcp, batch_id: str
-    ) -> RuntimeActionMutation:
-        """Correlate one native DHCP-mode effect with its same-evaluation guard."""
-        if (
-            action.native_effective_pool_name != "serverPool"
-            or not action.native_server_device_name
-            or not action.native_server_interface
-        ):
-            return RuntimeActionMutation(
-                action_id=action.id,
-                applied=False,
-                batch_id=batch_id,
-                dispatch=DispatchFact.NOT_SUBMITTED,
-                result=ResultFact.NOT_APPLICABLE,
-                attempted=None,
-                cause="native_mode_binding_unsupported",
-            )
-        name = json.dumps(action.device_name)
-        interface = json.dumps(action.interface)
-        script = (
-            f"var __cn={name},__ci={interface},__pre=null,__post=null,"
-            "__readError='';"
-            "function __client(){var d=ipc.network().getDevice(__cn);"
-            "if(!d){throw new Error('client_absent');}"
-            "var n=d.getPortCount();if(typeof n!=='number'||n<0||n>32){"
-            "throw new Error('client_port_count');}"
-            "var p=null;for(var i=0;i<n;i++){var q=d.getPortAt(i);"
-            "if(q&&String(q.getName())===__ci){p=q;break;}}"
-            "if(!p){throw new Error('client_port_absent');}"
-            "var mode=p.isDhcpClientOn();if(typeof mode!=='boolean'){"
-            "throw new Error('client_mode_invalid');}"
-            "return {mode:mode,ip:String(p.getIpAddress()),"
-            "mask:String(p.getSubnetMask())};}"
-            "try{__pre=__client();}catch(__e){__readError='pre_read';}"
-            + self._endpoint_call(action)
-            + "try{__post=__client();}catch(__e){__readError='post_read';}"
-            "reportResult(JSON.stringify({device:__cn,interface:__ci,"
-            "pre:__pre,post:__post,attempted:__nativeAttempted,"
-            "call_error:__nativeError,read_error:__readError}));"
-        )
-        try:
-            body = self._send_and_wait(script, self._endpoint_timeout)
-        except Exception:
-            body = None
-        if body is None:
-            return RuntimeActionMutation(
-                action_id=action.id,
-                applied=False,
-                batch_id=batch_id,
-                dispatch=DispatchFact.ACCEPTANCE_UNKNOWN,
-                result=ResultFact.NOT_OBSERVED,
-                postcondition=PostconditionFact.UNOBSERVED,
-                transition=TransitionFact.UNOBSERVED,
-                footprint=FootprintFact.NOT_APPLICABLE,
-                attempted=None,
-                cause="native_mode_result_unobserved",
-            )
-        try:
-            payload = json.loads(body)
-        except (TypeError, ValueError):
-            payload = None
-        if not isinstance(payload, dict) or (
-            payload.get("device") != action.device_name
-            or payload.get("interface") != action.interface
-            or not isinstance(payload.get("attempted"), bool)
-            or not isinstance(payload.get("call_error"), str)
-            or not isinstance(payload.get("read_error"), str)
-        ):
-            return RuntimeActionMutation(
-                action_id=action.id,
-                applied=True,
-                batch_id=batch_id,
-                dispatch=DispatchFact.ACCEPTED,
-                result=ResultFact.CORRELATED,
-                postcondition=PostconditionFact.UNOBSERVED,
-                transition=TransitionFact.UNOBSERVED,
-                footprint=FootprintFact.NOT_APPLICABLE,
-                attempted=None,
-                cause="native_mode_response_malformed",
-            )
-        if payload["attempted"] is False:
-            return RuntimeActionMutation(
-                action_id=action.id,
-                applied=True,
-                batch_id=batch_id,
-                dispatch=DispatchFact.ACCEPTED,
-                result=ResultFact.CORRELATED,
-                postcondition=PostconditionFact.UNOBSERVED,
-                transition=TransitionFact.NOT_APPLICABLE,
-                footprint=FootprintFact.COVERED,
-                attempted=False,
-                cause="native_mode_guard_refused",
-            )
-        pre = payload.get("pre")
-        post = payload.get("post")
-        complete = (
-            isinstance(pre, dict)
-            and isinstance(post, dict)
-            and isinstance(pre.get("mode"), bool)
-            and isinstance(post.get("mode"), bool)
-            and all(
-                isinstance(value.get(field), str)
-                for value in (pre, post)
-                for field in ("ip", "mask")
-            )
-            and not payload["read_error"]
-            and not payload["call_error"]
-            and pre["mode"] is False
-            and pre["ip"] in {"", "0.0.0.0"}
-            and pre["mask"] in {"", "0.0.0.0"}
-        )
-        if not complete:
-            return RuntimeActionMutation(
-                action_id=action.id,
-                applied=True,
-                batch_id=batch_id,
-                dispatch=DispatchFact.ACCEPTED,
-                result=ResultFact.CORRELATED,
-                postcondition=PostconditionFact.UNOBSERVED,
-                transition=TransitionFact.UNOBSERVED,
-                footprint=FootprintFact.COVERED,
-                attempted=True,
-                cause="native_mode_read_or_call_unobserved",
-                call_error=payload["call_error"],
-            )
-        satisfied = (
-            post["mode"] is True
-            and post["ip"] in {"", "0.0.0.0"}
-            and post["mask"] in {"", "0.0.0.0"}
-        )
-        return RuntimeActionMutation(
-            action_id=action.id,
-            applied=True,
-            batch_id=batch_id,
-            dispatch=DispatchFact.ACCEPTED,
-            result=ResultFact.CORRELATED,
-            postcondition=(
-                PostconditionFact.SATISFIED
-                if satisfied
-                else PostconditionFact.UNSATISFIED
-            ),
-            transition=(
-                TransitionFact.CHANGED if pre != post else TransitionFact.UNCHANGED
-            ),
-            footprint=FootprintFact.COVERED,
-            attempted=True,
-        )
+    #: Established name of the text one endpoint addressing call renders to.
+    _endpoint_call = staticmethod(endpoint_call_script)
 
     def verify(
         self,

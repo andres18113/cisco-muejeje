@@ -144,7 +144,7 @@ CONTAINED_MUTATION_FAMILIES = {
         "ceiling": "acknowledgement is not effect; an independent read-back decides",
     },
     "configuration": {
-        "owner": "infrastructure/execution/enterprise_configuration_runtime.py",
+        "owner": "infrastructure/execution/configuration_dispatch.py",
         "containment": (
             "the whole batch is rendered and routed before the first device is "
             "touched; a refused batch mutates nothing"
@@ -383,6 +383,10 @@ PAYLOAD_BUILDERS_AND_PROSE = {
         "decisions reach no transport or native mutation API"
     ),
     "shared/ios_config.py": "returns the configureIosDevice call as text",
+    "infrastructure/execution/endpoint_payloads.py": (
+        "returns configurePcIp scripts as text without any transport; the "
+        "classified configuration dispatcher owns every send"
+    ),
     "infrastructure/execution/factory_module_runtime.py": (
         "Builds the guarded module script. The physical runtime submits it."
     ),

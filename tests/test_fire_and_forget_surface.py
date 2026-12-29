@@ -513,6 +513,9 @@ def test_the_legacy_rip_generator_is_not_wired_into_the_typed_mutation_runtime()
     `RuntimeActionMutation`, asi que tampoco puede producir un APPLIED.
     """
     for name in (
+        "configuration_dispatch",
+        "endpoint_payloads",
+        "native_mode_decision",
         "enterprise_configuration_runtime",
         "enterprise_control_plane_runtime",
         "enterprise_security_runtime",
