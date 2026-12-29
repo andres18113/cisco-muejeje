@@ -392,7 +392,27 @@ def _batch_window(value: object, devices: int, reading: dict) -> dict:
     """Constrain the public recipient diagnostics before exposing any field."""
     if not (
         type(value) is dict
-        and set(value) == {"Row", "Clipped", "Reveal", "Visible", "WaitMs", "Selected"}
+        and set(value)
+        == {
+            "Row",
+            "Clipped",
+            "Reveal",
+            "Visible",
+            "WaitMs",
+            "Selected",
+            "Steps",
+            "Changed",
+            "First",
+            "Last",
+        }
+        and all(type(value[k]) is int for k in ("Steps", "Changed", "First", "Last"))
+        and 0 <= value["Changed"] <= value["Steps"] <= 32
+        and (
+            (value["First"] == value["Last"] == -1 and value["Steps"] == 0)
+            or 0 <= value["First"] <= value["Last"] < devices
+        )
+        and (not value["Steps"] or value["Clipped"] == 1)
+        and (not value["Visible"] or value["Changed"] == value["Steps"])
         and type(value["Row"]) is int
         and -1 <= value["Row"] < devices
         and type(value["Visible"]) is bool

@@ -51,10 +51,21 @@ performance-limited LAN are separate profile decisions.
 
 The first DHCP run recorded an absent PC03 dialog after a returned click.
 Within the existing open reservation, check the target name cell against the
-owned device table and private list. If the center is clipped, allow one
-visibility adjustment on that list only (scroll the row if supported,
-otherwise maximize that list), then revalidate the table, row and point.
-Stop on ambiguity. After the single click, wait up to three seconds for the
+owned device table and private list. The public three-PC job proved that
+maximizing the list exposed PC03. The first six-PC job then stopped at
+PC05, still clipped with no adjustment available.
+
+Within the same opening, allow at most one initial adjustment on the
+owned list (scroll the row if supported, otherwise maximize that list).
+If a confirmed list still hides the row, allow directed vertical scrolling
+inside its device grid. Bind every step to the active owned list and a
+visible cell. Use one [wheel message](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-mousewheel)
+per measured movement. This uses the [Qt Windows pointer handler](https://github.com/qt/qtbase/blob/6.8/src/plugins/platforms/windows/qwindowspointerhandler.cpp)
+coordinate convention. Never move the system cursor or send global input.
+Bound by 32 steps and the existing list deadline, require progress toward
+the row at each step. Stop on timeout, uncertain return, wrong direction,
+a lost binding or no progress. Revalidate the complete inventory and exact
+row and point before a click. After the single click, wait up to three seconds for the
 owned dialog before the one IPC observation. Record bounded row, visibility,
 selection and timing diagnostics. A visible cell or a selected row alone
 cannot authorize Save or Receive.

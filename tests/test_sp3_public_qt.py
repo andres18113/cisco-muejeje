@@ -63,7 +63,16 @@ class _Peer:
             Shapes=[batch.devices, 7],
         )
         result["Window"] = dict(
-            Row=2, Clipped=0, Reveal="none", Visible=True, WaitMs=74, Selected=-1
+            Row=2,
+            Clipped=0,
+            Reveal="none",
+            Visible=True,
+            WaitMs=825,
+            Selected=-1,
+            Steps=0,
+            Changed=0,
+            First=-1,
+            Last=-1,
         )
         result["Tab"]["Mail"].update(Rows=batch.messages)
         lines = [
@@ -163,7 +172,7 @@ def test_one_save_and_receive_for_a_whole_batch(rig, count):
     assert result.verified and result.restored and result.reason == "none"
     assert result.observations["rows"] == count
     assert result.observations["reads"] == 4
-    assert result.observations["window"]["WaitMs"] == 74
+    assert result.observations["window"]["WaitMs"] == 825
     assert rig.calls == SCHEDULE
     assert len(set(rig.keys)) == 6
     assert rig.peer.stdin.sent == [b"allow", b"recipient", b"allow", b"allow", b"allow"]
@@ -297,6 +306,17 @@ def test_faults_after_a_possible_effect_never_trigger_replay(rig, fault):
         {"Selected": 2},
         {"Reveal": "scroll"},
         {"Reveal": "untrusted"},
+        {"Steps": True},
+        {"Steps": -1},
+        {"Steps": 1, "Changed": 1, "Clipped": 1},
+        {"Steps": 33, "Changed": 33, "First": 0, "Last": 1, "Clipped": 1},
+        {"Steps": 1, "Changed": 0, "First": 0, "Last": 1, "Clipped": 1},
+        {"Steps": 1, "Changed": 2, "First": 0, "Last": 1, "Clipped": 1},
+        {"Steps": 1, "Changed": 1, "First": 0, "Last": 1},
+        {"First": 1, "Last": 0},
+        {"First": 0, "Last": len(DEVICES)},
+        {"Last": 0},
+        {"Changed": False},
         {"Text": "untrusted"},
     ],
 )
@@ -327,6 +347,53 @@ def test_visibility_adjustment_within_one_open_reservation(rig, method):
     result = rig.run()
     assert result.verified and result.observations["window"]["Reveal"] == method
     assert rig.calls == SCHEDULE
+
+
+@pytest.mark.parametrize("method", ["none", "maximize"])
+def test_a_measured_scroll_never_adds_a_recipient_or_mail_action(rig, method):
+    """Accept the exposed row only after every requested step has advanced."""
+
+    def amend(result, lines):
+        result["Window"].update(
+            Clipped=1, Reveal=method, Steps=1, Changed=1, First=0, Last=1
+        )
+
+    rig.fault = amend
+    result = rig.run()
+    assert result.verified and result.observations["window"]["Changed"] == 1
+    assert rig.calls == SCHEDULE
+
+
+def test_unmoved_table_stops_before_recipient_click_and_reports_release(rig):
+    """Do not retry an uncertain movement or issue any further reservation."""
+
+    def amend(result, lines):
+        del lines[1:]
+        result.update(
+            Attempted=False,
+            Returned=False,
+            Shown=False,
+            Confirmed=False,
+            CloseReturned=False,
+            Released=False,
+            Tab=None,
+        )
+        result["Diagnostic"].update(
+            Phase="cell", Cause="bounds", ObserveAttempted=False, ObserveReturned=False
+        )
+        result["Click"].update(
+            Stage="not_requested", Bound=False, Down=False, Up=False, CaptureFree=False
+        )
+        result["Window"].update(
+            Clipped=1, Visible=False, Steps=1, Changed=0, First=0, Last=1, WaitMs=-1
+        )
+
+    rig.fault = amend
+    result = rig.run()
+    assert not result.verified and result.restored
+    assert result.observations["window"]["Steps"] == 1
+    assert result.observations["window"]["Changed"] == 0
+    assert rig.calls == ["dialog.before", "reserve.open", "dialog.released"]
 
 
 def test_absent_after_click_preserves_the_reading_and_releases_without_retry(rig):
