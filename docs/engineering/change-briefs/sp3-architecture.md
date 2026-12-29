@@ -341,7 +341,9 @@ the original data, authorization boundaries and public tool descriptors.
 - In the voice qualification fixture, keep acquisition evidence tied to
   the actual window and each edge intervention tied to its own access
   action. A raised observation must preserve earlier failures and any
-  original simulation mode needed for cleanup. Keep one cleanup owner.
+  original simulation mode needed for cleanup. Keep completed observations
+  when a later read raises, including the gate and both realtime readings.
+  Publish phone outcomes only as a complete group. Keep one cleanup owner.
   Exercise the exact wait deadline and compare successful and interrupted
   traces. Never rerun a possible effect.
 
