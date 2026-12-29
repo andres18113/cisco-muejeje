@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from time import monotonic
-from typing import Protocol
 
 from ...domain.enterprise.models.capabilities import (
     CapabilityStatus,
@@ -66,31 +65,9 @@ from ...domain.enterprise.services.dhcp_relay_effects import (
     DhcpRelayEffectBinding,
     admits_unknown_relay,
 )
-
-
-class ConfigurationRuntime(Protocol):
-    """The port an E5 configuration runtime must implement."""
-
-    def inventory(self) -> list[RuntimeConfigurationTarget]:
-        """Return the devices the runtime can see."""
-
-    def apply_actions(
-        self,
-        actions: Sequence[ConfigurationAction],
-    ) -> list[RuntimeActionMutation]:
-        """Apply one batch and report what was observed per action."""
-
-    def verify(
-        self,
-        expectations: Sequence[VerificationExpectation],
-    ) -> list[RuntimeVerification]:
-        """Observe one batch of expectations."""
-
-    def wait_for_voice_access_forwarding(
-        self,
-        expectations: Sequence[VerificationExpectation],
-    ) -> list[RuntimeVerification]:
-        """Wait until the Voice access ports forward, or report why not."""
+from ..ports.enterprise_runtime import (
+    ConfigurationRuntime,
+)
 
 
 class ConfigurationApplicator:

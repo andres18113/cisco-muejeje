@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from time import monotonic
-from typing import Protocol
 
 from ...domain.enterprise.models.configuration_runtime import (
     ActionApplicationResult,
@@ -27,7 +26,6 @@ from ...domain.enterprise.models.control_plane import (
     ControlPlanePlan,
     ControlPlaneVerificationExpectation,
     ControlPlaneVerificationKind,
-    LinkFailureScenario,
 )
 from ...domain.enterprise.models.control_plane_runtime import (
     ControlPlaneApplicationResult,
@@ -36,7 +34,6 @@ from ...domain.enterprise.models.control_plane_runtime import (
     FailureScenarioResult,
     FailureTransitionPhase,
     RuntimeControlPlaneVerification,
-    RuntimeFailureScenarioResult,
 )
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -72,6 +69,9 @@ from ...domain.enterprise.services.forwarding_target import (
 )
 from ...measurements.control_plane_capabilities import (
     packet_tracer_control_plane_capabilities,
+)
+from ..ports.enterprise_runtime import (
+    ControlPlaneRuntime,
 )
 
 _OBSERVED_KINDS = {
@@ -114,33 +114,6 @@ def _profiles_in_environment_scope(
         if profile.packet_tracer_version is None
         or profile.packet_tracer_version == declared_version
     }
-
-
-class ControlPlaneRuntime(Protocol):
-    """Expose the observations and effects required by the control-plane plan."""
-
-    def inventory(self) -> list[RuntimeConfigurationTarget]:
-        """Read the active targets before dispatch."""
-
-    def apply_actions(
-        self,
-        actions: Sequence[ControlPlaneAction],
-    ) -> list[RuntimeActionMutation]:
-        """Apply the ordered actions and report the effect of each one."""
-
-    def verify(
-        self,
-        expectations: Sequence[ControlPlaneVerificationExpectation],
-    ) -> list[RuntimeControlPlaneVerification]:
-        """Read each requested control-plane condition."""
-
-    def execute_failure_scenario(
-        self,
-        scenario: LinkFailureScenario,
-        failure_expectation: ControlPlaneVerificationExpectation,
-        recovery_expectation: ControlPlaneVerificationExpectation,
-    ) -> RuntimeFailureScenarioResult:
-        """Exercise one planned failure and verify its recovery."""
 
 
 class ControlPlaneApplicator:
