@@ -12,8 +12,8 @@ from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import
     ABSENT,
     ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN,
     ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN,
-    ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN,
     ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET,
+    ACQUISITION_NOT_STARTED_SVI_DHCP_TRANSITION_UNPROVEN,
     APPLICATION,
     APPLIED,
     BLOCKING,
@@ -30,15 +30,15 @@ from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import
     NO,
     NOT_AVAILABLE,
     NOT_REGISTERED,
-    ROUTER_UPLINK_INTERFACE,
-    ROUTER_VOICE_SUBINTERFACE,
-    SWITCH_UPLINK_INTERFACE,
     OBSERVATION,
     PHONE_ADDRESSING_INTERFACE,
     PHONE_DHCP_LIFECYCLE_MILESTONES,
     PHONE_LINK_PORT,
     POSITIVE_VOICE_PREFIX,
     REGISTERED,
+    ROUTER_UPLINK_INTERFACE,
+    ROUTER_VOICE_SUBINTERFACE,
+    SWITCH_UPLINK_INTERFACE,
     UNOBSERVABLE,
     VERIFIED,
     VOICE_VLAN_ID,
@@ -60,8 +60,6 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
 from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalMutationResult,
     PhysicalObjectKind,
-)
-from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceDeviceObservation,
     PhysicalWorkspaceObservation,
 )
@@ -78,23 +76,29 @@ from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime
 
 
 def _device_result(applied: bool = True, message: str = ""):
-    """What a backend really answers for one typed ensure operation."""
+    """Return a backend response for one typed ensure operation."""
     return PhysicalMutationResult(
-        target_id="voiceab", target_kind=PhysicalObjectKind.DEVICE,
-        applied=applied, message=message,
+        target_id="voiceab",
+        target_kind=PhysicalObjectKind.DEVICE,
+        applied=applied,
+        message=message,
     )
 
 
 def _link_result(applied: bool = True, message: str = ""):
     return PhysicalMutationResult(
-        target_id="voiceab", target_kind=PhysicalObjectKind.LINK,
-        applied=applied, message=message,
+        target_id="voiceab",
+        target_kind=PhysicalObjectKind.LINK,
+        applied=applied,
+        message=message,
     )
 
 
 def _mutation(action_id: str = "", applied: bool = True, message: str = ""):
     return RuntimeActionMutation(
-        action_id=action_id, applied=applied, message=message,
+        action_id=action_id,
+        applied=applied,
+        message=message,
     )
 
 
@@ -191,8 +195,13 @@ class _Physical:
 
 class _Configuration:
     def __init__(
-        self, port=None, stp=None, bindings=None, mutations=None,
-        stp_sequence=None, timeline=None,
+        self,
+        port=None,
+        stp=None,
+        bindings=None,
+        mutations=None,
+        stp_sequence=None,
+        timeline=None,
     ):
         self.applied: list = []
         self.port = port if port is not None else _Port(DATA_VLAN_ID, VOICE_VLAN_ID)
@@ -264,7 +273,9 @@ class _CallControl:
         self.applied: list = []
         # A sentinel, not None: passing None must mean "observed nothing", which
         # is the case this fake exists to reproduce.
-        self.registration = _Registration() if registration is _DEFAULT else registration
+        self.registration = (
+            _Registration() if registration is _DEFAULT else registration
+        )
         self.mutations = mutations
         self.expectations: list = []
 
@@ -347,7 +358,9 @@ def _busy_workspace():
         observed=True,
         devices=[
             PhysicalWorkspaceDeviceObservation(
-                name="Router4", model="2811", backend_managed=False,
+                name="Router4",
+                model="2811",
+                backend_managed=False,
             )
         ],
         links=[],
@@ -355,22 +368,42 @@ def _busy_workspace():
 
 
 def _qualifier(
-    physical, configuration, call_control, endpoints, mode,
-    control_plane=None, edge_portfast=False, phone_access_vlans=None,
+    physical,
+    configuration,
+    call_control,
+    endpoints,
+    mode,
+    control_plane=None,
+    edge_portfast=False,
+    phone_access_vlans=None,
     **gate_kwargs,
 ):
     return PositiveVoiceSliceQualifier(
-        physical, configuration, call_control, endpoints, mode, token="test01",
-        control_plane=control_plane, edge_portfast=edge_portfast,
+        physical,
+        configuration,
+        call_control,
+        endpoints,
+        mode,
+        token="test01",
+        control_plane=control_plane,
+        edge_portfast=edge_portfast,
         phone_access_vlans=phone_access_vlans,
         **gate_kwargs,
     )
 
 
 def _run(
-    *, physical=None, configuration=None, call_control=None,
-    endpoints=None, mode=None, baseline=None, control_plane=None,
-    edge_portfast=False, phone_access_vlans=None, **gate_kwargs,
+    *,
+    physical=None,
+    configuration=None,
+    call_control=None,
+    endpoints=None,
+    mode=None,
+    baseline=None,
+    control_plane=None,
+    edge_portfast=False,
+    phone_access_vlans=None,
+    **gate_kwargs,
 ):
     baseline = baseline if baseline is not None else _empty_workspace()
     physical = physical if physical is not None else _Physical(baseline)
@@ -379,17 +412,30 @@ def _run(
     endpoints = endpoints if endpoints is not None else _Endpoints()
     mode = mode if mode is not None else _ModeRuntime()
     qualifier = _qualifier(
-        physical, configuration, call_control, endpoints, mode,
-        control_plane, edge_portfast, phone_access_vlans, **gate_kwargs,
+        physical,
+        configuration,
+        call_control,
+        endpoints,
+        mode,
+        control_plane,
+        edge_portfast,
+        phone_access_vlans,
+        **gate_kwargs,
     )
     result = qualifier.qualify("2811", "3560-24PS", "7960")
     return (
-        result, physical, configuration, call_control, endpoints, mode,
+        result,
+        physical,
+        configuration,
+        call_control,
+        endpoints,
+        mode,
         control_plane,
     )
 
 
 def test_a_workspace_that_is_not_empty_is_never_mutated():
+    """Check that a workspace that is not empty is never mutated."""
     physical = _Physical(_busy_workspace())
     result, *_ = _run(physical=physical, baseline=_busy_workspace())
 
@@ -400,6 +446,7 @@ def test_a_workspace_that_is_not_empty_is_never_mutated():
 
 
 def test_the_positive_slice_applies_no_edge_stp_policy():
+    """Check that the positive slice applies no edge STP policy."""
     result, _, configuration, call_control, *_ = _run()
 
     # PortFast is emitted by the control-plane stage.  A slice that quietly
@@ -412,6 +459,7 @@ def test_the_positive_slice_applies_no_edge_stp_policy():
 
 
 def test_a_successful_slice_needs_every_dimension_and_a_server_binding():
+    """Check that a successful slice needs every dimension and a server binding."""
     result, *_ = _run()
 
     assert result.outcome == "SUCCESS"
@@ -427,6 +475,7 @@ def test_a_successful_slice_needs_every_dimension_and_a_server_binding():
 def test_a_phone_address_without_a_server_binding_is_not_a_success():
     # The phone claiming a lease while the server shows none is a disagreement,
     # and averaging it into SUCCESS is how a half-observation gets promoted.
+    """Check that a phone address without a server binding is not a success."""
     result, *_ = _run(configuration=_Configuration(bindings=[]))
 
     assert result.voice_binding_count == 0
@@ -434,9 +483,12 @@ def test_a_phone_address_without_a_server_binding_is_not_a_success():
 
 
 def test_the_cp_scale_signature_is_reported_as_the_same_failure():
+    """Check that the CP-SCALE signature is reported as the same failure."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="0.0.0.0", endpoint_dhcp_enabled=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="0.0.0.0",
+        endpoint_dhcp_enabled=True,
     )
     result, *_ = _run(
         configuration=_Configuration(bindings=[]),
@@ -446,12 +498,15 @@ def test_the_cp_scale_signature_is_reported_as_the_same_failure():
     assert [item.dhcp_enabled for item in result.phones] == [YES, YES]
     assert [item.addressed for item in result.phones] == [NO, NO]
     assert [item.registration for item in result.phones] == [
-        NOT_REGISTERED, NOT_REGISTERED,
+        NOT_REGISTERED,
+        NOT_REGISTERED,
     ]
     assert result.outcome == "SAME_FAILURE"
 
 
 def test_an_unread_binding_table_is_not_zero_bindings():
+    """Check that an unread binding table is not zero bindings."""
+
     class _NoBindings(_Configuration):
         def read_dhcp_bindings(self, device_name):
             raise RuntimeError("terminal unavailable")
@@ -465,13 +520,16 @@ def test_an_unread_binding_table_is_not_zero_bindings():
 
 
 def test_missing_registration_evidence_stays_unobservable():
+    """Check that missing registration evidence stays unobservable."""
     result, *_ = _run(call_control=_CallControl(registration=None))
 
     assert [item.registration for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert [item.dhcp_enabled for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert result.outcome == UNOBSERVABLE
 
@@ -479,6 +537,7 @@ def test_missing_registration_evidence_stays_unobservable():
 def test_an_absent_voice_stp_row_is_never_reported_as_blocking():
     # This is the exact CP-SCALE representation: the VLAN was read, and it has
     # no row for the phone port.  ABSENT and BLOCKING are different facts.
+    """Check that an absent voice STP row is never reported as blocking."""
     stp = [_StpInstance(vlan_id=VOICE_VLAN_ID, interfaces=())]
     result, *_ = _run(configuration=_Configuration(stp=stp))
 
@@ -488,14 +547,17 @@ def test_an_absent_voice_stp_row_is_never_reported_as_blocking():
 
 
 def test_an_unread_stp_table_is_unobservable_not_absent():
+    """Check that an unread STP table is unobservable not absent."""
     result, *_ = _run(configuration=_Configuration(stp=None))
 
     assert [item.stp_row_after for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
 
 
 def test_a_forwarding_voice_row_is_classified_from_the_read_state():
+    """Check that a forwarding voice row is classified from the read state."""
     stp = [
         _StpInstance(
             vlan_id=VOICE_VLAN_ID,
@@ -509,6 +571,7 @@ def test_a_forwarding_voice_row_is_classified_from_the_read_state():
 
 
 def test_addressing_judged_outside_realtime_is_not_judged():
+    """Check that addressing judged outside Realtime is not judged."""
     result, *_ = _run(mode=_ModeRuntime(_Mode(simulation_mode=True)))
 
     assert result.realtime_before is False
@@ -516,6 +579,7 @@ def test_addressing_judged_outside_realtime_is_not_judged():
 
 
 def test_the_lifecycle_journal_is_ordered_and_names_the_unobservable():
+    """Check that the lifecycle journal is ordered and names the unobservable."""
     result, *_ = _run()
 
     names = [item.name for item in result.lifecycle]
@@ -523,10 +587,16 @@ def test_the_lifecycle_journal_is_ordered_and_names_the_unobservable():
         range(1, len(result.lifecycle) + 1)
     )
     for milestone in (
-        "DEVICE_CREATE_ORDER", "WHEN_PHONE_EXISTS", "WHEN_PHONE_IS_LINKED",
-        "WHEN_ACCESS_VLAN_APPLIED", "WHEN_VOICE_VLAN_APPLIED",
-        "WHEN_DHCP_POOL_EXISTS", "WHEN_OPTION150_APPLIED", "WHEN_CME_ENABLED",
-        "WHEN_PHONE_BINDING_EXISTS", "WHEN_CNF_FILES_GENERATED",
+        "DEVICE_CREATE_ORDER",
+        "WHEN_PHONE_EXISTS",
+        "WHEN_PHONE_IS_LINKED",
+        "WHEN_ACCESS_VLAN_APPLIED",
+        "WHEN_VOICE_VLAN_APPLIED",
+        "WHEN_DHCP_POOL_EXISTS",
+        "WHEN_OPTION150_APPLIED",
+        "WHEN_CME_ENABLED",
+        "WHEN_PHONE_BINDING_EXISTS",
+        "WHEN_CNF_FILES_GENERATED",
     ):
         assert milestone in names
     # Phone boot state has no measured surface on this build, so it is written
@@ -539,18 +609,21 @@ def test_the_lifecycle_journal_is_ordered_and_names_the_unobservable():
 
 
 def test_every_created_device_is_removed_even_when_the_pass_fails():
+    """Check that every created device is removed even when the pass fails."""
     physical = _Physical(_empty_workspace(), fail_on="_SW")
     result, physical, *_ = _run(physical=physical)
 
     # The switch failed to create, but it was still owned and still removed.
     assert physical.created == [
-        f"{POSITIVE_VOICE_PREFIX}test01_R", f"{POSITIVE_VOICE_PREFIX}test01_SW",
+        f"{POSITIVE_VOICE_PREFIX}test01_R",
+        f"{POSITIVE_VOICE_PREFIX}test01_SW",
     ]
     assert sorted(physical.removed) == sorted(physical.created)
     assert result.workspace_restored is True
 
 
 def test_realtime_is_restored_from_the_mode_observed_before_the_run():
+    """Check that Realtime is restored from the mode observed before the run."""
     mode = _ModeRuntime(_Mode(simulation_mode=False))
     result, _, _, _, _, mode, _ = _run(mode=mode)
 
@@ -559,6 +632,7 @@ def test_realtime_is_restored_from_the_mode_observed_before_the_run():
 
 
 def test_the_slice_never_saves_the_workspace():
+    """Check that the slice never saves the workspace."""
     source = Path(
         "src/packet_tracer_mcp/application/use_cases/qualify_positive_voice_slice.py"
     ).read_text(encoding="utf-8")
@@ -568,10 +642,13 @@ def test_the_slice_never_saves_the_workspace():
 
 
 def test_the_plan_uses_the_documented_models_and_voice_vlan():
+    """Check that the plan uses the documented models and voice VLAN."""
     result, _, configuration, call_control, *_ = _run()
 
     assert (result.router_model, result.switch_model, result.phone_model) == (
-        "2811", "3560-24PS", "7960",
+        "2811",
+        "3560-24PS",
+        "7960",
     )
     assert result.voice_vlan_id == VOICE_VLAN_ID == 930
     assert EXTENSIONS[:2] == ("3101", "3102")
@@ -584,16 +661,19 @@ def test_the_plan_uses_the_documented_models_and_voice_vlan():
 
 
 def test_a_contradicted_voice_vlan_readback_is_not_a_success():
+    """Check that a contradicted voice VLAN readback is not a success."""
     port = _Port(data_vlan_id=DATA_VLAN_ID, voice_vlan_id=1)
     result, *_ = _run(configuration=_Configuration(port=port))
 
     assert [item.voice_vlan_readback for item in result.phones] == [
-        "CONTRADICTED", "CONTRADICTED",
+        "CONTRADICTED",
+        "CONTRADICTED",
     ]
     assert result.outcome != "SUCCESS"
 
 
 def test_link_ownership_is_recorded_for_every_link_created():
+    """Check that link ownership is recorded for every link created."""
     result, physical, *_ = _run()
 
     assert len(result.owned_links) == 3
@@ -603,8 +683,11 @@ def test_link_ownership_is_recorded_for_every_link_created():
 def test_a_phone_outcome_reports_dimensions_independently():
     # Dimensions must not imply one another: a registered phone with no address
     # is still not addressed.
+    """Check that a phone outcome reports dimensions independently."""
     outcome = PositiveVoicePhoneOutcome(
-        voice_vlan_readback=VERIFIED, dhcp_enabled=YES, ipv4="",
+        voice_vlan_readback=VERIFIED,
+        dhcp_enabled=YES,
+        ipv4="",
         registration=REGISTERED,
     )
 
@@ -614,8 +697,11 @@ def test_a_phone_outcome_reports_dimensions_independently():
 
 
 def test_an_apipa_address_is_not_a_dhcp_lease():
+    """Check that an apipa address is not a DHCP lease."""
     outcome = PositiveVoicePhoneOutcome(
-        voice_vlan_readback=VERIFIED, dhcp_enabled=YES, ipv4="169.254.10.5",
+        voice_vlan_readback=VERIFIED,
+        dhcp_enabled=YES,
+        ipv4="169.254.10.5",
         registration=REGISTERED,
     )
 
@@ -625,6 +711,7 @@ def test_an_apipa_address_is_not_a_dhcp_lease():
 
 
 def test_a_result_without_phones_is_unobservable_not_a_failure():
+    """Check that a result without phones is unobservable not a failure."""
     assert PositiveVoiceSliceResult().outcome == UNOBSERVABLE
 
 
@@ -632,7 +719,9 @@ def test_a_result_without_phones_is_unobservable_not_a_failure():
 # `.applied` is the field the real objects publish.  Every one of these cases
 # used to read as a successful mutation through a fail-open `.success` default.
 
+
 def test_a_physical_result_that_was_not_applied_is_not_a_created_device():
+    """Check that a physical result that was not applied is not a created device."""
     physical = _Physical(_empty_workspace(), fail_on="_SW")
     result, physical, *_ = _run(physical=physical)
 
@@ -643,6 +732,8 @@ def test_a_physical_result_that_was_not_applied_is_not_a_created_device():
 
 
 def test_a_link_result_that_was_not_applied_fails_closed():
+    """Check that a link result that was not applied fails closed."""
+
     class _RefusedLink(_Physical):
         def ensure_link(self, link):
             self.links.append(f"{link.device_a}:{link.port_a}")
@@ -655,16 +746,21 @@ def test_a_link_result_that_was_not_applied_fails_closed():
 
 
 def test_a_configuration_mutation_that_was_not_applied_fails_its_milestones():
+    """Check that a configuration mutation that was not applied fails its milestones."""
     configuration = _Configuration(
         mutations=lambda action_id: _mutation(
-            action_id=action_id, applied=False, message="IOS never reached ready",
+            action_id=action_id,
+            applied=False,
+            message="IOS never reached ready",
         ),
     )
     result, *_ = _run(configuration=configuration)
 
     for name in (
-        "WHEN_ACCESS_VLAN_APPLIED", "WHEN_VOICE_VLAN_APPLIED",
-        "WHEN_DHCP_POOL_EXISTS", "CONFIGURATION_APPLY_ORDER",
+        "WHEN_ACCESS_VLAN_APPLIED",
+        "WHEN_VOICE_VLAN_APPLIED",
+        "WHEN_DHCP_POOL_EXISTS",
+        "CONFIGURATION_APPLY_ORDER",
     ):
         milestone = next(item for item in result.lifecycle if item.name == name)
         assert milestone.observed is False
@@ -673,22 +769,29 @@ def test_a_configuration_mutation_that_was_not_applied_fails_its_milestones():
 
 
 def test_a_voice_mutation_that_was_not_applied_fails_the_call_control_milestones():
+    """Check that a voice mutation that was not applied fails the call control milestones."""
     call_control = _CallControl(
         mutations=lambda action_id: _mutation(
-            action_id=action_id, applied=False, message="batch refused",
+            action_id=action_id,
+            applied=False,
+            message="batch refused",
         ),
     )
     result, *_ = _run(call_control=call_control)
 
     for name in (
-        "WHEN_OPTION150_APPLIED", "WHEN_CME_ENABLED",
-        "WHEN_PHONE_BINDING_EXISTS", "WHEN_CNF_FILES_GENERATED",
+        "WHEN_OPTION150_APPLIED",
+        "WHEN_CME_ENABLED",
+        "WHEN_PHONE_BINDING_EXISTS",
+        "WHEN_CNF_FILES_GENERATED",
     ):
         milestone = next(item for item in result.lifecycle if item.name == name)
         assert milestone.observed is False
 
 
 def test_no_legacy_success_flag_can_rescue_a_result_that_was_not_applied():
+    """Check that no legacy success flag can rescue a result that was not applied."""
+
     class _LegacyPhysical(_Physical):
         def ensure_device(self, device):
             self.created.append(device.name)
@@ -711,6 +814,8 @@ def test_no_legacy_success_flag_can_rescue_a_result_that_was_not_applied():
 def test_a_batch_that_answers_for_fewer_actions_than_it_was_given_is_not_applied():
     # An action with no mutation was never judged.  Reading the batch as
     # applied would be judging it by omission.
+    """Check that a batch that answers for fewer actions than it was given is not applied."""
+
     class _Silent(_Configuration):
         def apply_actions(self, actions):
             self.applied.extend(actions)
@@ -727,7 +832,10 @@ def test_a_batch_that_answers_for_fewer_actions_than_it_was_given_is_not_applied
 
 # --- ownership before an ambiguous mutation ---------------------------------
 
+
 def test_device_ownership_survives_a_create_that_raises():
+    """Check that device ownership survives a create that raises."""
+
     class _RaisingPhysical(_Physical):
         def ensure_device(self, device):
             if "_SW" in device.name:
@@ -736,7 +844,7 @@ def test_device_ownership_survives_a_create_that_raises():
                 raise RuntimeError("the backend went away mid-create")
             return super().ensure_device(device)
 
-    result, physical, *_ = _run(physical=_RaisingPhysical(_empty_workspace()))
+    result, _physical, *_ = _run(physical=_RaisingPhysical(_empty_workspace()))
 
     assert f"{POSITIVE_VOICE_PREFIX}test01_SW" in result.removed
     assert f"{POSITIVE_VOICE_PREFIX}test01_R" in result.removed
@@ -744,6 +852,8 @@ def test_device_ownership_survives_a_create_that_raises():
 
 
 def test_link_ownership_survives_a_link_that_raises():
+    """Check that link ownership survives a link that raises."""
+
     class _RaisingLinks(_Physical):
         def ensure_link(self, link):
             raise RuntimeError("the backend went away mid-link")
@@ -756,6 +866,7 @@ def test_link_ownership_survives_a_link_that_raises():
 
 
 def test_cleanup_removes_only_the_devices_this_slice_owns():
+    """Check that cleanup removes only the devices this slice owns."""
     result, physical, *_ = _run()
 
     assert set(result.removed) == set(physical.created)
@@ -764,7 +875,9 @@ def test_cleanup_removes_only_the_devices_this_slice_owns():
 
 # --- the production registration expectation --------------------------------
 
+
 def test_registration_expectations_carry_the_production_voice_contract():
+    """Check that registration expectations carry the production voice contract."""
     result, _, _, call_control, *_ = _run()
 
     assert len(call_control.expectations) == 2
@@ -787,6 +900,8 @@ def test_registration_expectations_carry_the_production_voice_contract():
 
 
 def test_a_registration_the_runtime_could_not_attribute_is_unobservable():
+    """Check that a registration the runtime could not attribute is unobservable."""
+
     class _Unattributable(_CallControl):
         def observe_registrations(self, expectations):
             raise AssertionError("the expectation carried no phone")
@@ -794,14 +909,18 @@ def test_a_registration_the_runtime_could_not_attribute_is_unobservable():
     result, *_ = _run(call_control=_Unattributable())
 
     assert [item.registration for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert result.outcome == UNOBSERVABLE
 
 
 # --- endpoint DHCP arming ---------------------------------------------------
 
+
 def test_endpoint_dhcp_arming_that_was_refused_is_not_a_verified_milestone():
+    """Check that endpoint DHCP arming that was refused is not a verified milestone."""
+
     class _Refused(_Endpoints):
         def configure_endpoint_dhcp(self, device_name, interface):
             self.armed.append(device_name)
@@ -818,6 +937,8 @@ def test_endpoint_dhcp_arming_that_was_refused_is_not_a_verified_milestone():
 
 
 def test_one_unarmed_phone_is_enough_to_withhold_the_arming_milestone():
+    """Check that one unarmed phone is enough to withhold the arming milestone."""
+
     class _HalfArmed(_Endpoints):
         def configure_endpoint_dhcp(self, device_name, interface):
             self.armed.append(device_name)
@@ -832,6 +953,8 @@ def test_one_unarmed_phone_is_enough_to_withhold_the_arming_milestone():
 
 
 def test_endpoint_dhcp_arming_that_raises_is_not_a_verified_milestone():
+    """Check that endpoint DHCP arming that raises is not a verified milestone."""
+
     class _Raising(_Endpoints):
         def configure_endpoint_dhcp(self, device_name, interface):
             raise RuntimeError("no channel to the phone")
@@ -846,9 +969,11 @@ def test_endpoint_dhcp_arming_that_raises_is_not_a_verified_milestone():
 
 # --- STP row identity -------------------------------------------------------
 
+
 def test_an_abbreviated_stp_row_is_the_same_port_as_the_typed_plan():
     # IOS prints `Fa0/1`; the plan says `FastEthernet0/1`.  Comparing raw made
     # every read row ABSENT, which is one of the two facts this A/B turns on.
+    """Check that an abbreviated STP row is the same port as the typed plan."""
     stp = [
         _StpInstance(
             vlan_id=VOICE_VLAN_ID,
@@ -864,17 +989,24 @@ def test_an_abbreviated_stp_row_is_the_same_port_as_the_typed_plan():
 def test_a_truncated_binding_table_can_never_become_the_same_failure():
     # The CP-SCALE signature on every phone, and a binding table nobody read.
     # SAME_FAILURE needs a measured zero, not an unread one.
+    """Check that a truncated binding table can never become the same failure."""
     signature = PositiveVoicePhoneOutcome(
-        voice_vlan_readback=VERIFIED, dhcp_enabled=YES, ipv4="0.0.0.0",
+        voice_vlan_readback=VERIFIED,
+        dhcp_enabled=YES,
+        ipv4="0.0.0.0",
         registration=NOT_REGISTERED,
     )
     unread = PositiveVoiceSliceResult(
-        phones=(signature, signature), voice_binding_count=None,
-        realtime_before=True, realtime_after=True,
+        phones=(signature, signature),
+        voice_binding_count=None,
+        realtime_before=True,
+        realtime_after=True,
     )
     measured = PositiveVoiceSliceResult(
-        phones=(signature, signature), voice_binding_count=0,
-        realtime_before=True, realtime_after=True,
+        phones=(signature, signature),
+        voice_binding_count=0,
+        realtime_before=True,
+        realtime_after=True,
     )
 
     assert unread.voice_bindings_observed == UNOBSERVABLE
@@ -888,21 +1020,23 @@ def test_a_truncated_binding_table_can_never_become_the_same_failure():
 # give, and every phone came back UNOBSERVABLE on the two dimensions the A/B
 # turns on.
 
+
 def test_the_phone_addressing_interface_is_the_one_production_derives():
     # Pinned to the compiler's own derivation: two copies of this rule would be
     # two sets of mistakes, and the drift would be invisible until a LIVE.
-    assert PHONE_ADDRESSING_INTERFACE == _phone_addressing_interface(
-        str(VOICE_VLAN_ID)
-    )
+    """Check that the phone addressing interface is the one production derives."""
+    assert PHONE_ADDRESSING_INTERFACE == _phone_addressing_interface(str(VOICE_VLAN_ID))
     assert PHONE_ADDRESSING_INTERFACE == "Vlan930"
     assert PHONE_LINK_PORT != PHONE_ADDRESSING_INTERFACE
 
 
 def test_dhcp_is_armed_on_the_svi_the_phone_addresses_on():
+    """Check that DHCP is armed on the SVI the phone addresses on."""
     result, _, _, _, endpoints, _, _ = _run()
 
     assert endpoints.armed_interfaces == [
-        PHONE_ADDRESSING_INTERFACE, PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
     ]
     armed = next(
         item for item in result.lifecycle if item.name == "WHEN_ENDPOINT_DHCP_ARMED"
@@ -911,6 +1045,8 @@ def test_dhcp_is_armed_on_the_svi_the_phone_addresses_on():
 
 
 def test_production_pipeline_does_not_add_the_disposable_endpoint_arm():
+    """Check that production pipeline does not add the disposable endpoint arm."""
+
     class _ProductionConfiguration(_Configuration):
         production_pipeline = True
 
@@ -925,22 +1061,26 @@ def test_production_pipeline_does_not_add_the_disposable_endpoint_arm():
 
 
 def test_the_registration_expectation_reads_the_addressing_svi_not_the_cable():
+    """Check that the registration expectation reads the addressing SVI not the cable."""
     _, _, _, call_control, *_ = _run()
 
     assert [item.endpoint_interface for item in call_control.expectations] == [
-        PHONE_ADDRESSING_INTERFACE, PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
     ]
 
 
 def test_the_independent_endpoint_read_asks_the_same_interface():
     # Reached only when the registration surface carried no address, which is
     # exactly when the fallback has to ask the right port.
+    """Check that the independent endpoint read asks the same interface."""
     result, _, _, _, endpoints, _, _ = _run(
         call_control=_CallControl(registration=_Registration(endpoint_ipv4="")),
     )
 
     assert endpoints.read_interfaces == [
-        PHONE_ADDRESSING_INTERFACE, PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
+        PHONE_ADDRESSING_INTERFACE,
     ]
     # The registration surface answered none on a channel that exists, so the
     # fallback read changes where the question was asked, not the answer.
@@ -949,6 +1089,7 @@ def test_the_independent_endpoint_read_asks_the_same_interface():
 
 def test_the_phone_link_still_lands_on_the_physical_port():
     # The cable attaches to `Switch`; only the ADDRESS moved to the SVI.
+    """Check that the phone link still lands on the physical port."""
     _, physical, *_ = _run()
 
     assert PHONE_LINK_PORT == "Switch"
@@ -957,12 +1098,17 @@ def test_the_phone_link_still_lands_on_the_physical_port():
 
 # --- an empty address is three different findings ---------------------------
 
+
 def test_an_svi_that_answered_none_is_a_phone_that_did_not_acquire():
     # The channel was there and it reported no address.  That IS the finding.
+    """Check that an SVI that answered none is a phone that did not acquire."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=True,
-        endpoint_interface_present=True, endpoint_address_channel=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=True,
+        endpoint_interface_present=True,
+        endpoint_address_channel=True,
     )
     result, *_ = _run(
         configuration=_Configuration(bindings=[]),
@@ -978,10 +1124,14 @@ def test_an_svi_that_answered_none_is_a_phone_that_did_not_acquire():
 def test_an_svi_with_no_address_channel_is_not_a_phone_that_did_not_acquire():
     # Same empty string, nothing asked.  Calling this NO would invent the
     # finding the previous test earns.
+    """Check that an SVI with no address channel is not a phone that did not acquire."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=True,
-        endpoint_interface_present=True, endpoint_address_channel=False,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=True,
+        endpoint_interface_present=True,
+        endpoint_address_channel=False,
     )
     result, *_ = _run(
         configuration=_Configuration(bindings=[]),
@@ -989,26 +1139,33 @@ def test_an_svi_with_no_address_channel_is_not_a_phone_that_did_not_acquire():
     )
 
     assert [item.addressed for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert [item.address_channel for item in result.phones] == [False, False]
     assert result.outcome == UNOBSERVABLE
 
 
 def test_a_phone_that_never_created_the_voice_svi_is_retained_as_such():
+    """Check that a phone that never created the voice SVI is retained as such."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=None,
-        endpoint_interface_present=False, endpoint_address_channel=False,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=None,
+        endpoint_interface_present=False,
+        endpoint_address_channel=False,
     )
     result, *_ = _run(call_control=_CallControl(registration=registration))
 
     assert [item.voice_svi_present for item in result.phones] == [False, False]
     assert [item.addressed for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert [item.dhcp_enabled for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
 
 
@@ -1016,23 +1173,29 @@ def test_an_address_the_voice_svi_does_not_report_is_never_promoted():
     # PT does not put the same getters on a device and on its ports.  An
     # address the phone reports elsewhere is a finding about WHERE to read, not
     # a phone that acquired on the voice VLAN.
+    """Check that an address the voice SVI does not report is never promoted."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=True,
-        endpoint_interface_present=True, endpoint_address_channel=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=True,
+        endpoint_interface_present=True,
+        endpoint_address_channel=True,
         device_ipv4="10.93.0.10",
     )
     result, *_ = _run(call_control=_CallControl(registration=registration))
 
     assert [item.ipv4 for item in result.phones] == ["", ""]
     assert [item.device_ipv4 for item in result.phones] == [
-        "10.93.0.10", "10.93.0.10",
+        "10.93.0.10",
+        "10.93.0.10",
     ]
     assert [item.ipv4_observed for item in result.phones] == [False, False]
     assert all(not item.succeeded for item in result.phones)
 
 
 def test_a_real_lease_on_the_voice_svi_still_reads_as_addressed():
+    """Check that a real lease on the voice SVI still reads as addressed."""
     result, *_ = _run()
 
     assert [item.addressed for item in result.phones] == [YES, YES]
@@ -1041,6 +1204,7 @@ def test_a_real_lease_on_the_voice_svi_still_reads_as_addressed():
 
 
 def test_handoff_records_the_measured_positive_voice_ab_result():
+    """Check that handoff records the measured positive voice AB result."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "POSITIVE_VOICE_AB_IMPLEMENTED = YES" in handoff
@@ -1066,15 +1230,12 @@ def test_handoff_records_the_measured_positive_voice_ab_result():
     assert "SCALE_SPECIFIC_VOICE_FAILURE = NOT_ESTABLISHED / WEAKENED" in handoff
     # Weakened at the SYMPTOM level.  Four devices reproduce the endpoint
     # signature; that is not the same as the two failures sharing a cause.
-    assert (
-        "SCALE_SPECIFIC_VOICE_FAILURE_LEVEL = WEAKENED_AT_SYMPTOM_LEVEL" in handoff
-    )
+    assert "SCALE_SPECIFIC_VOICE_FAILURE_LEVEL = WEAKENED_AT_SYMPTOM_LEVEL" in handoff
     # The positive control carried no PortFast either, so it separates nothing
     # and the causal verdicts stay exactly where they were.
     assert "PORTFAST_AS_VOICE_ROOT_CAUSE = NOT_CONFIRMED" in handoff
     assert (
-        "VOICE_VLAN_STP_ROW_ABSENCE_CAUSAL_STATUS = NOT_ESTABLISHED_AS_CAUSE"
-        in handoff
+        "VOICE_VLAN_STP_ROW_ABSENCE_CAUSAL_STATUS = NOT_ESTABLISHED_AS_CAUSE" in handoff
     )
     assert "SOURCE_DEFECT = EDGE_STP_POLICY_STAGE_GATING_AND_ORDERING" in handoff
 
@@ -1083,9 +1244,10 @@ def test_handoff_keeps_the_router_side_readback_boundary_explicit():
     # WHEN_DHCP_POOL_EXISTS is APPLIED, which on this architecture means
     # DISPATCHED.  Reading it as "the pool existed and served nothing" would be
     # the promotion the whole evidence discipline exists to stop.
+    """Check that handoff keeps the router side readback boundary explicit."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
-    assert "NOT established -- only \"the pool action applied" in handoff
+    assert 'NOT established -- only "the pool action applied' in handoff
     assert "`WHEN_PHONE_IS_POWERED` is UNOBSERVABLE" in handoff
 
 
@@ -1099,15 +1261,22 @@ def test_handoff_keeps_the_router_side_readback_boundary_explicit():
 
 
 def test_a_milestone_derived_from_an_applied_mutation_never_reads_verified():
+    """Check that a milestone derived from an applied mutation never reads verified."""
     result, *_ = _run()
 
     for name in (
-        "DEVICE_CREATE_ORDER", "WHEN_PHONE_EXISTS",
-        "LINK_CREATE_ORDER", "WHEN_PHONE_IS_LINKED",
-        "WHEN_ACCESS_VLAN_APPLIED", "WHEN_VOICE_VLAN_APPLIED",
-        "WHEN_DHCP_POOL_EXISTS", "CONFIGURATION_APPLY_ORDER",
-        "WHEN_OPTION150_APPLIED", "WHEN_CME_ENABLED",
-        "WHEN_PHONE_BINDING_EXISTS", "WHEN_CNF_FILES_GENERATED",
+        "DEVICE_CREATE_ORDER",
+        "WHEN_PHONE_EXISTS",
+        "LINK_CREATE_ORDER",
+        "WHEN_PHONE_IS_LINKED",
+        "WHEN_ACCESS_VLAN_APPLIED",
+        "WHEN_VOICE_VLAN_APPLIED",
+        "WHEN_DHCP_POOL_EXISTS",
+        "CONFIGURATION_APPLY_ORDER",
+        "WHEN_OPTION150_APPLIED",
+        "WHEN_CME_ENABLED",
+        "WHEN_PHONE_BINDING_EXISTS",
+        "WHEN_CNF_FILES_GENERATED",
         "WHEN_ENDPOINT_DHCP_ARMED",
     ):
         milestone = next(item for item in result.lifecycle if item.name == name)
@@ -1118,6 +1287,7 @@ def test_a_milestone_derived_from_an_applied_mutation_never_reads_verified():
 
 
 def test_verified_requires_an_independent_observation():
+    """Check that verified requires an independent observation."""
     result, *_ = _run()
 
     verified = [item for item in result.lifecycle if item.status == VERIFIED]
@@ -1125,12 +1295,16 @@ def test_verified_requires_an_independent_observation():
     for milestone in verified:
         assert milestone.evidence == OBSERVATION, milestone.name
     names = {item.name for item in verified}
-    assert {"REALTIME_VERIFIED_BEFORE_WINDOW", "REALTIME_VERIFIED_AFTER_WINDOW"} <= names
+    assert {
+        "REALTIME_VERIFIED_BEFORE_WINDOW",
+        "REALTIME_VERIFIED_AFTER_WINDOW",
+    } <= names
 
 
 def test_a_milestone_that_does_not_state_its_evidence_can_only_claim_application():
     # Fail closed: the weaker claim is the default, so a milestone added later
     # without saying what it rests on cannot silently reach VERIFIED.
+    """Check that a milestone that does not state its evidence can only claim application."""
     milestone = LifecycleMilestone(sequence=1, name="WHEN_SOMETHING", observed=True)
 
     assert milestone.evidence == APPLICATION
@@ -1138,6 +1312,7 @@ def test_a_milestone_that_does_not_state_its_evidence_can_only_claim_application
 
 
 def test_unobservable_stays_distinct_from_applied_and_verified():
+    """Check that unobservable stays distinct from applied and verified."""
     result, *_ = _run()
 
     powered = next(
@@ -1152,9 +1327,12 @@ def test_unobservable_stays_distinct_from_applied_and_verified():
 
 
 def test_a_mutation_that_was_refused_reaches_neither_applied_nor_verified():
+    """Check that a mutation that was refused reaches neither applied nor verified."""
     configuration = _Configuration(
         mutations=lambda action_id: _mutation(
-            action_id=action_id, applied=False, message="IOS never reached ready",
+            action_id=action_id,
+            applied=False,
+            message="IOS never reached ready",
         ),
     )
     result, *_ = _run(configuration=configuration)
@@ -1170,6 +1348,7 @@ def test_serialized_evidence_keeps_application_and_verification_apart():
     # The retained JSON is the artefact the investigation is read from months
     # later.  If the distinction only lives in memory, the evidence file still
     # publishes eight router-side milestones as VERIFIED.
+    """Check that serialized evidence keeps application and verification apart."""
     result, *_ = _run()
 
     serialized = [item.as_evidence() for item in result.lifecycle]
@@ -1189,7 +1368,10 @@ def test_the_live_serializer_publishes_the_evidence_kind_it_was_given():
     # Read as source, not imported: the LIVE runner resolves the production
     # namespace and pytest resolves `src.`, and loading both gives every typed
     # model two identities.
-    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(encoding="utf-8")
+    """Check that the live serializer publishes the evidence kind it was given."""
+    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
+        encoding="utf-8"
+    )
 
     assert "item.as_evidence()" in source
     # Nothing may rebuild the milestone dict beside the one the model publishes.
@@ -1246,29 +1428,38 @@ class _FoundationConfiguration(_Configuration):
     """The configuration runtime WITH the two read-only foundation surfaces."""
 
     def __init__(
-        self, *, trunk=_UNSET, interfaces=_UNSET, pool=_UNSET, **kwargs,
+        self,
+        *,
+        trunk=_UNSET,
+        interfaces=_UNSET,
+        pool=_UNSET,
+        **kwargs,
     ):
         super().__init__(**kwargs)
         self.trunk = _Trunk() if trunk is _UNSET else trunk
         self.interfaces = _router_rows() if interfaces is _UNSET else interfaces
-        self.pool = DhcpPoolReadbackObservation(
-            device_name="R",
-            requested_pool_name="VOICEAB_VOICE",
-            requested_range_start="10.93.0.10",
-            requested_range_end="10.93.0.254",
-            pool_present=True,
-            requested_range_covered=True,
-            range_start="10.93.0.1",
-            range_end="10.93.0.254",
-            subnet_ranges=(("10.93.0.1", "10.93.0.254"),),
-            total_addresses=254,
-            leased_addresses=0,
-            excluded_addresses=9,
-            available_addresses=245,
-            fresh_evidence=True,
-            output_complete=True,
-            identity_confirmed=True,
-        ) if pool is _UNSET else pool
+        self.pool = (
+            DhcpPoolReadbackObservation(
+                device_name="R",
+                requested_pool_name="VOICEAB_VOICE",
+                requested_range_start="10.93.0.10",
+                requested_range_end="10.93.0.254",
+                pool_present=True,
+                requested_range_covered=True,
+                range_start="10.93.0.1",
+                range_end="10.93.0.254",
+                subnet_ranges=(("10.93.0.1", "10.93.0.254"),),
+                total_addresses=254,
+                leased_addresses=0,
+                excluded_addresses=9,
+                available_addresses=245,
+                fresh_evidence=True,
+                output_complete=True,
+                identity_confirmed=True,
+            )
+            if pool is _UNSET
+            else pool
+        )
         self.trunk_reads: list[tuple[str, str]] = []
         self.interface_reads: list[str] = []
         self.pool_reads: list[tuple[str, str, str, str]] = []
@@ -1289,10 +1480,16 @@ class _FoundationConfiguration(_Configuration):
 class _FoundationCallControl(_CallControl):
     def __init__(self, *, table=_UNSET, **kwargs):
         super().__init__(**kwargs)
-        self.table = {
-            "executed": True, "fresh_output_observed": True,
-            "output_complete": True, "ephones": [{"index": 1}, {"index": 2}],
-        } if table is _UNSET else table
+        self.table = (
+            {
+                "executed": True,
+                "fresh_output_observed": True,
+                "output_complete": True,
+                "ephones": [{"index": 1}, {"index": 2}],
+            }
+            if table is _UNSET
+            else table
+        )
         self.inspected: list[str] = []
 
     def inspect_call_control(self, device_name):
@@ -1317,6 +1514,7 @@ def test_the_trunk_dimensions_stay_four_independent_answers():
     # native VLAN comes from a fourth.  Collapsing them would let a permitted
     # VLAN stand in for a forwarded one, which is the difference between a
     # trunk that is configured and a trunk that carries voice.
+    """Check that the trunk dimensions stay four independent answers."""
     configuration = _FoundationConfiguration(
         trunk=_Trunk(
             allowed_vlans=(DATA_VLAN_ID, VOICE_VLAN_ID),
@@ -1341,6 +1539,7 @@ def test_the_trunk_dimensions_stay_four_independent_answers():
 
 
 def test_voice_vlan_membership_in_the_exact_forwarding_set_verifies_that_dimension():
+    """Check that voice VLAN membership in the exact forwarding set verifies that dimension."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
             trunk=_Trunk(
@@ -1359,6 +1558,7 @@ def test_a_trunk_section_that_never_printed_is_unread_and_never_pruned():
     # `None` is the section being absent from the capture.  An empty tuple is
     # IOS printing the section and listing no VLAN.  Only the second is a
     # finding about the network.
+    """Check that a trunk section that never printed is unread and never pruned."""
     unread = _FoundationConfiguration(
         trunk=_Trunk(forwarding_vlans=None, active_vlans=None),
     )
@@ -1375,6 +1575,7 @@ def test_a_trunk_section_that_never_printed_is_unread_and_never_pruned():
 
 
 def test_a_trunk_read_that_was_stale_or_incomplete_claims_nothing():
+    """Check that a trunk read that was stale or incomplete claims nothing."""
     for trunk in (
         _Trunk(fresh_output_observed=False, fresh_evidence=False),
         _Trunk(output_complete=False),
@@ -1391,6 +1592,7 @@ def test_a_trunk_read_that_was_stale_or_incomplete_claims_nothing():
 
 
 def test_an_unattributed_trunk_keeps_its_sets_but_authorizes_no_verdict():
+    """Check that an unattributed trunk keeps its sets but authorizes no verdict."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
             trunk=_Trunk(device_identity_provenance="ambiguous"),
@@ -1411,6 +1613,7 @@ def test_an_unattributed_trunk_keeps_its_sets_but_authorizes_no_verdict():
 def test_a_runtime_that_publishes_no_trunk_readback_is_unobservable():
     # The plain configuration runtime has no `read_trunk`.  Nothing failed, so
     # nothing is recorded as an error -- the surface simply is not published.
+    """Check that a runtime that publishes no trunk readback is unobservable."""
     result, *_ = _run(configuration=_Configuration())
 
     assert result.foundation.trunk_operational == UNOBSERVABLE
@@ -1418,6 +1621,7 @@ def test_a_runtime_that_publishes_no_trunk_readback_is_unobservable():
 
 
 def test_the_router_voice_subinterface_is_read_back_on_three_dimensions():
+    """Check that the router voice subinterface is read back on three dimensions."""
     result, *_ = _run_foundation()
     foundation = result.foundation
 
@@ -1428,6 +1632,7 @@ def test_the_router_voice_subinterface_is_read_back_on_three_dimensions():
 
 
 def test_a_router_subinterface_that_is_down_is_not_a_missing_one():
+    """Check that a router subinterface that is down is not a missing one."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
             interfaces=_router_rows(status="administratively down", protocol="down"),
@@ -1444,6 +1649,7 @@ def test_a_router_subinterface_that_is_down_is_not_a_missing_one():
 def test_a_missing_router_foundation_readback_cannot_become_a_contradiction():
     # An unread table is not an absent subinterface.  Reading it as one would
     # manufacture the router-side finding this whole investigation is after.
+    """Check that a missing router foundation readback cannot become a contradiction."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(interfaces=None),
     )
@@ -1462,6 +1668,7 @@ def test_a_missing_router_foundation_readback_cannot_become_a_contradiction():
 def test_a_complete_router_table_without_the_subinterface_is_a_contradiction():
     # The distinction the previous test protects: this table WAS read, and the
     # subinterface was not in it.  That is a finding, not an absence of one.
+    """Check that a complete router table without the subinterface is a contradiction."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
             interfaces=[_InterfaceRow("FastEthernet0/0", "unassigned")],
@@ -1473,6 +1680,7 @@ def test_a_complete_router_table_without_the_subinterface_is_a_contradiction():
 
 
 def test_a_subinterface_carrying_another_address_contradicts_the_expected_one():
+    """Check that a subinterface carrying another address contradicts the expected one."""
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
             interfaces=_router_rows(ipv4="unassigned"),
@@ -1484,6 +1692,7 @@ def test_a_subinterface_carrying_another_address_contradicts_the_expected_one():
 
 
 def test_the_measured_pool_surface_verifies_only_the_dimensions_it_exposes():
+    """Check that the measured pool surface verifies only the dimensions it exposes."""
     result, *_ = _run_foundation()
     foundation = result.foundation
 
@@ -1504,6 +1713,7 @@ def test_the_measured_pool_surface_verifies_only_the_dimensions_it_exposes():
 
 
 def test_pool_absence_is_a_contradiction_but_does_not_invent_other_fields():
+    """Check that pool absence is a contradiction but does not invent other fields."""
     absent = DhcpPoolReadbackObservation(
         device_name="R",
         requested_pool_name="VOICEAB_VOICE",
@@ -1526,6 +1736,7 @@ def test_pool_absence_is_a_contradiction_but_does_not_invent_other_fields():
 
 
 def test_pool_range_and_available_space_can_contradict_independently():
+    """Check that pool range and available space can contradict independently."""
     wrong = DhcpPoolReadbackObservation(
         device_name="R",
         requested_pool_name="VOICEAB_VOICE",
@@ -1555,9 +1766,12 @@ def test_pool_range_and_available_space_can_contradict_independently():
 
 
 def test_missing_pool_evidence_does_not_change_the_voice_outcome():
+    """Check that missing pool evidence does not change the voice outcome."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="0.0.0.0", endpoint_dhcp_enabled=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="0.0.0.0",
+        endpoint_dhcp_enabled=True,
     )
     common = {
         "bindings": [],
@@ -1583,7 +1797,8 @@ def test_the_pool_ladder_stage_never_claims_the_whole_pool_configuration():
     # stage called DHCP_POOL_DEFINITION reading VERIFIED would tell the next
     # session the pool is configured correctly -- a claim this evidence cannot
     # support. The stage is named for the table it actually read.
-    from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import (  # noqa: E501
+    """Check that the pool ladder stage never claims the whole pool configuration."""
+    from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import (
         FOUNDATION_STAGES,
     )
 
@@ -1604,6 +1819,7 @@ def test_the_pool_read_asks_for_exactly_the_pool_the_slice_configures():
     # the same lease window. Two independent literals drift apart silently,
     # and the failure that drift produces is `pool_present=False` -- a WRONG
     # strong causal claim, not a visible error.
+    """Check that the pool read asks for exactly the pool the slice configures."""
     from packet_tracer_mcp.domain.enterprise.models.configuration import (
         ConfigureDhcpPool,
     )
@@ -1611,16 +1827,21 @@ def test_the_pool_read_asks_for_exactly_the_pool_the_slice_configures():
     result, _physical, configuration, *_ = _run_foundation()
 
     pool = next(
-        item for item in configuration.applied
-        if isinstance(item, ConfigureDhcpPool)
+        item for item in configuration.applied if isinstance(item, ConfigureDhcpPool)
     )
-    assert configuration.pool_reads == [(
-        pool.device_name, pool.pool_name, pool.lease_start, pool.lease_end,
-    )]
+    assert configuration.pool_reads == [
+        (
+            pool.device_name,
+            pool.pool_name,
+            pool.lease_start,
+            pool.lease_end,
+        )
+    ]
     assert result.foundation.dhcp_pool_name == pool.pool_name
 
 
 def test_the_call_control_table_is_read_as_a_foundation_of_its_own():
+    """Check that the call control table is read as a foundation of its own."""
     result, _, _, call_control, *_ = _run_foundation()
 
     assert result.foundation.call_control_table == VERIFIED
@@ -1629,11 +1850,16 @@ def test_the_call_control_table_is_read_as_a_foundation_of_its_own():
 
 
 def test_a_call_control_table_that_paged_claims_no_ephone_count():
+    """Check that a call control table that paged claims no ephone count."""
     result, *_ = _run_foundation(
-        call_control=_FoundationCallControl(table={
-            "executed": True, "fresh_output_observed": True,
-            "output_complete": False, "ephones": [],
-        }),
+        call_control=_FoundationCallControl(
+            table={
+                "executed": True,
+                "fresh_output_observed": True,
+                "output_complete": False,
+                "ephones": [],
+            }
+        ),
     )
 
     assert result.foundation.call_control_table == UNOBSERVABLE
@@ -1643,6 +1869,7 @@ def test_a_call_control_table_that_paged_claims_no_ephone_count():
 def test_the_foundation_reads_add_no_configuration_and_turn_no_knob():
     # The next LIVE has to run the SAME failing topology.  A read that changed
     # what gets applied would make it a different experiment.
+    """Check that the foundation reads add no configuration and turn no knob."""
     plain, _, plain_configuration, plain_call_control, *_ = _run()
     observed, _, configuration, call_control, *_ = _run_foundation()
 
@@ -1656,8 +1883,7 @@ def test_the_foundation_reads_add_no_configuration_and_turn_no_knob():
     assert emitted(call_control) == emitted(plain_call_control)
     assert observed.portfast == plain.portfast == "NOT_APPLIED"
     names = [
-        type(action).__name__
-        for action in configuration.applied + call_control.applied
+        type(action).__name__ for action in configuration.applied + call_control.applied
     ]
     assert not any("Stp" in name or "PortFast" in name for name in names)
 
@@ -1665,10 +1891,14 @@ def test_the_foundation_reads_add_no_configuration_and_turn_no_knob():
 def test_a_contradicted_foundation_does_not_move_the_endpoint_outcome():
     # SAME_FAILURE is a statement about the endpoint and server surfaces.  New
     # foundation evidence localises it; it does not reclassify it.
+    """Check that a contradicted foundation does not move the endpoint outcome."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=True,
-        endpoint_interface_present=True, endpoint_address_channel=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=True,
+        endpoint_interface_present=True,
+        endpoint_address_channel=True,
     )
     verified = _run_foundation(
         configuration=_FoundationConfiguration(bindings=[]),
@@ -1676,7 +1906,8 @@ def test_a_contradicted_foundation_does_not_move_the_endpoint_outcome():
     )[0]
     contradicted = _run_foundation(
         configuration=_FoundationConfiguration(
-            bindings=[], trunk=_Trunk(forwarding_vlans=()),
+            bindings=[],
+            trunk=_Trunk(forwarding_vlans=()),
             interfaces=[_InterfaceRow("FastEthernet0/0", "unassigned")],
         ),
         call_control=_FoundationCallControl(registration=registration),
@@ -1688,24 +1919,34 @@ def test_a_contradicted_foundation_does_not_move_the_endpoint_outcome():
 
 
 def test_the_first_common_boundary_is_reported_without_skipping_ahead():
+    """Check that the first common boundary is reported without skipping ahead."""
     registration = _Registration(
-        status="ActionExecutionStatus.FAILED", direct_readback="",
-        endpoint_ipv4="", endpoint_dhcp_enabled=True,
-        endpoint_interface_present=True, endpoint_address_channel=True,
+        status="ActionExecutionStatus.FAILED",
+        direct_readback="",
+        endpoint_ipv4="",
+        endpoint_dhcp_enabled=True,
+        endpoint_interface_present=True,
+        endpoint_address_channel=True,
     )
     result, *_ = _run_foundation(
         configuration=_FoundationConfiguration(
-            bindings=[], trunk=_Trunk(forwarding_vlans=(DATA_VLAN_ID,)),
+            bindings=[],
+            trunk=_Trunk(forwarding_vlans=(DATA_VLAN_ID,)),
         ),
         call_control=_FoundationCallControl(registration=registration),
     )
 
     ladder = result.foundation_ladder
     assert [stage for stage, _ in ladder] == [
-        "PHONE_ACCESS_AND_VOICE_VLAN", "SWITCH_TRUNK",
-        "ROUTER_VOICE_SUBINTERFACE", "DHCP_POOL_TABLE_READBACK",
-        "CALL_CONTROL_FOUNDATION", "ENDPOINT_DHCP", "ENDPOINT_ADDRESS",
-        "VOICE_DHCP_BINDING", "SCCP_REGISTRATION",
+        "PHONE_ACCESS_AND_VOICE_VLAN",
+        "SWITCH_TRUNK",
+        "ROUTER_VOICE_SUBINTERFACE",
+        "DHCP_POOL_TABLE_READBACK",
+        "CALL_CONTROL_FOUNDATION",
+        "ENDPOINT_DHCP",
+        "ENDPOINT_ADDRESS",
+        "VOICE_DHCP_BINDING",
+        "SCCP_REGISTRATION",
     ]
     # The trunk contradiction comes before every endpoint symptom, and the
     # boundary names it rather than the symptom furthest downstream.
@@ -1714,6 +1955,7 @@ def test_the_first_common_boundary_is_reported_without_skipping_ahead():
 
 
 def test_an_unread_foundation_stops_the_walk_before_the_stages_behind_it():
+    """Check that an unread foundation stops the walk before the stages behind it."""
     result, *_ = _run(configuration=_Configuration(), call_control=_CallControl())
 
     assert result.first_boundary_stage == "SWITCH_TRUNK"
@@ -1721,10 +1963,12 @@ def test_an_unread_foundation_stops_the_walk_before_the_stages_behind_it():
 
 
 def test_the_foundation_observations_are_journalled_as_observations():
+    """Check that the foundation observations are journalled as observations."""
     result, *_ = _run_foundation()
 
     for name in (
-        "SWITCH_TRUNK_OBSERVED", "ROUTER_VOICE_SUBINTERFACE_OBSERVED",
+        "SWITCH_TRUNK_OBSERVED",
+        "ROUTER_VOICE_SUBINTERFACE_OBSERVED",
         "CALL_CONTROL_TABLE_OBSERVED",
     ):
         milestone = next(item for item in result.lifecycle if item.name == name)
@@ -1736,6 +1980,7 @@ def test_the_foundation_observations_are_journalled_as_observations():
 
 
 def test_handoff_records_the_foundation_the_slice_finally_read():
+    """Check that handoff records the foundation the slice finally read."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     # Every shared foundation dimension a governed read can reach, measured at
@@ -1754,6 +1999,7 @@ def test_handoff_records_the_foundation_the_slice_finally_read():
 
 
 def test_handoff_keeps_the_observer_ceiling_apart_from_a_finding():
+    """Check that handoff keeps the observer ceiling apart from a finding."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     # It is a boundary of the OBSERVER, and the label has to say so: calling
@@ -1772,6 +2018,7 @@ def test_handoff_keeps_the_observer_ceiling_apart_from_a_finding():
 
 
 def test_handoff_refuses_to_promote_the_same_failure_into_a_same_cause():
+    """Check that handoff refuses to promote the same failure into a same cause."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "SAME_ROOT_CAUSE = NOT_ESTABLISHED" in handoff
@@ -1780,6 +2027,7 @@ def test_handoff_refuses_to_promote_the_same_failure_into_a_same_cause():
 
 
 def test_handoff_records_the_applied_verified_lifecycle_separation():
+    """Check that handoff records the applied verified lifecycle separation."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "LIFECYCLE_APPLIED_VERIFIED_BOUNDARY = SEPARATED at 241e64b" in handoff
@@ -1822,18 +2070,21 @@ def _edge_run(**kwargs):
 
 def _edge_actions(control_plane):
     return [
-        item for item in control_plane.applied
+        item
+        for item in control_plane.applied
         if type(item).__name__ == "ConfigureStpEdgePort"
     ]
 
 
 def test_the_intervention_emits_one_edge_action_per_phone_facing_port():
+    """Check that the intervention emits one edge action per phone facing port."""
     result, _, _, _, _, _, control_plane = _edge_run()
 
     actions = _edge_actions(control_plane)
     assert len(actions) == 2
     assert [item.interface for item in actions] == [
-        "FastEthernet0/1", "FastEthernet0/2",
+        "FastEthernet0/1",
+        "FastEthernet0/2",
     ]
     assert len(control_plane.applied) == 2
     assert [item.device_name for item in actions] == [result.switch_name] * 2
@@ -1842,6 +2093,7 @@ def test_the_intervention_emits_one_edge_action_per_phone_facing_port():
 def test_portfast_is_on_and_bpdu_guard_is_deliberately_off():
     # `ConfigureStpEdgePort.bpduguard` defaults to True.  Taking the default
     # would change two variables in a one-variable experiment.
+    """Check that portfast is on and bpdu guard is deliberately off."""
     _, _, _, _, _, _, control_plane = _edge_run()
 
     for action in _edge_actions(control_plane):
@@ -1850,6 +2102,7 @@ def test_portfast_is_on_and_bpdu_guard_is_deliberately_off():
 
 
 def test_no_edge_policy_reaches_the_uplink_the_trunk_or_the_router():
+    """Check that no edge policy reaches the uplink the trunk or the router."""
     _, _, _, _, _, _, control_plane = _edge_run()
 
     interfaces = {item.interface for item in _edge_actions(control_plane)}
@@ -1862,6 +2115,7 @@ def test_no_edge_policy_reaches_the_uplink_the_trunk_or_the_router():
 def test_the_edge_actions_are_recognisably_this_disposable_slice_and_no_other():
     # Nothing here may be mistaken for a canonical CP-SCALE action later: the
     # device carries the disposable prefix and the site is this slice's own.
+    """Check that the edge actions are recognisably this disposable slice and no other."""
     result, _, _, _, _, _, control_plane = _edge_run()
 
     for action in _edge_actions(control_plane):
@@ -1874,6 +2128,7 @@ def test_the_edge_actions_are_recognisably_this_disposable_slice_and_no_other():
 def test_the_baseline_still_emits_no_edge_policy_at_all():
     # Run 4's behaviour is the control.  If the default moved, the comparison
     # would be against an experiment nobody ran.
+    """Check that the baseline still emits no edge policy at all."""
     result, _, configuration, call_control, _, _, control_plane = _run(
         configuration=_FoundationConfiguration(),
         call_control=_FoundationCallControl(),
@@ -1889,6 +2144,8 @@ def test_the_baseline_still_emits_no_edge_policy_at_all():
 
 
 def test_the_intervention_differs_from_the_baseline_by_the_edge_actions_alone():
+    """Check that the intervention differs from the baseline by the edge actions alone."""
+
     def shape(result, configuration, call_control):
         return {
             "configuration": [
@@ -1916,18 +2173,23 @@ def test_the_intervention_differs_from_the_baseline_by_the_edge_actions_alone():
     intervention = _edge_run()
 
     assert shape(baseline[0], baseline[2], baseline[3]) == shape(
-        intervention[0], intervention[2], intervention[3],
+        intervention[0],
+        intervention[2],
+        intervention[3],
     )
     assert baseline[6].applied == []
     assert len(_edge_actions(intervention[6])) == 2
 
 
 def test_the_intervention_changes_no_device_link_or_addressing_intent():
+    """Check that the intervention changes no device link or addressing intent."""
     baseline_physical = _Physical(_empty_workspace())
     intervention_physical = _Physical(_empty_workspace())
     baseline = _run(
-        physical=baseline_physical, configuration=_FoundationConfiguration(),
-        call_control=_FoundationCallControl(), control_plane=_ControlPlane(),
+        physical=baseline_physical,
+        configuration=_FoundationConfiguration(),
+        call_control=_FoundationCallControl(),
+        control_plane=_ControlPlane(),
     )
     intervention = _edge_run(physical=intervention_physical)
 
@@ -1940,6 +2202,7 @@ def test_the_intervention_changes_no_device_link_or_addressing_intent():
 
 
 def test_an_applied_edge_mutation_is_not_a_verified_one():
+    """Check that an applied edge mutation is not a verified one."""
     result, *_ = _edge_run()
 
     milestone = next(
@@ -1953,9 +2216,12 @@ def test_an_applied_edge_mutation_is_not_a_verified_one():
 
 
 def test_a_refused_edge_mutation_never_reads_as_applied():
+    """Check that a refused edge mutation never reads as applied."""
     control_plane = _ControlPlane(
         mutations=lambda action_id: _mutation(
-            action_id=action_id, applied=False, message="the switch refused",
+            action_id=action_id,
+            applied=False,
+            message="the switch refused",
         ),
     )
     result, *_ = _edge_run(control_plane=control_plane)
@@ -1970,6 +2236,7 @@ def test_a_refused_edge_mutation_never_reads_as_applied():
 def test_asking_for_the_intervention_without_a_control_plane_runtime_is_refused():
     # Silently running the baseline while the report says PortFast was on is
     # the one failure mode that would poison the comparison.
+    """Check that asking for the intervention without a control plane runtime is refused."""
     result, *_ = _run(
         configuration=_FoundationConfiguration(),
         call_control=_FoundationCallControl(),
@@ -1982,12 +2249,17 @@ def test_asking_for_the_intervention_without_a_control_plane_runtime_is_refused(
 
 # --- reading PortFast back --------------------------------------------------
 
+
 def test_an_edge_marker_in_the_stp_type_column_verifies_portfast():
+    """Check that an edge marker in the STP type column verifies portfast."""
     stp = [
-        _StpInstance(VOICE_VLAN_ID, (
-            _StpRow("FastEthernet0/1", link_type="P2p Edge"),
-            _StpRow("FastEthernet0/2", link_type="P2p Edge"),
-        )),
+        _StpInstance(
+            VOICE_VLAN_ID,
+            (
+                _StpRow("FastEthernet0/1", link_type="P2p Edge"),
+                _StpRow("FastEthernet0/2", link_type="P2p Edge"),
+            ),
+        ),
     ]
     result, *_ = _edge_run(
         configuration=_FoundationConfiguration(stp=stp),
@@ -1995,7 +2267,8 @@ def test_an_edge_marker_in_the_stp_type_column_verifies_portfast():
 
     assert [item.portfast_readback for item in result.phones] == [VERIFIED, VERIFIED]
     assert [item.stp_link_types for item in result.phones] == [
-        ("P2p Edge",), ("P2p Edge",),
+        ("P2p Edge",),
+        ("P2p Edge",),
     ]
     assert result.portfast_readback == VERIFIED
 
@@ -2004,22 +2277,28 @@ def test_a_type_column_without_an_edge_marker_claims_nothing_either_way():
     # This build has never been measured printing an edge marker at all, so a
     # column without one cannot separate "PortFast is off" from "this IOS does
     # not print it".  UNOBSERVABLE is the only honest answer.
+    """Check that a type column without an edge marker claims nothing either way."""
     stp = [
-        _StpInstance(VOICE_VLAN_ID, (
-            _StpRow("FastEthernet0/1", link_type="P2p"),
-            _StpRow("FastEthernet0/2", link_type="P2p"),
-        )),
+        _StpInstance(
+            VOICE_VLAN_ID,
+            (
+                _StpRow("FastEthernet0/1", link_type="P2p"),
+                _StpRow("FastEthernet0/2", link_type="P2p"),
+            ),
+        ),
     ]
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=stp))
 
     assert [item.portfast_readback for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
     assert CONTRADICTED not in {item.portfast_readback for item in result.phones}
     assert result.portfast_readback == UNOBSERVABLE
 
 
 def test_an_unread_stp_table_leaves_portfast_unobservable():
+    """Check that an unread STP table leaves portfast unobservable."""
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=None))
 
     assert result.portfast_readback == UNOBSERVABLE
@@ -2027,6 +2306,7 @@ def test_an_unread_stp_table_leaves_portfast_unobservable():
 
 
 def test_an_absent_row_is_not_a_port_without_portfast():
+    """Check that an absent row is not a port without portfast."""
     stp = [_StpInstance(VOICE_VLAN_ID, (_StpRow("GigabitEthernet0/1"),))]
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=stp))
 
@@ -2037,6 +2317,7 @@ def test_an_absent_row_is_not_a_port_without_portfast():
 def test_applied_portfast_and_verified_portfast_are_different_answers():
     # The mutation was accepted and the table says nothing.  Those are two
     # facts and the artefact keeps both.
+    """Check that applied portfast and verified portfast are different answers."""
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=None))
 
     assert result.portfast == "APPLIED"
@@ -2047,6 +2328,7 @@ def test_applied_portfast_and_verified_portfast_are_different_answers():
 def test_the_intervention_publishes_no_causal_verdict_of_its_own():
     # The qualifier reports what it measured.  Whether PortFast explains
     # CP-SCALE is a comparison against a topology this run does not touch.
+    """Check that the intervention publishes no causal verdict of its own."""
     result, *_ = _edge_run()
 
     evidence = result.foundation.as_evidence()
@@ -2060,6 +2342,7 @@ def test_handoff_keeps_the_two_calibration_lineages_apart():
     # One head calibrated the frame/trunk VLAN field; another ran the Voice
     # A/B. They moved independently, and a single name for both let the second
     # overwrite the first's record of the calibration lineage.
+    """Check that handoff keeps the two calibration lineages apart."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert (
@@ -2111,9 +2394,11 @@ def test_a_rendering_refusal_is_reported_and_never_silently_downgraded():
     # refused, `portfast` stayed NOT_APPLIED and the reason reached the
     # evidence.  A run that had reported APPLIED anyway would have produced a
     # baseline wearing an experiment's name.
+    """Check that a rendering refusal is reported and never silently downgraded."""
     control_plane = _ControlPlane(
         mutations=lambda action_id: _mutation(
-            action_id=action_id, applied=False,
+            action_id=action_id,
+            applied=False,
             message="Typed E9 rendering failed: Invalid compiled device name",
         ),
     )
@@ -2124,6 +2409,7 @@ def test_a_rendering_refusal_is_reported_and_never_silently_downgraded():
 
 
 def test_handoff_records_the_portfast_only_control_as_the_no_effect_it_was():
+    """Check that handoff records the portfast only control as the no effect it was."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "PORTFAST_INTERVENTION_RESULT = NO_EFFECT" in handoff
@@ -2139,6 +2425,7 @@ def test_handoff_records_the_portfast_only_control_as_the_no_effect_it_was():
 
 
 def test_handoff_promotes_only_the_ordering_root_after_causal_controls():
+    """Check that handoff promotes only the ordering root after causal controls."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "SAME_ROOT_CAUSE = NOT_ESTABLISHED" in handoff
@@ -2148,8 +2435,7 @@ def test_handoff_promotes_only_the_ordering_root_after_causal_controls():
         "AFTER_LATE_VOICE_SIGNAL"
     ) in handoff
     assert (
-        "UNOBSERVED_INTERNAL_MECHANISM = "
-        "PHONE_BOOT_DHCP_ATTEMPT_AND_RETRY_TIMING"
+        "UNOBSERVED_INTERNAL_MECHANISM = PHONE_BOOT_DHCP_ATTEMPT_AND_RETRY_TIMING"
     ) in handoff
     assert "SERVER_RECEIVES_DISCOVER = YES" not in handoff
     # The architectural defect is real and stays real; what weakened is its
@@ -2157,8 +2443,7 @@ def test_handoff_promotes_only_the_ordering_root_after_causal_controls():
     assert "SOURCE_DEFECT = EDGE_STP_POLICY_STAGE_GATING_AND_ORDERING" in handoff
     assert "SOURCE_DEFECT_FOUND = YES" in handoff
     assert (
-        "VOICE_VLAN_STP_ROW_ABSENCE_CAUSAL_STATUS = NOT_ESTABLISHED_AS_CAUSE"
-        in handoff
+        "VOICE_VLAN_STP_ROW_ABSENCE_CAUSAL_STATUS = NOT_ESTABLISHED_AS_CAUSE" in handoff
     )
 
 
@@ -2178,11 +2463,22 @@ def _instances(*rows_by_vlan):
 
 
 def test_an_edge_marker_in_a_later_instance_still_verifies_the_port():
+    """Check that an edge marker in a later instance still verifies the port."""
     stp = _instances(
-        (DATA_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p"),
-                        _StpRow("FastEthernet0/2", link_type="P2p"))),
-        (VOICE_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p Edge"),
-                         _StpRow("FastEthernet0/2", link_type="P2p Edge"))),
+        (
+            DATA_VLAN_ID,
+            (
+                _StpRow("FastEthernet0/1", link_type="P2p"),
+                _StpRow("FastEthernet0/2", link_type="P2p"),
+            ),
+        ),
+        (
+            VOICE_VLAN_ID,
+            (
+                _StpRow("FastEthernet0/1", link_type="P2p Edge"),
+                _StpRow("FastEthernet0/2", link_type="P2p Edge"),
+            ),
+        ),
     )
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=stp))
 
@@ -2192,6 +2488,7 @@ def test_an_edge_marker_in_a_later_instance_still_verifies_the_port():
 
 def test_every_instance_that_printed_the_port_keeps_its_type_value():
     # The evidence is every column that named this port, not the first one.
+    """Check that every instance that printed the port keeps its type value."""
     stp = _instances(
         (DATA_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p"),)),
         (VOICE_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p Edge"),)),
@@ -2205,6 +2502,7 @@ def test_every_instance_that_printed_the_port_keeps_its_type_value():
 
 
 def test_rows_that_all_lack_the_marker_claim_nothing_either_way():
+    """Check that rows that all lack the marker claim nothing either way."""
     stp = _instances(
         (DATA_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p"),)),
         (VOICE_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p"),)),
@@ -2220,9 +2518,15 @@ def test_a_baseline_without_portfast_never_becomes_a_contradiction():
     # The paired baseline reads exactly these columns.  If a missing `Edge`
     # counted as a finding, the baseline would manufacture the difference the
     # comparison exists to look for.
+    """Check that a baseline without portfast never becomes a contradiction."""
     stp = _instances(
-        (DATA_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p"),
-                        _StpRow("FastEthernet0/2", link_type="P2p"))),
+        (
+            DATA_VLAN_ID,
+            (
+                _StpRow("FastEthernet0/1", link_type="P2p"),
+                _StpRow("FastEthernet0/2", link_type="P2p"),
+            ),
+        ),
     )
     result, *_ = _run(
         configuration=_FoundationConfiguration(stp=stp),
@@ -2235,11 +2539,15 @@ def test_a_baseline_without_portfast_never_becomes_a_contradiction():
 
 
 def test_an_edge_marker_on_another_port_verifies_nothing_here():
+    """Check that an edge marker on another port verifies nothing here."""
     stp = _instances(
-        (VOICE_VLAN_ID, (
-            _StpRow("GigabitEthernet0/1", link_type="P2p Edge"),
-            _StpRow("FastEthernet0/1", link_type="P2p"),
-        )),
+        (
+            VOICE_VLAN_ID,
+            (
+                _StpRow("GigabitEthernet0/1", link_type="P2p Edge"),
+                _StpRow("FastEthernet0/1", link_type="P2p"),
+            ),
+        ),
     )
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=stp))
 
@@ -2249,6 +2557,7 @@ def test_an_edge_marker_on_another_port_verifies_nothing_here():
 
 
 def test_a_port_no_instance_printed_has_no_types_and_no_verdict():
+    """Check that a port no instance printed has no types and no verdict."""
     stp = _instances((VOICE_VLAN_ID, (_StpRow("GigabitEthernet0/1"),)))
     result, *_ = _edge_run(configuration=_FoundationConfiguration(stp=stp))
 
@@ -2259,6 +2568,7 @@ def test_a_port_no_instance_printed_has_no_types_and_no_verdict():
 def test_the_marker_is_a_word_and_not_any_substring():
     # `edge` has to be the Type column saying edge, not a longer token that
     # happens to contain those four letters.
+    """Check that the marker is a word and not any substring."""
     stp = _instances(
         (VOICE_VLAN_ID, (_StpRow("FastEthernet0/1", link_type="P2p Edgeless"),)),
     )
@@ -2278,9 +2588,7 @@ def test_handoff_does_not_claim_run6_was_a_strict_one_variable_comparison():
     """
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
-    assert (
-        "RUN4_VS_RUN6_SINGLE_VARIABLE = NOT_STRICTLY_ESTABLISHED" in handoff
-    )
+    assert "RUN4_VS_RUN6_SINGLE_VARIABLE = NOT_STRICTLY_ESTABLISHED" in handoff
     assert "RUN4_VS_RUN6_SECOND_VARIABLE = DISPOSABLE_NAMESPACE_CHANGED" in handoff
     assert "RUN6 = VALID_ISOLATED_PORTFAST_INTERVENTION_ATTEMPT" in handoff
     assert "run 4 with exactly one variable moved" not in handoff
@@ -2290,8 +2598,7 @@ def test_handoff_does_not_claim_run6_was_a_strict_one_variable_comparison():
     assert "RUN6_VS_RUN7_SAME_NETWORK_MUTATION_PATH = YES" in handoff
     assert "RUN6_VS_RUN7_SAME_VOICE_CONFIGURATION = YES" in handoff
     assert (
-        "RUN6_VS_RUN7_OBSERVER_DIFFERENCE = EDGE_MARKER_CLASSIFIER_FIX_ONLY"
-        in handoff
+        "RUN6_VS_RUN7_OBSERVER_DIFFERENCE = EDGE_MARKER_CLASSIFIER_FIX_ONLY" in handoff
     )
     assert "PAIRED_NETWORK_OUTCOME_MATCH = YES" in handoff
     assert "RUN6_VS_RUN7_SINGLE_VARIABLE = ESTABLISHED" not in handoff
@@ -2304,6 +2611,7 @@ def test_handoff_separates_the_isolated_component_from_the_canonical_repair():
     # The canonical compiler couples an edge action to the global STP action
     # and takes both policy flags.  Run 6 deliberately emitted neither of those
     # couplings, which is correct isolation and NOT the eventual repair.
+    """Check that handoff separates the isolated component from the canonical repair."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
     assert "ISOLATED_PORTFAST_COMPONENT_TESTED = YES" in handoff
@@ -2315,11 +2623,10 @@ def test_handoff_separates_the_isolated_component_from_the_canonical_repair():
 
 
 def test_handoff_closes_the_portfast_branch_without_refuting_portfast():
+    """Check that handoff closes the portfast branch without refuting portfast."""
     handoff = Path("handoff.md").read_text(encoding="utf-8")
 
-    assert (
-        "GOVERNED_EDGE_PORTFAST_DISPATCH_EFFECT = NO_OBSERVED_EFFECT" in handoff
-    )
+    assert "GOVERNED_EDGE_PORTFAST_DISPATCH_EFFECT = NO_OBSERVED_EFFECT" in handoff
     # The dispatch had no observable effect.  That is not the same as PortFast
     # being refuted, and it is not the same as knowing the switch ran it.
     assert "PORTFAST_RUNTIME_STATE = UNOBSERVABLE" in handoff
@@ -2343,7 +2650,8 @@ def test_handoff_closes_the_portfast_branch_without_refuting_portfast():
 def _access_actions(configuration):
     return sorted(
         (
-            action for action in configuration.applied
+            action
+            for action in configuration.applied
             if type(action).__name__ == "ConfigureAccessPort"
         ),
         key=lambda action: action.interface,
@@ -2354,21 +2662,26 @@ _PAIRED = (DATA_VLAN_ID, VOICE_VLAN_ID)
 
 
 def test_the_default_slice_still_puts_every_phone_port_on_the_data_vlan():
+    """Check that the default slice still puts every phone port on the data VLAN."""
     _, _, configuration, *_ = _run()
 
     access = _access_actions(configuration)
     assert [action.interface for action in access] == [
-        "FastEthernet0/1", "FastEthernet0/2",
+        "FastEthernet0/1",
+        "FastEthernet0/2",
     ]
     assert [action.data_vlan_id for action in access] == [
-        DATA_VLAN_ID, DATA_VLAN_ID,
+        DATA_VLAN_ID,
+        DATA_VLAN_ID,
     ]
     assert [action.voice_vlan_id for action in access] == [
-        VOICE_VLAN_ID, VOICE_VLAN_ID,
+        VOICE_VLAN_ID,
+        VOICE_VLAN_ID,
     ]
 
 
 def test_the_paired_mapping_moves_exactly_the_intervention_ports_access_vlan():
+    """Check that the paired mapping moves exactly the intervention ports access VLAN."""
     _, _, configuration, *_ = _run(phone_access_vlans=_PAIRED)
 
     access = _access_actions(configuration)
@@ -2382,6 +2695,8 @@ def test_the_paired_mapping_moves_exactly_the_intervention_ports_access_vlan():
 
 
 def test_the_paired_mapping_changes_no_other_intent_at_all():
+    """Check that the paired mapping changes no other intent at all."""
+
     def shape(result, configuration, call_control):
         return {
             "configuration": [
@@ -2395,8 +2710,7 @@ def test_the_paired_mapping_changes_no_other_intent_at_all():
             ],
             "links": tuple(result.owned_links),
             "phones": [
-                (p.phone_name, p.extension, p.switch_interface)
-                for p in result.phones
+                (p.phone_name, p.extension, p.switch_interface) for p in result.phones
             ],
         }
 
@@ -2406,7 +2720,9 @@ def test_the_paired_mapping_changes_no_other_intent_at_all():
     paired = _run(physical=paired_physical, phone_access_vlans=_PAIRED)
 
     assert shape(baseline[0], baseline[2], baseline[3]) == shape(
-        paired[0], paired[2], paired[3],
+        paired[0],
+        paired[2],
+        paired[3],
     )
     assert baseline_physical.created == paired_physical.created
     assert baseline_physical.links == paired_physical.links
@@ -2416,57 +2732,65 @@ def test_the_paired_mapping_changes_no_other_intent_at_all():
     # And the two access-port actions differ in the one experimental field.
     baseline_access = _access_actions(baseline[2])
     paired_access = _access_actions(paired[2])
-    assert [
+    first, changed = [
         (b.model_dump(mode="json"), p.model_dump(mode="json"))
-        for b, p in zip(baseline_access, paired_access)
-    ][0][0] == [
-        (b.model_dump(mode="json"), p.model_dump(mode="json"))
-        for b, p in zip(baseline_access, paired_access)
-    ][0][1]
-    changed = [
-        (b.model_dump(mode="json"), p.model_dump(mode="json"))
-        for b, p in zip(baseline_access, paired_access)
-    ][1]
+        for b, p in zip(baseline_access, paired_access, strict=True)
+    ]
+    assert first[0] == first[1]
     assert changed[0] != changed[1]
     changed[0].pop("data_vlan_id"), changed[1].pop("data_vlan_id")
     assert changed[0] == changed[1]
 
 
 def test_the_paired_mapping_applies_no_edge_policy():
+    """Check that the paired mapping applies no edge policy."""
     result, _, configuration, *_ = _run(phone_access_vlans=_PAIRED)
 
     assert [
-        action for action in configuration.applied
+        action
+        for action in configuration.applied
         if type(action).__name__ == "ConfigureStpEdgePort"
     ] == []
     assert result.portfast == "NOT_APPLIED"
 
 
 def test_a_paired_mapping_must_name_every_phone_port_once():
+    """Check that a paired mapping must name every phone port once."""
     with pytest.raises(ValueError, match="one access VLAN per phone"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _Endpoints(), _ModeRuntime(),
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _Endpoints(),
+            _ModeRuntime(),
             phone_access_vlans=(DATA_VLAN_ID,),
         )
 
 
 def test_a_paired_mapping_may_only_use_the_slices_own_vlans():
+    """Check that a paired mapping may only use the slices own vlans."""
     with pytest.raises(ValueError, match="does not exist in this slice"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _Endpoints(), _ModeRuntime(),
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _Endpoints(),
+            _ModeRuntime(),
             phone_access_vlans=(DATA_VLAN_ID, 999),
         )
 
 
 def test_each_access_port_readback_is_judged_against_its_own_expected_vlan():
-    configuration = _Configuration(port={
-        "FastEthernet0/1": _Port(DATA_VLAN_ID, VOICE_VLAN_ID),
-        "FastEthernet0/2": _Port(VOICE_VLAN_ID, VOICE_VLAN_ID),
-    })
+    """Check that each access port readback is judged against its own expected VLAN."""
+    configuration = _Configuration(
+        port={
+            "FastEthernet0/1": _Port(DATA_VLAN_ID, VOICE_VLAN_ID),
+            "FastEthernet0/2": _Port(VOICE_VLAN_ID, VOICE_VLAN_ID),
+        }
+    )
     result, _, configuration, *_ = _run(
-        configuration=configuration, phone_access_vlans=_PAIRED,
+        configuration=configuration,
+        phone_access_vlans=_PAIRED,
     )
 
     assert configuration.access_reads == [
@@ -2474,13 +2798,16 @@ def test_each_access_port_readback_is_judged_against_its_own_expected_vlan():
         ("FastEthernet0/2", VOICE_VLAN_ID),
     ]
     assert [item.access_vlan_expected for item in result.phones] == [
-        DATA_VLAN_ID, VOICE_VLAN_ID,
+        DATA_VLAN_ID,
+        VOICE_VLAN_ID,
     ]
     assert [item.data_vlan_readback for item in result.phones] == [
-        VERIFIED, VERIFIED,
+        VERIFIED,
+        VERIFIED,
     ]
     assert [item.voice_vlan_readback for item in result.phones] == [
-        VERIFIED, VERIFIED,
+        VERIFIED,
+        VERIFIED,
     ]
 
 
@@ -2488,17 +2815,21 @@ def test_an_intervention_port_left_on_the_data_vlan_reads_contradicted():
     # The readback compares against the EXPERIMENT's intent, not the default:
     # a switch that kept Fa0/2 on 931 after being asked for 930 is a
     # contradiction of the paired mapping and must surface as one.
+    """Check that an intervention port left on the data VLAN reads contradicted."""
     configuration = _Configuration(port=_Port(DATA_VLAN_ID, VOICE_VLAN_ID))
     result, *_ = _run(
-        configuration=configuration, phone_access_vlans=_PAIRED,
+        configuration=configuration,
+        phone_access_vlans=_PAIRED,
     )
 
     assert [item.data_vlan_readback for item in result.phones] == [
-        VERIFIED, CONTRADICTED,
+        VERIFIED,
+        CONTRADICTED,
     ]
 
 
 def test_the_default_readback_expectation_is_unchanged():
+    """Check that the default readback expectation is unchanged."""
     result, _, configuration, *_ = _run()
 
     assert configuration.access_reads == [
@@ -2506,7 +2837,8 @@ def test_the_default_readback_expectation_is_unchanged():
         ("FastEthernet0/2", DATA_VLAN_ID),
     ]
     assert [item.access_vlan_expected for item in result.phones] == [
-        DATA_VLAN_ID, DATA_VLAN_ID,
+        DATA_VLAN_ID,
+        DATA_VLAN_ID,
     ]
 
 
@@ -2514,7 +2846,10 @@ def test_the_live_serializer_publishes_each_phones_access_vlan_half():
     # Read as source for the same namespace reason as the serializer test
     # above: importing the runner would load the production package beside
     # `src.` and split every typed model into two identities.
-    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(encoding="utf-8")
+    """Check that the live serializer publishes each phones access VLAN half."""
+    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
+        encoding="utf-8"
+    )
 
     assert '"access_vlan_expected": item.access_vlan_expected' in source
     assert "--paired-access-vlan" in source
@@ -2561,22 +2896,31 @@ class _Clock:
 
 
 def _stp(state, interface="FastEthernet0/2"):
-    return [_StpInstance(vlan_id=VOICE_VLAN_ID, interfaces=(
-        _StpRow(interface=interface, state=state),
-    ))]
+    return [
+        _StpInstance(
+            vlan_id=VOICE_VLAN_ID,
+            interfaces=(_StpRow(interface=interface, state=state),),
+        )
+    ]
 
 
 def _stp_both(control_state, intervention_state):
-    return [_StpInstance(vlan_id=VOICE_VLAN_ID, interfaces=(
-        _StpRow(interface="FastEthernet0/1", state=control_state),
-        _StpRow(interface="FastEthernet0/2", state=intervention_state),
-    ))]
+    return [
+        _StpInstance(
+            vlan_id=VOICE_VLAN_ID,
+            interfaces=(
+                _StpRow(interface="FastEthernet0/1", state=control_state),
+                _StpRow(interface="FastEthernet0/2", state=intervention_state),
+            ),
+        )
+    ]
 
 
 _NO_ROW = [_StpInstance(vlan_id=VOICE_VLAN_ID, interfaces=())]
 
 _PAIRED_GATED = dict(
-    phone_access_vlans=_PAIRED, fwd_gated_fresh_dhcp=True,
+    phone_access_vlans=_PAIRED,
+    fwd_gated_fresh_dhcp=True,
 )
 
 
@@ -2584,8 +2928,12 @@ class _ContractEndpoints(_Endpoints):
     """Per-phone PRE/ARM/POST answers for the Run-10 causal contract."""
 
     def __init__(
-        self, *, pre=(False, False), accepted=(True, True),
-        post=(True, True), timeline=None,
+        self,
+        *,
+        pre=(False, False),
+        accepted=(True, True),
+        post=(True, True),
+        timeline=None,
     ):
         super().__init__(timeline=timeline)
         self._pre = pre
@@ -2617,9 +2965,14 @@ def _gate(sequence, *, timeout=60.0, interval=2.0):
     clock = _Clock()
     configuration = _Configuration(stp_sequence=sequence)
     result = await_stp_forwarding(
-        configuration, "SW", VOICE_VLAN_ID, "FastEthernet0/2",
-        timeout_seconds=timeout, interval_seconds=interval,
-        clock=clock, sleeper=clock.sleep,
+        configuration,
+        "SW",
+        VOICE_VLAN_ID,
+        "FastEthernet0/2",
+        timeout_seconds=timeout,
+        interval_seconds=interval,
+        clock=clock,
+        sleeper=clock.sleep,
     )
     return result, clock
 
@@ -2676,14 +3029,20 @@ def _diagnostic_gate(observations, *, timeout=60.0, interval=2.0):
     clock = _Clock()
     configuration = _DiagnosticConfiguration(observations)
     result = await_stp_forwarding(
-        configuration, "SW", VOICE_VLAN_ID, "FastEthernet0/2",
-        timeout_seconds=timeout, interval_seconds=interval,
-        clock=clock, sleeper=clock.sleep,
+        configuration,
+        "SW",
+        VOICE_VLAN_ID,
+        "FastEthernet0/2",
+        timeout_seconds=timeout,
+        interval_seconds=interval,
+        clock=clock,
+        sleeper=clock.sleep,
     )
     return result, configuration
 
 
 def test_a_forwarding_row_satisfies_the_gate_at_the_first_qualified_read():
+    """Check that a forwarding row satisfies the gate at the first qualified read."""
     result, clock = _gate([_stp("FWD")])
 
     assert result.status == FORWARDING
@@ -2694,6 +3053,7 @@ def test_a_forwarding_row_satisfies_the_gate_at_the_first_qualified_read():
 
 
 def test_an_authoritative_forwarding_observation_has_no_failure_dimensions():
+    """Check that an authoritative forwarding observation has no failure dimensions."""
     result, configuration = _diagnostic_gate([_stp_read(_stp("FWD"))])
 
     assert result.status == FORWARDING
@@ -2707,6 +3067,7 @@ def test_an_authoritative_forwarding_observation_has_no_failure_dimensions():
 
 
 def test_listening_does_not_satisfy_the_gate():
+    """Check that listening does not satisfy the gate."""
     result, _ = _gate([_stp("LIS")], timeout=4.0, interval=2.0)
 
     assert result.status == GATE_TIMEOUT
@@ -2715,6 +3076,7 @@ def test_listening_does_not_satisfy_the_gate():
 
 
 def test_learning_does_not_satisfy_the_gate():
+    """Check that learning does not satisfy the gate."""
     result, _ = _gate([_stp("LRN")], timeout=4.0, interval=2.0)
 
     assert result.status == GATE_TIMEOUT
@@ -2722,6 +3084,7 @@ def test_learning_does_not_satisfy_the_gate():
 
 
 def test_an_absent_row_does_not_satisfy_the_gate():
+    """Check that an absent row does not satisfy the gate."""
     result, _ = _gate([_NO_ROW], timeout=4.0, interval=2.0)
 
     assert result.status == GATE_TIMEOUT
@@ -2729,6 +3092,7 @@ def test_an_absent_row_does_not_satisfy_the_gate():
 
 
 def test_a_blocking_row_is_not_success_but_may_still_converge():
+    """Check that a blocking row is not success but may still converge."""
     result, _ = _gate([_stp("BLK"), _stp("FWD")])
 
     assert result.status == FORWARDING
@@ -2736,9 +3100,16 @@ def test_a_blocking_row_is_not_success_but_may_still_converge():
 
 
 def test_the_convergence_sequence_is_retained_compactly():
-    result, clock = _gate([
-        _NO_ROW, _stp("LIS"), _stp("LIS"), _stp("LRN"), _stp("FWD"),
-    ])
+    """Check that the convergence sequence is retained compactly."""
+    result, clock = _gate(
+        [
+            _NO_ROW,
+            _stp("LIS"),
+            _stp("LIS"),
+            _stp("LRN"),
+            _stp("FWD"),
+        ]
+    )
 
     assert result.status == FORWARDING
     # Adjacent repeats collapse; the transitions survive.
@@ -2748,6 +3119,7 @@ def test_the_convergence_sequence_is_retained_compactly():
 
 
 def test_a_timeout_while_converging_reads_timeout_not_never():
+    """Check that a timeout while converging reads timeout not never."""
     result, _ = _gate([_stp("LIS"), _stp("LRN")], timeout=6.0, interval=2.0)
 
     assert result.status == GATE_TIMEOUT
@@ -2756,6 +3128,7 @@ def test_a_timeout_while_converging_reads_timeout_not_never():
 
 
 def test_an_unreadable_table_keeps_polling_but_fails_closed_at_the_bound():
+    """Check that an unreadable table keeps polling but fails closed at the bound."""
     result, _ = _gate([None], timeout=4.0, interval=2.0)
 
     assert result.status == GATE_TIMEOUT
@@ -2764,23 +3137,30 @@ def test_an_unreadable_table_keeps_polling_but_fails_closed_at_the_bound():
 
 
 def test_a_transient_unobservable_gap_can_recover_to_new_authoritative_fwd():
-    result, configuration = _diagnostic_gate([
-        _stp_read(_stp("LIS")),
-        _stp_read(_stp("LRN")),
-        _stp_read(
-            None,
-            fresh=False,
-            failure_reason="No fresh current-command output window was observed.",
-            failure_dimensions=("FRESHNESS",),
-        ),
-        _stp_read(_stp("LRN")),
-        _stp_read(_stp("FWD")),
-    ])
+    """Check that a transient unobservable gap can recover to new authoritative FWD."""
+    result, configuration = _diagnostic_gate(
+        [
+            _stp_read(_stp("LIS")),
+            _stp_read(_stp("LRN")),
+            _stp_read(
+                None,
+                fresh=False,
+                failure_reason="No fresh current-command output window was observed.",
+                failure_dimensions=("FRESHNESS",),
+            ),
+            _stp_read(_stp("LRN")),
+            _stp_read(_stp("FWD")),
+        ]
+    )
 
     assert result.status == FORWARDING
     assert result.forwarding_observed is True
     assert result.observed_states == (
-        "LIS", "LRN", UNOBSERVABLE, "LRN", FORWARDING,
+        "LIS",
+        "LRN",
+        UNOBSERVABLE,
+        "LRN",
+        FORWARDING,
     )
     assert result.samples == 5
     assert result.terminal_read_authority == "AUTHORITATIVE"
@@ -2789,16 +3169,19 @@ def test_a_transient_unobservable_gap_can_recover_to_new_authoritative_fwd():
 
 
 def test_the_unobservable_gap_is_retained_in_transition_evidence_after_recovery():
-    result, _ = _diagnostic_gate([
-        _stp_read(_stp("LIS")),
-        _stp_read(
-            None,
-            complete=False,
-            failure_reason="The STP table was incomplete.",
-            failure_dimensions=("COMPLETENESS",),
-        ),
-        _stp_read(_stp("FWD")),
-    ])
+    """Check that the unobservable gap is retained in transition evidence after recovery."""
+    result, _ = _diagnostic_gate(
+        [
+            _stp_read(_stp("LIS")),
+            _stp_read(
+                None,
+                complete=False,
+                failure_reason="The STP table was incomplete.",
+                failure_dimensions=("COMPLETENESS",),
+            ),
+            _stp_read(_stp("FWD")),
+        ]
+    )
 
     assert result.as_evidence()["transitions"] == [
         {
@@ -2820,6 +3203,7 @@ def test_the_unobservable_gap_is_retained_in_transition_evidence_after_recovery(
 
 
 def test_repeated_unobservable_samples_without_authoritative_fwd_time_out():
+    """Check that repeated unobservable samples without authoritative FWD time out."""
     gap = _stp_read(
         None,
         identity="ambiguous",
@@ -2827,7 +3211,9 @@ def test_repeated_unobservable_samples_without_authoritative_fwd_time_out():
         failure_dimensions=("IDENTITY",),
     )
     result, configuration = _diagnostic_gate(
-        [gap], timeout=4.0, interval=2.0,
+        [gap],
+        timeout=4.0,
+        interval=2.0,
     )
 
     assert result.status == GATE_TIMEOUT
@@ -2839,17 +3225,22 @@ def test_repeated_unobservable_samples_without_authoritative_fwd_time_out():
 
 
 def test_authority_transitions_retain_the_terminal_failure_without_every_sample():
-    result, configuration = _diagnostic_gate([
-        _stp_read(_stp("LIS")),
-        _stp_read(_stp("LIS")),
-        _stp_read(_stp("LRN")),
-        _stp_read(
-            None,
-            fresh=False,
-            failure_reason="No fresh current-command output window was observed.",
-            failure_dimensions=("FRESHNESS",),
-        ),
-    ], timeout=6.0, interval=2.0)
+    """Check that authority transitions retain the terminal failure without every sample."""
+    result, configuration = _diagnostic_gate(
+        [
+            _stp_read(_stp("LIS")),
+            _stp_read(_stp("LIS")),
+            _stp_read(_stp("LRN")),
+            _stp_read(
+                None,
+                fresh=False,
+                failure_reason="No fresh current-command output window was observed.",
+                failure_dimensions=("FRESHNESS",),
+            ),
+        ],
+        timeout=6.0,
+        interval=2.0,
+    )
 
     assert result.status == GATE_TIMEOUT
     assert result.observed_states == ("LIS", "LRN", UNOBSERVABLE)
@@ -2878,6 +3269,7 @@ def test_authority_transitions_retain_the_terminal_failure_without_every_sample(
 
 
 def test_a_terminal_invalid_read_cannot_reuse_an_earlier_forwarding_fact():
+    """Check that a terminal invalid read cannot reuse an earlier forwarding fact."""
     gate = StpForwardingGate(
         status=UNOBSERVABLE,
         observed_states=(FORWARDING, UNOBSERVABLE),
@@ -2889,14 +3281,19 @@ def test_a_terminal_invalid_read_cannot_reuse_an_earlier_forwarding_fact():
 
 
 def test_identity_is_required_even_when_a_fwd_observation_claims_no_failures():
+    """Check that identity is required even when a FWD observation claims no failures."""
     forged = _stp_read(
-        _stp("FWD"), identity="ambiguous", failure_dimensions=(),
+        _stp("FWD"),
+        identity="ambiguous",
+        failure_dimensions=(),
     )
 
     assert forged.authoritative is False
 
 
 def test_a_non_authoritative_fwd_sample_never_authorizes_dhcp_mutation():
+    """Check that a non authoritative FWD sample never authorizes DHCP mutation."""
+
     class _GapConfiguration(_Configuration):
         def __init__(self):
             super().__init__(stp=_stp("LIS"))
@@ -2905,7 +3302,9 @@ def test_a_non_authoritative_fwd_sample_never_authorizes_dhcp_mutation():
         def read_spanning_tree_observation(self, device_name):
             self.gate_calls += 1
             return _stp_read(
-                _stp("FWD"), identity="ambiguous", failure_dimensions=(),
+                _stp("FWD"),
+                identity="ambiguous",
+                failure_dimensions=(),
             )
 
     clock = _Clock()
@@ -2928,12 +3327,18 @@ def test_a_non_authoritative_fwd_sample_never_authorizes_dhcp_mutation():
 
 
 def test_a_legacy_parsed_fwd_sample_has_no_authority_and_times_out():
+    """Check that a legacy parsed FWD sample has no authority and times out."""
     clock = _Clock()
     configuration = _LegacyOnlyConfiguration(_stp("FWD"))
     result = await_stp_forwarding(
-        configuration, "SW", VOICE_VLAN_ID, "FastEthernet0/2",
-        timeout_seconds=4.0, interval_seconds=2.0,
-        clock=clock, sleeper=clock.sleep,
+        configuration,
+        "SW",
+        VOICE_VLAN_ID,
+        "FastEthernet0/2",
+        timeout_seconds=4.0,
+        interval_seconds=2.0,
+        clock=clock,
+        sleeper=clock.sleep,
     )
 
     assert result.status == GATE_TIMEOUT
@@ -2946,6 +3351,7 @@ def test_a_legacy_parsed_fwd_sample_has_no_authority_and_times_out():
 def test_forwarding_is_observed_at_a_read_never_inferred_from_time():
     # Time may run out entirely while every read still says LIS; elapsed time
     # alone never becomes FWD.
+    """Check that forwarding is observed at a read never inferred from time."""
     result, clock = _gate([_stp("LIS")], timeout=60.0, interval=2.0)
 
     assert clock.now >= 60.0
@@ -2953,19 +3359,30 @@ def test_forwarding_is_observed_at_a_read_never_inferred_from_time():
 
 
 def test_the_gated_mode_requires_the_paired_mapping():
+    """Check that the gated mode requires the paired mapping."""
     with pytest.raises(ValueError, match="paired"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _Endpoints(), _ModeRuntime(), fwd_gated_fresh_dhcp=True,
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _Endpoints(),
+            _ModeRuntime(),
+            fwd_gated_fresh_dhcp=True,
         )
 
 
 def test_the_gated_mode_refuses_portfast_as_a_second_variable():
+    """Check that the gated mode refuses portfast as a second variable."""
     with pytest.raises(ValueError, match="one causal variable"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _Endpoints(), _ModeRuntime(), control_plane=_ControlPlane(),
-            edge_portfast=True, phone_access_vlans=_PAIRED,
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _Endpoints(),
+            _ModeRuntime(),
+            control_plane=_ControlPlane(),
+            edge_portfast=True,
+            phone_access_vlans=_PAIRED,
             fwd_gated_fresh_dhcp=True,
         )
 
@@ -2973,26 +3390,36 @@ def test_the_gated_mode_refuses_portfast_as_a_second_variable():
 def _gated_run(*, stp_sequence, endpoints=None, timeline=None, **kwargs):
     clock = _Clock()
     configuration = _Configuration(stp_sequence=stp_sequence, timeline=timeline)
-    endpoints = endpoints if endpoints is not None else _Endpoints(
-        observation=_EndpointObservation(dhcp_enabled=False),
-        observation_after_arm=_EndpointObservation(dhcp_enabled=True),
-        timeline=timeline,
+    endpoints = (
+        endpoints
+        if endpoints is not None
+        else _Endpoints(
+            observation=_EndpointObservation(dhcp_enabled=False),
+            observation_after_arm=_EndpointObservation(dhcp_enabled=True),
+            timeline=timeline,
+        )
     )
     outcome = _run(
-        configuration=configuration, endpoints=endpoints,
-        gate_clock=clock, gate_sleeper=clock.sleep,
-        **_PAIRED_GATED, **kwargs,
+        configuration=configuration,
+        endpoints=endpoints,
+        gate_clock=clock,
+        gate_sleeper=clock.sleep,
+        **_PAIRED_GATED,
+        **kwargs,
     )
     return outcome, clock
 
 
 def test_dhcp_is_armed_only_after_forwarding_was_observed():
+    """Check that DHCP is armed only after forwarding was observed."""
     timeline: list[str] = []
-    (result, _, configuration, call_control, endpoints, *_), _ = _gated_run(
+    (result, _, _configuration, _call_control, endpoints, *_), _ = _gated_run(
         stp_sequence=[
-            _stp("LIS"),   # the BEFORE snapshot
-            _stp("LIS"), _stp("LRN"), _stp("FWD"),  # the gate's samples
-            _stp("FWD"),   # the AFTER snapshot
+            _stp("LIS"),  # the BEFORE snapshot
+            _stp("LIS"),
+            _stp("LRN"),
+            _stp("FWD"),  # the gate's samples
+            _stp("FWD"),  # the AFTER snapshot
         ],
         timeline=timeline,
     )
@@ -3004,8 +3431,9 @@ def test_dhcp_is_armed_only_after_forwarding_was_observed():
     assert [i for i in gate_reads if i < first_arm][3] == gate_reads[3]
     assert len([i for i in gate_reads if i < first_arm]) == 4
     # Pre-arm reads precede the arm; the post-arm reads follow it.
-    pre_reads = [i for i, item in enumerate(timeline)
-                 if item.startswith("endpoint_read:")]
+    pre_reads = [
+        i for i, item in enumerate(timeline) if item.startswith("endpoint_read:")
+    ]
     assert len([i for i in pre_reads if i < first_arm]) == 2
     assert result.acquisition_started is True
     assert result.acquisition_boundary == ""
@@ -3013,7 +3441,8 @@ def test_dhcp_is_armed_only_after_forwarding_was_observed():
     assert result.stp_gate.status == FORWARDING
     assert result.stp_gate.observed_states == ("LIS", "LRN", FORWARDING)
     assert endpoints.armed == [
-        "MCP-VOICEAB-test01_P1", "MCP-VOICEAB-test01_P2",
+        "MCP-VOICEAB-test01_P1",
+        "MCP-VOICEAB-test01_P2",
     ]
     assert [item.dhcp_enabled_pre_arm for item in result.phones] == [NO, NO]
     assert [item.dhcp_enabled_post_arm for item in result.phones] == [YES, YES]
@@ -3021,14 +3450,13 @@ def test_dhcp_is_armed_only_after_forwarding_was_observed():
     assert result.all_endpoint_arms_accepted == YES
     assert result.dhcp_flag_transition == "OBSERVED_OFF_TO_ON"
     assert result.dhcp_flag_transition_valid_for_experiment == YES
-    assert result.fresh_7960_dhcp_transaction == (
-        "NOT_INDEPENDENTLY_ESTABLISHED"
-    )
+    assert result.fresh_7960_dhcp_transaction == ("NOT_INDEPENDENTLY_ESTABLISHED")
     assert result.experiment == EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED
 
 
 def test_a_gate_timeout_never_arms_and_names_the_boundary():
-    (result, _, configuration, call_control, endpoints, *_), clock = _gated_run(
+    """Check that a gate timeout never arms and names the boundary."""
+    (result, _, _configuration, call_control, endpoints, *_), _clock = _gated_run(
         stp_sequence=[_stp("LIS")],
     )
 
@@ -3044,10 +3472,11 @@ def test_a_gate_timeout_never_arms_and_names_the_boundary():
 
 
 def test_a_phone_already_on_before_arming_fails_the_fresh_trigger_closed():
+    """Check that a phone already on before arming fails the fresh trigger closed."""
     endpoints = _Endpoints(
         observation=_EndpointObservation(dhcp_enabled=True),
     )
-    (result, _, configuration, call_control, endpoints, *_), _ = _gated_run(
+    (result, _, _configuration, call_control, endpoints, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD")],
         endpoints=endpoints,
     )
@@ -3064,6 +3493,7 @@ def test_a_phone_already_on_before_arming_fails_the_fresh_trigger_closed():
 
 
 def test_an_unreadable_pre_arm_flag_also_fails_the_trigger_closed():
+    """Check that an unreadable pre arm flag also fails the trigger closed."""
     endpoints = _Endpoints(observation=None)
     (result, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD")],
@@ -3075,11 +3505,13 @@ def test_an_unreadable_pre_arm_flag_also_fails_the_trigger_closed():
         ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
     )
     assert [item.dhcp_enabled_pre_arm for item in result.phones] == [
-        UNOBSERVABLE, UNOBSERVABLE,
+        UNOBSERVABLE,
+        UNOBSERVABLE,
     ]
 
 
 def test_a_false_arm_aggregate_never_opens_the_acquisition_window():
+    """Check that a false arm aggregate never opens the acquisition window."""
     endpoints = _ContractEndpoints(accepted=(False, False))
     (result, _, _, call_control, endpoints, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
@@ -3087,7 +3519,8 @@ def test_a_false_arm_aggregate_never_opens_the_acquisition_window():
     )
 
     assert endpoints.armed == [
-        "MCP-VOICEAB-test01_P1", "MCP-VOICEAB-test01_P2",
+        "MCP-VOICEAB-test01_P1",
+        "MCP-VOICEAB-test01_P2",
     ]
     assert call_control.expectations == []
     assert result.acquisition_started is False
@@ -3099,6 +3532,7 @@ def test_a_false_arm_aggregate_never_opens_the_acquisition_window():
 
 
 def test_one_rejected_arm_is_enough_to_withhold_acquisition():
+    """Check that one rejected arm is enough to withhold acquisition."""
     endpoints = _ContractEndpoints(accepted=(True, False))
     (result, _, _, call_control, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
@@ -3115,6 +3549,8 @@ def test_one_rejected_arm_is_enough_to_withhold_acquisition():
 
 
 def test_an_arm_exception_is_not_retried_and_never_opens_acquisition():
+    """Check that an arm exception is not retried and never opens acquisition."""
+
     class _SecondArmRaises(_ContractEndpoints):
         def configure_endpoint_dhcp(self, device_name, interface):
             if device_name.endswith("P2"):
@@ -3137,6 +3573,7 @@ def test_an_arm_exception_is_not_retried_and_never_opens_acquisition():
 
 
 def test_post_arm_yes_no_is_not_a_valid_dhcp_flag_transition():
+    """Check that post arm yes no is not a valid DHCP flag transition."""
     endpoints = _ContractEndpoints(post=(True, False))
     (result, _, _, call_control, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
@@ -3153,6 +3590,7 @@ def test_post_arm_yes_no_is_not_a_valid_dhcp_flag_transition():
 
 
 def test_post_arm_yes_unobservable_is_not_a_valid_dhcp_flag_transition():
+    """Check that post arm yes unobservable is not a valid DHCP flag transition."""
     endpoints = _ContractEndpoints(post=(True, None))
     (result, _, _, call_control, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
@@ -3165,12 +3603,14 @@ def test_post_arm_yes_unobservable_is_not_a_valid_dhcp_flag_transition():
         ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
     )
     assert [item.dhcp_enabled_post_arm for item in result.phones] == [
-        YES, UNOBSERVABLE,
+        YES,
+        UNOBSERVABLE,
     ]
     assert result.dhcp_flag_transition == UNOBSERVABLE
 
 
 def test_identity_invalid_gate_cannot_reuse_prior_fwd_or_arm_dhcp():
+    """Check that identity invalid gate cannot reuse prior FWD or arm DHCP."""
     endpoints = _ContractEndpoints()
     (result, _, _, call_control, endpoints, *_), _ = _gated_run(
         # The BEFORE snapshot is valid and FWD, but every decision read is
@@ -3190,19 +3630,22 @@ def test_identity_invalid_gate_cannot_reuse_prior_fwd_or_arm_dhcp():
 
 
 def test_the_gated_mode_still_applies_no_edge_policy():
+    """Check that the gated mode still applies no edge policy."""
     (result, _, configuration, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
     )
 
     assert [
-        action for action in configuration.applied
+        action
+        for action in configuration.applied
         if type(action).__name__ == "ConfigureStpEdgePort"
     ] == []
     assert result.portfast == "NOT_APPLIED"
 
 
 def test_ungated_runs_keep_their_shape_and_carry_no_gate():
-    result, _, configuration, _, endpoints, *_ = _run()
+    """Check that ungated runs keep their shape and carry no gate."""
+    result, _, _configuration, _, endpoints, *_ = _run()
     paired, *_ = _run(phone_access_vlans=_PAIRED)
 
     assert result.stp_gate is None
@@ -3215,7 +3658,8 @@ def test_ungated_runs_keep_their_shape_and_carry_no_gate():
     # The default arming order is untouched: armed before the window, without
     # any pre-arm read.
     assert endpoints.armed == [
-        "MCP-VOICEAB-test01_P1", "MCP-VOICEAB-test01_P2",
+        "MCP-VOICEAB-test01_P1",
+        "MCP-VOICEAB-test01_P2",
     ]
 
 
@@ -3242,18 +3686,18 @@ def _gated_result(control_addressed, intervention_addressed):
 
 
 def test_the_causal_matrix_requires_the_validated_run10_preconditions():
+    """Check that the causal matrix requires the validated run10 preconditions."""
     result = PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         acquisition_started=True,
         phones=_gated_result(False, True).phones,
     )
 
-    assert result.causal_experiment_result == (
-        "STP_PRECONDITION_NOT_ESTABLISHED"
-    )
+    assert result.causal_experiment_result == ("STP_PRECONDITION_NOT_ESTABLISHED")
 
 
 def test_the_causal_matrix_requires_valid_arm_and_flag_evidence():
+    """Check that the causal matrix requires valid arm and flag evidence."""
     result = PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         stp_gate=StpForwardingGate(status=FORWARDING),
@@ -3276,30 +3720,35 @@ def test_the_causal_matrix_requires_valid_arm_and_flag_evidence():
 
 
 def test_an_intervention_address_retains_the_strong_causal_classification():
+    """Check that an intervention address retains the strong causal classification."""
     assert _gated_result(False, True).causal_experiment_result == (
         "ACCESS_VLAN_DHCP_CAUSAL_EFFECT_OBSERVED"
     )
 
 
 def test_no_addresses_after_the_gate_does_not_claim_no_dhcp_effect():
+    """Check that no addresses after the gate does not claim no DHCP effect."""
     assert _gated_result(False, False).causal_experiment_result == (
         "NO_ADDRESS_AFTER_FWD_AND_DHCP_FLAG_TRANSITION"
     )
 
 
 def test_both_addresses_stop_on_run9_repeatability():
+    """Check that both addresses stop on run9 repeatability."""
     assert _gated_result(True, True).causal_experiment_result == (
         "RUN9_FAILURE_NOT_REPRODUCED"
     )
 
 
 def test_the_reversed_half_keeps_the_transaction_observability_caveat():
+    """Check that the reversed half keeps the transaction observability caveat."""
     assert _gated_result(True, False).causal_experiment_result == (
         "OBSERVED_REVERSED_ADDRESS_OUTCOME"
     )
 
 
 def test_an_unreadable_half_is_divergent_not_a_case():
+    """Check that an unreadable half is divergent not a case."""
     unread = PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         stp_gate=StpForwardingGate(status=FORWARDING),
@@ -3331,6 +3780,7 @@ def test_the_endpoint_outcome_and_the_causal_result_stay_distinct():
     # Run 9's exact split: the ENDPOINT outcome may read SAME_FAILURE while the
     # CAUSAL result of a gated run is a boundary.  One field never answers for
     # the other.
+    """Check that the endpoint outcome and the causal result stay distinct."""
     boundary = PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         acquisition_started=False,
@@ -3338,33 +3788,34 @@ def test_the_endpoint_outcome_and_the_causal_result_stay_distinct():
     )
 
     assert boundary.outcome == UNOBSERVABLE
-    assert boundary.causal_experiment_result == (
-        "STP_PRECONDITION_NOT_ESTABLISHED"
-    )
+    assert boundary.causal_experiment_result == ("STP_PRECONDITION_NOT_ESTABLISHED")
 
 
 def test_the_paired_journal_names_each_ports_access_vlan():
+    """Check that the paired journal names each ports access VLAN."""
     result, *_ = _run(phone_access_vlans=_PAIRED)
 
     milestone = next(
-        item for item in result.lifecycle
-        if item.name == "WHEN_ACCESS_VLAN_APPLIED"
+        item for item in result.lifecycle if item.name == "WHEN_ACCESS_VLAN_APPLIED"
     )
     assert milestone.detail == "FastEthernet0/1:931, FastEthernet0/2:930"
 
 
 def test_the_default_journal_still_names_the_uniform_mapping():
+    """Check that the default journal still names the uniform mapping."""
     result, *_ = _run()
 
     milestone = next(
-        item for item in result.lifecycle
-        if item.name == "WHEN_ACCESS_VLAN_APPLIED"
+        item for item in result.lifecycle if item.name == "WHEN_ACCESS_VLAN_APPLIED"
     )
     assert milestone.detail == "FastEthernet0/1:931, FastEthernet0/2:931"
 
 
 def test_the_live_serializer_publishes_the_gate_and_the_two_result_concepts():
-    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(encoding="utf-8")
+    """Check that the live serializer publishes the gate and the two result concepts."""
+    source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
+        encoding="utf-8"
+    )
 
     assert '"experiment": result.experiment' in source
     assert '"causal_experiment_result": result.causal_experiment_result' in source
@@ -3372,7 +3823,7 @@ def test_the_live_serializer_publishes_the_gate_and_the_two_result_concepts():
     assert '"acquisition_boundary": result.acquisition_boundary' in source
     assert '"all_endpoint_arms_accepted": result.all_endpoint_arms_accepted' in source
     assert '"dhcp_flag_transition": result.dhcp_flag_transition' in source
-    assert 'result.dhcp_flag_transition_valid_for_experiment' in source
+    assert "result.dhcp_flag_transition_valid_for_experiment" in source
     assert '"fresh_7960_dhcp_transaction": result.fresh_7960_dhcp_transaction' in source
     assert '"dhcp_enabled_pre_arm": item.dhcp_enabled_pre_arm' in source
     assert '"arm_call_accepted": item.arm_call_accepted' in source
@@ -3393,9 +3844,15 @@ class _SviDhcpMutation:
 
 class _SviTransitionEndpoints(_Endpoints):
     def __init__(
-        self, *, initial=(True, True), disable_accepted=True,
-        enable_accepted=True, control_after_intervention=None, timeline=None,
-        pre_addresses=("", ""), pre_svi_present=(True, True),
+        self,
+        *,
+        initial=(True, True),
+        disable_accepted=True,
+        enable_accepted=True,
+        control_after_intervention=None,
+        timeline=None,
+        pre_addresses=("", ""),
+        pre_svi_present=(True, True),
         pre_address_channels=(True, True),
     ):
         super().__init__(timeline=timeline)
@@ -3436,12 +3893,11 @@ class _SviTransitionEndpoints(_Endpoints):
         if accepted:
             self.state[device_name] = enabled
             if (
-                device_name.endswith("P2") and enabled
+                device_name.endswith("P2")
+                and enabled
                 and self.control_after_intervention is not None
             ):
-                self.state["MCP-VOICEAB-test01_P1"] = (
-                    self.control_after_intervention
-                )
+                self.state["MCP-VOICEAB-test01_P1"] = self.control_after_intervention
         return _SviDhcpMutation(
             requested_enabled=enabled,
             accepted=accepted,
@@ -3468,7 +3924,8 @@ def _svi_retrigger_run(*, stp_sequence, endpoints=None, timeline=None, **kwargs)
     endpoints = endpoints or _SviTransitionEndpoints(timeline=timeline)
     outcome = _run(
         configuration=_Configuration(
-            stp_sequence=stp_sequence, timeline=timeline,
+            stp_sequence=stp_sequence,
+            timeline=timeline,
         ),
         endpoints=endpoints,
         gate_clock=clock,
@@ -3480,10 +3937,14 @@ def _svi_retrigger_run(*, stp_sequence, endpoints=None, timeline=None, **kwargs)
 
 
 def test_phone_svi_retrigger_is_an_exclusive_gated_mode():
+    """Check that phone SVI retrigger is an exclusive gated mode."""
     with pytest.raises(ValueError, match="separate modes"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _SviTransitionEndpoints(), _ModeRuntime(),
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _SviTransitionEndpoints(),
+            _ModeRuntime(),
             phone_access_vlans=(VOICE_VLAN_ID, VOICE_VLAN_ID),
             phone_dhcp_lifecycle=True,
             phone_svi_dhcp_retrigger=True,
@@ -3491,20 +3952,27 @@ def test_phone_svi_retrigger_is_an_exclusive_gated_mode():
 
 
 def test_phone_svi_retrigger_refuses_the_historical_asymmetric_shape():
+    """Check that phone SVI retrigger refuses the historical asymmetric shape."""
     with pytest.raises(ValueError, match="symmetric"):
         _qualifier(
-            _Physical(_empty_workspace()), _Configuration(), _CallControl(),
-            _SviTransitionEndpoints(), _ModeRuntime(),
+            _Physical(_empty_workspace()),
+            _Configuration(),
+            _CallControl(),
+            _SviTransitionEndpoints(),
+            _ModeRuntime(),
             phone_access_vlans=_PAIRED,
             phone_svi_dhcp_retrigger=True,
         )
 
 
 def test_phone_svi_retrigger_cannot_mutate_before_authoritative_fwd():
+    """Check that phone SVI retrigger cannot mutate before authoritative FWD."""
     endpoints = _SviTransitionEndpoints()
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=[_stp_both("LIS", "FWD")], endpoints=endpoints,
-        gate_timeout_seconds=4.0, gate_interval_seconds=2.0,
+        stp_sequence=[_stp_both("LIS", "FWD")],
+        endpoints=endpoints,
+        gate_timeout_seconds=4.0,
+        gate_interval_seconds=2.0,
     )
 
     assert endpoints.state_calls == []
@@ -3517,6 +3985,7 @@ def test_phone_svi_retrigger_cannot_mutate_before_authoritative_fwd():
 
 
 def test_phone_svi_retrigger_changes_only_intervention_yes_no_yes_after_fwd():
+    """Check that phone SVI retrigger changes only intervention yes no yes after FWD."""
     timeline: list[str] = []
     endpoints = _SviTransitionEndpoints(timeline=timeline)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
@@ -3530,12 +3999,8 @@ def test_phone_svi_retrigger_changes_only_intervention_yes_no_yes_after_fwd():
         ("MCP-VOICEAB-test01_P2", PHONE_ADDRESSING_INTERFACE, True),
     ]
     assert endpoints.armed == []
-    first_mutation = timeline.index(
-        "svi_dhcp:MCP-VOICEAB-test01_P2:False"
-    )
-    assert len([
-        item for item in timeline[:first_mutation] if item == "stp_read"
-    ]) == 3
+    first_mutation = timeline.index("svi_dhcp:MCP-VOICEAB-test01_P2:False")
+    assert len([item for item in timeline[:first_mutation] if item == "stp_read"]) == 3
     assert call_control.expectations
     assert result.acquisition_started is True
     assert result.acquisition_boundary == ""
@@ -3568,6 +4033,7 @@ def test_phone_svi_retrigger_changes_only_intervention_yes_no_yes_after_fwd():
 
 
 def test_phone_svi_retrigger_retains_one_complete_pre_observation_per_phone():
+    """Check that phone SVI retrigger retains one complete pre observation per phone."""
     timeline: list[str] = []
     endpoints = _SviTransitionEndpoints(
         timeline=timeline,
@@ -3579,12 +4045,9 @@ def test_phone_svi_retrigger_retains_one_complete_pre_observation_per_phone():
         timeline=timeline,
     )
 
-    first_mutation = timeline.index(
-        "svi_dhcp:MCP-VOICEAB-test01_P2:False"
-    )
+    first_mutation = timeline.index("svi_dhcp:MCP-VOICEAB-test01_P2:False")
     assert [
-        item for item in timeline[:first_mutation]
-        if item.startswith("endpoint_read:")
+        item for item in timeline[:first_mutation] if item.startswith("endpoint_read:")
     ] == [
         "endpoint_read:MCP-VOICEAB-test01_P1",
         "endpoint_read:MCP-VOICEAB-test01_P2",
@@ -3618,9 +4081,11 @@ def test_phone_svi_retrigger_retains_one_complete_pre_observation_per_phone():
     ],
 )
 def test_pre_retrigger_address_already_present_blocks_p2_mutation(pre_addresses):
+    """Check that pre retrigger address already present blocks p2 mutation."""
     endpoints = _SviTransitionEndpoints(pre_addresses=pre_addresses)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert endpoints.state_calls == []
@@ -3646,11 +4111,13 @@ def test_pre_retrigger_address_already_present_blocks_p2_mutation(pre_addresses)
 def test_unreadable_pre_retrigger_address_channel_blocks_p2_mutation(
     pre_address_channels,
 ):
+    """Check that unreadable pre retrigger address channel blocks p2 mutation."""
     endpoints = _SviTransitionEndpoints(
         pre_address_channels=pre_address_channels,
     )
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert endpoints.state_calls == []
@@ -3663,6 +4130,8 @@ def test_unreadable_pre_retrigger_address_channel_blocks_p2_mutation(
 
 
 def test_unreadable_pre_retrigger_endpoint_observation_blocks_p2_mutation():
+    """Check that unreadable pre retrigger endpoint observation blocks p2 mutation."""
+
     class _UnreadableP2(_SviTransitionEndpoints):
         def read_endpoint_address(self, device_name, interface):
             if device_name.endswith("P2"):
@@ -3671,7 +4140,8 @@ def test_unreadable_pre_retrigger_endpoint_observation_blocks_p2_mutation():
 
     endpoints = _UnreadableP2()
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert endpoints.state_calls == []
@@ -3679,8 +4149,9 @@ def test_unreadable_pre_retrigger_endpoint_observation_blocks_p2_mutation():
     assert result.acquisition_boundary == (
         ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN
     )
-    p2, = (
-        item for item in result.pre_retrigger_endpoint_states
+    (p2,) = (
+        item
+        for item in result.pre_retrigger_endpoint_states
         if item.phone.endswith("P2")
     )
     assert p2.address_channel == UNOBSERVABLE
@@ -3699,9 +4170,11 @@ def test_unreadable_pre_retrigger_endpoint_observation_blocks_p2_mutation():
 def test_unproven_pre_retrigger_svi_presence_blocks_p2_mutation(
     pre_svi_present,
 ):
+    """Check that unproven pre retrigger SVI presence blocks p2 mutation."""
     endpoints = _SviTransitionEndpoints(pre_svi_present=pre_svi_present)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert endpoints.state_calls == []
@@ -3714,6 +4187,7 @@ def test_unproven_pre_retrigger_svi_presence_blocks_p2_mutation(
 
 
 def test_dhcp_yes_and_observed_no_address_authorizes_only_p2_transition():
+    """Check that DHCP yes and observed no address authorizes only p2 transition."""
     timeline: list[str] = []
     endpoints = _SviTransitionEndpoints(timeline=timeline)
     (result, *_), _ = _svi_retrigger_run(
@@ -3722,9 +4196,7 @@ def test_dhcp_yes_and_observed_no_address_authorizes_only_p2_transition():
         timeline=timeline,
     )
 
-    first_mutation = timeline.index(
-        "svi_dhcp:MCP-VOICEAB-test01_P2:False"
-    )
+    first_mutation = timeline.index("svi_dhcp:MCP-VOICEAB-test01_P2:False")
     assert timeline[:first_mutation][-2:] == [
         "endpoint_read:MCP-VOICEAB-test01_P1",
         "endpoint_read:MCP-VOICEAB-test01_P2",
@@ -3735,43 +4207,49 @@ def test_dhcp_yes_and_observed_no_address_authorizes_only_p2_transition():
 
 
 def test_phone_svi_retrigger_uses_identical_access_and_voice_vlan_shape():
+    """Check that phone SVI retrigger uses identical access and voice VLAN shape."""
     (result, _, configuration, *_), _ = _svi_retrigger_run(
         stp_sequence=list(_RETRIGGER_SUCCESS_STP),
     )
 
     access = [
-        item for item in configuration.applied
+        item
+        for item in configuration.applied
         if type(item).__name__ == "ConfigureAccessPort"
     ]
     assert [
-        (item.interface, item.data_vlan_id, item.voice_vlan_id)
-        for item in access
+        (item.interface, item.data_vlan_id, item.voice_vlan_id) for item in access
     ] == [
         ("FastEthernet0/1", VOICE_VLAN_ID, VOICE_VLAN_ID),
         ("FastEthernet0/2", VOICE_VLAN_ID, VOICE_VLAN_ID),
     ]
     assert [item.access_vlan_expected for item in result.phones] == [
-        VOICE_VLAN_ID, VOICE_VLAN_ID,
+        VOICE_VLAN_ID,
+        VOICE_VLAN_ID,
     ]
 
 
 def test_run11_keeps_the_historical_asymmetric_network_shape():
+    """Check that run11 keeps the historical asymmetric network shape."""
     (result, _, configuration, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD"), _stp("FWD")],
     )
 
     access = [
-        item for item in configuration.applied
+        item
+        for item in configuration.applied
         if type(item).__name__ == "ConfigureAccessPort"
     ]
     assert [item.data_vlan_id for item in access] == [
-        DATA_VLAN_ID, VOICE_VLAN_ID,
+        DATA_VLAN_ID,
+        VOICE_VLAN_ID,
     ]
     assert result.control_stp_gate is None
     assert result.intervention_stp_gate is None
 
 
 def test_intervention_gate_failure_after_control_fwd_prevents_mutation():
+    """Check that intervention gate failure after control FWD prevents mutation."""
     endpoints = _SviTransitionEndpoints()
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
         stp_sequence=[
@@ -3792,6 +4270,7 @@ def test_intervention_gate_failure_after_control_fwd_prevents_mutation():
 
 
 def test_control_gate_failure_never_reuses_intervention_fwd_or_mutates():
+    """Check that control gate failure never reuses intervention FWD or mutates."""
     endpoints = _SviTransitionEndpoints()
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
         stp_sequence=[_stp_both("LIS", "FWD")],
@@ -3808,9 +4287,11 @@ def test_control_gate_failure_never_reuses_intervention_fwd_or_mutates():
 
 @pytest.mark.parametrize("initial", [(False, True), (True, False), (None, True)])
 def test_phone_svi_retrigger_requires_both_phones_already_enabled(initial):
+    """Check that phone SVI retrigger requires both phones already enabled."""
     endpoints = _SviTransitionEndpoints(initial=initial)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert endpoints.state_calls == []
@@ -3822,9 +4303,11 @@ def test_phone_svi_retrigger_requires_both_phones_already_enabled(initial):
 
 
 def test_failed_disable_is_not_followed_by_enable_or_an_acquisition_window():
+    """Check that failed disable is not followed by enable or an acquisition window."""
     endpoints = _SviTransitionEndpoints(disable_accepted=False)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert [call[2] for call in endpoints.state_calls] == [False]
@@ -3836,9 +4319,11 @@ def test_failed_disable_is_not_followed_by_enable_or_an_acquisition_window():
 
 
 def test_failed_reenable_never_opens_the_acquisition_window():
+    """Check that failed reenable never opens the acquisition window."""
     endpoints = _SviTransitionEndpoints(enable_accepted=False)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
     assert [call[2] for call in endpoints.state_calls] == [False, True]
@@ -3850,12 +4335,14 @@ def test_failed_reenable_never_opens_the_acquisition_window():
 
 
 def test_unexpected_control_dhcp_change_blocks_isolated_interpretation():
+    """Check that unexpected control DHCP change blocks isolated interpretation."""
     endpoints = _SviTransitionEndpoints(control_after_intervention=False)
     (result, _, _, call_control, *_), _ = _svi_retrigger_run(
-        stp_sequence=list(_RETRIGGER_SUCCESS_STP), endpoints=endpoints,
+        stp_sequence=list(_RETRIGGER_SUCCESS_STP),
+        endpoints=endpoints,
     )
 
-    transition, = result.phone_svi_dhcp_transitions
+    (transition,) = result.phone_svi_dhcp_transitions
     assert transition.control_pre_enabled == YES
     assert transition.control_post_enabled == NO
     assert all(not call[0].endswith("P1") for call in endpoints.state_calls)
@@ -3864,12 +4351,11 @@ def test_unexpected_control_dhcp_change_blocks_isolated_interpretation():
     assert result.acquisition_boundary == (
         "ACQUISITION_NOT_STARTED_CONTROL_DHCP_INVARIANT_UNPROVEN"
     )
-    assert result.causal_experiment_result == (
-        "CONTROL_DHCP_INVARIANT_UNPROVEN"
-    )
+    assert result.causal_experiment_result == ("CONTROL_DHCP_INVARIANT_UNPROVEN")
 
 
 def test_default_and_run11_modes_have_no_phone_svi_transition_evidence():
+    """Check that default and run11 modes have no phone SVI transition evidence."""
     default, *_ = _run()
     (run11, *_), _ = _gated_run(
         stp_sequence=[_stp("LIS"), _stp("FWD")],
@@ -3884,11 +4370,19 @@ def test_default_and_run11_modes_have_no_phone_svi_transition_evidence():
 
 
 def test_phone_svi_retrigger_causal_matrix_keeps_control_and_intervention_apart():
+    """Check that phone SVI retrigger causal matrix keeps control and intervention apart."""
     transition = PhoneSviDhcpTransitionEvidence(
-        phone="P2", control_phone="P1", control_pre_enabled=YES,
-        control_post_enabled=YES, pre_enabled=YES, disable_before=YES,
-        disable_accepted=YES, disabled_readback=NO, enable_before=NO,
-        enable_accepted=YES, reenabled_readback=YES,
+        phone="P2",
+        control_phone="P1",
+        control_pre_enabled=YES,
+        control_post_enabled=YES,
+        pre_enabled=YES,
+        disable_before=YES,
+        disable_accepted=YES,
+        disabled_readback=NO,
+        enable_before=NO,
+        enable_accepted=YES,
+        reenabled_readback=YES,
     )
 
     def result(control, intervention):
@@ -3900,11 +4394,15 @@ def test_phone_svi_retrigger_causal_matrix_keeps_control_and_intervention_apart(
             acquisition_started=True,
             pre_retrigger_endpoint_states=(
                 PhonePreRetriggerEndpointState(
-                    phone="P1", svi_present=YES, address_channel=YES,
+                    phone="P1",
+                    svi_present=YES,
+                    address_channel=YES,
                     dhcp_enabled=YES,
                 ),
                 PhonePreRetriggerEndpointState(
-                    phone="P2", svi_present=YES, address_channel=YES,
+                    phone="P2",
+                    svi_present=YES,
+                    address_channel=YES,
                     dhcp_enabled=YES,
                 ),
             ),
@@ -3940,6 +4438,7 @@ def test_phone_svi_retrigger_causal_matrix_keeps_control_and_intervention_apart(
 
 
 def test_runner_exposes_only_the_typed_svi_retrigger_mode():
+    """Check that runner exposes only the typed SVI retrigger mode."""
     source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
         encoding="utf-8",
     )
@@ -3957,6 +4456,7 @@ def test_runner_exposes_only_the_typed_svi_retrigger_mode():
 
 
 def test_positive_voice_live_enforces_governed_preflight_in_mutating_process():
+    """Check that positive voice live enforces governed preflight in mutating process."""
     source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
         encoding="utf-8",
     )
@@ -3981,21 +4481,19 @@ class _LifecycleEndpoints(_Endpoints):
     """One existing endpoint/SVI read per phone at each lifecycle milestone."""
 
     def __init__(
-        self, flags, addresses=None, device_flags=None,
-        device_addresses=None, svi_present=None,
+        self,
+        flags,
+        addresses=None,
+        device_flags=None,
+        device_addresses=None,
+        svi_present=None,
     ):
         super().__init__()
         self._flags = tuple(flags)
         self._addresses = tuple(addresses or (None,) * len(self._flags))
-        self._device_flags = tuple(
-            device_flags or (None,) * len(self._flags)
-        )
-        self._device_addresses = tuple(
-            device_addresses or (None,) * len(self._flags)
-        )
-        self._svi_present = tuple(
-            svi_present or (None,) * len(self._flags)
-        )
+        self._device_flags = tuple(device_flags or (None,) * len(self._flags))
+        self._device_addresses = tuple(device_addresses or (None,) * len(self._flags))
+        self._svi_present = tuple(svi_present or (None,) * len(self._flags))
 
     def configure_endpoint_dhcp(self, device_name, interface):
         raise AssertionError("the observational lifecycle must never arm DHCP")
@@ -4009,8 +4507,11 @@ class _LifecycleEndpoints(_Endpoints):
         device_address = self._device_addresses[index]
         present = self._svi_present[index]
         if (
-            flag is None and address is None and device_flag is None
-            and device_address is None and present is None
+            flag is None
+            and address is None
+            and device_flag is None
+            and device_address is None
+            and present is None
         ):
             return None
         return _EndpointObservation(
@@ -4029,15 +4530,18 @@ def _milestone_flags(values):
 
 
 def _lifecycle_run(
-    values, *, addresses=None, device_values=None, device_addresses=None,
+    values,
+    *,
+    addresses=None,
+    device_values=None,
+    device_addresses=None,
     svi_present=None,
 ):
     endpoints = _LifecycleEndpoints(
         _milestone_flags(values),
         _milestone_flags(addresses) if addresses is not None else None,
         _milestone_flags(device_values) if device_values is not None else None,
-        _milestone_flags(device_addresses)
-        if device_addresses is not None else None,
+        _milestone_flags(device_addresses) if device_addresses is not None else None,
         _milestone_flags(svi_present) if svi_present is not None else None,
     )
     outcome = _run(
@@ -4081,20 +4585,24 @@ def _lifecycle_run(
     ),
 )
 def test_dhcp_lifecycle_derives_the_first_observed_yes(values, expected):
+    """Check that DHCP lifecycle derives the first observed yes."""
     (result, *_), _ = _lifecycle_run(values)
 
     assert result.first_observed_svi_dhcp_enabled_milestone == expected
 
 
 def test_run12_lifecycle_keeps_its_historical_shape_and_single_gate():
+    """Check that run12 lifecycle keeps its historical shape and single gate."""
     (result, _, configuration, *_), _ = _lifecycle_run((True,) * 7)
 
     access = [
-        item for item in configuration.applied
+        item
+        for item in configuration.applied
         if type(item).__name__ == "ConfigureAccessPort"
     ]
     assert [item.data_vlan_id for item in access] == [
-        DATA_VLAN_ID, VOICE_VLAN_ID,
+        DATA_VLAN_ID,
+        VOICE_VLAN_ID,
     ]
     assert result.stp_gate.forwarding_observed is True
     assert result.control_stp_gate is None
@@ -4102,6 +4610,7 @@ def test_run12_lifecycle_keeps_its_historical_shape_and_single_gate():
 
 
 def test_dhcp_lifecycle_ignores_unobservable_rows_before_a_later_yes():
+    """Check that DHCP lifecycle ignores unobservable rows before a later yes."""
     (result, *_), _ = _lifecycle_run(
         (None, None, None, True, True, True, True),
     )
@@ -4116,20 +4625,26 @@ def test_dhcp_lifecycle_ignores_unobservable_rows_before_a_later_yes():
 
 
 def test_first_enabled_derivation_uses_milestone_order_and_only_observed_yes():
-    result = PositiveVoiceSliceResult(phone_dhcp_lifecycle=(
-        PhoneDhcpLifecycleEvidence(
-            milestone="IMMEDIATELY_BEFORE_STP_FWD_GATE",
-            phone="P1", svi_dhcp_enabled=YES,
-        ),
-        PhoneDhcpLifecycleEvidence(
-            milestone="AFTER_PHONE_CREATION",
-            phone="P1", svi_dhcp_enabled=UNOBSERVABLE,
-        ),
-        PhoneDhcpLifecycleEvidence(
-            milestone="AFTER_PHYSICAL_LINK_CREATION",
-            phone="P1", svi_dhcp_enabled=YES,
-        ),
-    ))
+    """Check that first enabled derivation uses milestone order and only observed yes."""
+    result = PositiveVoiceSliceResult(
+        phone_dhcp_lifecycle=(
+            PhoneDhcpLifecycleEvidence(
+                milestone="IMMEDIATELY_BEFORE_STP_FWD_GATE",
+                phone="P1",
+                svi_dhcp_enabled=YES,
+            ),
+            PhoneDhcpLifecycleEvidence(
+                milestone="AFTER_PHONE_CREATION",
+                phone="P1",
+                svi_dhcp_enabled=UNOBSERVABLE,
+            ),
+            PhoneDhcpLifecycleEvidence(
+                milestone="AFTER_PHYSICAL_LINK_CREATION",
+                phone="P1",
+                svi_dhcp_enabled=YES,
+            ),
+        )
+    )
 
     assert result.first_observed_svi_dhcp_enabled_milestone == (
         "AFTER_PHYSICAL_LINK_CREATION"
@@ -4137,6 +4652,7 @@ def test_first_enabled_derivation_uses_milestone_order_and_only_observed_yes():
 
 
 def test_dhcp_enabled_before_fwd_is_yes_when_any_earlier_read_says_yes():
+    """Check that DHCP enabled before FWD is yes when any earlier read says yes."""
     (result, *_), _ = _lifecycle_run(
         (False, False, False, True, True, True, True),
     )
@@ -4145,6 +4661,7 @@ def test_dhcp_enabled_before_fwd_is_yes_when_any_earlier_read_says_yes():
 
 
 def test_dhcp_enabled_before_fwd_is_no_when_all_prior_reads_stay_no():
+    """Check that DHCP enabled before FWD is no when all prior reads stay no."""
     (result, *_), _ = _lifecycle_run(
         (False, False, False, False, False, False, True),
     )
@@ -4153,6 +4670,7 @@ def test_dhcp_enabled_before_fwd_is_no_when_all_prior_reads_stay_no():
 
 
 def test_dhcp_enabled_before_fwd_fails_closed_across_an_unobservable_gap():
+    """Check that DHCP enabled before FWD fails closed across an unobservable gap."""
     (result, *_), _ = _lifecycle_run(
         (None, False, False, False, False, False, True),
     )
@@ -4161,6 +4679,7 @@ def test_dhcp_enabled_before_fwd_fails_closed_across_an_unobservable_gap():
 
 
 def test_same_read_retains_device_dhcp_independently_from_svi_dhcp():
+    """Check that same read retains device DHCP independently from SVI DHCP."""
     (result, *_), endpoints = _lifecycle_run(
         (False,) * 7,
         device_values=(True,) * 7,
@@ -4189,6 +4708,7 @@ def test_same_read_retains_device_dhcp_independently_from_svi_dhcp():
 
 
 def test_svi_unobservable_and_device_yes_remain_separate_facts():
+    """Check that SVI unobservable and device yes remain separate facts."""
     (result, *_), _ = _lifecycle_run(
         (None,) * 7,
         device_values=(True,) * 7,
@@ -4208,11 +4728,13 @@ def test_svi_unobservable_and_device_yes_remain_separate_facts():
 
 
 def test_control_and_intervention_keep_different_first_enabled_milestones():
+    """Check that control and intervention keep different first enabled milestones."""
     svi = tuple(
         value
         for pair in zip(
             (True, True, True, True, True, True, True),
             (False, False, True, True, True, True, True),
+            strict=True,
         )
         for value in pair
     )
@@ -4221,6 +4743,7 @@ def test_control_and_intervention_keep_different_first_enabled_milestones():
         for pair in zip(
             (False, False, False, True, True, True, True),
             (False, False, False, False, True, True, True),
+            strict=True,
         )
         for value in pair
     )
@@ -4247,11 +4770,13 @@ def test_control_and_intervention_keep_different_first_enabled_milestones():
 
 
 def test_per_phone_before_fwd_derivations_fail_closed_only_for_the_gapped_phone():
+    """Check that per phone before FWD derivations fail closed only for the gapped phone."""
     svi = tuple(
         value
         for pair in zip(
             (None, False, False, False, False, False, True),
             (False, False, False, False, False, False, True),
+            strict=True,
         )
         for value in pair
     )
@@ -4260,6 +4785,7 @@ def test_per_phone_before_fwd_derivations_fail_closed_only_for_the_gapped_phone(
         for pair in zip(
             (False, False, False, False, False, False, True),
             (None, False, False, False, False, False, True),
+            strict=True,
         )
         for value in pair
     )
@@ -4286,6 +4812,7 @@ def test_per_phone_before_fwd_derivations_fail_closed_only_for_the_gapped_phone(
 
 
 def test_network_configuration_milestone_names_the_whole_existing_batch():
+    """Check that network configuration milestone names the whole existing batch."""
     (result, *_), _ = _lifecycle_run((False,) * 7)
 
     assert "AFTER_NETWORK_CONFIGURATION_BATCH" in (
@@ -4304,6 +4831,7 @@ def test_network_configuration_milestone_names_the_whole_existing_batch():
 
 
 def test_lifecycle_diagnostic_is_read_only_bounded_and_retains_address_shape():
+    """Check that lifecycle diagnostic is read only bounded and retains address shape."""
     addresses = (None, "", "0.0.0.0", "10.93.0.10", "", "", "")
     (result, _, _, call_control, *_), endpoints = _lifecycle_run(
         (None, False, False, True, True, True, True),
@@ -4317,27 +4845,29 @@ def test_lifecycle_diagnostic_is_read_only_bounded_and_retains_address_shape():
     assert result.acquisition_started is False
     assert call_control.expectations == []
     assert endpoints.armed == []
-    assert endpoints.read_interfaces == [
-        PHONE_ADDRESSING_INTERFACE
-    ] * (len(PHONE_DHCP_LIFECYCLE_MILESTONES) * 2)
-    assert [
-        item.milestone for item in result.phone_dhcp_lifecycle[::2]
-    ] == list(PHONE_DHCP_LIFECYCLE_MILESTONES)
-    assert [
-        item.svi_ipv4 for item in result.phone_dhcp_lifecycle[::2]
-    ] == [
-        UNOBSERVABLE, "NONE", "0.0.0.0", "10.93.0.10",
-        "NONE", "NONE", "NONE",
-    ]
-    assert {
-        item.evidence_authority for item in result.phone_dhcp_lifecycle
-    } == {UNOBSERVABLE}
-    assert result.fresh_7960_dhcp_transaction == (
-        "NOT_INDEPENDENTLY_ESTABLISHED"
+    assert endpoints.read_interfaces == [PHONE_ADDRESSING_INTERFACE] * (
+        len(PHONE_DHCP_LIFECYCLE_MILESTONES) * 2
     )
+    assert [item.milestone for item in result.phone_dhcp_lifecycle[::2]] == list(
+        PHONE_DHCP_LIFECYCLE_MILESTONES
+    )
+    assert [item.svi_ipv4 for item in result.phone_dhcp_lifecycle[::2]] == [
+        UNOBSERVABLE,
+        "NONE",
+        "0.0.0.0",
+        "10.93.0.10",
+        "NONE",
+        "NONE",
+        "NONE",
+    ]
+    assert {item.evidence_authority for item in result.phone_dhcp_lifecycle} == {
+        UNOBSERVABLE
+    }
+    assert result.fresh_7960_dhcp_transaction == ("NOT_INDEPENDENTLY_ESTABLISHED")
 
 
 def test_lifecycle_retains_unobservable_post_fwd_rows_when_gate_is_not_met():
+    """Check that lifecycle retains unobservable post FWD rows when gate is not met."""
     clock = _Clock()
     endpoints = _LifecycleEndpoints(_milestone_flags((False,) * 7))
     result, *_ = _run(
@@ -4351,7 +4881,8 @@ def test_lifecycle_retains_unobservable_post_fwd_rows_when_gate_is_not_met():
     )
 
     post_fwd = [
-        item for item in result.phone_dhcp_lifecycle
+        item
+        for item in result.phone_dhcp_lifecycle
         if item.milestone == "IMMEDIATELY_AFTER_AUTHORITATIVE_FWD"
     ]
     assert len(post_fwd) == 2
@@ -4361,6 +4892,7 @@ def test_lifecycle_retains_unobservable_post_fwd_rows_when_gate_is_not_met():
 
 
 def test_default_and_run11_modes_do_not_collect_lifecycle_or_change_arming():
+    """Check that default and run11 modes do not collect lifecycle or change arming."""
     default_endpoints = _Endpoints()
     default, *_ = _run(endpoints=default_endpoints)
     gated_endpoints = _Endpoints(
@@ -4373,7 +4905,8 @@ def test_default_and_run11_modes_do_not_collect_lifecycle_or_change_arming():
 
     assert default.phone_dhcp_lifecycle == ()
     assert default_endpoints.armed == [
-        "MCP-VOICEAB-test01_P1", "MCP-VOICEAB-test01_P2",
+        "MCP-VOICEAB-test01_P1",
+        "MCP-VOICEAB-test01_P2",
     ]
     assert gated.phone_dhcp_lifecycle == ()
     assert gated.acquisition_boundary == (
@@ -4383,11 +4916,13 @@ def test_default_and_run11_modes_do_not_collect_lifecycle_or_change_arming():
 
 
 def test_lifecycle_helper_adds_no_query_observer_or_mutation_surface():
+    """Check that lifecycle helper adds no query observer or mutation surface."""
     source = Path(
         "src/packet_tracer_mcp/application/use_cases/qualify_positive_voice_slice.py"
     ).read_text(encoding="utf-8")
     helper = source.split("def _retain_phone_dhcp_lifecycle", 1)[1].split(
-        "\n    def ", 1,
+        "\n    def ",
+        1,
     )[0]
 
     assert "self._endpoints.read_endpoint_address" in helper
@@ -4407,6 +4942,7 @@ def test_lifecycle_helper_adds_no_query_observer_or_mutation_surface():
 
 
 def test_live_entrypoint_publishes_the_lifecycle_without_changing_old_modes():
+    """Check that live entrypoint publishes the lifecycle without changing old modes."""
     source = Path("tools/cp_scale_positive_voice_ab_live.py").read_text(
         encoding="utf-8",
     )
