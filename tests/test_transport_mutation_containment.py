@@ -92,6 +92,42 @@ _MUTATING_PT_APIS = {
 #: MCP. Una tabla cerrada sobre un subdirectorio no es un cerrojo: es un cerrojo
 #: en una puerta con la ventana abierta.
 CONTAINED_MUTATION_FAMILIES = {
+    "mail_exchange_http": {
+        "owner": "adapters/cli/mail_lab/transport.py",
+        "containment": (
+            "one guarded HTTP generation and bounded call budget; setup alone "
+            "admits plain handoffs; reserve each SMTP index before dispatch "
+            "and block further calls after an uncertain handoff"
+        ),
+        "ceiling": (
+            "a handoff or drained reply cannot establish a deposit or a PC "
+            "receipt; each requires separate mailbox observations"
+        ),
+    },
+    "mail_dhcp_client_mode": {
+        "owner": "infrastructure/execution/mail_dhcp.py",
+        "containment": (
+            "check isolation and reserve each PC before changing mode; verify "
+            "the static port, MAC and disabled server in the same evaluation; "
+            "require a correlated reply on the guarded channel"
+        ),
+        "ceiling": (
+            "client mode alone proves no lease; require matching client and "
+            "server observations after the SP-2 pool and enable operations"
+        ),
+    },
+    "mail_workspace": {
+        "owner": "infrastructure/execution/mail_lab/graph.py",
+        "containment": (
+            "consume one expected command against the observed graph, require "
+            "the physical runtime's changed result and read back the exact "
+            "extension or residual graph without replay"
+        ),
+        "ceiling": (
+            "one observed graph change cannot establish routing, service "
+            "readiness or final restoration of the workspace"
+        ),
+    },
     "physical": {
         "owner": "infrastructure/execution/packet_tracer_physical_runtime.py",
         "containment": (
@@ -272,6 +308,10 @@ CONTAINED_MUTATION_FAMILIES = {
 #: entrar en la tabla de familias. Nada en este archivo lo detecta solo, y por
 #: eso la lista es corta y cada entrada dice por qué.
 PAYLOAD_BUILDERS_AND_PROSE = {
+    "infrastructure/execution/mail_lab/envelopes.py": (
+        "returns census and sendMail scripts as text without any transport; "
+        "the guarded mail HTTP wire reserves and dispatches each submission"
+    ),
     "application/server_service_qualification/workflows/sp2_mixed_product.py": (
         "names dhcpRun only as private acquisition capability prose; every "
         "effect goes through classified runtimes via the product applicators"

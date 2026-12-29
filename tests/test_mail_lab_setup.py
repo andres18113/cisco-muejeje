@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,10 +19,12 @@ from packet_tracer_mcp.application.ports.service_run_record import (
     RunRecordPersistenceError,
 )
 from packet_tracer_mcp.application.use_cases.mail_flow import Refused
+from packet_tracer_mcp.application.use_cases.mail_lab_setup import ServiceBoundary
 from packet_tracer_mcp.domain.enterprise.models.configuration import VerificationKind
 from packet_tracer_mcp.domain.enterprise.models.service_run_record import (
     SourceTreeIdentity,
 )
+from packet_tracer_mcp.domain.enterprise.services.mail_dhcp import MailLease
 from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
     PacketTracerEnterpriseConfigurationRuntime,
 )
@@ -42,6 +45,20 @@ from tests.service_qualification_engine import NodeEngine, NodeEngineTransport
 from tests.test_service_mail_script_harness import SERVER, _client, _MailEngine
 
 _JOB = "a" * 32
+
+
+def test_failed_address_transition_seals_the_bound_service_runtime():
+    """A later E6 batch cannot retry a transition of unknown effect."""
+    runtime = Mock()
+    transition = Mock(side_effect=Refused("transition_denied"))
+    boundary = ServiceBoundary(runtime, transition)
+    actions = mail_exchange_fixture(2, _JOB).service_plan.actions
+    with pytest.raises(Refused, match="transition_denied"):
+        boundary.apply_actions(actions[:1])
+    with pytest.raises(Refused, match="address_transition_failed"):
+        boundary.apply_actions(actions[1:2])
+    transition.assert_called_once_with()
+    runtime.apply_actions.assert_not_called()
 
 
 @pytest.mark.parametrize("count", [2, 3, 6, 9, 20])
@@ -114,6 +131,7 @@ def lab(request, monkeypatch, tmp_path):
             return ios.observe_access_forwarding(*args, **kwargs)
 
     class OfflineWire(NodeEngineTransport):
+        leases: tuple[MailLease, ...]
         ready = False
         reject_endpoints = False
         reject_transition = False

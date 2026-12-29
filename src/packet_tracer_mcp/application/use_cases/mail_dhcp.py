@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import Any, Protocol
 
 from ...domain.enterprise.models.configuration import SetEndpointStaticAddress
+from ...domain.enterprise.models.configuration_runtime import decide_mutation
 from ...domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     EnableServerDhcp,
@@ -25,6 +26,7 @@ from ...domain.enterprise.services.mail_dhcp import (
     clients_ready,
     match_leases,
 )
+from .apply_services import ServiceRuntime
 
 
 class MailDhcpPort(Protocol):
@@ -42,8 +44,10 @@ class MailDhcpPort(Protocol):
         """Reserve and change one matching static port to DHCP exactly once."""
         ...
 
-    def apply(self, action: ConfigureServerDhcpPool | EnableServerDhcp) -> None:
-        """Reserve and apply one SP-2 action, requiring a settled result."""
+    def admit_server(
+        self, action: ConfigureServerDhcpPool | EnableServerDhcp
+    ) -> tuple[str, ServiceRuntime]:
+        """Reserve the planned server effect and supply its label and bound runtime."""
         ...
 
     def bindings(self) -> object:
@@ -125,6 +129,34 @@ class MailDhcp:
         self._addresses = addresses
         return leases
 
+    def _apply_server(self, action: ConfigureServerDhcpPool | EnableServerDhcp) -> None:
+        effect, runtime = self._port.admit_server(action)
+        (row,) = runtime.apply_actions([action])
+        self._port.record(
+            effect,
+            row.model_dump(
+                mode="json",
+                include={
+                    "action_id",
+                    "dispatch",
+                    "result",
+                    "attempted",
+                    "applied",
+                    "postcondition",
+                    "transition",
+                },
+            ),
+        )
+        decision = decide_mutation(row)
+        if (
+            decision.sticky
+            or not decision.frontier
+            or row.action_id != action.id
+            or row.attempted is not True
+            or row.applied is not True
+        ):
+            raise MailDhcpError("server_mutation_unsettled")
+
     def activate(self) -> tuple[MailLease, ...]:
         """Configure the pool, transition every PC, then enable and acquire."""
         if self._started:
@@ -142,7 +174,7 @@ class MailDhcp:
                 raise MailDhcpError("static_baseline_mismatch")
             # Install the SP-2 pool while service is off. Observe clients leave
             # their static addresses before releasing leases on the server.
-            port.apply(plan.pool)
+            self._apply_server(plan.pool)
             port.check_server()
             for pc, row in zip(plan.clients, baseline, strict=True):
                 port.switch(pc, row.mac)
@@ -150,7 +182,7 @@ class MailDhcp:
             port.check_server()
             if not clients_ready(plan, self._clients(), acquiring=False):
                 raise MailDhcpError("not_pending_before_enable")
-            port.apply(plan.enable)
+            self._apply_server(plan.enable)
             return self._wait(acquiring=True)
         except MailDhcpError as error:
             self._port.record("activation-stop", {"reason": str(error)})

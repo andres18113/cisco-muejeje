@@ -14,7 +14,6 @@ from ...domain.enterprise.models.configuration import (
 )
 from ...domain.enterprise.models.configuration_runtime import (
     RuntimeConfigurationTarget,
-    decide_mutation,
 )
 from ...domain.enterprise.models.execution import DispatchFact, ResultFact
 from ...domain.enterprise.models.service_plan import (
@@ -170,37 +169,15 @@ class PacketTracerMailDhcpPort:
         if not changed:
             raise MailDhcpError("mode_change_unsettled")
 
-    def apply(self, action: ConfigureServerDhcpPool | EnableServerDhcp) -> None:
-        """Drive a single native SP-2 action with a new effect reservation."""
+    def admit_server(
+        self, action: ConfigureServerDhcpPool | EnableServerDhcp
+    ) -> tuple[str, PacketTracerEnterpriseServiceRuntime]:
+        """Reserve the exact planned effect before handing over the guarded SP-2 runtime."""
         if action not in (self.plan.pool, self.plan.enable):
             raise MailDhcpError("unexpected_server_action")
         effect = "pool" if isinstance(action, ConfigureServerDhcpPool) else "enable"
         self._admit("dhcp-" + effect)
-        (row,) = self._runtime.apply_actions([action])
-        self.record(
-            effect,
-            row.model_dump(
-                mode="json",
-                include={
-                    "action_id",
-                    "dispatch",
-                    "result",
-                    "attempted",
-                    "applied",
-                    "postcondition",
-                    "transition",
-                },
-            ),
-        )
-        decision = decide_mutation(row)
-        if (
-            decision.sticky
-            or not decision.frontier
-            or row.action_id != action.id
-            or row.attempted is not True
-            or row.applied is not True
-        ):
-            raise MailDhcpError("server_mutation_unsettled")
+        return effect, self._runtime
 
     @staticmethod
     def _read(answer: ProbeReading) -> Mapping[str, Any]:

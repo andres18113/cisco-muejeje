@@ -250,6 +250,22 @@ def test_admission_precedes_effects(lab, fault):
     assert lab.engine.snapshot()["dhcp_setter_calls"]["configurePcIpDhcp"] == 0
 
 
+@pytest.mark.parametrize("effect", ["dhcp-pool", "dhcp-enable"])
+def test_server_reservation_must_precede_its_sp2_action(lab, effect):
+    """A denied action never reaches the server, even after a successful pool."""
+    lab.denied = effect
+    dhcp = lab.start()
+    with pytest.raises(MailDhcpError, match="effect_not_admitted"):
+        dhcp.activate()
+    assert lab.reservations[-1] == effect
+    calls = lab.engine.snapshot()["dhcp_setter_calls"]
+    assert calls["setMaxUsers"] == int(effect == "dhcp-enable")
+    assert calls["setEnable"] == 0
+    with pytest.raises(MailDhcpError, match="activation_already_started"):
+        dhcp.activate()
+    assert lab.engine.snapshot()["dhcp_setter_calls"] == calls
+
+
 @pytest.mark.parametrize("effect", ["dhcp-mode-PC02", "dhcp-pool", "dhcp-enable"])
 def test_uncertain_effect_blocks_replay(lab, effect):
     """The setter ran and the reply was lost. Never repeat that write."""

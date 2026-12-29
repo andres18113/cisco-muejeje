@@ -21,6 +21,7 @@ from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     apply_enterprise_services,
 )
 from packet_tracer_mcp.application.use_cases.mail_flow import Refused, require
+from packet_tracer_mcp.application.use_cases.mail_lab_setup import ServiceBoundary
 from packet_tracer_mcp.application.use_cases.server_pt_process_evidence import (
     SERVER_PT_BUILD,
 )
@@ -401,34 +402,6 @@ def axes(result, f, save):
         ),
         "client_coverage",
     )
-
-
-class ServiceBoundary:
-    """Run an optional DHCP transition exactly once between E5 and the first E6 dispatch."""
-
-    def __init__(self, runtime, transition):
-        """Share the existing service runtime, including its secret resolver."""
-        self._inner = runtime
-        self._transition = transition
-        self.entered = False
-        self.ready = False
-
-    def inventory(self):
-        """Retain the bound inventory reader."""
-        return self._inner.inventory()
-
-    def verify(self, expectation):
-        """Use the same runtime for direct account readback."""
-        return self._inner.verify(expectation)
-
-    def apply_actions(self, actions):
-        """Never activate DHCP twice or proceed after a failed transition."""
-        if not self.entered:
-            self.entered = True
-            self._transition()
-            self.ready = True
-        require(self.ready, "address_transition_failed")
-        return self._inner.apply_actions(actions)
 
 
 def configure(f, manifest, fixed, wire, grant, directory, transition, record):
