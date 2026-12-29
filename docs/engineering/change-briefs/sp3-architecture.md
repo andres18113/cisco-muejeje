@@ -14,8 +14,8 @@ retain their original Packet Tracer revision and coverage.
 The same scanner in `tests/test_module_boundaries.py` examined each source
 tree, including imports inside functions and type guards. Count each
 importing and imported module pair once. A cycle here means a strongly
-connected group of modules. The SP-5 measurement covers 3,279 pairs at
-`5085fc2b`.
+connected group of modules. The SP-5 measurement covers 3,281 pairs at
+`80b37d79`.
 
 | Dependency | Original brief `d16ad679` | Merged SP-3 `9226942b` | SP-5 |
 | --- | ---: | ---: | ---: |
@@ -89,7 +89,7 @@ functions and 75 classes in merged SP-3 to 60 functions and 77 classes.
 Five extracted classes cross that size in new paths. They own the slice
 plan, experiment selection, foundation readings and the two forwarding
 observers. Further work should start with the legacy `ServiceCompiler`
-(2,676 lines) and `ConfigurationApplicator` (1,837 lines) when changes to
+(2,676 lines) and `ConfigurationApplicator` (1,836 lines) when changes to
 service planning or phase handling require it. Preserve dependency order
 and interruption tests when splitting either one.
 
