@@ -25,28 +25,62 @@ resets on restart.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from datetime import datetime
 
+from ...domain.enterprise.models.server_pt_campaign import (
+    CampaignAllowance,
+)
+from ...domain.enterprise.services import server_pt_campaign_ledger as rules
+from ...domain.enterprise.services.server_pt_campaign_ledger import (
+    LedgerTotals,
+    episode_name,
+    episode_phases,
+    ledger_count,
+    ledger_record_findings,
+    ledger_seconds,
+    ledger_time,
+    phase_record_name,
+    records_of_kind,
+    unsettled_phases,
+)
+from ..ports.sp2_capacity_campaign import SP2_ALLOWANCE
 from . import sp2_capacity_successor as capacity_successor
 from . import sp2_registered_acceptance as registered
 from . import sp4_acceptance as live
 from . import sp4_measurement as sp4
 
+#: Rules now owned by the domain stay importable here.
+__all__ = [
+    "DHCP_AUTONOMY_ALLOWANCE",
+    "DHCP_FASTLOOP_ALLOWANCE",
+    "FASTLOOP_ALLOWANCE",
+    "FINAL_ELIGIBLE_PHASES",
+    "LEDGER_PHASES",
+    "SP1_ROUTED_ALLOWANCE",
+    "SP2_ALLOWANCE",
+    "SP2_CAPACITY_SUCCESSOR_ALLOWANCE",
+    "SP2_REGISTERED_ALLOWANCE",
+    "CampaignAllowance",
+    "LedgerTotals",
+    "allowance_for",
+    "closing_findings",
+    "episode_allowance_left",
+    "episode_attempts",
+    "episode_name",
+    "ledger_record_findings",
+    "ledger_totals",
+    "opening_findings",
+    "phase_admission_findings",
+    "phase_record_name",
+    "qualification_admitted",
+    "qualification_settled",
+    "unsettled_phases",
+]
+
+
 _SHA40 = re.compile(r"[0-9a-f]{40}\Z")
-_RECORD_NAME = re.compile(
-    r"episode-(\d{4})-(?:(opening|closing)|([0-9a-f]{32})-"
-    r"(prequalification|setup|acceptance|cleanup|qualification)-(admission|result))\Z"
-)
-_RECORD_KINDS = {
-    "opening": "episode_opening",
-    "closing": "episode_closing",
-    "admission": "phase_admission",
-    "result": "phase_result",
-}
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
 #: Phases that may draw the protected reserve. Retirement costs no bridge
 #: operation; its time is charged to the open episode like any other.
@@ -57,16 +91,6 @@ FINAL_ELIGIBLE_PHASES = frozenset({"cleanup"})
 LEDGER_PHASES = frozenset(
     {"prequalification", "setup", "acceptance", "cleanup", "qualification"}
 )
-
-
-@dataclass(frozen=True)
-class CampaignAllowance:
-    """The charter's campaign-wide ceilings and their protected tail."""
-
-    total_operations: int
-    total_seconds: int
-    protected_operations: int
-    protected_seconds: int
 
 
 FASTLOOP_ALLOWANCE = CampaignAllowance(
@@ -99,12 +123,6 @@ SP1_ROUTED_ALLOWANCE = CampaignAllowance(
     total_seconds=36_000,
     protected_operations=1_000,
     protected_seconds=900,
-)
-SP2_ALLOWANCE = CampaignAllowance(
-    total_operations=20_000,
-    total_seconds=21_600,
-    protected_operations=1_000,
-    protected_seconds=600,
 )
 SP2_CAPACITY_SUCCESSOR_ALLOWANCE = CampaignAllowance(
     total_operations=capacity_successor.STAGE_OPERATIONS + 1_000,
@@ -139,6 +157,9 @@ _ALLOWANCES = {
     "SERVER-PT-DHCP-AUTONOMOUS-02": DHCP_AUTONOMY_ALLOWANCE,
 }
 
+#: Campaigns whose charter charges an episode that did not complete in full.
+_FULLY_CHARGED_CAMPAIGNS = frozenset({*registered.CAMPAIGN_IDS, live.ID})
+
 
 def allowance_for(campaign_id: str) -> CampaignAllowance:
     """Return the ledger ceilings one experimental campaign's charter grants.
@@ -152,191 +173,17 @@ def allowance_for(campaign_id: str) -> CampaignAllowance:
         raise ValueError(f"campaign {campaign_id!r} has no ledger allowance") from None
 
 
-@dataclass(frozen=True)
-class LedgerTotals:
-    """What the campaign has committed, and what ordinary work may still use."""
-
-    committed_operations: int
-    committed_seconds: float
-    ordinary_operations_left: int
-    ordinary_seconds_left: float
-    open_episode: int | None
-
-
-def _time(value: object) -> datetime:
-    if not isinstance(value, str) or not value:
-        raise ValueError("ledger time is missing")
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise ValueError("ledger time has no zone")
-    return parsed
-
-
-def _count(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError("ledger count is not a non-negative int")
-    return value
-
-
-def _seconds(value: object) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
-        raise ValueError("ledger seconds are not finite and non-negative")
-    return float(value)
-
-
-def episode_name(episode: int) -> str:
-    """Return the zero-padded stem shared by one episode's records."""
-    return f"episode-{episode:04d}"
-
-
-def phase_record_name(episode: int, attempt_id: str, phase: str, kind: str) -> str:
-    """Return the record name of one phase admission or result."""
-    return f"{episode_name(episode)}-{attempt_id}-{phase}-{kind}"
-
-
-def ledger_record_findings(
-    name: str,
-    record: Mapping[str, object],
-    records: Mapping[str, Mapping[str, object]],
-) -> tuple[str, ...]:
-    """Name why one record is not a complete ledger record of this ledger.
-
-    Used before a record a hard stop left unindexed may be adopted: its name
-    must be a ledger name, its content must be the record that name implies,
-    its numbers must parse, and it must hang from records already present.
-    """
-    match = _RECORD_NAME.fullmatch(name)
-    if match is None:
-        return ("ledger_record_name_unknown",)
-    episode = int(match.group(1))
-    suffix = match.group(2) or match.group(5)
-    try:
-        if (
-            record.get("kind") != _RECORD_KINDS[suffix]
-            or _count(record.get("episode")) != episode
-        ):
-            return ("ledger_record_identity_mismatch",)
-        if match.group(3) and (
-            record.get("attempt_id") != match.group(3)
-            or record.get("phase") != match.group(4)
-        ):
-            return ("ledger_record_identity_mismatch",)
-        if suffix == "opening":
-            _count(record.get("allocated_operations"))
-            _seconds(record.get("allocated_seconds"))
-            _time(record.get("opened_at_utc"))
-            return ()
-        if f"{episode_name(episode)}-opening" not in records:
-            return ("ledger_record_without_opening",)
-        if suffix == "closing":
-            _time(record.get("closed_at_utc"))
-        elif suffix == "admission":
-            _count(record.get("granted_operations"))
-            _seconds(record.get("granted_seconds"))
-            _time(record.get("admitted_at_utc"))
-        else:
-            _count(record.get("used_operations"))
-            _seconds(record.get("active_seconds"))
-            admission = phase_record_name(
-                episode, match.group(3), match.group(4), "admission"
-            )
-            if admission not in records:
-                return ("ledger_result_without_admission",)
-    except ValueError:
-        return ("ledger_record_malformed",)
-    return ()
-
-
-def _by_kind(records: Mapping[str, Mapping[str, object]], kind: str):
-    return {name: value for name, value in records.items() if value.get("kind") == kind}
-
-
-def _episode_phases(
-    records: Mapping[str, Mapping[str, object]], episode: int
-) -> tuple[int, list[tuple[str, str, int, bool]]]:
-    """Return one episode's phase charge and its admitted phases."""
-    admissions = [
-        value
-        for value in _by_kind(records, "phase_admission").values()
-        if value.get("episode") == episode
-    ]
-    results = {
-        (value.get("attempt_id"), value.get("phase")): value
-        for value in _by_kind(records, "phase_result").values()
-        if value.get("episode") == episode
-    }
-    charge = 0
-    phases: list[tuple[str, str, int, bool]] = []
-    for admission in admissions:
-        key = (admission.get("attempt_id"), admission.get("phase"))
-        result = results.get(key)
-        used = (
-            _count(result.get("used_operations"))
-            if result is not None
-            else _count(admission.get("granted_operations"))
-        )
-        charge += used
-        phases.append((str(key[0]), str(key[1]), used, result is not None))
-    return charge, phases
-
-
 def ledger_totals(
     records: Mapping[str, Mapping[str, object]],
     allowance: CampaignAllowance,
     now: datetime,
 ) -> LedgerTotals:
     """Recompute the committed totals from every write-once record."""
-    openings = _by_kind(records, "episode_opening")
-    closings = {
-        value.get("episode"): value
-        for value in _by_kind(records, "episode_closing").values()
-    }
-    operations = 0
-    seconds = 0.0
-    open_episode = None
-    for opening in openings.values():
-        episode = _count(opening.get("episode"))
-        opened = _time(opening.get("opened_at_utc"))
-        charge, _ = _episode_phases(records, episode)
-        closing = closings.get(episode)
-        if closing is not None:
-            elapsed = max(
-                0.0, (_time(closing.get("closed_at_utc")) - opened).total_seconds()
-            )
-            if (
-                opening.get("campaign_id") in {*registered.CAMPAIGN_IDS, live.ID}
-                and closing.get("outcome") != "completed"
-            ):
-                charge = max(charge, _count(opening.get("allocated_operations")))
-                elapsed = max(elapsed, _seconds(opening.get("allocated_seconds")))
-            if _count(opening.get("allocated_operations")) == 0:
-                # No phase records its time, so a wall-clock step during the
-                # episode must not shrink the charge below what it was given.
-                elapsed = max(elapsed, _seconds(opening.get("allocated_seconds")))
-            operations += charge
-            seconds += elapsed
-            continue
-        open_episode = episode
-        operations += max(charge, _count(opening.get("allocated_operations")))
-        seconds += max(
-            _seconds(opening.get("allocated_seconds")),
-            max(0.0, (now - opened).total_seconds()),
-        )
-    return LedgerTotals(
-        committed_operations=operations,
-        committed_seconds=seconds,
-        ordinary_operations_left=(
-            allowance.total_operations - allowance.protected_operations - operations
-        ),
-        ordinary_seconds_left=(
-            allowance.total_seconds - allowance.protected_seconds - seconds
-        ),
-        open_episode=open_episode,
+    return rules.ledger_totals(
+        records,
+        allowance,
+        now,
+        fully_charged_campaigns=_FULLY_CHARGED_CAMPAIGNS,
     )
 
 
@@ -348,12 +195,12 @@ def opening_findings(
 ) -> tuple[str, ...]:
     """Name what keeps one declared episode from opening now."""
     found: list[str] = []
-    openings = _by_kind(records, "episode_opening")
+    openings = records_of_kind(records, "episode_opening")
     try:
-        episode = _count(opening.get("episode"))
-        operations = _count(opening.get("allocated_operations"))
-        seconds = _seconds(opening.get("allocated_seconds"))
-        _time(opening.get("opened_at_utc"))
+        episode = ledger_count(opening.get("episode"))
+        operations = ledger_count(opening.get("allocated_operations"))
+        seconds = ledger_seconds(opening.get("allocated_seconds"))
+        ledger_time(opening.get("opened_at_utc"))
     except ValueError:
         return ("episode_opening_malformed",)
     if opening.get("kind") != "episode_opening":
@@ -417,19 +264,19 @@ def phase_admission_findings(
         return ("ledger_phase_unknown",), False
     openings = {
         value.get("episode"): value
-        for value in _by_kind(records, "episode_opening").values()
+        for value in records_of_kind(records, "episode_opening").values()
     }
     opening = openings.get(episode)
     if opening is None:
         return ("episode_not_opened",), False
     if any(
         value.get("episode") == episode
-        for value in _by_kind(records, "episode_closing").values()
+        for value in records_of_kind(records, "episode_closing").values()
     ):
         return ("episode_already_closed",), False
     if attempt_id not in (opening.get("attempt_ids") or []):
         return ("attempt_not_declared_by_episode",), False
-    if _count(opening.get("allocated_operations")) == 0:
+    if ledger_count(opening.get("allocated_operations")) == 0:
         # A lifecycle-only episode: not even cleanup draws the reserve.
         return ("episode_allocates_no_bridge_operation",), False
     if (
@@ -439,26 +286,28 @@ def phase_admission_findings(
         != (opening.get("source_sha"), opening.get("source_tree"))
     ):
         return ("phase_source_differs_from_episode",), False
-    charge, phases = _episode_phases(records, episode)
+    charge, phases = episode_phases(records, episode)
     if any(item[:2] == (attempt_id, phase) for item in phases):
         return ("phase_already_admitted",), False
     # A phase whose result never arrived (a hard stop between admission and
     # result) is charged at its grant maximum above. It must not block the
     # cleanup that the lost phase may have made necessary.
-    elapsed = max(0.0, (now - _time(opening.get("opened_at_utc"))).total_seconds())
-    ordinary_fit = charge + granted_operations <= _count(
+    elapsed = max(
+        0.0, (now - ledger_time(opening.get("opened_at_utc"))).total_seconds()
+    )
+    ordinary_fit = charge + granted_operations <= ledger_count(
         opening.get("allocated_operations")
-    ) and elapsed + granted_seconds <= _seconds(opening.get("allocated_seconds"))
+    ) and elapsed + granted_seconds <= ledger_seconds(opening.get("allocated_seconds"))
     if ordinary_fit:
         return (), False
     if phase not in FINAL_ELIGIBLE_PHASES:
         return ("phase_exceeds_episode_allocation",), False
     totals = ledger_totals(records, allowance, now)
     others_operations = totals.committed_operations - max(
-        charge, _count(opening.get("allocated_operations"))
+        charge, ledger_count(opening.get("allocated_operations"))
     )
     others_seconds = totals.committed_seconds - max(
-        _seconds(opening.get("allocated_seconds")), elapsed
+        ledger_seconds(opening.get("allocated_seconds")), elapsed
     )
     if (
         others_operations + charge + granted_operations > allowance.total_operations
@@ -474,14 +323,16 @@ def episode_allowance_left(
     now: datetime,
 ) -> tuple[int, float]:
     """Return what one opened episode still admits for an ordinary phase."""
-    for opening in _by_kind(records, "episode_opening").values():
+    for opening in records_of_kind(records, "episode_opening").values():
         if opening.get("episode") != episode:
             continue
-        charge, _ = _episode_phases(records, episode)
-        elapsed = max(0.0, (now - _time(opening.get("opened_at_utc"))).total_seconds())
+        charge, _ = episode_phases(records, episode)
+        elapsed = max(
+            0.0, (now - ledger_time(opening.get("opened_at_utc"))).total_seconds()
+        )
         return (
-            _count(opening.get("allocated_operations")) - charge,
-            _seconds(opening.get("allocated_seconds")) - elapsed,
+            ledger_count(opening.get("allocated_operations")) - charge,
+            ledger_seconds(opening.get("allocated_seconds")) - elapsed,
         )
     raise ValueError("episode is not opened")
 
@@ -496,28 +347,18 @@ def closing_findings(
     """
     openings = {
         value.get("episode"): value
-        for value in _by_kind(records, "episode_opening").values()
+        for value in records_of_kind(records, "episode_opening").values()
     }
     if episode not in openings:
         return ("episode_not_opened",)
     if any(
         value.get("episode") == episode
-        for value in _by_kind(records, "episode_closing").values()
+        for value in records_of_kind(records, "episode_closing").values()
     ):
         return ("episode_already_closed",)
-    if now < _time(openings[episode].get("opened_at_utc")):
+    if now < ledger_time(openings[episode].get("opened_at_utc")):
         return ("episode_closing_precedes_opening",)
     return ()
-
-
-def unsettled_phases(
-    records: Mapping[str, Mapping[str, object]], episode: int
-) -> tuple[str, ...]:
-    """Name admitted phases without a result; each stays charged at its grant."""
-    _, phases = _episode_phases(records, episode)
-    return tuple(
-        f"{attempt}:{phase}" for attempt, phase, _used, settled in phases if not settled
-    )
 
 
 def qualification_admitted(
@@ -548,7 +389,7 @@ def episode_attempts(
     records: Mapping[str, Mapping[str, object]], episode: int
 ) -> Sequence[str]:
     """Return the attempts one opened episode declared."""
-    for value in _by_kind(records, "episode_opening").values():
+    for value in records_of_kind(records, "episode_opening").values():
         if value.get("episode") == episode:
             return tuple(str(item) for item in value.get("attempt_ids") or ())
     return ()

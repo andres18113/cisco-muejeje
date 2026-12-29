@@ -13,12 +13,15 @@ by a flag. Its purpose decides what source authority a LIVE phase needs:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum, StrEnum
 from typing import Protocol
 
+from ...domain.enterprise.models.server_pt_campaign import (
+    ExecutionPurpose,
+    ServerPtCampaign,
+)
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
 from ..ports.server_pt_commissioning import C31_CAMPAIGN_ID, C31_CHARTER_SHA256
+from ..ports.sp2_capacity_campaign import SP2_CAMPAIGN
 from . import sp2_registered_acceptance as registered
 from . import sp4_acceptance as live
 from . import sp4_measurement as sp4
@@ -31,14 +34,31 @@ from .sp2_capacity_successor import (
     SUCCESSOR_CAMPAIGN_ID,
 )
 
-
-class ExecutionPurpose(StrEnum):
-    """Why a campaign contacts Packet Tracer; it bounds what it may claim."""
-
-    __str__ = Enum.__str__
-
-    DELIVERY = "delivery"
-    EXPERIMENTAL = "experimental"
+#: Rules now owned by the domain stay importable here.
+__all__ = [
+    "AUTONOMOUS_CAMPAIGN_IDS",
+    "C31_CAMPAIGN",
+    "CAMPAIGNS",
+    "DHCP_AUTONOMY_CAMPAIGN",
+    "DHCP_FASTLOOP_CAMPAIGN",
+    "FASTLOOP_CAMPAIGN",
+    "SP1_ROUTED_CAMPAIGN",
+    "SP2_CAMPAIGN",
+    "SP2_CAPACITY_CONSOLE_CAMPAIGN",
+    "SP2_CAPACITY_CONTINUITY_CAMPAIGN",
+    "SP2_CAPACITY_ENABLE_CAMPAIGN",
+    "SP2_CAPACITY_ENTRY_CAMPAIGN",
+    "SP2_CAPACITY_RECOVERY_CAMPAIGN",
+    "SP2_CAPACITY_SUCCESSOR_CAMPAIGN",
+    "SP2_REGISTERED_CAMPAIGN",
+    "SP2_REGISTERED_STOPPED_CAMPAIGNS",
+    "SP4_CAMPAIGN",
+    "SP4_LIVE_CAMPAIGN",
+    "ExactCiEvidenceLike",
+    "ExecutionPurpose",
+    "ServerPtCampaign",
+    "source_authority_findings",
+]
 
 
 class ExactCiEvidenceLike(Protocol):
@@ -55,37 +75,6 @@ class ExactCiEvidenceLike(Protocol):
     @property
     def url(self) -> str:
         """Locate the recorded run."""
-
-
-@dataclass(frozen=True)
-class ServerPtCampaign:
-    """One approved campaign: identity, charter, purpose and fixed limits.
-
-    `complete_attempt_limit` is the charter's cap on setup attempts; `None`
-    means the campaign ledger bounds consumption instead. A pinned acceptance
-    cost is the exact proposal the charter approved; without one, the
-    campaign's ledger must admit whatever the product derives.
-    """
-
-    campaign_id: str
-    charter_sha256: str
-    purpose: ExecutionPurpose
-    deployment_prefix: str
-    authorization_prefix: str
-    complete_attempt_limit: int | None
-    acceptance_cost_pin: tuple[int, int] | None
-    #: Whether this charter lets retirement terminate an owned process after
-    #: a failed graceful close. FASTLOOP's Addendum 02 authorized one; the
-    #: DHCP charter says it "does not newly authorize force termination".
-    forced_retirement_authorized: bool = True
-    #: Whether the charter requires the executed commit to be its upstream even
-    #: though the campaign is experimental and needs no hosted CI.
-    publication_required: bool = False
-
-    @property
-    def experimental(self) -> bool:
-        """Whether this campaign's phases run under experimental authority."""
-        return self.purpose is ExecutionPurpose.EXPERIMENTAL
 
 
 C31_CAMPAIGN = ServerPtCampaign(
@@ -141,16 +130,6 @@ SP1_ROUTED_CAMPAIGN = ServerPtCampaign(
     purpose=ExecutionPurpose.EXPERIMENTAL,
     deployment_prefix="server-pt-sp1-routed-",
     authorization_prefix="SERVER-PT-SP1-ROUTED-",
-    complete_attempt_limit=None,
-    acceptance_cost_pin=None,
-    forced_retirement_authorized=True,
-)
-SP2_CAMPAIGN = ServerPtCampaign(
-    campaign_id="SERVER-PT-SP2-GENERALIZED-DHCP-RELAY-01",
-    charter_sha256="edeb6e45ef047a308b4d9cc6688f86ceb4cd3af44ccfd77297366c94e4889477",
-    purpose=ExecutionPurpose.EXPERIMENTAL,
-    deployment_prefix="server-pt-sp2-",
-    authorization_prefix="SERVER-PT-SP2-",
     complete_attempt_limit=None,
     acceptance_cost_pin=None,
     forced_retirement_authorized=True,

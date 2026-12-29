@@ -14,78 +14,81 @@ from ...domain.enterprise.models.service_qualification import (
     StageDefinition,
     stage_definition,
 )
-
-SUCCESSOR_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-SUCCESSOR-01"
-SUCCESSOR_ALIAS = "sp2-capacity-successor"
-RECOVERY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-01"
-RECOVERY_ALIAS = "sp2-capacity-recovery"
-CONTINUITY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-02"
-CONTINUITY_ALIAS = "sp2-capacity-recovery-02"
-ENABLE_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-03"
-ENABLE_ALIAS = "sp2-capacity-recovery-03"
-CONSOLE_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-04"
-CONSOLE_ALIAS = "sp2-capacity-recovery-04"
-ENTRY_CAMPAIGN_ID = "SERVER-PT-SP2-CAPACITY-RECOVERY-05"
-ENTRY_ALIAS = "sp2-capacity-recovery-05"
-CAPACITY_CAMPAIGN_IDS = frozenset(
-    {
-        SUCCESSOR_CAMPAIGN_ID,
-        RECOVERY_CAMPAIGN_ID,
-        CONTINUITY_CAMPAIGN_ID,
-        ENABLE_CAMPAIGN_ID,
-        CONSOLE_CAMPAIGN_ID,
-        ENTRY_CAMPAIGN_ID,
-    }
+from ..ports.sp2_capacity_campaign import (
+    BUILD,
+    CAPACITY_CAMPAIGN_IDS,
+    CONSOLE_CAMPAIGN_ID,
+    CONTINUITY_CAMPAIGN_ID,
+    E14_STOPPED_MANIFEST_SHA256,
+    E15_STOPPED_MANIFEST_SHA256,
+    E16_STOPPED_MANIFEST_SHA256,
+    E17_STOPPED_MANIFEST_SHA256,
+    ENABLE_CAMPAIGN_ID,
+    ENTRY_CAMPAIGN_ID,
+    PARENT_EPISODE,
+    PARENT_MANIFEST_SHA256,
+    RECOVERY_CAMPAIGN_ID,
+    STOPPED_PARENT_MANIFEST_SHA256,
+    SUCCESSOR_CAMPAIGN_ID,
+    stopped_parent_pin,
 )
-PARENT_EPISODE = 12
-BUILD = "9.0.1.0858"
+
+#: Rules now owned by the domain stay importable here.
+__all__ = [
+    "BUILD",
+    "CAPACITY_CAMPAIGN_IDS",
+    "CHANNEL",
+    "CONSOLE_ALIAS",
+    "CONSOLE_CAMPAIGN_ID",
+    "CONTINUITY_ALIAS",
+    "CONTINUITY_CAMPAIGN_ID",
+    "E14_STOPPED_MANIFEST_SHA256",
+    "E15_STOPPED_MANIFEST_SHA256",
+    "E16_STOPPED_MANIFEST_SHA256",
+    "E17_STOPPED_MANIFEST_SHA256",
+    "ENABLE_ALIAS",
+    "ENABLE_CAMPAIGN_ID",
+    "ENTRY_ALIAS",
+    "ENTRY_CAMPAIGN_ID",
+    "EPISODE_SECONDS",
+    "LIFECYCLE_SECONDS_PER_SIDE",
+    "PARENT_EPISODE",
+    "PARENT_MANIFEST_SHA256",
+    "PROFILE_ID",
+    "PROFILE_VERSION",
+    "RECOVERY_ALIAS",
+    "RECOVERY_CAMPAIGN_ID",
+    "STAGE_OPERATIONS",
+    "STAGE_SECONDS",
+    "STOPPED_PARENT_MANIFEST_SHA256",
+    "SUCCESSOR_ALIAS",
+    "SUCCESSOR_CAMPAIGN_ID",
+    "attempt_id_for",
+    "bound_opening",
+    "elapsed_lifecycle_seconds",
+    "grant_observation",
+    "is_capacity_profile",
+    "lifecycle_report",
+    "opening_scope_matches",
+    "request_scope_matches",
+    "stopped_parent_pin",
+]
+
+
+SUCCESSOR_ALIAS = "sp2-capacity-successor"
+RECOVERY_ALIAS = "sp2-capacity-recovery"
+CONTINUITY_ALIAS = "sp2-capacity-recovery-02"
+ENABLE_ALIAS = "sp2-capacity-recovery-03"
+CONSOLE_ALIAS = "sp2-capacity-recovery-04"
+ENTRY_ALIAS = "sp2-capacity-recovery-05"
 PROFILE_ID = QualificationStage.SP2_CAPACITY_PRODUCT.value
 PROFILE_VERSION = "2"
 CHANNEL = "file"
-# Seal of the successful private mixed run retained in the operator's archive.
-PARENT_MANIFEST_SHA256: str | None = (
-    "f96d7ac0d0a98de79d0f732d4109414a135204d8cf8269f9f66a594c837a80cc"
-)
-# E13 stopped before DHCP. Its settled failure and operator exit precede recovery.
-STOPPED_PARENT_MANIFEST_SHA256 = (
-    "a92ad4be999248fd4d6cf26247663c45c35145c43bfeff527b0df1a49737567e"
-)
-# E14 stopped before DHCP on an unfinished continuity round, then restored,
-# retired and closed normally. It precedes the second recovery.
-E14_STOPPED_MANIFEST_SHA256 = (
-    "6d387eca0d719ed0cc6d9bf4c34b35177162cf58c1397428b070787867e1c0a1"
-)
-# E15 stopped before DHCP on a relay readback its router never received, then
-# restored, retired and closed normally. It precedes the third recovery.
-E15_STOPPED_MANIFEST_SHA256 = (
-    "baa5ccec592e178900fc34bf471ffe4403a0fa0899a1df78d8af679192d01473"
-)
-# E16 stopped on the same readback before its console opened, then restored,
-# retired and closed normally. It precedes the fourth recovery.
-E16_STOPPED_MANIFEST_SHA256 = (
-    "b804302be8f509370385c2ce39d06b002ad80508fbefd90373a18b5862d132e8"
-)
-# E17 stopped on the same readback after a dropped `show`, then restored,
-# retired and closed normally. It precedes the fifth recovery.
-E17_STOPPED_MANIFEST_SHA256 = (
-    "1d72b45992ff0524a8ee952bc37a9934b2a3998296fbff922898b524af73611a"
-)
 STAGE_OPERATIONS = 6_000
 STAGE_SECONDS = 10_800
 LIFECYCLE_SECONDS_PER_SIDE = 600
 EPISODE_SECONDS = STAGE_SECONDS + 2 * LIFECYCLE_SECONDS_PER_SIDE
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-
-
-def stopped_parent_pin(campaign_id: str) -> str | None:
-    """Return the sealed stopped attempt one capacity campaign follows, if any."""
-    return {
-        RECOVERY_CAMPAIGN_ID: STOPPED_PARENT_MANIFEST_SHA256,
-        CONTINUITY_CAMPAIGN_ID: E14_STOPPED_MANIFEST_SHA256,
-        ENABLE_CAMPAIGN_ID: E15_STOPPED_MANIFEST_SHA256,
-        CONSOLE_CAMPAIGN_ID: E16_STOPPED_MANIFEST_SHA256,
-        ENTRY_CAMPAIGN_ID: E17_STOPPED_MANIFEST_SHA256,
-    }.get(campaign_id)
 
 
 def is_capacity_profile(definition: StageDefinition) -> bool:

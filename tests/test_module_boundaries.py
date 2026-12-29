@@ -27,20 +27,7 @@ _ORDER = (
 _APPLICATION_TO_INFRASTRUCTURE = {}
 
 #: Backends that depend on application code other than its ports.
-_INFRASTRUCTURE_TO_USE_CASES = {
-    "infrastructure.persistence.sp2_capacity_history": {
-        "application.use_cases.server_pt_campaign",
-    },
-    "infrastructure.persistence.sp2_capacity_parent": {
-        "application.use_cases.server_pt_campaign",
-        "application.use_cases.server_pt_campaign_ledger",
-        "application.use_cases.server_pt_process_evidence",
-        "application.use_cases.sp2_capacity_successor",
-    },
-    "infrastructure.persistence.sp2_capacity_stopped_parent": {
-        "application.use_cases.sp2_capacity_successor",
-    },
-}
+_INFRASTRUCTURE_TO_USE_CASES = {}
 
 
 def _module_names() -> dict[str, Path]:

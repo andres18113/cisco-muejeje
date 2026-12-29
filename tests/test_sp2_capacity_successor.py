@@ -13,6 +13,7 @@ from packet_tracer_mcp.adapters.cli import (
     server_pt_commissioning,
     service_qualification,
 )
+from packet_tracer_mcp.application.ports import sp2_capacity_campaign as contract
 from packet_tracer_mcp.application.server_service_qualification import contracts
 from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
@@ -511,7 +512,7 @@ def test_commissioning_refuses_open_and_launch_before_contact(
     tmp_path, capsys, monkeypatch
 ):
     """Refuse the disabled campaign at the real commissioning entry point."""
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
+    monkeypatch.setattr(contract, "PARENT_MANIFEST_SHA256", None)
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
     for mode in ("--open-episode", "--record-launch"):
         assert (
@@ -536,7 +537,7 @@ def test_qualification_refuses_before_building_boundaries(
     tmp_path, capsys, monkeypatch
 ):
     """Withhold even boundary construction while E12 has no reviewed seal."""
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
+    monkeypatch.setattr(contract, "PARENT_MANIFEST_SHA256", None)
 
     def no_contact(_root):
         pytest.fail("qualification composed boundaries without the parent")
