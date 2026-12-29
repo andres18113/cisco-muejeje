@@ -85,7 +85,9 @@ function opening(stage, fileFault, rejection) {
         setHtml(html) {
             assert(!resource);
             if (stage === "SET_HTML") fail();
-            assert.equal(html, fs.readFileSync("EXTENSION/panel/index.html", "utf8"));
+            // Match the text-mode checkout read in scripts.build_agent on Windows.
+            const page = fs.readFileSync("EXTENSION/panel/index.html", "utf8");
+            assert.equal(html, page.replace(/\r\n/g, "\n"));
             new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
         },
         show() { if (stage === "SHOW") fail(); }

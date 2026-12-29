@@ -85,4 +85,4 @@ def test_unknown(extra):
     from scripts.v5_inventory import ENGINE
 
     with pytest.raises(ValueError, match="unmapped"):
-        legacy(engine=ENGINE.read_text() + "\n" + extra)
+        legacy(engine=ENGINE.read_text(encoding="utf-8") + "\n" + extra)

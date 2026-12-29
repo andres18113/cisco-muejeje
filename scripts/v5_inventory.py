@@ -174,9 +174,9 @@ def _model_checks(controls: dict) -> dict:
 
 def legacy(*, engine: str | None = None) -> dict:
     """Read only fixed tracked source paths and reject unclassified operations."""
-    source = ENGINE.read_text() if engine is None else engine
-    js = (WEB / "interface.js").read_text()
-    html = (WEB / "index.html").read_text()
+    source = ENGINE.read_text(encoding="utf-8") if engine is None else engine
+    js = (WEB / "interface.js").read_text(encoding="utf-8")
+    html = (WEB / "index.html").read_text(encoding="utf-8")
     rows = _functions(
         source,
         [*ENGINE_GROUPS, ("partial", "", " ".join("GLOBAL." + k for k in HELPERS))],
