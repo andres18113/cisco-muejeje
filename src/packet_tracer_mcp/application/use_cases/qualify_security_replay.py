@@ -72,13 +72,13 @@ from ...domain.enterprise.models.security_plan import (
     SecurityPhase,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan
-from ...infrastructure.execution.ios_terminal import (
-    IosCommandResult,
-    OperationalQueryId,
-)
-from ...infrastructure.execution.security_ios import (
+from ..ports.access_list_readback import (
     AccessListRuleRow,
     parse_show_access_lists,
+)
+from ..ports.ios_query import (
+    IosCommandResult,
+    OperationalQueryId,
 )
 
 #: Prefijo reservado, con la misma intención que `__MCP_PROBE_`,

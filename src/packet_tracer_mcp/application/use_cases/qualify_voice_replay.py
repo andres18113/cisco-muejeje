@@ -50,14 +50,14 @@ from ...domain.enterprise.models.voice_plan import (
     VoicePhase,
 )
 from ...domain.models.plans import DevicePlan
-from ...infrastructure.execution.access_port_probe import DeviceObserverDiscovery
-from ...infrastructure.execution.ios_terminal import (
+from ..ports.ios_query import (
     IosCommandResult,
     OperationalQueryId,
     ios_rejection_reason,
     is_ios_syslog,
     normalize_terminal_output,
 )
+from ..ports.observer_discovery import DeviceObserverDiscovery
 
 #: Prefijo reservado, con la misma intención que los demás desechables.
 QUALIFICATION_PREFIX = "__MCP_VOICEQUAL_"

@@ -25,7 +25,7 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan
-from ...infrastructure.execution.ios_terminal import (
+from ..ports.ios_query import (
     DeviceIdentityProvenance,
     IosCommandResult,
     IosQualificationQueryId,

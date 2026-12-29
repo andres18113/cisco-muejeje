@@ -54,11 +54,11 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan
-from ...infrastructure.execution.access_port_probe import PortObserverDiscovery
-from ...infrastructure.execution.ios_terminal import (
+from ..ports.ios_query import (
     IosCommandResult,
     OperationalQueryId,
 )
+from ..ports.observer_discovery import PortObserverDiscovery
 
 #: Prefijo reservado para esta pasada, con la misma intención que
 #: `__MCP_PROBE_` y `__MCP_PORTQUAL_`: que la limpieza sea auditable y que nadie

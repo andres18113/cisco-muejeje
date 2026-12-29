@@ -31,23 +31,8 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.plan_enterprise_hardware": {
         "infrastructure.catalog.enterprise_capabilities",
     },
-    "application.use_cases.qualify_access_port_readback": {
-        "infrastructure.execution.access_port_probe",
-        "infrastructure.execution.ios_terminal",
-    },
     "application.use_cases.qualify_cp_scale_offline": {
         "infrastructure.catalog.enterprise_topology",
-    },
-    "application.use_cases.qualify_dhcp_pool_command": {
-        "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.qualify_security_replay": {
-        "infrastructure.execution.ios_terminal",
-        "infrastructure.execution.security_ios",
-    },
-    "application.use_cases.qualify_voice_replay": {
-        "infrastructure.execution.access_port_probe",
-        "infrastructure.execution.ios_terminal",
     },
     "application.use_cases.reconcile_canonical_stage": {
         "infrastructure.catalog.modules",
