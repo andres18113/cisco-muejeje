@@ -9,7 +9,7 @@ deployment.
 
 The shape of the thing is admission, then effects, then evidence:
 
-- **Admission (A1..A10)** reads and computes. It may read a manifest, an
+- **Admission (A1..A11)** reads and computes. It may read a manifest, an
   inventory and an endpoint, and it may not mutate anything. Every refusal is
   typed, and every refusal happens before the first effect. That ordering is
   not a convention here, it is asserted by a recording fake that counts
@@ -43,12 +43,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
-from ...domain.enterprise.models.capabilities import CapabilityStatus
+from ...domain.enterprise.models.capabilities import (
+    CapabilityStatus,
+    DeviceCapabilities,
+)
 from ...domain.enterprise.models.configuration import (
-    ConfigurationIssueCode,
-    ConfigurationIssueSeverity,
+    ConfigurationPlan,
     ConfigureDhcpRelay,
     SetEndpointDhcp,
     SetEndpointStaticAddress,
@@ -70,7 +72,6 @@ from ...domain.enterprise.models.deployment import (
     DeploymentManifest,
     EnvironmentFingerprint,
     resolve_manifest_targets,
-    validate_manifest_environment,
 )
 from ...domain.enterprise.models.execution import DirtyState, satisfies_apply_dependency
 from ...domain.enterprise.models.intent import EnterpriseIntent
@@ -136,7 +137,6 @@ from ...domain.enterprise.services.service_capability_resolution import (
     resolve_verification_capability,
 )
 from ...domain.enterprise.services.service_compiler import (
-    ServiceCompiler,
     bind_dhcp_process_start,
 )
 from ...domain.enterprise.services.service_path_closure import (
@@ -144,9 +144,9 @@ from ...domain.enterprise.services.service_path_closure import (
     PathTopology,
     classify_path,
 )
+from ...domain.models.plans import TopologyPlan
 from ...measurements.service_capabilities import (
     capability_snapshot_hash,
-    packet_tracer_service_capabilities,
 )
 from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.secret_resolver import SecretResolver
@@ -183,8 +183,18 @@ from .service_access_readiness_gate import (
     ServiceAccessReadinessGate,
     TrunkContinuityObserver,
 )
-from .service_dhcp_cohort import match_dhcp_cohort, require_complete_dhcp_projection
+from .service_dhcp_cohort import (
+    MatchedDhcpCohort,
+    match_dhcp_cohort,
+    require_complete_dhcp_projection,
+)
 from .service_path_admission import dhcp_prelease_paths, path_admission
+from .service_plan_admission import (
+    SECRET_CHANNEL,
+    deployment_identity_refusal,
+    select_service_catalog,
+    service_policy_refusal,
+)
 
 # Keep the original reporting entry points for callers and scale instrumentation.
 ClientRowAssemblyMetrics = _outcomes.ClientRowAssemblyMetrics
@@ -208,9 +218,6 @@ MAX_INTENT_JSON_BYTES = 1 << 20
 # These are response-composition budgets, not Packet Tracer capacity claims.
 MAX_REPORTING_CLIENTS = 1000
 MAX_CLIENT_CHECK_ROWS = MAX_REPORTING_CLIENTS * 6
-#: The only channel a secret-bearing script may travel on (R-SEC-01): a POST
-#: body over the authenticated loopback bridge, never a request file on disk.
-SECRET_CHANNEL = "http"
 NATIVE_DHCP_CHANNEL = "file"
 
 
@@ -1264,138 +1271,25 @@ def apply_enterprise_services(
     """
     started = monotonic()
     clock = now or (lambda: datetime.now(UTC))
-    resolved_run_id = run_id or _generated_run_id(clock())
-    gate = _MutationGate()
-    early_trace = AdmissionTrace()
-
-    # -- A1: parse. No identity yet, so no record and no bridge. ----------
-    try:
-        if len(intent_json.encode("utf-8")) > MAX_INTENT_JSON_BYTES:
-            raise ValueError("The service intent exceeds the input budget.")
-        intent = EnterpriseIntent.model_validate_json(intent_json)
-    except ValueError as exc:
-        return _unbound_result(
-            run_id=resolved_run_id,
-            run_label=run_label,
-            code=ServiceEntryRefusal.INTENT_INVALID,
-            detail=_external_cause(exc),
-            step="A1",
-            packet_tracer_version=packet_tracer_version,
-            transport="",
-            started=started,
-        )
-
-    # -- A2: resolve the deployment. Still no bound identity. -------------
-    try:
-        if manifest_store is None:
-            if manifest_store_factory is None:
-                raise TypeError("A manifest store or factory is required.")
-            manifest_store = manifest_store_factory()
-        manifest = manifest_store.latest_by_deployment_id(deployment_id)
-    except Exception as exc:
-        return _unbound_result(
-            run_id=resolved_run_id,
-            run_label=run_label,
-            code=ServiceEntryRefusal.DEPLOYMENT_MANIFEST_UNREADABLE,
-            detail=_external_cause(exc),
-            step="A2",
-            packet_tracer_version=packet_tracer_version,
-            transport="",
-            started=started,
-            admission=early_trace,
-        )
-    if manifest is None:
-        return _unbound_result(
-            run_id=resolved_run_id,
-            run_label=run_label,
-            code=ServiceEntryRefusal.DEPLOYMENT_MANIFEST_MISSING,
-            detail=f"No deployment manifest is stored for {deployment_id!r}.",
-            step="A2",
-            packet_tracer_version=packet_tracer_version,
-            transport="",
-            started=started,
-            admission=early_trace,
-        )
-    early_trace.reads.append(
-        AdmissionRead(step="A2", subject=deployment_id, outcome=manifest.semantic_hash)
+    request = _Request(
+        deployment_id,
+        packet_tracer_version,
+        run_id or _generated_run_id(clock()),
+        run_label,
+        started,
+        clock,
     )
-
-    def early_refusal(
-        step: str,
-        code: ServiceEntryRefusal,
-        detail: str,
-    ) -> ServiceStageResult:
-        """Persist A3/A4 refusal facts without claiming execution provenance."""
-        nonlocal record_store
-        if record_store is None:
-            try:
-                if record_store_factory is None:
-                    raise TypeError("An early record store factory is required.")
-                record_store = record_store_factory()
-            except Exception as exc:
-                result = _unbound_result(
-                    run_id=resolved_run_id,
-                    run_label=run_label,
-                    code=code,
-                    detail=detail,
-                    step=step,
-                    packet_tracer_version=packet_tracer_version,
-                    transport="",
-                    started=started,
-                    admission=early_trace,
-                )
-                result.persist_error = _external_cause(exc)
-                result.limitations = ["persist_error:early_refusal"]
-                return result
-        early_run = _Run(
-            run_id=resolved_run_id,
-            run_label=run_label,
-            started=started,
-            now=clock,
-            record_store=record_store,
-            gate=gate,
-            trace=early_trace,
-            record=ServiceRunRecord(
-                run_id=resolved_run_id,
-                run_label=run_label,
-                created_at=clock(),
-                packet_tracer_version=packet_tracer_version,
-            ),
-        )
-        return _refused(
-            early_run,
-            step=step,
-            code=code,
-            detail=detail,
-            packet_tracer_version=packet_tracer_version,
-            transport="",
-            deployment_id=deployment_id,
-        )
-
-    # -- A3: the caller and the manifest must agree about the build -------
-    if packet_tracer_version != manifest.backend_version:
-        return early_refusal(
-            "A3",
-            ServiceEntryRefusal.VERSION_MISMATCH,
-            (
-                f"Caller version {packet_tracer_version!r} does not match the "
-                f"deployment manifest version {manifest.backend_version!r}."
-            ),
-        )
-
-    # -- A4: this process must be the isolated live one -------------------
-    isolation = import_preflight.ensure_isolated()
-    early_trace.reads.append(
-        AdmissionRead(
-            step="A4", subject="import_isolation", outcome=isolation.state.value
-        )
+    deployment = _read_deployment(
+        request, intent_json, manifest_store, manifest_store_factory
     )
-    if not isolation.isolated:
-        return early_refusal(
-            "A4",
-            ServiceEntryRefusal.IMPORT_ISOLATION_REFUSED,
-            isolation.render(),
-        )
+    if isinstance(deployment, ServiceStageResult):
+        return deployment
+    intent, manifest = deployment
+    refusal = _admit_process(
+        request, manifest, import_preflight, record_store, record_store_factory
+    )
+    if refusal is not None:
+        return refusal
 
     # -- A5: lazily bind one observed session for both stages -------------
     binding = None
@@ -1403,16 +1297,8 @@ def apply_enterprise_services(
         try:
             binding = session_factory()
         except Exception as exc:
-            return _unbound_result(
-                run_id=resolved_run_id,
-                run_label=run_label,
-                code=ServiceEntryRefusal.TRANSPORT_UNAVAILABLE,
-                detail=_external_cause(exc),
-                step="A5",
-                packet_tracer_version=packet_tracer_version,
-                transport="",
-                started=started,
-                admission=early_trace,
+            return request.unbound(
+                "A5", ServiceEntryRefusal.TRANSPORT_UNAVAILABLE, _external_cause(exc)
             )
         runtimes = binding.runtimes
         record_store = binding.record_store
@@ -1436,24 +1322,335 @@ def apply_enterprise_services(
     ):
         raise TypeError("A complete eager binding or session_factory is required.")
     source_tree = source_tree or SourceTreeIdentity()
+    admission = _open_record(
+        request,
+        manifest,
+        record_store,
+        environment_fingerprint,
+        transport_selection,
+        source_tree,
+    )
+    if isinstance(admission, ServiceStageResult):
+        return admission
+
+    plans = _compose_service_plans(
+        admission,
+        intent,
+        catalog_factory,
+        capability_catalog,
+        device_capability_catalog,
+        binding,
+    )
+    if isinstance(plans, ServiceStageResult):
+        return plans
+    issue = deployment_identity_refusal(
+        plans.topology, manifest, environment_fingerprint, admission.channel
+    )
+    if issue is not None:
+        return admission.reject(issue)
+    admission.run.read(
+        "A8", "environment_fingerprint", environment_fingerprint.semantic_hash
+    )
+
+    selection = _select_services(admission, plans)
+    if isinstance(selection, ServiceStageResult):
+        return selection
+    credentials = _admit_credentials(
+        admission,
+        intent,
+        selection.plan,
+        source_tree,
+        binding=binding,
+        guarded=callable(effect_admission),
+        default_catalogs=capability_catalog is None
+        and device_capability_catalog is None,
+        secret_resolver=secret_resolver,
+    )
+    if isinstance(credentials, ServiceStageResult):
+        return credentials
+
+    targets = _admit_targets(
+        admission,
+        plans,
+        selection,
+        environment_fingerprint,
+        runtimes,
+        inventory_reader,
+    )
+    if isinstance(targets, ServiceStageResult):
+        return targets
+    scope = _admit_effect_scope(
+        admission,
+        plans.configuration,
+        targets,
+        endpoint_observer,
+        environment_fingerprint,
+        runtimes,
+    )
+    if isinstance(scope, ServiceStageResult):
+        return scope
+    recovery = _admit_dhcp_recovery(
+        admission,
+        plans,
+        selection.plan,
+        targets.deployed_names,
+        binding,
+        dhcp_recovery_reader,
+        has_effect_admission=effect_admission is not None,
+    )
+    if isinstance(recovery, ServiceStageResult):
+        return recovery
+    refusal = _admit_effects(
+        admission,
+        plans,
+        selection,
+        targets,
+        scope,
+        credentials,
+        environment_fingerprint=environment_fingerprint,
+        source_tree=source_tree,
+        effect_admission=effect_admission,
+        secret_resolver=secret_resolver,
+        recovery=recovery,
+    )
+    if refusal is not None:
+        return refusal
+
+    return _execute(
+        admission.run,
+        runtimes=runtimes,
+        manifest=manifest,
+        environment_fingerprint=environment_fingerprint,
+        configuration_plan=plans.configuration,
+        device_capabilities=plans.device_capabilities,
+        service_plan=plans.services,
+        selected_plan=selection.plan,
+        capabilities=plans.capabilities,
+        eligible=selection.eligible,
+        ineligible=selection.ineligible,
+        mutation_scope=scope.mutations,
+        governed_scope=targets.scope,
+        retained_action_results=scope.retained_results,
+        excluded=scope.excluded,
+        deployed_names=targets.deployed_names,
+        models=targets.models,
+        packet_tracer_version=packet_tracer_version,
+        transport=admission.channel,
+        deployment_id=deployment_id,
+        message_nonce_factory=message_nonce_factory,
+        routed_paths=selection.routed_paths,
+        recovery=recovery,
+        dhcp_relay_binding=plans.cohort.relays if plans.cohort is not None else None,
+        named_setup=credentials.named_setup,
+    )
+
+
+@dataclass(frozen=True)
+class _Request:
+    """Identity and timing available before any process or session reads."""
+
+    deployment_id: str
+    packet_tracer_version: str
+    run_id: str
+    run_label: str
+    started: float
+    clock: Callable[[], datetime]
+    gate: _MutationGate = field(default_factory=_MutationGate)
+    trace: AdmissionTrace = field(default_factory=AdmissionTrace)
+
+    def unbound(
+        self, step: str, code: ServiceEntryRefusal, detail: str
+    ) -> ServiceStageResult:
+        """Report a failed pre-binding read without claiming an executing session."""
+        return _unbound_result(
+            run_id=self.run_id,
+            run_label=self.run_label,
+            code=code,
+            detail=detail,
+            step=step,
+            packet_tracer_version=self.packet_tracer_version,
+            transport="",
+            started=self.started,
+            admission=self.trace,
+        )
+
+
+def _read_deployment(
+    request: _Request,
+    intent_json: str,
+    manifest_store: DeploymentManifestPort | None,
+    manifest_store_factory: Callable[[], DeploymentManifestPort] | None,
+) -> tuple[EnterpriseIntent, DeploymentManifest] | ServiceStageResult:
+    """A1-A2. Parse before acquiring a manifest store or reading the deployment."""
+    try:
+        if len(intent_json.encode("utf-8")) > MAX_INTENT_JSON_BYTES:
+            raise ValueError("The service intent exceeds the input budget.")
+        intent = EnterpriseIntent.model_validate_json(intent_json)
+    except ValueError as exc:
+        return request.unbound(
+            "A1", ServiceEntryRefusal.INTENT_INVALID, _external_cause(exc)
+        )
+
+    deployment_id = request.deployment_id
+    try:
+        if manifest_store is None:
+            if manifest_store_factory is None:
+                raise TypeError("A manifest store or factory is required.")
+            manifest_store = manifest_store_factory()
+        manifest = manifest_store.latest_by_deployment_id(deployment_id)
+    except Exception as exc:
+        return request.unbound(
+            "A2",
+            ServiceEntryRefusal.DEPLOYMENT_MANIFEST_UNREADABLE,
+            _external_cause(exc),
+        )
+    if manifest is None:
+        return request.unbound(
+            "A2",
+            ServiceEntryRefusal.DEPLOYMENT_MANIFEST_MISSING,
+            f"No deployment manifest is stored for {deployment_id!r}.",
+        )
+    request.trace.reads.append(
+        AdmissionRead(step="A2", subject=deployment_id, outcome=manifest.semantic_hash)
+    )
+    return intent, manifest
+
+
+def _admit_process(
+    request: _Request,
+    manifest: DeploymentManifest,
+    import_preflight: Any,
+    record_store: ServiceRunRecordPort | None,
+    record_store_factory: Callable[[], ServiceRunRecordPort] | None,
+) -> ServiceStageResult | None:
+    """A3-A4. A refused process may open only the early record store."""
+    packet_tracer_version = request.packet_tracer_version
+
+    def early_refusal(
+        step: str,
+        code: ServiceEntryRefusal,
+        detail: str,
+    ) -> ServiceStageResult:
+        """Persist A3/A4 refusal facts without claiming execution provenance."""
+        nonlocal record_store
+        if record_store is None:
+            try:
+                if record_store_factory is None:
+                    raise TypeError("An early record store factory is required.")
+                record_store = record_store_factory()
+            except Exception as exc:
+                result = request.unbound(step, code, detail)
+                result.persist_error = _external_cause(exc)
+                result.limitations = ["persist_error:early_refusal"]
+                return result
+        early_run = _Run(
+            run_id=request.run_id,
+            run_label=request.run_label,
+            started=request.started,
+            now=request.clock,
+            record_store=record_store,
+            gate=request.gate,
+            trace=request.trace,
+            record=ServiceRunRecord(
+                run_id=request.run_id,
+                run_label=request.run_label,
+                created_at=request.clock(),
+                packet_tracer_version=packet_tracer_version,
+            ),
+        )
+        return _refused(
+            early_run,
+            step=step,
+            code=code,
+            detail=detail,
+            packet_tracer_version=packet_tracer_version,
+            transport="",
+            deployment_id=request.deployment_id,
+        )
+
+    # -- A3: the caller and the manifest must agree about the build -------
+    if packet_tracer_version != manifest.backend_version:
+        return early_refusal(
+            "A3",
+            ServiceEntryRefusal.VERSION_MISMATCH,
+            (
+                f"Caller version {packet_tracer_version!r} does not match the "
+                f"deployment manifest version {manifest.backend_version!r}."
+            ),
+        )
+
+    # -- A4: this process must be the isolated live one -------------------
+    isolation = import_preflight.ensure_isolated()
+    request.trace.reads.append(
+        AdmissionRead(
+            step="A4", subject="import_isolation", outcome=isolation.state.value
+        )
+    )
+    if not isolation.isolated:
+        return early_refusal(
+            "A4",
+            ServiceEntryRefusal.IMPORT_ISOLATION_REFUSED,
+            isolation.render(),
+        )
+    return None
+
+
+@dataclass(frozen=True)
+class _Admission:
+    """The fixed deployment identity and journal for all bound decisions."""
+
+    run: _Run
+    manifest: DeploymentManifest
+    deployment_id: str
+    packet_tracer_version: str
+    channel: str
+
+    def refuse(
+        self, step: str, code: ServiceEntryRefusal, detail: str
+    ) -> ServiceStageResult:
+        """Finish the same journal, including refusals before the first write."""
+        return _refused(
+            self.run,
+            step=step,
+            code=code,
+            detail=detail,
+            packet_tracer_version=self.packet_tracer_version,
+            transport=self.channel,
+            deployment_id=self.deployment_id,
+        )
+
+    def reject(self, issue: AdmissionRefusal) -> ServiceStageResult:
+        """Record a typed decision from the service-plan checks."""
+        return self.refuse(issue.step, issue.code, issue.detail)
+
+
+def _open_record(
+    request: _Request,
+    manifest: DeploymentManifest,
+    record_store: ServiceRunRecordPort,
+    environment_fingerprint: EnvironmentFingerprint,
+    transport_selection: TransportSelection,
+    source_tree: SourceTreeIdentity,
+) -> _Admission | ServiceStageResult:
+    """A5-A6. Validate live provenance before creating the write-ahead record."""
     observed_environment = bool(
         environment_fingerprint.backend.strip()
         and environment_fingerprint.backend_version.strip()
     )
     run = _Run(
-        run_id=resolved_run_id,
-        run_label=run_label,
-        started=started,
-        now=clock,
+        run_id=request.run_id,
+        run_label=request.run_label,
+        started=request.started,
+        now=request.clock,
         record_store=record_store,
-        gate=gate,
-        trace=early_trace,
+        gate=request.gate,
+        trace=request.trace,
         record=ServiceRunRecord(
-            run_id=resolved_run_id,
-            run_label=run_label,
-            created_at=clock(),
+            run_id=request.run_id,
+            run_label=request.run_label,
+            created_at=request.clock(),
             source_tree=source_tree,
-            packet_tracer_version=packet_tracer_version,
+            packet_tracer_version=request.packet_tracer_version,
             transport=transport_selection.channel,
             channel_fixed_at=transport_selection.fixed_at,
             environment_fingerprint_hash=(
@@ -1461,20 +1658,21 @@ def apply_enterprise_services(
             ),
         ),
     )
-    refuse = _refusal_builder(
+    admission = _Admission(
         run,
-        packet_tracer_version=packet_tracer_version,
-        transport=transport_selection.channel,
-        deployment_id=deployment_id,
+        manifest,
+        request.deployment_id,
+        request.packet_tracer_version,
+        transport_selection.channel,
     )
     if not transport_selection.ready or not transport_selection.channel:
-        return refuse(
+        return admission.refuse(
             "A5",
             ServiceEntryRefusal.TRANSPORT_UNAVAILABLE,
             transport_selection.detail or "No transport channel is available.",
         )
     if not source_tree.sha.strip():
-        return refuse(
+        return admission.refuse(
             "A5",
             ServiceEntryRefusal.SOURCE_TREE_UNAVAILABLE,
             "The executing source-tree SHA could not be observed.",
@@ -1487,14 +1685,14 @@ def apply_enterprise_services(
             and not environment_fingerprint.extension_version.strip()
         )
     ):
-        return refuse(
+        return admission.refuse(
             "A5",
             ServiceEntryRefusal.RUNTIME_PROVENANCE_UNAVAILABLE,
             "Required current runtime provenance could not be observed.",
         )
 
     # -- A6: the write-ahead record, before anything can have an effect ---
-    run.record.deployment_id = deployment_id
+    run.record.deployment_id = request.deployment_id
     run.record.manifest_hash = manifest.semantic_hash
     run.record.physical_topology_hash = manifest.physical_topology_hash
     run.record.bound = True
@@ -1506,80 +1704,41 @@ def apply_enterprise_services(
         run.record.bound = False
         if isinstance(exc, RunRecordConflictError):
             run.abandon_conflicted_record(exc)
-        return refuse(
+        return admission.refuse(
             "A6",
             ServiceEntryRefusal.RECORD_STORE_UNWRITABLE,
             _external_cause(exc),
         )
+    return admission
 
-    # -- A7: compose, deriving policy once canonical identities exist ------
-    mail_configuration = ServiceCompiler.mail_configuration_pair(
-        [
-            (str(index), service)
-            for index, site in enumerate(intent.sites)
-            for service in site.services
-        ]
+
+@dataclass(frozen=True)
+class _ServicePlans:
+    """One composition, including the exact catalogs and any matched cohort."""
+
+    configuration: ConfigurationPlan
+    services: ServicePlan
+    topology: TopologyPlan
+    device_capabilities: dict[str, DeviceCapabilities]
+    capabilities: ServiceCapabilityRecords
+    cohort: MatchedDhcpCohort | None
+
+
+def _compose_service_plans(
+    admission: _Admission,
+    intent: EnterpriseIntent,
+    catalog_factory: EnterpriseCatalogFactory,
+    capability_catalog: Callable[[str], ServiceCapabilityRecords] | None,
+    device_capability_catalog: Any,
+    binding: ServiceInvocationBinding | None,
+) -> _ServicePlans | ServiceStageResult:
+    """A7. Snapshot the resolved evidence even when the composition must refuse."""
+    run, manifest = admission.run, admission.manifest
+    capabilities = select_service_catalog(
+        intent, manifest.backend_version, admission.channel, capability_catalog
     )
-    if mail_configuration and transport_selection.channel != SECRET_CHANNEL:
-        return refuse(
-            "A7",
-            ServiceEntryRefusal.SECRET_TRANSPORT_UNAVAILABLE,
-            "Mail configuration requires authenticated HTTP. No fallback is permitted.",
-        )
-    measured = packet_tracer_service_capabilities(
-        manifest.backend_version,
-        mail_configuration_channel=transport_selection.channel
-        if mail_configuration
-        else "",
-        named_services=any(
-            service.nslookup or service.verify_by_name
-            for site in intent.sites
-            for service in site.services
-        ),
-    )
-    capabilities = (
-        measured
-        if capability_catalog is None
-        else capability_catalog(manifest.backend_version)
-    )
-    if mail_configuration and any(
-        capabilities.get(key) != measured.get(key)
-        for key in (
-            "Server-PT:smtp",
-            "Server-PT:pop3",
-            "PC-PT:configure_email_client",
-            "PC-PT:email_client_state",
-        )
-    ):
-        return refuse(
-            "A7",
-            ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-            "Mail setup records differ from the authenticated HTTP measurement.",
-        )
-    # Recorded Server-PT operation bindings are exact-build evidence. A supplied
-    # catalog, including an injected one, cannot carry them across builds.
-    foreign_bindings = sorted(
-        key
-        for key in (
-            "Server-PT:dhcp_native_default_binding",
-            "Server-PT:dhcp_relay_named_pool_binding",
-            "PC-PT:nslookup",
-            "PC-PT:sp4_https_client",
-        )
-        if getattr(capabilities.get(key), "support", None) is CapabilityStatus.SUPPORTED
-        and {
-            getattr(capabilities[key], "build", ""),
-            getattr(capabilities[key], "packet_tracer_version", ""),
-        }
-        != {manifest.backend_version}
-    )
-    if foreign_bindings:
-        return refuse(
-            "A7",
-            ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-            "Recorded operation bindings do not match the deployed build: "
-            + ", ".join(foreign_bindings),
-        )
+    if isinstance(capabilities, AdmissionRefusal):
+        return admission.reject(capabilities)
 
     def compose(records: ServiceCapabilityRecords) -> EnterpriseReferenceComposition:
         return compose_enterprise_reference(
@@ -1601,10 +1760,10 @@ def apply_enterprise_services(
                 compose,
                 capabilities,
                 manifest,
-                transport_selection.channel,
+                admission.channel,
             )
         except ValueError as exc:
-            return refuse(
+            return admission.refuse(
                 "A7", ServiceEntryRefusal.CAPABILITY_UNKNOWN, _sanitized(str(exc))
             )
         if cohort is not None:
@@ -1618,33 +1777,11 @@ def apply_enterprise_services(
         # A governed qualification ran with its own device catalog, which may
         # carry unverified candidate evidence. The record has to say so.
         run.limitations.append("device_capability_catalog:injected")
-    if composition.service_policy_issues:
-        first = next(
-            item
-            for item in composition.service_policy_issues
-            if item.severity is ConfigurationIssueSeverity.ERROR
-        )
-        codes = {
-            ConfigurationIssueCode.DNS_SERVER_ADDRESS_REQUIRED: (
-                ServiceEntryRefusal.DNS_SERVER_ADDRESS_REQUIRED
-            ),
-            ConfigurationIssueCode.DNS_AUTHORITY_CONFLICT: (
-                ServiceEntryRefusal.DNS_AUTHORITY_CONFLICT
-            ),
-            ConfigurationIssueCode.DHCP_AUTHORITY_CONFLICT: (
-                ServiceEntryRefusal.DHCP_AUTHORITY_CONFLICT
-            ),
-            ConfigurationIssueCode.DHCP_RELAY_REQUIRED: (
-                ServiceEntryRefusal.DHCP_RELAY_REQUIRED
-            ),
-        }
-        return refuse(
-            "A7",
-            codes.get(first.code, ServiceEntryRefusal.COMPOSITION_FAILED),
-            first.message,
-        )
+    issue = service_policy_refusal(composition.service_policy_issues)
+    if issue is not None:
+        return admission.reject(issue)
     if composition.issues or composition.services is None:
-        return refuse(
+        return admission.refuse(
             "A7",
             ServiceEntryRefusal.COMPOSITION_FAILED,
             _sanitized(
@@ -1652,10 +1789,11 @@ def apply_enterprise_services(
             ),
         )
     service_plan = composition.services
-    configuration_plan = composition.configuration
+    # A successful service composition is built on both E4 and E5 plans.
+    configuration_plan = cast(ConfigurationPlan, composition.configuration)
     if _reporting_budget_exceeded(service_plan):
         run.limitations.append(CLIENTS_OVER_BUDGET)
-        return refuse(
+        return admission.refuse(
             "A7",
             ServiceEntryRefusal.COMPOSITION_FAILED,
             "The selected service response exceeds the offline-measured "
@@ -1666,40 +1804,34 @@ def apply_enterprise_services(
     run.record.configuration_semantic_hash = configuration_plan.semantic_hash
     run.record.service_semantic_hash = service_plan.semantic_hash
     run.record.dhcp_authorities = _dhcp_authorities(service_plan)
+    return _ServicePlans(
+        configuration_plan,
+        service_plan,
+        cast(TopologyPlan, composition.topology),
+        composition.capabilities,
+        capabilities,
+        cohort,
+    )
 
-    # -- A8: the composed identity must be the deployed one ---------------
-    if composition.topology.physical_identity_hash != manifest.physical_topology_hash:
-        return refuse(
-            "A8",
-            ServiceEntryRefusal.TARGET_IDENTITY_MISMATCH,
-            "The composed physical topology hash does not match the deployment.",
-        )
-    try:
-        validate_manifest_environment(manifest, environment_fingerprint)
-    except DeploymentIdentityError as exc:
-        return refuse(
-            "A8",
-            ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
-            str(exc),
-        )
-    # A matching manifest and observation cannot authorize a different A5
-    # binding. Legacy fingerprints can omit the channel. They grant nothing
-    # here and still pass through the operation-specific checks below.
-    observed_channel = environment_fingerprint.bridge_transport
-    if observed_channel and observed_channel != transport_selection.channel:
-        return refuse(
-            "A8",
-            ServiceEntryRefusal.ENVIRONMENT_FINGERPRINT_MISMATCH,
-            "The fixed transport differs from the observed deployment channel.",
-        )
-    run.read("A8", "environment_fingerprint", environment_fingerprint.semantic_hash)
 
-    # -- A9: eligibility, per operation, on its own target ----------------
-    # Resolve this before inventory/path admission so an optional excluded
-    # service cannot add identities to the governed runtime read or block the
-    # closure that is actually authorized to execute.
+@dataclass(frozen=True)
+class _Selection:
+    """The eligible service projection and only its required paths."""
+
+    plan: ServicePlan
+    eligible: list[ServiceDefinition]
+    ineligible: dict[str, list[str]]
+    subject_ids: set[str]
+    routed_paths: dict[tuple[str, str], RoutedPath]
+
+
+def _select_services(
+    admission: _Admission, plans: _ServicePlans
+) -> _Selection | ServiceStageResult:
+    """A9. Exclude optional services before deciding what the runtime may read."""
+    run, service_plan = admission.run, plans.services
     eligible, ineligible, shared_writers = _service_eligibility(
-        service_plan, capabilities
+        service_plan, plans.capabilities
     )
     required_ineligible = sorted(
         service.id
@@ -1707,7 +1839,7 @@ def apply_enterprise_services(
         if service.id in ineligible and service.required
     )
     if required_ineligible:
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.SERVICE_INELIGIBLE,
             _sanitized(
@@ -1722,7 +1854,7 @@ def apply_enterprise_services(
             "service_ineligible:" + ",".join(f"{identifier}:{op}" for op in operations)
         )
     if not eligible:
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.CAPABILITY_UNKNOWN,
             "No requested service is eligible on this build.",
@@ -1733,7 +1865,7 @@ def apply_enterprise_services(
             service_plan, selected_plan
         )
     except ValueError as exc:
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.SERVICE_INELIGIBLE,
             _sanitized(str(exc)),
@@ -1743,13 +1875,47 @@ def apply_enterprise_services(
     run.record.selected_action_ids = [item.id for item in selected_plan.actions]
     run.record.shared_content_bindings = shared_content_bindings
 
+    refusal = _check_selected_channel(admission, selected_plan)
+    if refusal is not None:
+        return refusal
+
+    service_subject_ids = {
+        device_id
+        for service in eligible
+        for device_id in [
+            service.host_device_id,
+            *service.client_device_ids,
+        ]
+    }
+    unsupported, routed_paths = path_admission(
+        plans.configuration,
+        service_plan,
+        eligible,
+        links=plans.topology.links,
+    )
+    if unsupported:
+        return admission.refuse(
+            "A8",
+            ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
+            "The selected path is outside the admitted static wired contract: "
+            + ", ".join(unsupported),
+        )
+    return _Selection(
+        selected_plan, eligible, ineligible, service_subject_ids, routed_paths
+    )
+
+
+def _check_selected_channel(
+    admission: _Admission, selected_plan: ServicePlan
+) -> ServiceStageResult | None:
+    """A9. Check the actual selected operations against the fixed channel."""
     # A catalog describes the measurement. A5 fixed this invocation's channel.
-    if transport_selection.channel != SP4_MEASURED_CHANNEL and any(
+    if admission.channel != SP4_MEASURED_CHANNEL and any(
         item.kind is ServiceVerificationKind.NSLOOKUP
         or item.expected.get("verify_by_name") is True
         for item in selected_plan.verification_expectations
     ):
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
             "Native nslookup and named web verification require the measured "
@@ -1763,57 +1929,52 @@ def apply_enterprise_services(
             isinstance(item, ConfigureServerDhcpPool) and item.effective_pool_name
             for item in selected_plan.actions
         )
-        and transport_selection.channel != NATIVE_DHCP_CHANNEL
+        and admission.channel != NATIVE_DHCP_CHANNEL
     ):
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
             "Recorded Server-PT DHCP bindings require the measured file "
             "channel; the selected transport is outside their recorded scope.",
         )
+    return None
 
-    service_subject_ids = {
-        device_id
-        for service in eligible
-        for device_id in [
-            service.host_device_id,
-            *service.client_device_ids,
-        ]
-    }
-    unsupported, routed_paths = path_admission(
-        configuration_plan,
-        service_plan,
-        eligible,
-        links=composition.topology.links,
-    )
-    if unsupported:
-        return refuse(
-            "A8",
-            ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
-            "The selected path is outside the admitted static wired contract: "
-            + ", ".join(unsupported),
-        )
 
-    # -- A9: credentials, before any user-state mutation (R-SEC-01) -------
-    # Only an eligible service can dispatch, so only its references matter,
-    # and every one of them must resolve on the authenticated HTTP channel
-    # before E5 runs. A refusal names references, never a value or a
-    # resolver's own message.
+@dataclass(frozen=True)
+class _Credentials:
+    """Opaque references and any authority that defers their lookup to A11."""
+
+    references: list[str]
+    named_setup: _NamedSetupExecution | None
+
+
+def _admit_credentials(
+    admission: _Admission,
+    intent: EnterpriseIntent,
+    selected_plan: ServicePlan,
+    source_tree: SourceTreeIdentity,
+    *,
+    binding: ServiceInvocationBinding | None,
+    guarded: bool,
+    default_catalogs: bool,
+    secret_resolver: SecretResolver | None,
+) -> _Credentials | ServiceStageResult:
+    """A9. Check eligible references, keeping private setup behind its exact closure."""
+    run = admission.run
     try:
         named_setup = authorize_named_setup(
             intent,
             selected_plan,
-            manifest,
+            admission.manifest,
             source_tree,
-            run_label,
-            channel=transport_selection.channel,
+            run.run_label,
+            channel=admission.channel,
             reader=getattr(binding, "named_setup_reader", None),
-            guarded=callable(effect_admission),
-            default_catalogs=capability_catalog is None
-            and device_capability_catalog is None,
+            guarded=guarded,
+            default_catalogs=default_catalogs,
         )
     except PermissionError:
-        return refuse(
+        return admission.refuse(
             "A9",
             ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
             "The private named setup requires exact independent authority.",
@@ -1822,37 +1983,60 @@ def apply_enterprise_services(
         run.limitations.append("private_named_mail_setup:configuration_only")
     references = secret_refs(selected_plan.actions)
     if references:
-        if transport_selection.channel != SECRET_CHANNEL:
-            return refuse(
+        if admission.channel != SECRET_CHANNEL:
+            return admission.refuse(
                 "A9",
                 ServiceEntryRefusal.SECRET_TRANSPORT_UNAVAILABLE,
                 f"Secret-bearing actions require the {SECRET_CHANNEL} channel; "
-                f"{transport_selection.channel!r} was selected and no fallback "
+                f"{admission.channel!r} was selected and no fallback "
                 "exists.",
             )
     if references and named_setup is None:
         unresolved = _unresolved_secrets(run, references, secret_resolver)
         if unresolved:
-            return refuse(
+            return admission.refuse(
                 "A9",
                 ServiceEntryRefusal.SECRET_UNRESOLVED,
                 _sanitized("Unresolved secret references: " + ", ".join(unresolved)),
             )
+    return _Credentials(references, named_setup)
 
-    # A8's one immutable inventory snapshot must already include every owner
-    # that A10 can authorize. Computing the pure closure here does not mutate or
-    # decide retention; it supplies the complete manifest-bound target universe.
+
+@dataclass(frozen=True)
+class _EffectTargets:
+    """The complete governed action set and its manifest-resolved runtime owners."""
+
+    scope: set[str]
+    deployed_names: dict[str, str]
+    models: dict[str, str]
+
+
+def _admit_targets(
+    admission: _Admission,
+    plans: _ServicePlans,
+    selection: _Selection,
+    environment_fingerprint: EnvironmentFingerprint,
+    runtimes: ServiceStageRuntimes,
+    inventory_reader: Callable[[Sequence[str]], list[RuntimeConfigurationTarget]]
+    | None,
+) -> _EffectTargets | ServiceStageResult:
+    """A8/A10. Compute the full E5 scope before the single inventory read."""
+    configuration_plan, cohort = plans.configuration, plans.cohort
     try:
         scope = _e5_closure(
             configuration_plan,
-            service_plan,
-            eligible,
+            plans.services,
+            selection.eligible,
             extra_action_ids=sorted(
-                {item for path in routed_paths.values() for item in path.action_ids}
+                {
+                    item
+                    for path in selection.routed_paths.values()
+                    for item in path.action_ids
+                }
             ),
         )
     except ValueError as exc:
-        return refuse(
+        return admission.refuse(
             "A10",
             ServiceEntryRefusal.SERVICE_PATH_UNSUPPORTED,
             _sanitized(str(exc)),
@@ -1862,15 +2046,61 @@ def apply_enterprise_services(
     # rule a typed admission refusal with nothing dispatched.
     if cohort is None:
         lacking = _e5_capability_gaps(
-            configuration_plan, scope, composition.capabilities
+            configuration_plan, scope, plans.device_capabilities
         )
         if lacking:
-            return refuse(
+            return admission.refuse(
                 "A10",
                 ServiceEntryRefusal.CAPABILITY_UNKNOWN,
                 _sanitized("E5 capability not supported: " + ", ".join(lacking)),
             )
-    actions_by_id = {item.id: item for item in configuration_plan.actions}
+
+    targets = _resolve_targets(
+        admission, plans, selection.subject_ids, scope, runtimes, inventory_reader
+    )
+    if isinstance(targets, ServiceStageResult):
+        return targets
+    deployed_names = {key: value.device_name for key, value in targets.items()}
+    models = {key: value.model for key, value in targets.items()}
+    if cohort is not None:
+        try:
+            matched_relays = cohort.relays.validate_e5(
+                configuration_plan,
+                admission.manifest,
+                environment_fingerprint,
+                action_ids=scope,
+                targets=targets,
+            )
+        except ValueError as exc:
+            return admission.refuse(
+                "A10",
+                ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
+                _sanitized(str(exc)),
+            )
+        lacking = _e5_capability_gaps(
+            configuration_plan, scope, plans.device_capabilities, matched_relays
+        )
+        if lacking:
+            return admission.refuse(
+                "A10",
+                ServiceEntryRefusal.CAPABILITY_UNKNOWN,
+                _sanitized("E5 capability not supported: " + ", ".join(lacking)),
+            )
+    return _EffectTargets(scope, deployed_names, models)
+
+
+def _resolve_targets(
+    admission: _Admission,
+    plans: _ServicePlans,
+    service_subject_ids: set[str],
+    scope: set[str],
+    runtimes: ServiceStageRuntimes,
+    inventory_reader: Callable[[Sequence[str]], list[RuntimeConfigurationTarget]]
+    | None,
+) -> dict[str, RuntimeConfigurationTarget] | ServiceStageResult:
+    """Read the complete device set once, using the session's bounded reader if bound."""
+    manifest = admission.manifest
+    actions_by_id = {item.id: item for item in plans.configuration.actions}
     semantic_ids = sorted(
         service_subject_ids
         | {actions_by_id[identifier].device_id for identifier in scope}
@@ -1886,53 +2116,49 @@ def apply_enterprise_services(
             else runtimes.configuration.inventory()
         )
     except Exception as exc:
-        return refuse(
+        return admission.refuse(
             "A8",
             ServiceEntryRefusal.TARGET_IDENTITY_MISMATCH,
             f"Runtime inventory failed: {_external_cause(exc)}",
         )
-    run.read("A8", "runtime_inventory", str(len(inventory)))
+    admission.run.read("A8", "runtime_inventory", str(len(inventory)))
     try:
         targets = resolve_manifest_targets(
             manifest,
-            physical_topology_hash=service_plan.source_topology_hash,
+            physical_topology_hash=plans.services.source_topology_hash,
             semantic_device_ids=semantic_ids,
             inventory=inventory,
         )
     except DeploymentIdentityError as exc:
-        return refuse("A8", ServiceEntryRefusal.TARGET_IDENTITY_MISMATCH, str(exc))
-    deployed_names = {key: value.device_name for key, value in targets.items()}
-    models = {key: value.model for key, value in targets.items()}
-
-    # -- A10: the E5 scope, its drift, and any retained result ------------
-    if cohort is not None:
-        try:
-            matched_relays = cohort.relays.validate_e5(
-                configuration_plan,
-                manifest,
-                environment_fingerprint,
-                action_ids=scope,
-                targets=targets,
-            )
-        except ValueError as exc:
-            return refuse(
-                "A10",
-                ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
-                _sanitized(str(exc)),
-            )
-        lacking = _e5_capability_gaps(
-            configuration_plan, scope, composition.capabilities, matched_relays
+        return admission.refuse(
+            "A8", ServiceEntryRefusal.TARGET_IDENTITY_MISMATCH, str(exc)
         )
-        if lacking:
-            return refuse(
-                "A10",
-                ServiceEntryRefusal.CAPABILITY_UNKNOWN,
-                _sanitized("E5 capability not supported: " + ", ".join(lacking)),
-            )
+    return targets
 
+
+@dataclass(frozen=True)
+class _EffectScope:
+    """The E5 partition after drift checks and fresh corroboration of retained rows."""
+
+    mutations: set[str]
+    retained: set[str]
+    excluded: set[str]
+    retained_results: list[ActionApplicationResult]
+
+
+def _admit_effect_scope(
+    admission: _Admission,
+    configuration_plan: ConfigurationPlan,
+    targets: _EffectTargets,
+    endpoint_observer: EndpointDriftObserver | None,
+    environment_fingerprint: EnvironmentFingerprint,
+    runtimes: ServiceStageRuntimes,
+) -> _EffectScope | ServiceStageResult:
+    """A10. Journal drift before any prior result can narrow the mutation scope."""
+    run, scope = admission.run, targets.scope
     excluded = {item.id for item in configuration_plan.actions} - scope
     conflicts, unreadable, endpoint_confirmed = _drift_conflicts(
-        configuration_plan, scope, deployed_names, endpoint_observer, run
+        configuration_plan, scope, targets.deployed_names, endpoint_observer, run
     )
     run.record.e5_effect_scope = E5EffectScope(
         mutated=sorted(scope),
@@ -1945,28 +2171,28 @@ def apply_enterprise_services(
         ),
     )
     if conflicts:
-        return refuse(
+        return admission.refuse(
             "A10",
             ServiceEntryRefusal.EXISTING_CONFIGURATION_CONFLICT,
             "Existing endpoint addressing differs from the plan: "
             + ", ".join(conflicts),
         )
     if unreadable:
-        return refuse(
+        return admission.refuse(
             "A10",
             ServiceEntryRefusal.DRIFT_UNREADABLE,
             "Endpoint drift could not be observed, which is unknown and not "
             "empty: " + ", ".join(unreadable),
         )
     try:
-        prior = record_store.retained_result_for(
-            deployment_id,
-            manifest_hash=manifest.semantic_hash,
+        prior = run.record_store.retained_result_for(
+            admission.deployment_id,
+            manifest_hash=admission.manifest.semantic_hash,
             configuration_semantic_hash=configuration_plan.semantic_hash,
             environment_fingerprint_hash=environment_fingerprint.semantic_hash,
         )
     except RunRecordPersistenceError as exc:
-        return refuse(
+        return admission.refuse(
             "A10",
             ServiceEntryRefusal.RETAINED_RESULT_INVALID,
             _external_cause(exc),
@@ -1993,7 +2219,21 @@ def apply_enterprise_services(
             and not isinstance(action, SetEndpointStaticAddress)
         ),
     )
+    return _EffectScope(mutation_scope, retained_ids, excluded, retained_results)
 
+
+def _admit_dhcp_recovery(
+    admission: _Admission,
+    plans: _ServicePlans,
+    selected_plan: ServicePlan,
+    deployed_names: dict[str, str],
+    binding: ServiceInvocationBinding | None,
+    dhcp_recovery_reader: DhcpCensusReader | None,
+    *,
+    has_effect_admission: bool,
+) -> ProductDhcpRecovery | ServiceStageResult | None:
+    """A11. Bind recovery only for a complete and authorized DHCP projection."""
+    cohort, service_plan = plans.cohort, plans.services
     recovery = None
     dhcp_short_reads: DhcpShortReads | None = None
     if cohort is not None:
@@ -2009,14 +2249,14 @@ def apply_enterprise_services(
             dhcp_recovery_reader = binding.dhcp_cohort_reader.census
             dhcp_short_reads = binding.dhcp_cohort_reader.short
         except ValueError as exc:
-            return refuse(
+            return admission.refuse(
                 "A11",
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(str(exc)),
             )
     if dhcp_recovery_reader is not None:
-        if effect_admission is None and cohort is None:
-            return refuse(
+        if not has_effect_admission and cohort is None:
+            return admission.refuse(
                 "A11",
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 "DHCP recovery requires explicit admission for the full effect closure.",
@@ -2026,7 +2266,7 @@ def apply_enterprise_services(
                 selected_plan,
                 [
                     item
-                    for item in configuration_plan.actions
+                    for item in plans.configuration.actions
                     if isinstance(item, SetEndpointDhcp)
                 ],
                 deployed_names,
@@ -2039,44 +2279,63 @@ def apply_enterprise_services(
             ):
                 raise ValueError("Recovery cannot use a narrowed DHCP cohort.")
             if any(
-                not resolve_action_capability(capabilities, item.action).is_supported
+                not resolve_action_capability(
+                    plans.capabilities, item.action
+                ).is_supported
                 for item in recovery.clients.values()
             ):
                 raise ValueError(
                     "The cohort has no admitted client acquisition capability."
                 )
             if cohort is None:
-                run.limitations.append("dhcp_recovery:private_candidate")
+                admission.run.limitations.append("dhcp_recovery:private_candidate")
         except ValueError as exc:
-            return refuse("A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc))
+            return admission.refuse(
+                "A9", ServiceEntryRefusal.CAPABILITY_UNKNOWN, str(exc)
+            )
+    return recovery
 
-    # -- A11: a governing caller's admission of the exact closure ---------
-    # Everything the run will dispatch is fixed by now and nothing has been
-    # dispatched. A caller that bound an admission sees the closure on the
-    # deployed names the manifest resolved; any answer but "" refuses here.
+
+def _admit_effects(
+    admission: _Admission,
+    plans: _ServicePlans,
+    selection: _Selection,
+    targets: _EffectTargets,
+    scope: _EffectScope,
+    credentials: _Credentials,
+    *,
+    environment_fingerprint: EnvironmentFingerprint,
+    source_tree: SourceTreeIdentity,
+    effect_admission: Callable[[ServiceEffectClosure], str] | None,
+    secret_resolver: SecretResolver | None,
+    recovery: ProductDhcpRecovery | None,
+) -> ServiceStageResult | None:
+    """A11. Admit the exact closure before resolving private setup credentials."""
+    run, manifest = admission.run, admission.manifest
+    named_setup, cohort = credentials.named_setup, plans.cohort
     if effect_admission is not None:
         closure = _effect_closure(
-            deployment_id=deployment_id,
+            deployment_id=admission.deployment_id,
             manifest=manifest,
-            configuration_plan=configuration_plan,
-            service_plan=service_plan,
-            selected_plan=selected_plan,
-            mutation_scope=mutation_scope,
-            retained=retained_ids,
-            excluded=excluded,
-            deployed_names=deployed_names,
-            models=models,
+            configuration_plan=plans.configuration,
+            service_plan=plans.services,
+            selected_plan=selection.plan,
+            mutation_scope=scope.mutations,
+            retained=scope.retained,
+            excluded=scope.excluded,
+            deployed_names=targets.deployed_names,
+            models=targets.models,
             environment_fingerprint=environment_fingerprint,
-            transport=transport_selection.channel,
+            transport=admission.channel,
             source_tree=source_tree,
             limitations=run.limitations,
-            routed_paths=routed_paths,
+            routed_paths=selection.routed_paths,
             recovery=recovery,
         )
         try:
             answer = effect_admission(closure)
             refusal_detail = (
-                named_setup.admit_closure(closure, answer, selected_plan, manifest)
+                named_setup.admit_closure(closure, answer, selection.plan, manifest)
                 if named_setup is not None
                 else str(answer or "")
             )
@@ -2088,15 +2347,15 @@ def apply_enterprise_services(
             "refused" if refusal_detail else "admitted",
         )
         if refusal_detail:
-            return refuse(
+            return admission.refuse(
                 "A11",
                 ServiceEntryRefusal.EFFECT_SCOPE_NOT_ADMITTED,
                 _sanitized(refusal_detail),
             )
     if named_setup is not None and _unresolved_secrets(
-        run, references, secret_resolver, "A11"
+        run, credentials.references, secret_resolver, "A11"
     ):
-        return refuse(
+        return admission.refuse(
             "A11",
             ServiceEntryRefusal.SECRET_UNRESOLVED,
             "Private named setup credentials unavailable.",
@@ -2104,33 +2363,7 @@ def apply_enterprise_services(
     if cohort is not None:
         run.read("A11", "dhcp_cohort_grant", cohort.grant.grant_id)
         run.read("A11", "dhcp_cohort_seal", cohort.grant.sealed_evidence_sha256)
-    return _execute(
-        run,
-        runtimes=runtimes,
-        manifest=manifest,
-        environment_fingerprint=environment_fingerprint,
-        configuration_plan=configuration_plan,
-        device_capabilities=composition.capabilities,
-        service_plan=service_plan,
-        selected_plan=selected_plan,
-        capabilities=capabilities,
-        eligible=eligible,
-        ineligible=ineligible,
-        mutation_scope=mutation_scope,
-        governed_scope=scope,
-        retained_action_results=retained_results,
-        excluded=excluded,
-        deployed_names=deployed_names,
-        models=models,
-        packet_tracer_version=packet_tracer_version,
-        transport=transport_selection.channel,
-        deployment_id=deployment_id,
-        message_nonce_factory=message_nonce_factory,
-        routed_paths=routed_paths,
-        recovery=recovery,
-        dhcp_relay_binding=cohort.relays if cohort is not None else None,
-        named_setup=named_setup,
-    )
+    return None
 
 
 def _execute(
@@ -3292,26 +3525,3 @@ def _external_cause(error: Exception) -> str:
 def _generated_run_id(moment: datetime) -> str:
     """Generate a run id here so the use case never depends on the store."""
     return generate_run_id(moment)
-
-
-def _refusal_builder(
-    run: _Run,
-    *,
-    packet_tracer_version: str,
-    transport: str,
-    deployment_id: str,
-) -> Callable[[str, ServiceEntryRefusal, str], ServiceStageResult]:
-    """Bind the constant parts of a refusal so each call site states its own."""
-
-    def build(step: str, code: ServiceEntryRefusal, detail: str) -> ServiceStageResult:
-        return _refused(
-            run,
-            step=step,
-            code=code,
-            detail=detail,
-            packet_tracer_version=packet_tracer_version,
-            transport=transport,
-            deployment_id=deployment_id,
-        )
-
-    return build
