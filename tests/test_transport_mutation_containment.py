@@ -238,6 +238,17 @@ CONTAINED_MUTATION_FAMILIES = {
         "ceiling": "Object calls are mutations. An uncertain response does not authorize replay.",
     },
     **{
+        f"classic_{family}_tools": {
+            "owner": f"adapters/mcp/{family}_tools.py",
+            "containment": (
+                "The adapter passes the selected channel's submission callback "
+                "to its classic use case. A preview has no send callback."
+            ),
+            "ceiling": "A queued IOS command proves neither application nor safe retry.",
+        }
+        for family in ("nat", "vlan", "switch_security", "hardening")
+    },
+    **{
         f"legacy_{family}": {
             "owner": f"application/use_cases/apply_{family}.py",
             "containment": "Classic commands depend on a caller-supplied bridge_send.",
@@ -308,6 +319,9 @@ CONTAINED_MUTATION_FAMILIES = {
 #: entrar en la tabla de familias. Nada en este archivo lo detecta solo, y por
 #: eso la lista es corta y cada entrada dice por qué.
 PAYLOAD_BUILDERS_AND_PROSE = {
+    "adapters/mcp/classic_response.py": (
+        "Formats the existing configureIosDevice summary without a bridge callback."
+    ),
     "infrastructure/execution/mail_lab/envelopes.py": (
         "returns census and sendMail scripts as text without any transport; "
         "the guarded mail HTTP wire reserves and dispatches each submission"
@@ -446,6 +460,14 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
             ):
                 used.add("bridge_send")
             if (
+                isinstance(node, ast.keyword)
+                and node.arg == "bridge_send"
+                and not (
+                    isinstance(node.value, ast.Constant) and node.value.value is None
+                )
+            ):
+                used.add("bridge_send binding")
+            if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and id(node) not in skip
@@ -541,13 +563,23 @@ def test_every_exempted_module_exists_and_says_why(module):
 
 def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     """El agujero literal de la primera versión de este barrido."""
-    dispatching = set(_modules_dispatching_mutations())
+    dispatching = _modules_dispatching_mutations()
 
     assert any(not item.startswith("infrastructure/execution/") for item in dispatching)
     assert "application/use_cases/apply_acl.py" in dispatching
     assert "application/use_cases/apply_interface_tuning.py" in dispatching
     assert "adapters/mcp/acl_tools.py" in dispatching
     assert "adapters/mcp/module_tools.py" in dispatching
+    for family in (
+        "acl_tools",
+        "tool_registry",
+        "nat_tools",
+        "vlan_tools",
+        "switch_security_tools",
+        "hardening_tools",
+    ):
+        assert "bridge_send binding" in dispatching[f"adapters/mcp/{family}.py"]
+    assert dispatching["adapters/mcp/classic_response.py"] == {"configureIosDevice"}
 
 
 # ===================== y los orquestadores, que no despachan ==============
