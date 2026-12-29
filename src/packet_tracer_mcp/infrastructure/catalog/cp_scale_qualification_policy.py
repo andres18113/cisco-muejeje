@@ -16,12 +16,13 @@ both equal the backend build the session observes.
 
 from __future__ import annotations
 
-from ...application.cp_scale_live.contracts import (
+from ...application.ports.cp_scale_preflight import (
     CPScaleBackendQualificationPolicy,
+)
+from ...application.ports.cp_scale_preflight import (
     CPScaleQualificationStatus as Status,
 )
 from ...domain.enterprise.models.discovery import CapabilityBackend
-
 
 _DECLARED_BUILDS = frozenset({"9.0.1.0858"})
 
@@ -30,7 +31,6 @@ def packet_tracer_cp_scale_qualification_policy(
     packet_tracer_version: str,
 ) -> CPScaleBackendQualificationPolicy:
     """Return the declared FULL policy for one exact Packet Tracer build."""
-
     if packet_tracer_version not in _DECLARED_BUILDS:
         raise ValueError(
             "No CP-SCALE qualification policy is declared for Packet Tracer "

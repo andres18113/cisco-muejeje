@@ -6,14 +6,14 @@ import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
-from ...application.cp_scale_live.contracts import (
+from ...application.ports.cp_scale_failure import CanonicalLiveFailure
+from ...application.ports.cp_scale_preflight import (
     CPScaleCallObservabilityEvidence,
     CPScaleCheckState,
     CPScalePreflightOutcome,
     CPScalePreflightResult,
     call_observations_required,
 )
-from ...application.cp_scale_live.errors import CanonicalLiveFailure
 from ...application.ports.phone_control import PhoneControlPort
 from ...domain.enterprise.services.call_observability import (
     decode_call_observability_probe,
@@ -39,18 +39,22 @@ class PacketTracerNativeUiPhoneControlProvider:
         driver_source_path: str | Path | None = None,
         readiness_probe: Callable[..., bool] | None = None,
     ) -> None:
+        """Bind the evidence sources and defer driver selection until preflight."""
         self._root = Path(governed_root).resolve()
         self._store = store
         self._exchange_dir = Path(exchange_dir) if exchange_dir else None
-        self._driver_source = Path(driver_source_path) if driver_source_path else Path(
-            __file__
-        ).with_name("native_ui_phone_driver.py")
+        self._driver_source = (
+            Path(driver_source_path)
+            if driver_source_path
+            else Path(__file__).with_name("native_ui_phone_driver.py")
+        )
         self._readiness_probe = readiness_probe or (
             lambda driver, version, source_hash: driver.probe_readiness(
-                version, source_hash,
+                version,
+                source_hash,
             )
         )
-        self.phone_control = UnavailablePhoneControl()
+        self.phone_control: PhoneControlPort = UnavailablePhoneControl()
         self.capability_snapshot_hash = ""
 
     def phone_control_for(self, admitted: CPScalePreflightResult) -> PhoneControlPort:
@@ -64,7 +68,6 @@ class PacketTracerNativeUiPhoneControlProvider:
         explicit unavailable control is returned, so calls stay UNOBSERVABLE
         and are never promoted.
         """
-
         if (
             not isinstance(admitted, CPScalePreflightResult)
             or admitted.outcome is not CPScalePreflightOutcome.ADMITTED
@@ -77,11 +80,9 @@ class PacketTracerNativeUiPhoneControlProvider:
             admitted.qualification_policy,
         ):
             return UnavailablePhoneControl()
-        if (
-            not self.capability_snapshot_hash
-            or not isinstance(
-                self.phone_control, PacketTracerNativeUiPhoneControlAdapter,
-            )
+        if not self.capability_snapshot_hash or not isinstance(
+            self.phone_control,
+            PacketTracerNativeUiPhoneControlAdapter,
         ):
             raise CanonicalLiveFailure(
                 "The strict call gate applies but preflight selected no "
@@ -91,6 +92,7 @@ class PacketTracerNativeUiPhoneControlProvider:
         return self.phone_control
 
     def read(self, packet_tracer_version: str) -> CPScaleCallObservabilityEvidence:
+        """Select a qualified driver for this build or record the refusal."""
         self.phone_control = UnavailablePhoneControl()
         self.capability_snapshot_hash = ""
         if self._exchange_dir is None:
@@ -138,11 +140,14 @@ class PacketTracerNativeUiPhoneControlProvider:
                     timeout_seconds=180.0,
                 )
                 try:
-                    ready = self._readiness_probe(
-                        driver,
-                        packet_tracer_version,
-                        driver_hash,
-                    ) is True
+                    ready = (
+                        self._readiness_probe(
+                            driver,
+                            packet_tracer_version,
+                            driver_hash,
+                        )
+                        is True
+                    )
                 except Exception as exc:
                     return self._failed(
                         packet_tracer_version,

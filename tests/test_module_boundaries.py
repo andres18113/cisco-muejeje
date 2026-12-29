@@ -32,23 +32,9 @@ _APPLICATION_TO_INFRASTRUCTURE = {
 
 #: Backends that depend on application code other than its ports.
 _INFRASTRUCTURE_TO_USE_CASES = {
-    "infrastructure.catalog.cp_scale_qualification_policy": {
-        "application.cp_scale_live.contracts",
-    },
-    "infrastructure.execution.call_observability_provider": {
-        "application.cp_scale_live.contracts",
-        "application.cp_scale_live.errors",
-    },
-    "infrastructure.execution.cp_scale_live_preflight": {
-        "application.cp_scale_live.admission",
-        "application.cp_scale_live.contracts",
-    },
     "infrastructure.execution.cp_scale_live_session": {
         "application.cp_scale_live.run_contracts",
         "application.cp_scale_live.session",
-    },
-    "infrastructure.execution.live_environment_preflight": {
-        "application.cp_scale_live.process_identity",
     },
     "infrastructure.observation.cp_scale_live_run": {
         "application.cp_scale_live.run_contracts",

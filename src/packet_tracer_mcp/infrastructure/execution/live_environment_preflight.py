@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from ...application.cp_scale_live.process_identity import (
+from ...application.ports.cp_scale_preflight import (
     packet_tracer_version_path_error,
 )
 
@@ -22,7 +22,6 @@ def packet_tracer_process_error(
     The mutating runner separately requires a fresh bridge heartbeat and a
     complete semantic workspace observation.
     """
-
     return packet_tracer_version_path_error(
         tuple(
             (
