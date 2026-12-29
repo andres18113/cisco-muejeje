@@ -70,6 +70,18 @@ owned dialog before the one IPC observation. Record bounded row, visibility,
 selection and timing diagnostics. A visible cell or a selected row alone
 cannot authorize Save or Receive.
 
+## SP-5 distribution integration
+
+Risk L. Use the existing installed-wheel check outside the repository to
+exercise the public mail entry point with the official SDK over stdio.
+Check named tools, the qualified traffic profiles, offline scale planning
+and denial of unapproved run and status calls. Keep the existing topology,
+version and origin checks. Ship neither the lab nor native authority.
+This expands the earlier [wheel check](sp3-wheel-smoke.md) to an isolated
+stdio child with no network listener. No changes to versions, packaging
+dependencies or activation. Check the installed entry point on a clean
+build and exercise the existing delivery policy tests.
+
 ## Boundaries
 
 Use a public, explicitly authorized product entry point. Keep grants,

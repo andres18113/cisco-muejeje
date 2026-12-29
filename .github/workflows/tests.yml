@@ -147,11 +147,13 @@ jobs:
           export UV_PROJECT_ENVIRONMENT
           bin="$UV_PROJECT_ENVIRONMENT/bin"
           uv sync --locked --no-install-project --no-default-groups --python 3.13
+          sha256sum dist/*.whl
           uv pip install --no-deps --python "$bin/python" dist/*.whl
           uv pip check --python "$bin/python"
           cd "$RUNNER_TEMP"
           "$bin/python" -I -m packet_tracer_mcp --help
           "$bin/pt-mcp" --help
+          "$bin/pt-mcp-mail" --help
           "$bin/python" -I "$GITHUB_WORKSPACE/scripts/wheel_smoke.py"
 
       - name: Check whitespace

@@ -100,10 +100,12 @@ def test_checks_install_the_wheel_without_the_checkout():
     assert "export UV_PROJECT_ENVIRONMENT" in smoke
     assert "uv sync --locked --no-install-project --no-default-groups" in smoke
     assert not any(flag in smoke for flag in ("--extra", "--all-extras", "--editable"))
+    assert "sha256sum dist/*.whl" in smoke
     assert "uv pip install --no-deps" in smoke and "dist/*.whl" in smoke
     for command in (
         '"$bin/python" -I -m packet_tracer_mcp --help',
         '"$bin/pt-mcp" --help',
+        '"$bin/pt-mcp-mail" --help',
         '"$bin/python" -I "$GITHUB_WORKSPACE/scripts/wheel_smoke.py"',
     ):
         assert smoke.index('cd "$RUNNER_TEMP"') < smoke.index(command)
