@@ -4,9 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const scope = vm.createContext({}, {codeGeneration: {strings: false, wasm: false}});
+const scope = vm.createContext({CM_BUILD: "a".repeat(64)}, {codeGeneration: {strings: false, wasm: false}});
 const files = process.argv.length > 2 ? process.argv.slice(2) :
-    ["lab.js", "operations.js", "ios.js", "services.js", "scale.js"].map(name => path.join(__dirname, "../EXTENSION/agent", name));
+    ["lab.js", "operations.js", "ios.js", "services.js", "scale.js", "protocol.js", "main.js"].map(name => path.join(__dirname, "../EXTENSION/agent", name));
 for (const file of files) vm.runInContext(fs.readFileSync(file, "utf8"), scope);
 const a = {name: "__proto__", type: 8, model: "PC-PT", x: 0, y: 25};
 const b = {...a, name: 'Lab "東京"', x: 120};
@@ -247,7 +247,7 @@ for (const tamper of [
 }
 
 // Test stock creation only. No ports, power or phone capabilities are inferred.
-for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [12, "7960"]]) {
+for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [16, "3650-24PS"], [12, "7960"]]) {
     const f = mock();
     const spec = {...a, name: "Lab-" + model, type, model};
     let calls = 0;
@@ -255,7 +255,7 @@ for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [12, "7960"]]) {
     for (let other = 0; other <= 40; ++other) {
         if (other !== type) f.refuse("create", {...spec, type: other}, "MODEL_UNAVAILABLE");
     }
-    for (const other of [model + " ", "3650-24PS", "3650-24ps", "3560-24ps", "3650", "ip_phone", "7961", "2801"]) {
+    for (const other of [model + " ", "3650-24ps", "3560-24ps", "3650", "ip_phone", "7961", "2801"]) {
         f.refuse("create", {...spec, model: other}, "MODEL_UNAVAILABLE");
     }
     f.app.getVersion = () => "9.0.1";
@@ -270,9 +270,57 @@ for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [12, "7960"]]) {
     assert.equal(calls, 0);
 }
 
+// A mismatched readback is a possible effect, not an admission refusal.
+// A controller can ask for a separate read without claiming the device.
+for (const [type, model] of [[17, "3650-24PS"], [16, "different"]]) {
+    const f = mock();
+    const add = f.logical.addDevice;
+    f.logical.addDevice = (requestedType, requestedModel, x) => {
+        assert.equal(requestedType, 16);
+        assert.equal(requestedModel, "3650-24PS");
+        return add(type, model, x);
+    };
+    const disk = new Map();
+    let confirmations = 0;
+    const agent = {
+        operations: f.ops, session: "a".repeat(32), state: "ready", greeted: true,
+        last: 1, source: null, readback: "source",
+        files: {fileExists: key => disk.has(key), getFileContents: key => disk.get(key)},
+        app: {showMessageBox() { ++confirmations; return 0x4000; }}
+    };
+    function request(name, args) {
+        const seq = agent.last + 1;
+        const op = String(seq).padStart(32, "0");
+        const raw = JSON.stringify({name, args, seq, op, v: 1, session: agent.session,
+            deadline_ms: Date.now() + 30000, install: "c".repeat(64)});
+        const envelope = scope.cmEnvelope(raw, op, agent);
+        assert(envelope);
+        agent.last = seq;
+        const paths = {input: "input", marker: "marker"};
+        disk.set(paths.input, raw);
+        disk.set(paths.marker, op);
+        return JSON.parse(scope.cmExecute(agent, envelope, raw, paths, op));
+    }
+    const receipt = request("lab.create", {...a, type: 16, model: "3650-24PS", name: "MLS3"});
+    assert.equal(receipt.started, true);
+    assert.equal(receipt.outcome, "UNKNOWN");
+    assert.equal(receipt.code, "HANDLER_FAILED");
+    assert.equal(receipt.value, null);
+    assert.equal(agent.uncertain, true);
+    assert.deepEqual(f.trace, ["add"]);
+    const read = request("topology.observe", {});
+    assert.equal(read.outcome, "COMPLETED");
+    assert.deepEqual(read.value, {devices: [{name: "new", type, model,
+        x: a.x, y: a.y, ports: ["Eth0", "Eth1"]}], links: []});
+    assert.equal(request("lab.observe", {}).value.code, "LAB_QUARANTINED");
+    assert.equal(agent.uncertain, true);
+    assert.equal(confirmations, 1);
+    assert.deepEqual(f.trace, ["add"]);
+}
+
 // A new model may not expose its identity immediately. Never retry an add
 // or remove a device if the post-add identity cannot be established.
-for (const [type, model] of [[12, "7960"]]) {
+for (const [type, model] of [[16, "3650-24PS"], [12, "7960"]]) {
     for (const field of ["getObjectUuid", "getSerialNumber"]) {
         const f = mock();
         const add = f.logical.addDevice;
