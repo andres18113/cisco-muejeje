@@ -1,39 +1,77 @@
 """Effect boundaries consumed by the CP-SCALE coordinator."""
+
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol, TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
+
+from ..ports.cp_scale_publication import (
+    CPScaleEvidencePort as CPScaleEvidencePort,
+)
 
 if TYPE_CHECKING:
-    from .checkpoint import CPScaleCheckpointDecision, CPScaleCheckpointPrepared, CPScaleCheckpointResumption
+    from .checkpoint import (
+        CPScaleCheckpointDecision,
+        CPScaleCheckpointPrepared,
+        CPScaleCheckpointResumption,
+    )
 
-from .contracts import CPScaleLiveRequest, CPScalePreflightResult, CPScaleStageExecutionInput, CPScaleLiveStageResult
-from .run_contracts import CPScaleRunReport, CPScaleCleanupAttestation, CPScaleTerminalEvent
-from ..use_cases.qualify_cp_scale_live import CPScaleEvidenceArchive
+from .contracts import (
+    CPScaleLiveRequest,
+    CPScaleLiveStageResult,
+    CPScalePreflightResult,
+    CPScaleStageExecutionInput,
+)
+from .run_contracts import (
+    CPScaleRunReport,
+    CPScaleTerminalEvent,
+)
 
 
 class CPScalePreflightPort(Protocol):
-    def inspect(self, request: CPScaleLiveRequest, *, run_identity: str, started_at: datetime) -> CPScalePreflightResult: ...
+    """Inspect the requested episode before admission."""
+
+    def inspect(
+        self, request: CPScaleLiveRequest, *, run_identity: str, started_at: datetime
+    ) -> CPScalePreflightResult:
+        """Return the admission evidence for this run."""
 
 
 class CPScaleStageExecutorPort(Protocol):
-    def execute(self, request: CPScaleStageExecutionInput) -> CPScaleLiveStageResult: ...
+    """Execute an admitted stage."""
 
-
-class CPScaleEvidencePort(Protocol):
-    def write_progress(self, report: CPScaleRunReport) -> None: ...
-    def checkpoint(self, stage: str, report: CPScaleRunReport, *, final: bool = False) -> None: ...
-    def archive(self, phase: str, payload: CPScaleRunReport | CPScaleCleanupAttestation, *, run_identity: str) -> CPScaleEvidenceArchive: ...
+    def execute(self, request: CPScaleStageExecutionInput) -> CPScaleLiveStageResult:
+        """Return bounded observations of the stage execution."""
 
 
 class CPScaleCheckpointPort(Protocol):
-    def prepare(self, stage: str) -> CPScaleCheckpointPrepared: ...
-    def publish_and_prompt(self, prepared: CPScaleCheckpointPrepared, publication: CPScaleRunReport) -> CPScaleCheckpointDecision: ...
-    def resume(self, session_source_head: str) -> CPScaleCheckpointResumption: ...
-    def publish_resumed(self, resumed: CPScaleCheckpointResumption, publication: CPScaleRunReport) -> None: ...
+    """Qualify operator checkpoints and resumption."""
+
+    def prepare(self, stage: str) -> CPScaleCheckpointPrepared:
+        """Inspect the repository before a checkpoint."""
+
+    def publish_and_prompt(
+        self, prepared: CPScaleCheckpointPrepared, publication: CPScaleRunReport
+    ) -> CPScaleCheckpointDecision:
+        """Publish the prompt with its exact evidence snapshot."""
+
+    def resume(self, session_source_head: str) -> CPScaleCheckpointResumption:
+        """Verify the received resumption against the expected source."""
+
+    def publish_resumed(
+        self, resumed: CPScaleCheckpointResumption, publication: CPScaleRunReport
+    ) -> None:
+        """Publish the resumption decision."""
 
 
 class CPScalePresentationPort(Protocol):
-    def core_rematerialized(self) -> None: ...
-    def terminal(self, event: CPScaleTerminalEvent, report: CPScaleRunReport) -> None: ...
-    def finalization_incomplete(self, report: CPScaleRunReport) -> None: ...
+    """Expose operator-visible terminal events."""
+
+    def core_rematerialized(self) -> None:
+        """Report restoration of the routing core."""
+
+    def terminal(self, event: CPScaleTerminalEvent, report: CPScaleRunReport) -> None:
+        """Present the terminal event and final report."""
+
+    def finalization_incomplete(self, report: CPScaleRunReport) -> None:
+        """Report any failure to finalize evidence."""

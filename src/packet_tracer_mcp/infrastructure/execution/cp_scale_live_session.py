@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ...application.cp_scale_live.run_contracts import CPScaleBridgeStatus
+from ...application.ports.cp_scale_session import CPScaleBridgeStatus
 
 if TYPE_CHECKING:
-    from ...application.cp_scale_live.session import CPScaleRuntimeResources
+    from ...application.ports.cp_scale_session import CPScaleRuntimeResources
     from ...application.ports.physical_topology import PhysicalTopologyRuntime
     from .live_bridge import PacketTracerHttpTransport
 

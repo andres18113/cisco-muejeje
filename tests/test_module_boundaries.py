@@ -32,20 +32,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
 
 #: Backends that depend on application code other than its ports.
 _INFRASTRUCTURE_TO_USE_CASES = {
-    "infrastructure.execution.cp_scale_live_session": {
-        "application.cp_scale_live.run_contracts",
-        "application.cp_scale_live.session",
-    },
-    "infrastructure.observation.cp_scale_live_run": {
-        "application.cp_scale_live.run_contracts",
-    },
-    "infrastructure.persistence.cp_scale_live": {
-        "application.cp_scale_live.run_contracts",
-    },
-    "infrastructure.persistence.cp_scale_run_evidence": {
-        "application.cp_scale_live",
-        "application.cp_scale_live.run_contracts",
-    },
     "infrastructure.persistence.sp2_capacity_history": {
         "application.use_cases.server_pt_campaign",
     },

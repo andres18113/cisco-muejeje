@@ -7,13 +7,13 @@ import json
 import os
 from pathlib import Path
 
-from ...application.cp_scale_live.run_contracts import (
-    CPScaleCleanupAttestation,
-    CPScaleRunReport,
-)
 from ...application.ports.cp_scale_archive import (
     CPScaleArchiveStore,
     CPScaleEvidenceArchive,
+)
+from ...application.ports.cp_scale_publication import (
+    CPScaleCleanupAttestation,
+    CPScaleRunReport,
 )
 from .cp_scale_archive import archive_cp_scale_canonical_evidence
 from .cp_scale_run_evidence import attestation_evidence, run_evidence

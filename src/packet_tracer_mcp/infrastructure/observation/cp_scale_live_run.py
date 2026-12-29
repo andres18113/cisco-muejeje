@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from ...application.cp_scale_live.run_contracts import CPScaleCleanupRealtime
+from ...application.ports.cp_scale_session import CPScaleCleanupRealtime
 from ...application.ports.cp_scale_stage import (
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
