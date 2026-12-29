@@ -1,5 +1,6 @@
 """Exercise registered classic calls against two synthetic bridge channels."""
 
+import asyncio
 import inspect
 import json
 from itertools import permutations
@@ -9,6 +10,8 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 
 from packet_tracer_mcp.adapters.mcp import tool_registry
+from packet_tracer_mcp.adapters.mcp.classic_transport import ClassicBridge
+from packet_tracer_mcp.adapters.mcp.module_tools import register_module_tools
 
 _ROUTER = {"name": "R1", "model": "2911"}
 _SWITCH = {"name": "SW1", "model": "2960-24TT"}
@@ -62,6 +65,33 @@ _INPUTS = {
         router="R1", interface="GigabitEthernet0/0", bandwidth=512
     ),
 }
+
+
+def test_module_catalog_and_previews_through_fastmcp():
+    """Expose only the three public handlers and keep previews disconnected."""
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A catalog read or preview touched the transport")
+
+    mcp = FastMCP("modules")
+    bridge = ClassicBridge(unexpected, unexpected, unexpected, unexpected)
+    register_module_tools(mcp, bridge, unavailable=unexpected)
+
+    async def check():
+        tools = await mcp.list_tools()
+        assert [tool.name for tool in tools] == ["pt_list_modules", *_MODULES]
+        filters = {"router_model": "2911", "category": "router_hwic"}
+        _, result = await mcp.call_tool("pt_list_modules", filters)
+        catalog = json.loads(result["result"])
+        assert catalog["filter"] == filters
+        assert "HWIC-2T" in {row["name"] for row in catalog["modules"]}
+        for name, inputs in _MODULES.items():
+            _, result = await mcp.call_tool(name, {**inputs, "dry_run": True})
+            preview = json.loads(result["result"])
+            assert preview["dry_run"] is True and preview["sent"] is False
+            assert "addModule(" in preview["js_payload"]
+
+    asyncio.run(check())
 
 
 def _replace_cell(monkeypatch, handler, name, replacement):
