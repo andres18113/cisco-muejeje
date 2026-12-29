@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from datetime import datetime
 from itertools import permutations
 from pathlib import Path
 
@@ -12,6 +13,10 @@ EVIDENCE = (
     Path(__file__).resolve().parents[1]
     / "docs/reference/server-pt/evidence/public-mail"
 )
+CONFIRMATION = EVIDENCE / "confirmation"
+HELD_JOB = "9fa0f3a20bcb89f787fc7e0664c0ab99"
+RETIREMENT = f"retirement/{HELD_JOB}.json"
+
 # Expected identities and pair coverage are independent of the product planner.
 SCENARIOS = {
     "pair": (2, 1, 0),
@@ -38,46 +43,110 @@ def _pc(n, i):
 
 
 def test_published_status_bytes_and_spent_jobs():
-    """All seven status rereads had distinct identities. Keep both stops visible."""
-    jobs = set()
-    records = {p.name for p in EVIDENCE.glob("*.json")}
-    expected = {f"{p}.json" for p in SCENARIOS} | {
-        "dhcp3-stopped.json",
-        "vlan6-stopped.json",
+    """Every SDK reread has a unique job, witness and approval. Keep all stops."""
+    jobs, witnesses, approvals = set(), set(), set()
+    expected = {f"{p}.json" for p in SCENARIOS}
+    identities = set()
+    for folder in (EVIDENCE, CONFIRMATION):
+        records = {p.name for p in folder.glob("*.json")}
+        stops = (
+            {"dhcp3-stopped.json", "vlan6-stopped.json"}
+            if folder == EVIDENCE
+            else {"lan20-stopped.json"}
+        )
+        assert records == expected | stops
+        if folder == CONFIRMATION:
+            records.add(RETIREMENT)
+        lines = (folder / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        assert len(lines) == len(records)
+        for line in lines:
+            checksum, name = line.split("  ")
+            records.remove(name)
+            raw = (folder / name).read_bytes()
+            assert hashlib.sha256(raw).hexdigest() == checksum
+            report = json.loads(raw)
+            if name == RETIREMENT:
+                continue
+            canonical = json.dumps(
+                report, sort_keys=True, allow_nan=False, separators=(",", ":")
+            )
+            assert raw == (canonical + "\n").encode("ascii")
+            for key, seen in (
+                ("job", jobs),
+                ("approval", approvals),
+                ("witness", witnesses),
+            ):
+                assert report[key] not in seen
+                seen.add(report[key])
+            if folder == CONFIRMATION:
+                identities.add((report["source"], report["tree"], report["inventory"]))
+            if name in stops:
+                assert report["profile"] == name.removesuffix("-stopped.json")
+                _stopped(report)
+    assert identities == {
+        (
+            "5737cd6d72b81afdd088aa04fd548a629ed0b986",
+            "554d56544db13e8d4775a092f77ac690d3ff4a7b",
+            "9e77549bbb5eb2f85f224f03c6c807d27be1709674d5d262a1bdaf3cb4e327ad",
+        )
     }
-    assert records == expected
-    lines = (EVIDENCE / "SHA256SUMS").read_text(encoding="ascii").splitlines()
-    assert len(lines) == len(records)
-    for line in lines:
-        checksum, name = line.split("  ")
-        records.remove(name)
-        raw = (EVIDENCE / name).read_bytes()
-        assert hashlib.sha256(raw).hexdigest() == checksum
-        report = json.loads(raw)
-        assert report["job"] not in jobs
-        jobs.add(report["job"])
-        if name.endswith("-stopped.json"):
-            assert (
-                report["status"] == "STOPPED"
-                and report["reason"] == "qt_receipt_unconfirmed"
-            )
-            assert (
-                report["outcome"]["restorations"] == 2
-                and report["outcome"]["http_closed"] is True
-            )
-            assert report["cleanup"] == dict(
-                claim_released=True,
-                desktop_absent=True,
-                helpers_absent=True,
-                normal_exit=True,
-            )
-            assert "messages" not in report["outcome"]
 
 
+def _stopped(report):
+    assert report["status"] == "STOPPED"
+    if report["profile"] == "lan20":
+        assert report["job"] == HELD_JOB
+        assert (
+            report["witness"]
+            == "699dad3aa424aab50f2a53e9f86d7049891d5a5b158bb7d98faab220562e3290"
+        )
+        assert report["reason"] == "RuntimeError" and report["worker_exit"] == 1
+        assert report["events"] == 9 and report["planned"] == 20
+        assert report["outcome"] == report["cleanup"] == {}
+        return
+    assert report["reason"] == "qt_receipt_unconfirmed"
+    assert report["outcome"]["restorations"] == 2
+    assert report["outcome"]["http_closed"] is True
+    assert report["cleanup"] == dict(
+        claim_released=True, desktop_absent=True, helpers_absent=True, normal_exit=True
+    )
+    assert "messages" not in report["outcome"]
+
+
+def test_separate_retirement_of_stopped_lan20():
+    """The operator's later release is independent of the unmodified stopped result."""
+    stopped = (CONFIRMATION / "lan20-stopped.json").read_bytes()
+    record = json.loads((CONFIRMATION / RETIREMENT).read_bytes())
+    assert record["job"] == HELD_JOB == json.loads(stopped)["job"]
+    assert record["status_sha256"] == hashlib.sha256(stopped).hexdigest()
+    assert (
+        record["reviewed_kit_sha256"]
+        == "5647429af3ae7b88a5484d187024f190de15ab0e56c2bd9459ad9be87a370fa9"
+    )
+    observations = record["observations"]
+    assert [(row["event"], row["data"]) for row in observations] == [
+        ("empty-first", dict(managed=0, real=True)),
+        ("empty-second", dict(real=True, unchanged=True)),
+        ("drained", dict(calls=4)),
+        ("exited", dict(bridge_closed=True, helpers=0, process_code=0, readings=2)),
+        (
+            "released",
+            dict(claim_released=True, desktop_absent=True, markers_retained=True),
+        ),
+    ]
+    times = [datetime.fromisoformat(row["at"]) for row in observations]
+    assert times == sorted(set(times))
+    for row in observations:
+        assert re.fullmatch("[a-f0-9]{64}", row["record_sha256"])
+
+
+@pytest.mark.parametrize(
+    "folder", (EVIDENCE, CONFIRMATION), ids=["initial", "confirmation"]
+)
 @pytest.mark.parametrize("profile", SCENARIOS)
-def test_public_mail_evidence(profile):
-    """Reconstruct each expected message and compare both directed coverage and cleanup."""
-    path = EVIDENCE / (profile + ".json")
+def test_public_mail_evidence(profile, folder):
+    """Reconstruct every message and compare directed coverage, addresses and cleanup."""
+    path = folder / (profile + ".json")
     report = json.loads(path.read_bytes())
     count, access, routed = SCENARIOS[profile]
     expected = _edges(count)

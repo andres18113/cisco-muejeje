@@ -2,7 +2,7 @@
 
 The [current decision](server-pt-sp3-mission.md) records the measured
 delivery scope. See [the public SDK workflow](../reference/server-pt/public-mail.md)
-and [all seven job records](../reference/server-pt/evidence/public-mail/README.md)
+and [both series of public job records](../reference/server-pt/evidence/public-mail/README.md)
 for the new product-owned labs. Each completed job verified exact PC
 receipts after Qt closed. The earlier [observation index](../reference/server-pt/evidence/sp3c/README.md)
 separates each result from its setup and any recovery. Historical
@@ -10,9 +10,11 @@ instructions and spent grants never authorize another effect.
 
 ## Resume from the right source
 
-Use the source, tree and inventory in each public report. The five
-completed jobs and two earlier stops released their resources. None
-of their IDs is eligible for another start. The 20-PC ring qualifies
+Use the source, tree and inventory in each public report. The confirmation
+on `5737cd6d` completed all five profiles. A separate 20-PC startup stopped
+before bridge use. Its [reviewed retirement](../reference/server-pt/evidence/public-mail/README.md#stopped-startup-and-separate-retirement)
+released the original lab without changing that status. The first series
+has five completed jobs and two Qt stops. All 13 IDs are spent. The 20-PC ring qualifies
 local traffic. Larger counts are offline exercises. Distribution
 integration checks cover installed planning and denial of unauthorized
 access. SP-5 activation is reserved to the owner.

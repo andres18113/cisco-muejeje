@@ -1,12 +1,13 @@
 # SP-3 public mail delivery · 29 December 2026
 
 The [public results](../reference/server-pt/evidence/public-mail/README.md)
-show **76 verified messages in five jobs**, with zero missing or duplicate
-copies in those jobs. A single [MCP workflow](../reference/server-pt/public-mail.md)
+show **76 verified messages in five jobs on `5737cd6d`**, with zero
+missing or duplicate copies. A single [MCP workflow](../reference/server-pt/public-mail.md)
 owned setup, retrieval and cleanup. The static pair, DHCP on three PCs,
 all 30 directed pairs on two VLANs, 18 representative messages at three
-sites and 20 in a LAN ring all reached `VERIFIED`. The two stopped
-attempts are archived separately. Every lab was released.
+sites and 20 in a LAN ring all reached `VERIFIED`. One additional startup
+stopped before any mail action and required separate retirement. The first
+qualification and its two Qt stops remain separate. All labs were released.
 
 The [public contract](change-briefs/sp3-public-flow.md) covers those jobs
 and distribution checks for the installed planning command. The wheel

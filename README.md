@@ -89,8 +89,8 @@ What is verified, and how:
     ([eigrp-runtime-qualification.md](docs/architecture/eigrp-runtime-qualification.md));
   - the CP-SCALE qualification described under [CP-LIVE status](#cp-live-status).
   - [Public Server-PT mail](docs/reference/server-pt/public-mail.md) via
-    `pt-mcp-mail`. The [five Windows jobs](docs/reference/server-pt/evidence/public-mail/README.md)
-    verified 76 messages on their intended PCs, including a round trip,
+    `pt-mcp-mail`. The [five completed Windows jobs](docs/reference/server-pt/evidence/public-mail/README.md)
+    on `5737cd6d` verified 76 messages on their intended PCs, including a round trip,
     DHCP, all pairs across two VLANs, three sites and a 20-PC ring.
     The product controls Qt retrieval and cleanup. The earlier
     [single-message operator](docs/reference/server-pt/mail-operator.md)
