@@ -35,6 +35,15 @@ def check_panel(page):
     assert page.get_by_role("button", name="Activity", pressed=True).is_visible()
     assert page.locator("tbody tr").count() == 12
 
+    # A long duration and its unit should keep one baseline in narrow views.
+    page.set_viewport_size({"width": 375, "height": 380})
+    one_line = """el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length === 1;
+    }"""
+    assert page.locator("tbody td:last-child").first.evaluate(one_line)
+
     page.set_viewport_size({"width": 320, "height": 240})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.get_by_role("columnheader", name="Seq").is_visible()
@@ -46,6 +55,7 @@ def check_panel(page):
         'document.querySelector("h1").getBoundingClientRect().top >= 0'
     )
     assert page.locator("#count").inner_text() == "6 of last 12"
+    assert page.locator("#count").evaluate(one_line)
     assert page.locator("tbody tr").count() == 6
     page.keyboard.press("Tab")
     history = page.get_by_role("region", name="Operation history")
