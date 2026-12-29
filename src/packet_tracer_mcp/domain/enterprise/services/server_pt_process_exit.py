@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from math import inf
+from typing import TypeGuard
 
 from .process_windows import (
     DIALOG_WINDOW_CLASSES,
@@ -268,6 +269,11 @@ def _same_document_window(
     )
 
 
+def _recorded_time(value: object) -> TypeGuard[int | float]:
+    """Only native JSON numbers preserve the exact monotonic reading."""
+    return type(value) in (int, float)
+
+
 def _retirement_census_proven(
     launch: Mapping[str, object], close: Mapping[str, object]
 ) -> bool:
@@ -284,7 +290,7 @@ def _retirement_census_proven(
     ):
         return False
     cohort = RetirementProcessCensus(launch, ticks)
-    previous_answer = 0
+    previous_answer: int | float = 0
     for index, reading in enumerate(readings):
         if not isinstance(reading, Mapping):
             return False
@@ -294,8 +300,8 @@ def _retirement_census_proven(
         error = reading.get("error")
         count = reading.get("count")
         if (
-            type(started) not in (int, float)
-            or type(answered) not in (int, float)
+            not _recorded_time(started)
+            or not _recorded_time(answered)
             or not 0 <= previous_answer <= started <= answered < inf
             or not isinstance(error, str)
             or not isinstance(rows, list)

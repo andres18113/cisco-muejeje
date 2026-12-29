@@ -61,3 +61,22 @@ production files are covered. The diagnostic with a win32 target does
 not run Windows. The lock check and 267 focused tests passed, including
 11 new numeric cases also passing on the predecessor. The same 7,168
 generated scans produced identical output and replay results.
+
+### SP-5 extension after the architecture review
+
+Risk L. Preserve the 35 configured sources and check the new production
+modules since the SP-3 merge `9226942b`. Include all MCP handlers, the
+reader ports, recorded observations and both distribution checks. Keep the
+locked dependencies, platform, command and existing diagnostics policy.
+Test that each addition detects an incompatible assignment in a temporary
+shadow file. Run the unmodified sources and the exact delivery suite.
+
+The first explicit check of 90 paths exposed four errors in process
+retirement timestamps. Preserve exact integer or float checks, rejection
+of booleans, ordering, finiteness and the first terminal zero. Checking
+the broader directories and scripts exposed 17 more diagnostics. Require
+the exact named capability, typed SDK text resources, independent feature
+lists, canonical URL validation and an actual request before reading a
+mail identity. Recheck the existing host and negative identity matrix,
+both tool surfaces and the installed-wheel workflow. No new server, scope,
+credentials, status or LIVE permission.
