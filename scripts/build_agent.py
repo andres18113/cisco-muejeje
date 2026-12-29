@@ -185,7 +185,10 @@ def main() -> None:
             output, args.verify_loaded, interface=args.verify_interface
         ):
             raise SystemExit("Source readback differs from the build manifest")
-        print("Source readback matches the staged bytes")
+        if args.verify_interface is not None:
+            print("Both inputs match under the CRLF-to-LF editor policy")
+        else:
+            print("Source readback matches the staged bytes")
         return
     manifest = assemble(output, panel=args.panel, panel_resource=args.panel_resource)
     inputs = "main.js and Interface0.htm" if args.panel_resource else "main.js"

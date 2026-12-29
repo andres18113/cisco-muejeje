@@ -106,6 +106,15 @@ import of `4d459208` failed during method lookup or creation
 before an ID or HTML assignment was observed. Neither trial showed a
 usable window. Both exited cleanly without processing requests.
 
+The next experiment at `cced3878` packaged a separate Custom Interface.
+Cisco exported `d8e0c315` in PID 49228. PID 41476 imported it while
+stopped and listed exactly `main.js` and `Interface0.htm` in their
+respective tabs. Both independent editor exports matched the staged files
+after CRLF normalization. The local `this-sm:Interface0.htm` URL still
+produced `CREATE` without a visible view. No reads or writes followed.
+Both processes exited zero with restored inventory, stable custody and no
+fault at 60 seconds. Keep the panel experimental.
+
 ## CP-SCALE prerequisites at fe75aed6
 
 Run `.venv/bin/python -m tests.agent_deviceplan` with Node available.
