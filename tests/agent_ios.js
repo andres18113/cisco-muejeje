@@ -34,7 +34,14 @@ const device = {
     }
 };
 // Fixed IOS tests isolate the command path from the separately exercised lab ledger.
-scope.cmLab = (ipc, api) => { api.assertOwned = () => device; return {}; };
+scope.cmLab = (ipc, api) => {
+    api.assertOwned = () => device;
+    api.markChanged = (name, fresh) => {
+        assert.equal(name, "Edge");
+        assert.equal(fresh, false);
+    };
+    return {};
+};
 const ops = scope.cmOperations({network: () => network});
 function reset(role) {
     type = role;
