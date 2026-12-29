@@ -12,7 +12,7 @@ from ...application.cp_scale_live.contracts import (
     CPScaleRealtimeState,
     CPScaleVoiceStageResult,
 )
-from ...application.use_cases.compose_cp_scale_canonical import CPScaleCanonicalStageProjection
+from ...application.ports.cp_scale_topology import CPScaleCanonicalStageProjection
 from ...domain.enterprise.models.configuration import VerificationKind
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
 from ...domain.models.typed_ping import TypedPingResult
@@ -20,7 +20,10 @@ from ...infrastructure.execution.forwarding_probe import forwarding_probe_eviden
 from ...shared.utils import serialize_typed_ping_evidence
 
 
-def realtime_state_evidence(state: CPScaleRealtimeState | None) -> dict[str, object] | None:
+def realtime_state_evidence(
+    state: CPScaleRealtimeState | None,
+) -> dict[str, object] | None:
+    """Serialize the observed state, preserving absent realtime fields."""
     if state is None or type(state) is not CPScaleRealtimeState:
         return None
     present = state.present if type(state.present) is tuple else ()
@@ -34,7 +37,8 @@ def realtime_state_evidence(state: CPScaleRealtimeState | None) -> dict[str, obj
 def _trunk_vlan_traversal_evidence(plan, result) -> list[dict[str, object]]:
     """Project typed trunk verification into human-auditable path evidence."""
     expectations = {
-        item.id: item for item in plan.verification_expectations
+        item.id: item
+        for item in plan.verification_expectations
         if item.kind is VerificationKind.TRUNK
     }
     evidence: list[dict[str, object]] = []
@@ -42,29 +46,33 @@ def _trunk_vlan_traversal_evidence(plan, result) -> list[dict[str, object]]:
         expectation = expectations.get(item.expectation_id)
         if expectation is None:
             continue
-        evidence.append({
-            "expectation_id": item.expectation_id,
-            "device_id": expectation.device_id,
-            "device_name": expectation.device_name,
-            "interface": str(expectation.expected.get("interface", "")),
-            "expected_vlans": sorted({
-                int(vlan)
-                for vlan in expectation.expected.get("allowed_vlans", [])
-            }),
-            "status": item.status.value,
-            "evidence_method": item.evidence_method,
-            "fresh_evidence": item.fresh_evidence,
-            "fields": {
-                name: status.value for name, status in sorted(item.fields.items())
-            },
-            "message": item.message,
-        })
+        evidence.append(
+            {
+                "expectation_id": item.expectation_id,
+                "device_id": expectation.device_id,
+                "device_name": expectation.device_name,
+                "interface": str(expectation.expected.get("interface", "")),
+                "expected_vlans": sorted(
+                    {
+                        int(vlan)
+                        for vlan in expectation.expected.get("allowed_vlans", [])
+                    }
+                ),
+                "status": item.status.value,
+                "evidence_method": item.evidence_method,
+                "fresh_evidence": item.fresh_evidence,
+                "fields": {
+                    name: status.value for name, status in sorted(item.fields.items())
+                },
+                "message": item.message,
+            }
+        )
     return evidence
 
 
-
 def voice_stage_evidence(
-    projection: CPScaleCanonicalStageProjection, voice: CPScaleVoiceStageResult,
+    projection: CPScaleCanonicalStageProjection,
+    voice: CPScaleVoiceStageResult,
 ) -> dict[str, object]:
     """Preserve legacy report shape; error authority belongs to VoiceStage."""
     if not voice.staged:
@@ -81,13 +89,20 @@ def voice_stage_evidence(
         "mutation_actions": len(result.mutation_action_ids),
         "retained_actions": len(result.retained_action_ids),
         "runtime_diagnostics": (
-            voice.runtime_diagnostics.evidence or ({"error": voice.runtime_diagnostics.error} if voice.runtime_diagnostics.error else {})
-            if voice.runtime_diagnostics else {}
+            voice.runtime_diagnostics.evidence
+            or (
+                {"error": voice.runtime_diagnostics.error}
+                if voice.runtime_diagnostics.error
+                else {}
+            )
+            if voice.runtime_diagnostics
+            else {}
         ),
     }
 
     refused = sorted(
-        f"{item.action_id}: {item.message}" for item in result.action_results
+        f"{item.action_id}: {item.message}"
+        for item in result.action_results
         if item.status is ActionExecutionStatus.FAILED
     )
     if result.preflight_errors:
@@ -138,7 +153,8 @@ def voice_stage_evidence(
         1 for item in result.registrations if item.endpoint_address_channel
     )
     evidence["voice_interface_addressed"] = sum(
-        1 for item in result.registrations
+        1
+        for item in result.registrations
         if item.endpoint_address_channel and item.endpoint_ipv4
     )
     # And whether the phone was ever asked to acquire. A voice SVI with DHCP
@@ -147,27 +163,36 @@ def voice_stage_evidence(
     # same place as its ports.
     evidence["voice_device_addressed"] = sorted(
         f"{item.phone_id}={item.device_ipv4}"
-        for item in result.registrations if item.device_ipv4
+        for item in result.registrations
+        if item.device_ipv4
     )
-    evidence["voice_device_dhcp"] = dict(sorted(
-        collections.Counter(
-            "unreadable" if item.device_dhcp_enabled is None
-            else ("enabled" if item.device_dhcp_enabled else "disabled")
-            for item in result.registrations
-        ).items()
-    ))
-    evidence["voice_interface_dhcp"] = dict(sorted(
-        collections.Counter(
-            "unreadable" if item.endpoint_dhcp_enabled is None
-            else ("enabled" if item.endpoint_dhcp_enabled else "disabled")
-            for item in result.registrations
-        ).items()
-    ))
-    evidence["registration_evidence_method"] = dict(sorted(
-        collections.Counter(
-            item.evidence_method for item in result.registrations
-        ).items()
-    ))
+    evidence["voice_device_dhcp"] = dict(
+        sorted(
+            collections.Counter(
+                "unreadable"
+                if item.device_dhcp_enabled is None
+                else ("enabled" if item.device_dhcp_enabled else "disabled")
+                for item in result.registrations
+            ).items()
+        )
+    )
+    evidence["voice_interface_dhcp"] = dict(
+        sorted(
+            collections.Counter(
+                "unreadable"
+                if item.endpoint_dhcp_enabled is None
+                else ("enabled" if item.endpoint_dhcp_enabled else "disabled")
+                for item in result.registrations
+            ).items()
+        )
+    )
+    evidence["registration_evidence_method"] = dict(
+        sorted(
+            collections.Counter(
+                item.evidence_method for item in result.registrations
+            ).items()
+        )
+    )
     evidence["contradicted_addressing"] = sorted(
         f"{item.phone_id}: {item.addressing_message}"
         for item in result.registrations
@@ -176,8 +201,10 @@ def voice_stage_evidence(
     evidence["addressed_phones"] = sorted(
         f"{item.phone_id}={item.call_control_ipv4 or item.endpoint_ipv4}"
         for item in result.registrations
-        if item.addressing_status in {
-            ActionExecutionStatus.VERIFIED, ActionExecutionStatus.PARTIAL,
+        if item.addressing_status
+        in {
+            ActionExecutionStatus.VERIFIED,
+            ActionExecutionStatus.PARTIAL,
         }
     )
     if evidence["contradicted_addressing"]:
@@ -187,7 +214,8 @@ def voice_stage_evidence(
     # failure; a registration it can observe and reports UNREGISTERED is a
     # contradiction of a claim the plan made.
     evidence["contradicted_registration"] = sorted(
-        f"{item.phone_id}: {item.message}" for item in result.registrations
+        f"{item.phone_id}: {item.message}"
+        for item in result.registrations
         if item.status is ActionExecutionStatus.FAILED
     )
     if evidence["contradicted_registration"]:
@@ -197,21 +225,29 @@ def voice_stage_evidence(
     return evidence
 
 
-
-def _forwarding_attempt_evidence(attempts: tuple[TypedPingResult, ...]) -> dict[str, object]:
+def _forwarding_attempt_evidence(
+    attempts: tuple[TypedPingResult, ...],
+) -> dict[str, object]:
     if attempts:
         return serialize_typed_ping_evidence(attempts[-1])
     # A missing slot is not a synthetic ping. Preserve the stable evidence keys
     # while explicitly withholding freshness, attribution and any measurement.
     return {
-        "reachable": False, "fresh_output_observed": False, "window_strategy": "none",
-        "failure_reason": "No typed forwarding attempt was acquired.", "attempts": 0,
-        "statistics": "", "dispatched_destination": "", "observed_device_name": "",
-        "device_identity_provenance": "not_observed", "device_identity_evidence": "none",
+        "reachable": False,
+        "fresh_output_observed": False,
+        "window_strategy": "none",
+        "failure_reason": "No typed forwarding attempt was acquired.",
+        "attempts": 0,
+        "statistics": "",
+        "dispatched_destination": "",
+        "observed_device_name": "",
+        "device_identity_provenance": "not_observed",
+        "device_identity_evidence": "none",
     }
 
 
 def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
+    """Serialize a bounded stage result for the evidence archive."""
     projection = result.projection
     report = result.report
     scope = report.scope
@@ -235,16 +271,10 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
             "modules": len(projection.topology.modules),
             "links": len(projection.topology.links),
             "configuration_actions": len(projection.configuration.actions),
-            "configuration_mutation_actions": len(
-                configuration_mutation_ids
-            ),
+            "configuration_mutation_actions": len(configuration_mutation_ids),
             "configuration_retained_actions": len(retained_configuration_ids),
-            "configuration_mutation_action_ids": list(
-                configuration_mutation_ids
-            ),
-            "configuration_retained_action_ids": sorted(
-                retained_configuration_ids
-            ),
+            "configuration_mutation_action_ids": list(configuration_mutation_ids),
+            "configuration_retained_action_ids": sorted(retained_configuration_ids),
             "voice_actions": (
                 len(projection.voice.actions) if projection.voice is not None else 0
             ),
@@ -254,21 +284,14 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
             "voice_retained_action_ids": sorted(retained_voice_ids),
             "voice_phones": (
                 len(projection.voice.phone_assignments)
-                if projection.voice is not None else 0
+                if projection.voice is not None
+                else 0
             ),
             "control_plane_actions": len(projection.control_plane.actions),
-            "control_plane_mutation_actions": len(
-                control_plane_mutation_ids
-            ),
-            "control_plane_retained_actions": len(
-                retained_control_plane_ids
-            ),
-            "control_plane_mutation_action_ids": list(
-                control_plane_mutation_ids
-            ),
-            "control_plane_retained_action_ids": sorted(
-                retained_control_plane_ids
-            ),
+            "control_plane_mutation_actions": len(control_plane_mutation_ids),
+            "control_plane_retained_actions": len(retained_control_plane_ids),
+            "control_plane_mutation_action_ids": list(control_plane_mutation_ids),
+            "control_plane_retained_action_ids": sorted(retained_control_plane_ids),
             "verification_expectations": len(
                 projection.control_plane.verification_expectations
             ),
@@ -280,18 +303,24 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
             ],
         },
         "physical": result.deployment.model_dump(mode="json"),
-        "physical_delta": result.delta_deployment.model_dump(mode="json") if result.delta_deployment is not None else None,
+        "physical_delta": result.delta_deployment.model_dump(mode="json")
+        if result.delta_deployment is not None
+        else None,
         "network_state_timeline": [],
         "voice_lifecycle": [
-            dict(asdict(item), recorded_at=item.recorded_at.isoformat()) for item in report.lifecycle
+            dict(asdict(item), recorded_at=item.recorded_at.isoformat())
+            for item in report.lifecycle
         ],
     }
     if result.orientation is not None:
         evidence["serial_orientation"] = result.orientation.model_dump(mode="json")
     if result.configuration_attempts:
-        evidence["configuration_attempts"] = [item.model_dump(mode="json") for item in result.configuration_attempts]
+        evidence["configuration_attempts"] = [
+            item.model_dump(mode="json") for item in result.configuration_attempts
+        ]
         evidence["trunk_vlan_traversal_attempts"] = [
-            _trunk_vlan_traversal_evidence(projection.configuration, item) for item in result.configuration_attempts
+            _trunk_vlan_traversal_evidence(projection.configuration, item)
+            for item in result.configuration_attempts
         ]
         evidence["trunk_vlan_traversal"] = evidence["trunk_vlan_traversal_attempts"][-1]
     if report.configuration is not None:
@@ -300,16 +329,21 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
         if configured.reread_scope is not None:
             reread = configured.reread_scope
             evidence["configuration_reread_scope"] = {
-                "claim": "CONFIGURATION_REREAD_MUTATION_SCOPE_EMPTY", "verified": reread.verified,
+                "claim": "CONFIGURATION_REREAD_MUTATION_SCOPE_EMPTY",
+                "verified": reread.verified,
             }
             if reread.error:
                 evidence["configuration_reread_scope"]["error"] = reread.error
             else:
-                evidence["configuration_reread_scope"].update({
-                    "mutation_action_ids": list(reread.mutation_action_ids),
-                    "retained_action_ids": list(reread.retained_action_ids),
-                    "retained_deferred_voice_action_ids": list(reread.retained_deferred_voice_action_ids),
-                })
+                evidence["configuration_reread_scope"].update(
+                    {
+                        "mutation_action_ids": list(reread.mutation_action_ids),
+                        "retained_action_ids": list(reread.retained_action_ids),
+                        "retained_deferred_voice_action_ids": list(
+                            reread.retained_deferred_voice_action_ids
+                        ),
+                    }
+                )
         if configured.acceptance_error is not None:
             evidence["configuration"] = result.configuration.model_dump(mode="json")
             evidence["configuration_acceptance_error"] = configured.acceptance_error
@@ -323,28 +357,41 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
         elif observation.kind == "dhcp_server_bindings":
             if not observation.error:
                 evidence["dhcp_server_bindings"] = observation.evidence["bindings"]
-        elif observation.kind in {"stp_realtime_before_voice", "stp_realtime_after_voice", "dhcp_voice_exchange"}:
+        elif observation.kind in {
+            "stp_realtime_before_voice",
+            "stp_realtime_after_voice",
+            "dhcp_voice_exchange",
+        }:
             evidence[observation.kind] = observation.evidence
     if report.realtime is not None:
         window = report.realtime
         evidence["voice_realtime_continuity"] = {
-            "window": "NORMAL_WINDOW", "mode_required": "realtime",
+            "window": "NORMAL_WINDOW",
+            "mode_required": "realtime",
             "proves": "Both boundaries of the authoritative window were observed in Realtime. It does NOT prove the mode was never toggled between the two reads.",
             "before": realtime_state_evidence(window.before.state),
-            "after": realtime_state_evidence(window.after.state) if window.after is not None else None,
-            "verified": window.verified, "failure_reason": window.failure_reason,
+            "after": realtime_state_evidence(window.after.state)
+            if window.after is not None
+            else None,
+            "verified": window.verified,
+            "failure_reason": window.failure_reason,
         }
     if report.voice is not None:
         evidence["voice"] = voice_stage_evidence(projection, report.voice)
     if report.canonical_voice is not None:
-        evidence["canonical_voice_verification"] = report.canonical_voice.model_dump(mode="json")
+        evidence["canonical_voice_verification"] = report.canonical_voice.model_dump(
+            mode="json"
+        )
     if report.canonical_voice_error:
         evidence["canonical_voice_verification_error"] = report.canonical_voice_error
     if result.secondary_failures:
-        evidence["secondary_failures"] = [asdict(item) for item in result.secondary_failures]
+        evidence["secondary_failures"] = [
+            asdict(item) for item in result.secondary_failures
+        ]
     for diagnostic in result.diagnostics:
         evidence["post_failure_simulation"] = diagnostic.evidence or {
-            "status": "FAILED", "failure_reason": diagnostic.error,
+            "status": "FAILED",
+            "failure_reason": diagnostic.error,
         }
     if result.control_plane is not None:
         evidence["control_plane"] = result.control_plane.model_dump(mode="json")
@@ -353,7 +400,8 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
     if report.forwarding is not None:
         forwarded = report.forwarding
         evidence["core_forwarding"] = {
-            item.source_device_name: _forwarding_attempt_evidence(item.attempts) for item in forwarded.core
+            item.source_device_name: _forwarding_attempt_evidence(item.attempts)
+            for item in forwarded.core
         }
         evidence["core_forwarding_verified"] = forwarded.core_verified
         if forwarded.site_verified is not None:
@@ -367,7 +415,8 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
                     ],
                     "resolved_binding": (
                         asdict(item.destination_binding)
-                        if getattr(item, "destination_binding", None) else None
+                        if getattr(item, "destination_binding", None)
+                        else None
                     ),
                     "binding_probes": [
                         forwarding_probe_evidence(probe)
@@ -393,7 +442,8 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
                     ),
                     "destination_binding": (
                         asdict(item.destination_binding)
-                        if item.destination_binding else None
+                        if item.destination_binding
+                        else None
                     ),
                     "binding_probes": [
                         forwarding_probe_evidence(probe) for probe in item.probes
@@ -404,12 +454,14 @@ def stage_result_evidence(result: CPScaleLiveStageResult) -> dict[str, object]:
                 for item in forwarded.user
             ]
             evidence["user_forwarding_verified"] = forwarded.user_verified
-            evidence["user_forwarding_first_failure"] = (
-                forwarded.user_first_failure
-            )
+            evidence["user_forwarding_first_failure"] = forwarded.user_first_failure
     if report.workspace_first is not None:
         evidence["workspace_first"] = report.workspace_first.compact_summary()
-        evidence["workspace_second"] = report.workspace_second.compact_summary() if report.workspace_second is not None else None
+        evidence["workspace_second"] = (
+            report.workspace_second.compact_summary()
+            if report.workspace_second is not None
+            else None
+        )
         evidence["workspace_verified_twice"] = report.workspace_verified
     if result.outcome == "verified":
         evidence["verified"] = True

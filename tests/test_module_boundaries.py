@@ -55,13 +55,11 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.observation.cp_scale_live": {
         "application.cp_scale_live.contracts",
-        "application.use_cases.compose_cp_scale_canonical",
     },
     "infrastructure.observation.cp_scale_live_run": {
         "application.cp_scale_live.contracts",
         "application.cp_scale_live.run_contracts",
         "application.cp_scale_live.voice_stage",
-        "application.use_cases.compose_cp_scale_canonical",
     },
     "infrastructure.persistence.cp_scale_live": {
         "application.cp_scale_live.run_contracts",
@@ -72,7 +70,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     },
     "infrastructure.persistence.cp_scale_stage_evidence": {
         "application.cp_scale_live.contracts",
-        "application.use_cases.compose_cp_scale_canonical",
     },
     "infrastructure.persistence.sp2_capacity_history": {
         "application.use_cases.server_pt_campaign",

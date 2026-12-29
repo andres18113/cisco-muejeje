@@ -20,13 +20,13 @@ from ...application.cp_scale_live.contracts import (
     CPScaleSiteForwardingObservation,
     CPScaleUserForwardingObservation,
 )
-from ...application.ports.serial_orientation import SerialOrientationObserver
-from ...application.use_cases.compose_cp_scale_canonical import (
+from ...application.ports.cp_scale_topology import (
     CPScaleCanonicalStageProjection,
     CPScaleSelectedSiteForwardingCheck,
     CPScaleSiteForwardingCheck,
     CPScaleUserCommunicationCheck,
 )
+from ...application.ports.serial_orientation import SerialOrientationObserver
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
     ConfigureAccessPort,
