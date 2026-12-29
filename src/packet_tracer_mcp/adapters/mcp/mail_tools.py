@@ -15,6 +15,7 @@ from packet_tracer_mcp.adapters.cli.mail_setup_authority import (
     mail_clients,
     verify_mail_grant,
 )
+from packet_tracer_mcp.adapters.mcp.mail_envelope import check_mail_request
 from packet_tracer_mcp.adapters.mcp.mail_host import MailHost
 from packet_tracer_mcp.adapters.mcp.service_tools import GOVERNED_ROOT
 from packet_tracer_mcp.adapters.service_session import observe_source_tree
@@ -251,14 +252,18 @@ def _bind_mail_tools(
         )
 
     def active(grant: AccountGrant) -> bool:
-        anyio.from_thread.check_cancelled()
-        return (
-            execution is not None
-            and type(session) is MailSession
-            and admitted(grant.request.mode)
-            and execution.transport_name == transport
-            and session.current(grant, execution) is True
-        )
+        check_mail_request()
+        try:
+            return (
+                execution is not None
+                and type(session) is MailSession
+                and admitted(grant.request.mode)
+                and execution.transport_name == transport
+                and session.current(grant, execution) is True
+            )
+        finally:
+            # Source and session readback can outlast the caller.
+            check_mail_request()
 
     def perform(grant: AccountGrant, current: Callable[[], bool]) -> MailTrace:
         if execution is None:

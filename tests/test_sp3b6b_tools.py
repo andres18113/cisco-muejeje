@@ -126,7 +126,9 @@ class _Lab:
         self.grants = MailGrantStore(self.root)
         pin = self.grants.issue(self.grant)
         accounts = frozenset([grant.sender_account, grant.recipient_account])
-        self.policy = MailPolicy(pin, grant.sender_account, accounts, accounts, True)
+        self.policy: MailPolicy | None = MailPolicy(
+            pin, grant.sender_account, accounts, accounts, True
+        )
         self.setup = setup
         self.lab = lab
         self.steps = []
@@ -342,6 +344,7 @@ async def test_operator_workflow(
     """One MCP call for SMTP and observation. Recover with only the two IDs."""
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
+    from mcp.types import TextContent
 
     lab = _Lab(clients, roots, setup_record, execution_lab, "dispatch_and_observe")
     _qualify(monkeypatch, 0, 1, 2)
@@ -358,6 +361,7 @@ async def test_operator_workflow(
             }
             sent = await client.call_tool(REQUEST, lab.args)
             assert not sent.isError
+            assert len(sent.content) == 1 and isinstance(sent.content[0], TextContent)
             report = json.loads(sent.content[0].text)
             for step in ("baseline", "dispatch", "server_copy", "delivery"):
                 assert report[step]["status"] == "VERIFIED"
@@ -396,8 +400,9 @@ async def test_lost_post_read_keeps_transport_hold(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("after_send", [False, True])
+@pytest.mark.parametrize("timing", ["normal", "delayed_close", "during_guard"])
 async def test_cancel_scope_preserves_reservation(
-    clients, roots, setup_record, execution_lab, monkeypatch, after_send
+    clients, roots, setup_record, execution_lab, monkeypatch, after_send, timing
 ):
     """Actual worker cancellation before or after the send leaves an uncertain hold."""
     import anyio
@@ -414,7 +419,44 @@ async def test_cancel_scope_preserves_reservation(
         anyio.from_thread.run_sync(scope.cancel)
         return result
 
-    monkeypatch.setattr(wire, name, cancel)
+    if timing != "normal":
+        # Hold the SDK's shielded shutdown until the worker has observed the
+        # request cancellation itself. Never rely on a scheduling delay.
+        from threading import Event
+
+        from mcp.server.streamable_http import StreamableHTTPServerTransport
+
+        finished = Event()
+        execute = type(lab.lab.execute).__call__
+        terminate = StreamableHTTPServerTransport.terminate
+
+        def track(*args, **kwargs):
+            try:
+                return execute(*args, **kwargs)
+            finally:
+                finished.set()
+
+        async def close(transport):
+            try:
+                assert await anyio.to_thread.run_sync(finished.wait, 10)
+            finally:
+                await terminate(transport)
+
+        monkeypatch.setattr(type(lab.lab.execute), "__call__", track)
+        monkeypatch.setattr(StreamableHTTPServerTransport, "terminate", close)
+
+    if timing == "during_guard":
+        current = MailSession.current
+
+        def interrupt(session, grant, execution):
+            valid = current(session, grant, execution)
+            if wire.events and wire.events[-1] == ("send" if after_send else "profile"):
+                anyio.from_thread.run_sync(scope.cancel)
+            return valid
+
+        monkeypatch.setattr(MailSession, "current", interrupt)
+    else:
+        monkeypatch.setattr(wire, name, cancel)
     with anyio.CancelScope() as scope:
         await _call(host, REQUEST, lab.args)
     assert scope.cancel_called

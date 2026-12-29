@@ -1,9 +1,12 @@
 """Protect mail input before the MCP SDK's JSON-RPC and session validators."""
 
+import asyncio
 import json
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
+import anyio
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.types import (
     CallToolRequest,
@@ -16,6 +19,22 @@ from mcp.types import (
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+# The SDK runs each stateless server under its lifespan task group. The
+# request can already be cancelling while the worker is still admitted there.
+_request_active: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "mail_request_active", default=None
+)
+
+
+def check_mail_request() -> None:
+    """Check both cancellation domains from an authorized mail worker."""
+    anyio.from_thread.check_cancelled()
+    active = _request_active.get()
+    if active is None or not anyio.from_thread.run_sync(active):
+        # Propagate cancellation through the worker. A regular exception
+        # during observation could instead settle a partially executed send.
+        raise asyncio.CancelledError
 
 
 def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -103,4 +122,17 @@ class MailEnvelope:
             sent = True
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
-        await self._app(scope, replay, send)
+        # Inspect the task only on the ASGI loop, including during the
+        # SDK's shielded transport termination. A copied context must also
+        # stop admitting work after this request returns on a reused task.
+        owner = asyncio.current_task()
+
+        def active() -> bool:
+            return owner is not None and not owner.done() and not owner.cancelling()
+
+        token = _request_active.set(active)
+        try:
+            await self._app(scope, replay, send)
+        finally:
+            owner = None
+            _request_active.reset(token)
