@@ -254,7 +254,7 @@ function cmRegistry(ipc, primitivesOnly) {
 
     // Module array indices are not physical slot numbers. Read the paths
     // and scalar facts directly, never through hardware descriptors.
-    function inventoryLevel(parent, prefix, result) {
+    function inventoryLevel(parent, prefix, result, router) {
         var slots = parent.getSlotCount();
         var total = parent.getModuleCount();
         requireFact(integer(0, 32)(slots) && integer(0, slots)(total), "INVALID_COUNT");
@@ -264,11 +264,23 @@ function cmRegistry(ipc, primitivesOnly) {
             requireFact(validSlotType(type), "MODULE_UNOBSERVABLE");
             result.slots.push({slot: prefix + i, type: type});
         }
+        // PT 9.0.1.0858 counts four empty HWIC positions as four module
+        // entries. Only the measured onboard layout admits null children.
+        var positions = router && prefix === "0/" && slots === 4 && total === 4 &&
+            result.slots.length === 5 && result.slots[0].type === 18;
+        for (i = 1; positions && i < 5; ++i) positions = result.slots[i].type === 2;
         var seen = {};
         for (i = 0; i < total; ++i) {
             var card = parent.getModuleAt(i);
+            if (positions && card === null) continue;
             requireFact(card, "MODULE_UNOBSERVABLE");
             var path = card.getSlotPath();
+            // The stock board has no path. Use its own number, never its
+            // array index. A child still needs an explicit observable path.
+            if (router && prefix === "" && path === "" && total === 1 &&
+                    slots === 1 && result.slots[0].type === 18 &&
+                    card.getModuleNumber() === 0 && card.getModuleType() === 18 &&
+                    card.getPortCount() === 3) path = "0";
             requireFact(label(path) && path.indexOf(prefix) === 0, "UNKNOWN_SLOT_PATH");
             var index = Number(path.slice(prefix.length));
             requireFact(integer(0, slots - 1)(index) && prefix + index === path &&
@@ -283,7 +295,7 @@ function cmRegistry(ipc, primitivesOnly) {
             if (path === "0" && type === 18) {
                 result.onboardPorts = card.getPortCount();
                 requireFact(integer(0, 256)(result.onboardPorts), "MODULE_UNOBSERVABLE");
-                inventoryLevel(card, "0/", result);
+                inventoryLevel(card, "0/", result, router);
             }
         }
         requireFact(parent.getSlotCount() === slots && parent.getModuleCount() === total,
@@ -298,7 +310,7 @@ function cmRegistry(ipc, primitivesOnly) {
             result.booting = device.isBooting();
             requireFact(typeof result.booting === "boolean", "MODULE_UNOBSERVABLE");
         }
-        inventoryLevel(device.getRootModule(), "", result);
+        inventoryLevel(device.getRootModule(), "", result, result.booting !== undefined);
         var total = device.getPortCount();
         requireFact(integer(0, 256)(total), "INVALID_COUNT");
         for (var i = 0; i < total; ++i) {
