@@ -67,6 +67,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
     VerificationResult,
+    decide_mutation,
 )
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -1010,9 +1011,10 @@ def _e5_effect_is_uncertain(
     missing-result row all mean the same thing here: the command may have run.
     None is evidence of non-execution, so none may be read as a clean run, and
     each stops this invocation before it dispatches an E6 effect on top of an E5
-    state nobody can describe.
+    state nobody can describe. Channel acceptance alone can accompany an
+    uncertain effect. Use the original mutation facts when available.
     """
-    return sorted(
+    uncertain = sorted(
         item.action_id
         for item in configuration_result.action_results
         if item.action_id in scope
@@ -1024,8 +1026,18 @@ def _e5_effect_is_uncertain(
                 ConfigurationFailureCode.SESSION_FAILED,
             )
             or item.message == _MISSING_RESULT_MESSAGE
+            or (
+                item.received_mutation is not None
+                and decide_mutation(item.received_mutation).sticky
+            )
         )
     )
+    # This invocation's journal covers only its admitted mutation IDs.
+    # Even an unattributed interruption must prevent a clean, reusable record.
+    journal = configuration_result.execution_journal
+    if not uncertain and journal is not None and journal.transport_unknown:
+        return ["configuration_transport"]
+    return uncertain
 
 
 def _e5_contradiction(

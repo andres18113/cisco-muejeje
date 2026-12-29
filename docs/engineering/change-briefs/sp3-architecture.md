@@ -495,3 +495,11 @@ The Opus recheck passed the builder inventory and requested coverage for
 the retained private builder alias. Include its use in the negative
 control. Exercise all sixteen inactive clients in the engine. Withhold
 the last one, then verify exactly one setter once all sixteen exist.
+
+Follow the interruption into service admission. An accepted but malformed
+native DHCP response carries an uncertain effect even though its individual
+row records channel acceptance. Exercise the product with the real
+configuration dispatcher and a synthetic transport. The active run must
+withhold service effects, retain uncertainty on disk and prevent automatic
+reuse when the same deployment is requested again. Preserve confirmed
+contradictions and all preflight refusals.

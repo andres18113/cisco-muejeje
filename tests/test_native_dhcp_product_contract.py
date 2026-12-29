@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from test_apply_enterprise_services import _harness
+from test_configuration_dispatch import _Channel
 from test_service_dhcp_integration import _ModeConfigurationRuntime
 
 from packet_tracer_mcp.adapters.cli.service_qualification import (
@@ -18,6 +19,7 @@ from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     _dhcp_authorities,
     _drift_conflicts,
     _e5_closure,
+    _e5_effect_is_uncertain,
 )
 from packet_tracer_mcp.application.use_cases.apply_services import ServiceApplicator
 from packet_tracer_mcp.application.use_cases.service_access_readiness_gate import (
@@ -31,7 +33,11 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     RuntimeActionMutation,
     decide_mutation,
 )
-from packet_tracer_mcp.domain.enterprise.models.service_entry import ServiceEntryRefusal
+from packet_tracer_mcp.domain.enterprise.models.execution import DirtyState
+from packet_tracer_mcp.domain.enterprise.models.service_entry import (
+    ServiceEntryRefusal,
+    ServiceRunStatus,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     AcquireDhcpLease,
     ConfigureServerDhcpPool,
@@ -454,6 +460,58 @@ def test_native_http_product_entry_persists_binding_and_gates_pc1(tmp_path) -> N
         for identifier in batch
     )
     assert stored.service_result is not None
+
+
+@pytest.mark.parametrize("reply", [None, "{", "{}", TimeoutError("lost")])
+def test_unknown_mode_stops_the_product_and_blocks_reuse(tmp_path, reply):
+    """Keep an uncertain E5 handoff out of E6 and the next invocation."""
+    channel = _Channel(body=reply)
+    dispatcher = channel.dispatcher()
+
+    class Runtime(_ModeConfigurationRuntime):
+        def apply_actions(self, actions):
+            self.applied.append([item.id for item in actions])
+            self.rendered.extend(actions)
+            return dispatcher.apply(actions)
+
+    payload = _native_dhcp_http_intent().model_dump(mode="json")
+    harness = _harness(tmp_path, payload)
+    harness.configuration = Runtime(targets=harness.configuration.targets)
+    harness.transport = TransportSelection(channel="file")
+    options = dict(
+        intent_json=json.dumps(payload),
+        capability_catalog=_native_candidate_capabilities,
+    )
+    result = harness.run(run_id="uncertain-mode", **options)
+    assert [event[0] for event in channel.events].count("native") == 1
+    assert result.configuration_result.execution_journal.transport_unknown
+    assert harness.services.applied == []
+    assert harness.services.verified == []
+    assert result.service_result is None
+    assert result.e5_effect_uncertain
+    native_row = next(
+        row
+        for row in result.configuration_result.action_results
+        if row.received_mutation is not None
+    )
+    assert f"e5_effect_uncertain:{native_row.action_id}" in result.limitations
+    assert result.refusal_code is ServiceEntryRefusal.E5_EFFECT_UNCERTAIN
+    assert result.status is ServiceRunStatus.UNKNOWN
+    assert result.dirty_state is DirtyState.UNKNOWN
+    record = ServiceRunRecordStore(tmp_path).load(result.deployment_id, result.run_id)
+    assert (
+        record.e5_effect_uncertain
+        and record.configuration_result.execution_journal.transport_unknown
+    )
+    unattributed = record.configuration_result.model_copy(update={"action_results": []})
+    assert _e5_effect_is_uncertain(
+        unattributed, set(unattributed.mutation_action_ids)
+    ) == ["configuration_transport"]
+    before = list(channel.events)
+    blocked = harness.run(run_id="second-mode", **options)
+    assert blocked.refusal_code is ServiceEntryRefusal.RETAINED_RESULT_INVALID
+    assert channel.events == before
+    assert harness.services.applied == []
 
 
 def test_native_http_product_withholds_client_request_on_unknown_lease(
