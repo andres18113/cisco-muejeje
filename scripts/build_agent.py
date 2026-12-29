@@ -10,6 +10,8 @@ from packet_tracer_mcp.shared.utils import resolve_within
 SOURCE = Path(__file__).resolve().parents[1] / "EXTENSION" / "agent"
 PANEL = SOURCE.parent / "panel"
 PANEL_FILES = ("index.html", "engine.js")
+INTERFACE = "Interface0.htm"
+_PIN = b"var CM_PANEL_SHA256 = "
 FILES = (
     "operations.js",
     "lab.js",
@@ -25,17 +27,31 @@ def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def assemble(output: Path, source: Path = SOURCE, *, panel: bool = False) -> dict:
+def assemble(
+    output: Path,
+    source: Path = SOURCE,
+    *,
+    panel: bool = False,
+    panel_resource: bool = False,
+) -> dict:
     """Build one script without importing any browser or third-party globals."""
+    if panel and panel_resource:
+        raise ValueError("Choose one panel format")
     if {p.name for p in source.iterdir() if p.name != "README.md"} != set(FILES):
         raise ValueError("Unexpected agent import set")
     if output.resolve().is_relative_to(source.resolve()):
         raise ValueError("Use an output directory outside the source tree")
-    if panel and (
+    if (panel or panel_resource) and (
         output.resolve().is_relative_to(PANEL.resolve())
         or {p.name for p in PANEL.iterdir()} != set(PANEL_FILES)
     ):
         raise ValueError("Unexpected panel input or output path")
+    # Prevent a stale interface from being shipped alongside a different build.
+    has_interface = (output / INTERFACE).exists()
+    if has_interface != panel_resource and (
+        has_interface or (output / "main.js").exists()
+    ):
+        raise ValueError("Use a separate output directory for the custom interface")
     parts = []
     inputs = []
     for name in FILES:
@@ -47,7 +63,8 @@ def assemble(output: Path, source: Path = SOURCE, *, panel: bool = False) -> dic
             raise ValueError("Empty source")
         inputs.append({"file": name, "sha256": _digest(data)})
         parts.append(data)
-    if panel:
+    interface = None
+    if panel or panel_resource:
         for name in PANEL_FILES:
             path = resolve_within(PANEL, name)
             if path != PANEL.resolve() / name or not path.is_file():
@@ -56,7 +73,11 @@ def assemble(output: Path, source: Path = SOURCE, *, panel: bool = False) -> dic
             if not data.strip():
                 raise ValueError("Empty panel input")
             inputs.append({"file": "panel/" + name, "sha256": _digest(data)})
-            if name == "index.html":
+            if name == "index.html" and panel_resource:
+                interface = data
+                # Bind the separate HTML to the same build identity as the engine.
+                parts.append(_PIN + json.dumps(_digest(data)).encode("ascii") + b";")
+            elif name == "index.html":
                 quoted = json.dumps(data.decode(), ensure_ascii=True).encode("ascii")
                 parts.append(b"var CM_PANEL_HTML = " + quoted + b";")
             else:
@@ -73,11 +94,13 @@ def assemble(output: Path, source: Path = SOURCE, *, panel: bool = False) -> dic
         "source_sha256": _digest(bundle),
         "inputs": inputs,
     }
+    assets = {"main.js": bundle}
+    if interface is not None:
+        manifest["interface"] = {"file": INTERFACE, "sha256": _digest(interface)}
+        assets[INTERFACE] = interface
+    assets["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
     output.mkdir(parents=True, exist_ok=True)
-    for filename, payload in (
-        ("main.js", bundle),
-        ("manifest.json", (json.dumps(manifest, indent=2) + "\n").encode()),
-    ):
+    for filename, payload in assets.items():
         destination = resolve_within(output, filename)
         if destination != output.resolve() / filename:
             raise ValueError("Refusing redirected output")
@@ -85,30 +108,66 @@ def assemble(output: Path, source: Path = SOURCE, *, panel: bool = False) -> dic
     return manifest
 
 
-def verify_loaded(output: Path, loaded: Path) -> bool:
-    """Compare exact bytes independently of the agent's reported build."""
+def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) -> bool:
+    """Compare independently exported inputs with the trusted local manifest."""
     expected = json.loads(resolve_within(output, "manifest.json").read_bytes())
+    main = resolve_within(output, "main.js")
+    script = main.read_bytes()
+    if not _digest(loaded.read_bytes()) == expected["source_sha256"] == _digest(script):
+        return False
+    if _PIN not in script:
+        return "interface" not in expected and interface is None
+    staged = resolve_within(output, INTERFACE)
+    if interface is None or not interface.is_file() or not staged.is_file():
+        return False
+    digest = _digest(staged.read_bytes())
     return (
-        _digest(loaded.read_bytes())
-        == expected["source_sha256"]
-        == _digest(resolve_within(output, "main.js").read_bytes())
+        expected.get("interface") == {"file": INTERFACE, "sha256": digest}
+        and _PIN + json.dumps(digest).encode("ascii") + b";" in script
+        and not loaded.samefile(main)
+        and not interface.samefile(staged)
+        and _digest(interface.read_bytes()) == digest
+    )
+
+
+def panel_options(parser: argparse.ArgumentParser) -> None:
+    """Keep both CLI tools on the same mutually exclusive panel modes."""
+    choices = parser.add_mutually_exclusive_group()
+    choices.add_argument(
+        "--panel", action="store_true", help="Embed the local view in main.js"
+    )
+    choices.add_argument(
+        "--panel-resource",
+        action="store_true",
+        help="Stage a separate Custom Interface named Interface0.htm",
     )
 
 
 def main() -> None:
     """Stage authoring inputs, or check a separately obtained source readback."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("dist") / "agent")
-    parser.add_argument("--panel", action="store_true")
+    parser.add_argument("--output", type=Path)
+    panel_options(parser)
     parser.add_argument("--verify-loaded", type=Path)
+    parser.add_argument("--verify-interface", type=Path)
     args = parser.parse_args()
+    output = args.output or Path("dist") / (
+        "agent-resource" if args.panel_resource else "agent"
+    )
+    if args.verify_interface is not None and args.verify_loaded is None:
+        parser.error("--verify-interface requires --verify-loaded")
     if args.verify_loaded is not None:
-        if not verify_loaded(args.output, args.verify_loaded):
+        if args.panel_resource and args.verify_interface is None:
+            parser.error("A resource build requires --verify-interface")
+        if not verify_loaded(
+            output, args.verify_loaded, interface=args.verify_interface
+        ):
             raise SystemExit("Source readback differs from the build manifest")
         print("Source readback matches the staged bytes")
         return
-    manifest = assemble(args.output, panel=args.panel)
-    print("Prepared main.js for manual Cisco import. Build", manifest["build"])
+    manifest = assemble(output, panel=args.panel, panel_resource=args.panel_resource)
+    inputs = "main.js and Interface0.htm" if args.panel_resource else "main.js"
+    print("Prepared", inputs, "for manual Cisco import. Build", manifest["build"])
 
 
 if __name__ == "__main__":

@@ -2,6 +2,9 @@
 const fs = require("node:fs");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
+const resource = process.argv[3] === "resource";
+const expectedURL = resource ? "this-sm:Interface0.htm" : "about:blank";
+const opened = resource ? ["show"] : ["html","show"];
 const calls = [];
 const id = "owned";
 const w = {
@@ -11,7 +14,7 @@ const w = {
 };
 const c = vm.createContext({
     webViewManager: {
-        createWebView(title, url) { assert.equal(url, "about:blank"); return w; },
+        createWebView(title, url) { assert.equal(url, expectedURL); return w; },
         getWebView(key) { assert.equal(key, id); return w; },
         closeWebView(key) { assert.equal(key, id); calls.push("closed"); }
     }
@@ -22,7 +25,7 @@ const agent = c.cmAgent = {
     session:"private", files:{writePlainTextToFile:()=>false}
 };
 c.cmPanelOpen(agent);
-assert.deepEqual(calls, ["html","show"]);
+assert.deepEqual(calls, opened);
 assert(!JSON.stringify(agent.panel).includes("show"));
 for(let i=1;i<=17;i++){
     c.cmPanelRecord(agent, {seq:i,name:"topology.observe",args:{name:"private"}},
@@ -41,7 +44,7 @@ agent.uncertain=true;
 assert.equal(JSON.parse(c.cmPanelStatus()).state,"uncertain");
 c.cleanUp();
 c.cleanUp();
-assert.deepEqual(calls,["html","show","closed"]);
+assert.deepEqual(calls,[...opened,"closed"]);
 assert.equal(JSON.parse(c.cmPanelStatus()).state,"stopped");
 
 w.getWebViewId = () => "";
@@ -80,6 +83,7 @@ function opening(stage, fileFault, rejection) {
         },
         close() { closed.push("direct"); },
         setHtml(html) {
+            assert(!resource);
             if (stage === "SET_HTML") fail();
             assert.equal(html, fs.readFileSync("EXTENSION/panel/index.html", "utf8"));
             new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
@@ -100,7 +104,7 @@ function opening(stage, fileFault, rejection) {
         createWebView(...args) {
             attempted++;
             assert.equal(this, context.webViewManager);
-            assert.deepEqual(args, ["Muejeje", "about:blank", 880, 590]);
+            assert.deepEqual(args, ["Muejeje", expectedURL, 880, 590]);
             if (rejection) throw rejection;
             if (stage === "CREATE") fail();
             return stage === "NO_VIEW" ? null : v;
@@ -129,7 +133,8 @@ function opening(stage, fileFault, rejection) {
 }
 
 for (const stage of ["MANAGER","CREATE","NO_VIEW","GET_ID","ZERO_ID","EMPTY_ID",
-    "SET_HTML","SHOW","SHOW_RETURNED"]) opening(stage);
+    "SHOW","SHOW_RETURNED"]) opening(stage);
+if (!resource) opening("SET_HTML");
 for (const fileFault of ["throw","refuse","read"]) opening("SHOW_RETURNED", fileFault);
 
 opening("NO_CREATE_METHOD");

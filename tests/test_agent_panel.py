@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from scripts.build_agent import PANEL, assemble
+from scripts.build_agent import PANEL, assemble, verify_loaded
 from scripts.package_agent import package
 
 
@@ -34,14 +34,120 @@ def test_panel_bound_to_single_script(tmp_path):
         assert json.loads(archive.read("manifest.json")) == result
 
 
-def test_local_panel_lifecycle(tmp_path):
+@pytest.mark.parametrize("resource", [False, True])
+def test_local_panel_lifecycle(tmp_path, resource):
     """Render only counters, never data or request identifiers."""
     node = shutil.which("node")
     if not node:
         pytest.skip("Node required for web view lifecycle")
-    assemble(tmp_path, panel=True)
+    assemble(tmp_path, panel=not resource, panel_resource=resource)
     subprocess.run(
-        [node, "tests/agent_panel.js", tmp_path / "main.js"],
+        [
+            node,
+            "tests/agent_panel.js",
+            tmp_path / "main.js",
+            "resource" if resource else "embedded",
+        ],
         check=True,
         timeout=10,
     )
+
+
+def test_resource_is_local_and_independently_pinned(tmp_path):
+    """One script and one static custom interface must both survive readback."""
+    stage = tmp_path / "stage"
+    manifest = assemble(stage, panel_resource=True)
+    html = (stage / "Interface0.htm").read_bytes()
+    script = (stage / "main.js").read_bytes()
+    digest = hashlib.sha256(html).hexdigest()
+    assert html == (PANEL / "index.html").read_text(encoding="utf-8").encode()
+    assert manifest["interface"] == {"file": "Interface0.htm", "sha256": digest}
+    assert manifest["source_sha256"] == hashlib.sha256(script).hexdigest()
+    assert digest.encode() in script and b"Network snapshot" not in script
+    assert script.count(b".createWebView(") == 1
+    assert html.count(b"$se(") == 1 and b'$se("cmPanelStatus")' in html
+    assert b"default-src 'none'" in html
+    for token in (
+        b"$seev",
+        b"fetch(",
+        b"ipc.",
+        b"http:",
+        b"https:",
+        b"XMLHttpRequest",
+        b"WebSocket",
+        b"sendBeacon",
+        b"localStorage",
+        b"document.write",
+    ):
+        assert token not in html
+    loaded = tmp_path / "readback.js"
+    interface = tmp_path / "readback.htm"
+    loaded.write_bytes(script)
+    interface.write_bytes(html)
+    assert verify_loaded(stage, loaded, interface=interface)
+    assert not verify_loaded(stage, loaded)
+    assert not verify_loaded(stage, loaded, interface=stage / "Interface0.htm")
+    for path in (interface, loaded, stage / "Interface0.htm", stage / "main.js"):
+        original = path.read_bytes()
+        path.write_bytes(original + b" ")
+        assert not verify_loaded(stage, loaded, interface=interface)
+        path.write_bytes(original)
+    del manifest["interface"]
+    (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert not verify_loaded(stage, loaded)
+
+
+def test_resource_kit_is_separate_and_reproducible(tmp_path):
+    """An optional resource must never replace a single-script kit."""
+    root = tmp_path / "first"
+    plain = package(root)
+    original = plain.read_bytes()
+    archive = package(root, panel_resource=True)
+    assert plain != archive and plain.read_bytes() == original
+    assert (
+        archive.read_bytes()
+        == package(tmp_path / "second", panel_resource=True).read_bytes()
+    )
+    with ZipFile(archive) as kit:
+        assert kit.read("Interface0.htm") == kit.read("source/panel/index.html")
+        manifest = json.loads(kit.read("manifest.json"))
+        assert (
+            hashlib.sha256(kit.read("Interface0.htm")).hexdigest()
+            == manifest["interface"]["sha256"]
+        )
+        assert manifest["interface"]["sha256"].encode() in kit.read("BUILD.md")
+        assert b"Custom Interfaces" in kit.read("BUILD.md")
+    with pytest.raises(ValueError):
+        assemble(root, panel=True, panel_resource=True)
+    with pytest.raises(ValueError):
+        package(root, panel=True, panel_resource=True)
+
+
+def test_interface_change_updates_build_and_cannot_mix_staging_modes(
+    tmp_path, monkeypatch
+):
+    """A page-only change must invalidate the module pin and the earlier readback."""
+    panel = tmp_path / "panel"
+    shutil.copytree(PANEL, panel)
+    monkeypatch.setattr("scripts.build_agent.PANEL", panel)
+    stage = tmp_path / "stage"
+    first = assemble(stage, panel_resource=True)
+    with pytest.raises(ValueError):
+        assemble(stage)
+    with pytest.raises(ValueError):
+        assemble(stage, panel=True)
+    single = tmp_path / "single"
+    assemble(single)
+    with pytest.raises(ValueError):
+        assemble(single, panel_resource=True)
+    old = tmp_path / "old.htm"
+    shutil.copyfile(stage / "Interface0.htm", old)
+    with (panel / "index.html").open("ab") as page:
+        page.write(b"\n")
+    second = assemble(stage, panel_resource=True)
+    assert first["build"] != second["build"]
+    assert first["source_sha256"] != second["source_sha256"]
+    loaded = tmp_path / "readback.js"
+    shutil.copyfile(stage / "main.js", loaded)
+    assert not verify_loaded(stage, loaded, interface=old)
+    assert not verify_loaded(stage, loaded, interface=tmp_path / "missing.htm")

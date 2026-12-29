@@ -63,12 +63,14 @@ function cmPanelOpen(agent) {
         if (typeof webViewManager === "undefined" || !webViewManager) throw new Error("Panel unavailable");
         // Script Modules own their manager. Never try the application manager
         // or another URL after an ambiguous or refused creation.
+        var resource = typeof CM_PANEL_SHA256 === "string";
+        var url = resource ? "this-sm:Interface0.htm" : "about:blank";
         var manager = webViewManager;
         var view;
         stage = "CREATE";
         try {
             if (typeof manager.createWebView !== "function") stage = "NO_CREATE_METHOD";
-            else view = manager.createWebView("Muejeje", "about:blank", 880, 590);
+            else view = manager.createWebView("Muejeje", url, 880, 590);
         } catch (rejected) {
             stage = cmPanelCreateStage(rejected);
             throw new Error("Panel unavailable");
@@ -86,8 +88,10 @@ function cmPanelOpen(agent) {
         } finally { if (!id) view.close(); }
         if (!id) throw new Error("Panel unavailable");
         agent.panel = {id: id, count: 0, events: [], devices: null, links: null, ports: null};
-        stage = "SET_HTML";
-        view.setHtml(CM_PANEL_HTML);
+        if (!resource) {
+            stage = "SET_HTML";
+            view.setHtml(CM_PANEL_HTML);
+        }
         stage = "SHOW";
         view.show();
         stage = "SHOW_RETURNED";
