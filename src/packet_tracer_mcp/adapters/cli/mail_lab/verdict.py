@@ -37,7 +37,7 @@ def _leases(f, events, outcome, phases):
                 and row["ipv4"] == ip
                 and row["netmask"] == plan.pool.netmask
                 and row["server"] == plan.server.device_name
-                and row["pool"] == plan.pool.pool_name
+                and row["pool"] == plan.pool.effective_pool_name
                 and row["server_ipv4"] == plan.server.ipv4
                 and row["gateway"] == plan.pool.gateway
                 and row["dns_server"] == plan.pool.dns_server

@@ -12,7 +12,7 @@ import pytest
 
 from packet_tracer_mcp.adapters import service_session
 from packet_tracer_mcp.adapters.cli.mail_dhcp import PacketTracerMailDhcp
-from packet_tracer_mcp.adapters.cli.mail_lab import setup, transport
+from packet_tracer_mcp.adapters.cli.mail_lab import setup, transport, verdict
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import mail_exchange_fixture
 from packet_tracer_mcp.application.ports.service_run_record import (
     RunRecordPersistenceError,
@@ -201,6 +201,7 @@ def lab(request, monkeypatch, tmp_path):
             )
             leases = dhcp.activate()
             assert len(leases) == count
+            bridge.leases = leases
             events.append("leases")
         bridge.ready = True
 
@@ -356,3 +357,21 @@ def test_pair_can_reassert_enabled_services_without_transmitting(lab):
     )
     assert len(lab.mail.state["add_user_calls"]) == 2
     assert not lab.mail.state["sends"]
+
+
+@pytest.mark.parametrize("lab", [3], indirect=True)
+def test_physical_pool_is_used_by_the_public_lease_verdict(lab):
+    """Feed real SP-2 lease rows through the same redaction and verdict as the host."""
+    from dataclasses import asdict
+
+    lab.configure()
+    clients = [
+        {k: v for k, v in asdict(lease).items() if k not in {"mac", "lease_mac"}}
+        for lease in lab.bridge.leases
+    ]
+    assert {row["pool"] for row in clients} == {"serverPool"}
+    sample = [("leases", dict(phase="acquired", clients=clients))]
+    out = dict(dhcp="VERIFIED", lease_samples=1, initial_leases=clients, leases=clients)
+    assert verdict._leases(lab.f, sample, out, ["acquired"])
+    clients[0]["pool"] = "MAIL_PCS"
+    assert not verdict._leases(lab.f, sample, out, ["acquired"])

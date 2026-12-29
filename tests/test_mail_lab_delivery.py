@@ -480,7 +480,7 @@ def _install_session(monkeypatch, lab):
                     plan.server.ipv4,
                     "synthetic",
                     pc.interface,
-                    plan.pool.pool_name,
+                    plan.pool.effective_pool_name,
                     True,
                     True,
                 )
