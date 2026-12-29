@@ -385,3 +385,27 @@ and criterion 7 above before qualifying any write. Preserve V5 and existing
 sessions, withhold release and default replacement. Recover by discarding
 only the identified disposable document and temporary registration. Stop
 on lost custody, unexpected prompts or ambiguous effects.
+
+#### Native descriptor isolation on 9.0.1.0858
+
+On 29 December, independent review covered the pinned empty probes, four
+identical permissions (Application, File Operations, Get Network Info and
+Miscellaneous UI), export and registration, V5 startup, disposal and exit.
+Orca participants were Windows Codex A and B, Claude Opus 5.6 High and Grok.
+Require an empty bridge, a single owned simulator and its exact progress
+helper, two retained handles, stopped V5, On Demand registration, stored
+source readback and inventory restoration. Check Application errors and
+dumps after process exit and again after 60 seconds. An early supervisor
+mistook the progress helper for a second simulator. Another detected an
+incomplete module ID before launch. Both were excluded. The operator now
+reads the editor fields by automation ID and waits for the exact helper.
+
+With controller integration aba31760 and unchanged external probes from
+the identity investigation, the empty baseline in PID 28088 reported PASS
+and exited 0 with no observed fault. The descriptor arm in PID 39452 also
+reported PASS, then raised the native crash dialog and exited 0xC0000005
+with a local diagnostic dump. Both helpers exited 0. Neither script created
+a device, queried device UUID or serial, or used the mailbox. This is not
+the earlier heap error code. Separate factory acquisition from descriptor
+reads. Keep type and model preflight before dispatch and fresh device
+validation after creation. Verify any mitigation on the installed agent.
