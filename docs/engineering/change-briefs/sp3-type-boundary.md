@@ -97,3 +97,10 @@ Parse the full IPv4 policy before comparing any addresses. Reject an
 unreadable policy without binding the client. Keep the concrete expectation
 type across dependency ordering, including its rank callback, and keep
 capability readiness distinct from the per-request observation.
+
+The win32 target found three host-only POSIX operations in the larger
+scope. The public live entry already requires Linux on WSL. Refuse a
+direct native host before creating its store or witness, and refuse the
+POSIX history reader before a file open. Preserve the Windows worker and
+the Linux safety flags. Verify both refusals, the independent witness,
+and the complete type set with a win32 checker target.

@@ -2,17 +2,35 @@
 
 from __future__ import annotations
 
+import sys
 from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 
-from packet_tracer_mcp.adapters.cli.mail_lab import lifecycle, native
-from packet_tracer_mcp.application.use_cases.mail_flow import Refused
+from packet_tracer_mcp.adapters.cli.mail_lab import history, host, lifecycle, native
+from packet_tracer_mcp.application.use_cases.mail_flow import Approval, Refused
 from packet_tracer_mcp.infrastructure.execution.mail_lab import access
 
 _USER = "S-1-5-21-11-22-33-1000"
 _ID = sha256(b"SP3B6C-operator/" + _USER.encode("ascii")).hexdigest()
+
+
+def test_windows_worker_cannot_start_the_posix_host(monkeypatch, tmp_path):
+    """Refuse the WSL host before creating either journal on a native worker."""
+    grant = Approval("1" * 32, "pair", "2" * 40, "3" * 40, "4" * 64, 2100000000)
+    native_checkout = host.NativeCheckout(tmp_path, "")
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(Refused, match="linux_host_required"):
+        host.MailFlowHost(grant, native_checkout, tmp_path / "witness", enabled=True)
+    assert not list(tmp_path.iterdir())
+
+
+def test_native_history_read_refuses_before_a_file_open(monkeypatch, tmp_path):
+    """Refuse a direct journal read when the POSIX safety flags are unavailable."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(Refused, match="linux_host_required"):
+        history._read_record(tmp_path / "absent")
 
 
 def test_does_not_require_a_sandbox_group_on_private_hosts():

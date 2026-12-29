@@ -7,6 +7,7 @@ import os
 import re
 import select
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -92,6 +93,12 @@ class NativeCheckout:
         return json.loads(result.stdout)
 
 
+def _host_uid() -> int:
+    if sys.platform != "linux":
+        raise Refused("linux_host_required")
+    return os.getuid()
+
+
 class MailFlowHost:
     """Expose exactly one job, allowing read-only queries during and after execution."""
 
@@ -99,6 +106,7 @@ class MailFlowHost:
         self, grant: Approval, native: NativeCheckout, witness: Path, *, enabled: bool
     ) -> None:
         """Bind a single public job to a separate, owner-private witness."""
+        owner = _host_uid()
         self.approval = grant
         self.native = native
         self.enabled = enabled
@@ -113,7 +121,7 @@ class MailFlowHost:
             witness.mkdir(mode=0o700, parents=True, exist_ok=True)
         require(
             witness.resolve() == witness
-            and witness.stat().st_uid == os.getuid()
+            and witness.stat().st_uid == owner
             and witness.stat().st_mode & 0o077 == 0
             and witness.stat().st_dev != base.stat().st_dev,
             "independent_witness_required",
