@@ -64,6 +64,13 @@ class SessionControls:
     effect_admission: Callable[[ServiceEffectClosure], str] | None = None
 
 
+def require_queue_receipt(accepted: bool) -> bool:
+    """Stop E5 when a missing queue receipt cannot prove non-execution."""
+    if accepted is not True:
+        raise RuntimeError("No authoritative configuration queue receipt.")
+    return True
+
+
 def compose_service_session(
     *,
     send_and_wait: Callable[[str, float, str | None], str | None],
@@ -101,7 +108,10 @@ def compose_service_session(
 
         def bound_send_payload(script: str) -> bool:
             """Legacy E5 dispatch on the admitted channel, without fallback."""
-            return send_payload(script, channel)
+            # HTTP collapses a lost POST reply and a refusal to the same
+            # boolean. The file bridge reports the atomic enqueue directly.
+            accepted = send_payload(script, channel)
+            return require_queue_receipt(accepted) if channel == "http" else accepted
 
         selected_names: tuple[str, ...] | None = None
         raw_inventory: list[dict] | dict | None = None

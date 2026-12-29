@@ -58,7 +58,7 @@ def decide_native_mode(
         )
     try:
         payload = json.loads(body)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         payload = None
     if not isinstance(payload, dict) or (
         payload.get("device") != action.device_name

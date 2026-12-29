@@ -591,3 +591,19 @@ configuration dispatcher and a synthetic transport. The active run must
 withhold service effects, retain uncertainty on disk and prevent automatic
 reuse when the same deployment is requested again. Preserve confirmed
 contradictions and all preflight refusals.
+
+### Queue receipts and refusals
+
+Both independent reviews reproduced a local ledger refusal treated as a
+lost command. Preserve the typed refusal and reason, including for direct
+fixture callers. The refused batch and suffix stay unsubmitted. Earlier
+receipts remain in force. Check both IOS and endpoints with zero and one
+admitted send. Include the guarded native mode and fixed channel refusal.
+
+The HTTP queue can also return a missing receipt as false and the
+qualification ledger records a false send as uncertain. At those service
+boundaries, stop after the first unconfirmed handoff and keep the
+accepted prefix. Preserve explicit negative replies from other transports.
+Treat a native reply that exceeds the JSON decoder's nesting bound as a
+malformed response. Reproduce these cases with local replacement channels,
+without a network request, a listener or a simulator.
