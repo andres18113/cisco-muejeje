@@ -1222,18 +1222,11 @@ class _SliceRun:
     acquisition_started: bool = False
     #: Why no window was authorized, when an experiment decided that.
     boundary: str = ""
-
-
-@dataclass(frozen=True)
-class _Measurement:
-    """What a measured pass returned; the defaults are a pass that did not."""
-
-    phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
-    voice_bindings: tuple[str, ...] | None = None
+    #: Readings kept as each completes.  An unset one was never finished.
     realtime_before: bool = False
     realtime_after: bool = False
+    voice_bindings: tuple[str, ...] | None = None
     foundation: PositiveVoiceFoundation = field(default_factory=PositiveVoiceFoundation)
-    stp_gate: StpForwardingGate | None = None
 
 
 class PositiveVoiceSliceQualifier:
@@ -1345,10 +1338,12 @@ class PositiveVoiceSliceQualifier:
                 unprepared_phone=self._experiment.unprepared_phone,
             )
         )
-        measurement = _Measurement()
+        # Only a pass that ended publishes phones, so every verdict about an
+        # interrupted one stays UNOBSERVABLE whatever else it retained.
+        phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
         errors = run.errors
         try:
-            measurement = self._measure(run)
+            phones = self._measure(run)
         except Exception as exc:
             errors.append(f"positive_voice_raised: {type(exc).__name__}: {exc}")
         finally:
@@ -1366,7 +1361,7 @@ class PositiveVoiceSliceQualifier:
 
         return self._result(
             run,
-            measurement,
+            phones,
             baseline_inventory=baseline,
             final_inventory=final,
             workspace_restored=restored,
@@ -1378,7 +1373,7 @@ class PositiveVoiceSliceQualifier:
     def _result(
         self,
         run: _SliceRun,
-        measurement: _Measurement,
+        phones: tuple[PositiveVoicePhoneOutcome, ...],
         *,
         baseline_inventory: PhysicalWorkspaceObservation,
         final_inventory: PhysicalWorkspaceObservation | None,
@@ -1389,7 +1384,7 @@ class PositiveVoiceSliceQualifier:
     ) -> PositiveVoiceSliceResult:
         """Publish one run: what it retained, measured and restored."""
         window = run.window
-        bindings = measurement.voice_bindings
+        bindings = run.voice_bindings
         # Derived from the milestone, never set beside it: a `portfast` field
         # and a journal that disagreed would be exactly the kind of two-sourced
         # claim this qualification refuses everywhere else.
@@ -1407,22 +1402,22 @@ class PositiveVoiceSliceQualifier:
             phone_model=run.plan.phone_model,
             router_name=run.plan.router_name,
             switch_name=run.plan.switch_name,
-            phones=measurement.phones,
+            phones=phones,
             lifecycle=run.journal.frozen(),
             phone_dhcp_lifecycle=tuple(run.phone_dhcp_lifecycle),
             pre_retrigger_endpoint_states=tuple(run.gated.pre_retrigger_states),
             phone_svi_dhcp_transitions=tuple(run.gated.transitions),
-            foundation=measurement.foundation,
+            foundation=run.foundation,
             portfast=portfast,
             portfast_readback=worst_status(
-                *(item.portfast_readback for item in measurement.phones)
+                *(item.portfast_readback for item in phones)
             ),
             voice_binding_count=None if bindings is None else len(bindings),
             voice_binding_ipv4s=bindings,
-            realtime_before=measurement.realtime_before,
-            realtime_after=measurement.realtime_after,
+            realtime_before=run.realtime_before,
+            realtime_after=run.realtime_after,
             experiment=self._experiment.name,
-            stp_gate=measurement.stp_gate,
+            stp_gate=run.gated.gate,
             control_stp_gate=run.gated.retrigger_gates.get("control"),
             intervention_stp_gate=run.gated.retrigger_gates.get("intervention"),
             control_stp_port_gate=window.port_gates.get("control"),
@@ -1498,7 +1493,7 @@ class PositiveVoiceSliceQualifier:
     # The measured pass.  Order here IS the lifecycle record.
     # ------------------------------------------------------------------
 
-    def _measure(self, run: _SliceRun) -> _Measurement:
+    def _measure(self, run: _SliceRun) -> tuple[PositiveVoicePhoneOutcome, ...]:
         plan, journal, errors = run.plan, run.journal, run.errors
         infrastructure = (plan.router(), plan.switch())
         run.phones = plan.phones()
@@ -1516,30 +1511,27 @@ class PositiveVoiceSliceQualifier:
 
         run.original_simulation = self._read_mode(errors)
         if not self._build_topology(run, infrastructure):
-            return _Measurement()
+            return ()
         self._configure_slice(run, clients)
 
         # Realtime is the authoritative window for addressing and registration.
-        realtime_before = self._realtime(errors, "before")
+        run.realtime_before = self._realtime(errors, "before")
         self._observe_lifecycle(
-            run, "AFTER_REALTIME_VERIFICATION", observable=realtime_before
+            run, "AFTER_REALTIME_VERIFICATION", observable=run.realtime_before
         )
         stp_before = readbacks.spanning_tree()
         journal.record(
             "REALTIME_VERIFIED_BEFORE_WINDOW",
-            realtime_before,
+            run.realtime_before,
             evidence=OBSERVATION,
         )
 
-        gate: StpForwardingGate | None = None
         signal: PairedVoiceSignal | None = None
         if self._experiment.voice_vlan_withheld:
             signal = self._paired_signal(run, clients)
             run.boundary = self._run_causal_window(signal, foundations)
         elif self._experiment.gate_enabled:
-            gate, run.boundary = self._run_gated_acquisition(
-                run, clients, realtime_before
-            )
+            run.boundary = self._run_gated_acquisition(run, clients)
         registrations = self._run_acquisition_window(run, readbacks, signal)
 
         # The foundation is read AFTER the window, beside the STP and binding
@@ -1547,32 +1539,25 @@ class PositiveVoiceSliceQualifier:
         # the window, and starting the window later would make the next LIVE a
         # different experiment from the one it has to reproduce.
         stp_after = readbacks.spanning_tree()
-        bindings = readbacks.voice_bindings()
-        foundation = foundations.read(journal, errors)
-        realtime_after = self._realtime(errors, "after")
+        run.voice_bindings = readbacks.voice_bindings()
+        run.foundation = foundations.read(journal, errors)
+        run.realtime_after = self._realtime(errors, "after")
         journal.record(
             "REALTIME_VERIFIED_AFTER_WINDOW",
-            realtime_after,
+            run.realtime_after,
             evidence=OBSERVATION,
         )
-        return _Measurement(
-            phones=tuple(
-                self._phone_outcome(
-                    run,
-                    readbacks,
-                    clients,
-                    position,
-                    registrations.get(name),
-                    stp_before,
-                    stp_after,
-                )
-                for position, name in enumerate(plan.phone_names, start=1)
-            ),
-            voice_bindings=bindings,
-            realtime_before=realtime_before,
-            realtime_after=realtime_after,
-            foundation=foundation,
-            stp_gate=gate,
+        return tuple(
+            self._phone_outcome(
+                run,
+                readbacks,
+                clients,
+                position,
+                registrations.get(name),
+                stp_before,
+                stp_after,
+            )
+            for position, name in enumerate(plan.phone_names, start=1)
         )
 
     def _build_topology(
@@ -1796,10 +1781,8 @@ class PositiveVoiceSliceQualifier:
             return trunk_window(signal, foundations)
         return edge_window(signal, foundations, self._control_plane)
 
-    def _run_gated_acquisition(
-        self, run: _SliceRun, clients: PhoneDhcpClients, realtime_before: bool
-    ) -> tuple[StpForwardingGate, str]:
-        """Run the one selected gated mode; return its gate and boundary."""
+    def _run_gated_acquisition(self, run: _SliceRun, clients: PhoneDhcpClients) -> str:
+        """Run the one selected gated mode; return the boundary it stopped at."""
         experiment = self._experiment
         acquisition = GatedDhcpAcquisition(
             configuration=self._configuration,
@@ -1809,23 +1792,25 @@ class PositiveVoiceSliceQualifier:
             evidence=run.gated,
         )
         if experiment.phone_svi_dhcp_retrigger:
-            return acquisition.retrigger()
+            _, boundary = acquisition.retrigger()
+            return boundary
 
         self._observe_lifecycle(
-            run, "IMMEDIATELY_BEFORE_STP_FWD_GATE", observable=realtime_before
+            run, "IMMEDIATELY_BEFORE_STP_FWD_GATE", observable=run.realtime_before
         )
         watched = experiment.phone_access_vlans.index(VOICE_VLAN_ID)
         gate = acquisition.await_port("intervention", run.plan.phone_ports[watched])
+        run.gated.gate = gate
         self._observe_lifecycle(
             run,
             "IMMEDIATELY_AFTER_AUTHORITATIVE_FWD",
             observable=gate.forwarding_observed,
         )
         if not gate.forwarding_observed:
-            return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
+            return ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
         if experiment.phone_dhcp_lifecycle:
-            return gate, ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC
-        return gate, acquisition.arm_fresh()
+            return ACQUISITION_NOT_STARTED_OBSERVATIONAL_DIAGNOSTIC
+        return acquisition.arm_fresh()
 
     def _run_acquisition_window(
         self,

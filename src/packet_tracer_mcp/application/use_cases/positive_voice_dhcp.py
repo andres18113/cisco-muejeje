@@ -185,6 +185,9 @@ class PhoneDhcpClients:
 class GatedDhcpEvidence:
     """What a gated acquisition retained, including when it later raised."""
 
+    #: The gate that decided whether to go on.  A paired mode sets it only once
+    #: decided: its control gate alone never stands in for an unfinished second.
+    gate: StpForwardingGate | None = None
     pre_arm: dict[str, str] = field(default_factory=dict)
     arm_acceptance: dict[str, str] = field(default_factory=dict)
     post_arm: dict[str, str] = field(default_factory=dict)
@@ -269,7 +272,9 @@ class GatedDhcpAcquisition:
         ):
             gate = gates[role] = self.await_port(role, interface)
             if not gate.forwarding_observed:
+                self.evidence.gate = gate
                 return gate, ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
+        self.evidence.gate = gate
         return gate, self._retrigger_intervention_phone()
 
     def _retrigger_intervention_phone(self) -> str:
