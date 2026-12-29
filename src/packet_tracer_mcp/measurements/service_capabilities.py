@@ -25,10 +25,10 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from ..enterprise.models.capabilities import CapabilityStatus
-from ..enterprise.models.configuration import AddressRange
-from ..enterprise.models.evidence import CapabilityReadiness, ReadinessStatus
-from ..enterprise.models.service_plan import (
+from ..domain.enterprise.models.capabilities import CapabilityStatus
+from ..domain.enterprise.models.configuration import AddressRange
+from ..domain.enterprise.models.evidence import CapabilityReadiness, ReadinessStatus
+from ..domain.enterprise.models.service_plan import (
     CapabilityProvenance,
     ClientOperationCapability,
     NativeDhcpPolicyScope,

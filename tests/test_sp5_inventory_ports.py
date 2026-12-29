@@ -67,10 +67,10 @@ def test_legacy_imports_use_the_same_catalog_and_physical_port():
     from packet_tracer_mcp.application.ports.physical_topology import (
         PhysicalTopologyRuntime,
     )
-    from packet_tracer_mcp.domain.catalog import measured_port_inventories as measured
     from packet_tracer_mcp.domain.enterprise.models import (
         port_qualification as qualification,
     )
+    from packet_tracer_mcp.measurements import measured_port_inventories as measured
 
     assert PhysicalTopologyRuntime is deploy_enterprise_topology.PhysicalTopologyRuntime
     assert catalog.MEASURED_PORT_INVENTORIES is measured.MEASURED_PORT_INVENTORIES

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter_ns
 
 from pydantic import BaseModel
 
 from ...domain.enterprise.models.capabilities import DeviceCapabilities
-from ...domain.enterprise.models.compilation import EnterpriseCompileResult, LayoutProfile
+from ...domain.enterprise.models.compilation import (
+    EnterpriseCompileResult,
+    LayoutProfile,
+)
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
     ConfigurationCompileResult,
@@ -54,10 +57,14 @@ from ...domain.enterprise.services.hardware_planner import (
     HardwarePlanner,
     HardwarePlanningPolicy,
 )
-from ...domain.enterprise.services.traffic_attribution import attribute_enterprise_traffic
+from ...domain.enterprise.services.traffic_attribution import (
+    attribute_enterprise_traffic,
+)
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_topology import PacketTracerTopologyCatalogAdapter
-from ...infrastructure.catalog.link_mode_capabilities import PT_2911_HWIC2T_SERIAL_CLOCK
+from ...infrastructure.catalog.enterprise_topology import (
+    PacketTracerTopologyCatalogAdapter,
+)
+from ...measurements.link_mode_capabilities import PT_2911_HWIC2T_SERIAL_CLOCK
 from ...shared.utils import resolve_within, safe_name_component
 from .compile_configuration import compile_enterprise_configuration
 from .compile_control_plane import compile_enterprise_control_plane
@@ -66,6 +73,8 @@ from .compile_voice import compile_enterprise_voice
 
 
 class CPScaleStageMetric(BaseModel):
+    """Report the effort and findings of an offline qualification stage."""
+
     stage: str
     duration_ms: float
     item_count: int = 0
@@ -74,6 +83,8 @@ class CPScaleStageMetric(BaseModel):
 
 @dataclass
 class CPScaleOfflineQualification:
+    """Retain the plans and measurements of a single offline composition."""
+
     intent: EnterpriseIntent
     enterprise: EnterprisePlan | None = None
     hardware: HardwarePlan | None = None
@@ -88,6 +99,7 @@ class CPScaleOfflineQualification:
 
     @property
     def valid(self) -> bool:
+        """Require all stages to have produced valid output."""
         return (
             not self.blocking_issues
             and self.enterprise is not None
@@ -108,13 +120,16 @@ class CPScaleOfflineQualification:
         )
 
     def compact_summary(self) -> dict[str, object]:
+        """Summarize the qualification without serializing full topology artifacts."""
         topology = self.topology
         configuration = self.configuration
         control_plane = self.control_plane
         voice = self.voice
         return {
             "valid": self.valid,
-            "workload_endpoints": topology.summary.workload_endpoints if topology else 0,
+            "workload_endpoints": topology.summary.workload_endpoints
+            if topology
+            else 0,
             "access_points": topology.summary.access_points if topology else 0,
             "network_devices": topology.summary.network_devices if topology else 0,
             "devices": topology.summary.devices if topology else 0,
@@ -128,8 +143,12 @@ class CPScaleOfflineQualification:
                 "voice": voice.semantic_hash if voice else "",
             },
             "actions": {
-                "configuration": configuration.summary.action_count if configuration else 0,
-                "control_plane": control_plane.summary.action_count if control_plane else 0,
+                "configuration": configuration.summary.action_count
+                if configuration
+                else 0,
+                "control_plane": control_plane.summary.action_count
+                if control_plane
+                else 0,
                 "voice": voice.summary.action_count if voice else 0,
             },
             "layout_metrics": (
@@ -137,19 +156,26 @@ class CPScaleOfflineQualification:
             ),
             "substitutions": (
                 [item.model_dump(mode="json") for item in topology.substitutions]
-                if topology else []
+                if topology
+                else []
             ),
             "stages": [item.model_dump(mode="json") for item in self.stages],
             "blocking_issues": list(self.blocking_issues),
         }
 
 
+_DEFAULT_LAYOUT = LayoutProfile()
+
+
+_DEFAULT_HARDWARE = HardwarePlanningPolicy()
+
+
 def qualify_cp_scale_offline(
     *,
     switch_candidates: list[HardwareCandidate],
     router_candidates: list[HardwareCandidate],
-    layout_profile: LayoutProfile = LayoutProfile(),
-    hardware_policy: HardwarePlanningPolicy = HardwarePlanningPolicy(),
+    layout_profile: LayoutProfile = _DEFAULT_LAYOUT,
+    hardware_policy: HardwarePlanningPolicy = _DEFAULT_HARDWARE,
     configuration_capabilities: dict[str, DeviceCapabilities] | None = None,
     control_plane_capabilities: dict[str, ControlPlaneCapabilityProfile] | None = None,
     voice_capabilities: dict[str, VoiceCapabilityProfile] | None = None,
@@ -159,11 +185,17 @@ def qualify_cp_scale_offline(
 
     started = perf_counter_ns()
     designed = EnterpriseDesigner().design(result.intent)
-    result.stages.append(_metric(
-        "design", started,
-        item_count=sum(len(site.segments) for site in designed.plan.sites) if designed.plan else 0,
-        issue_count=len(designed.validation.errors) + len(designed.validation.warnings),
-    ))
+    result.stages.append(
+        _metric(
+            "design",
+            started,
+            item_count=sum(len(site.segments) for site in designed.plan.sites)
+            if designed.plan
+            else 0,
+            issue_count=len(designed.validation.errors)
+            + len(designed.validation.warnings),
+        )
+    )
     if not designed.validation.is_valid or designed.plan is None:
         result.blocking_issues.extend(
             f"design: {item.message}" for item in designed.validation.errors
@@ -178,11 +210,14 @@ def qualify_cp_scale_offline(
         router_candidates,
         hardware_policy,
     )
-    result.stages.append(_metric(
-        "hardware", started,
-        item_count=sum(len(item.devices) for item in result.hardware.site_hardware),
-        issue_count=len(result.hardware.warnings),
-    ))
+    result.stages.append(
+        _metric(
+            "hardware",
+            started,
+            item_count=sum(len(item.devices) for item in result.hardware.site_hardware),
+            issue_count=len(result.hardware.warnings),
+        )
+    )
     if result.hardware.status is not HardwarePlanStatus.VALID:
         result.blocking_issues.extend(
             f"hardware: {item}" for item in result.hardware.warnings
@@ -198,11 +233,14 @@ def qualify_cp_scale_offline(
         physical.cable_for,
         layout_profile,
     )
-    result.stages.append(_metric(
-        "topology", started,
-        item_count=result.topology.summary.devices,
-        issue_count=len(result.topology.issues),
-    ))
+    result.stages.append(
+        _metric(
+            "topology",
+            started,
+            item_count=result.topology.summary.devices,
+            issue_count=len(result.topology.issues),
+        )
+    )
     if not result.topology.is_valid or result.topology.plan is None:
         result.blocking_issues.extend(
             f"topology: {item.message}" for item in result.topology.issues
@@ -212,18 +250,24 @@ def qualify_cp_scale_offline(
 
     started = perf_counter_ns()
     result.structural_manifest = _structural_manifest(topology)
-    result.stages.append(_metric(
-        "structural_manifest", started,
-        item_count=len(result.structural_manifest.bindings),
-    ))
+    result.stages.append(
+        _metric(
+            "structural_manifest",
+            started,
+            item_count=len(result.structural_manifest.bindings),
+        )
+    )
 
     started = perf_counter_ns()
     result.traffic = attribute_enterprise_traffic(result.enterprise, topology)
-    result.stages.append(_metric(
-        "traffic", started,
-        item_count=len(result.traffic.paths_by_flow),
-        issue_count=len(result.traffic.issues),
-    ))
+    result.stages.append(
+        _metric(
+            "traffic",
+            started,
+            item_count=len(result.traffic.paths_by_flow),
+            issue_count=len(result.traffic.issues),
+        )
+    )
     if not result.traffic.is_valid:
         result.blocking_issues.extend(
             f"traffic: {item.message}" for item in result.traffic.issues
@@ -239,11 +283,14 @@ def qualify_cp_scale_offline(
         traffic_by_link=result.traffic.contributions_by_link,
         packet_tracer_version=PT_2911_HWIC2T_SERIAL_CLOCK.backend_version,
     )
-    result.stages.append(_metric(
-        "configuration", started,
-        item_count=result.configuration.summary.action_count,
-        issue_count=len(result.configuration.issues),
-    ))
+    result.stages.append(
+        _metric(
+            "configuration",
+            started,
+            item_count=result.configuration.summary.action_count,
+            issue_count=len(result.configuration.issues),
+        )
+    )
     if not result.configuration.is_valid or result.configuration.plan is None:
         result.blocking_issues.extend(
             f"configuration: {item.message}" for item in result.configuration.issues
@@ -253,7 +300,9 @@ def qualify_cp_scale_offline(
 
     started = perf_counter_ns()
     control_intent = cp_scale_control_plane_intent(
-        result.enterprise, topology, configuration,
+        result.enterprise,
+        topology,
+        configuration,
     )
     result.control_plane = compile_enterprise_control_plane(
         control_intent,
@@ -262,11 +311,14 @@ def qualify_cp_scale_offline(
         capabilities=control_plane_capabilities,
         traffic_flows=result.enterprise.traffic_flows,
     )
-    result.stages.append(_metric(
-        "control_plane", started,
-        item_count=result.control_plane.summary.action_count,
-        issue_count=len(result.control_plane.issues),
-    ))
+    result.stages.append(
+        _metric(
+            "control_plane",
+            started,
+            item_count=result.control_plane.summary.action_count,
+            issue_count=len(result.control_plane.issues),
+        )
+    )
     if not result.control_plane.is_valid:
         result.blocking_issues.extend(
             f"control_plane: {item.message}" for item in result.control_plane.issues
@@ -281,11 +333,14 @@ def qualify_cp_scale_offline(
         configuration,
         capabilities=voice_capabilities,
     )
-    result.stages.append(_metric(
-        "voice", started,
-        item_count=result.voice.summary.action_count,
-        issue_count=len(result.voice.issues),
-    ))
+    result.stages.append(
+        _metric(
+            "voice",
+            started,
+            item_count=result.voice.summary.action_count,
+            issue_count=len(result.voice.issues),
+        )
+    )
     if not result.voice.is_valid:
         result.blocking_issues.extend(
             f"voice: {item.message}" for item in result.voice.issues
@@ -323,7 +378,9 @@ def write_cp_scale_offline_artifacts(
             else payload
         )
         target.write_text(
-            json.dumps(serialized, indent=2, sort_keys=True, ensure_ascii=False, default=str),
+            json.dumps(
+                serialized, indent=2, sort_keys=True, ensure_ascii=False, default=str
+            ),
             encoding="utf-8",
         )
     return run_dir
@@ -367,7 +424,8 @@ def _structural_manifest(topology: TopologyPlan) -> DeploymentManifest:
                 interface=link.port_a,
                 orientation=(
                     SerialEndpointOrientation.DCE
-                    if link.cable == "serial" else SerialEndpointOrientation.UNRESOLVED
+                    if link.cable == "serial"
+                    else SerialEndpointOrientation.UNRESOLVED
                 ),
             ),
             endpoint_b=DeploymentLinkEndpoint(
@@ -375,7 +433,8 @@ def _structural_manifest(topology: TopologyPlan) -> DeploymentManifest:
                 interface=link.port_b,
                 orientation=(
                     SerialEndpointOrientation.DTE
-                    if link.cable == "serial" else SerialEndpointOrientation.UNRESOLVED
+                    if link.cable == "serial"
+                    else SerialEndpointOrientation.UNRESOLVED
                 ),
             ),
         )
@@ -392,7 +451,7 @@ def _structural_manifest(topology: TopologyPlan) -> DeploymentManifest:
         ),
         deployment_id="cp-scale-offline-structural",
         link_bindings=link_bindings,
-        created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+        created_at=datetime(2000, 1, 1, tzinfo=UTC),
     )
 
 
@@ -401,14 +460,18 @@ def cp_scale_control_plane_intent(
     topology: TopologyPlan,
     configuration=None,
 ) -> ControlPlaneIntent:
+    """Derive the control-plane relationships from the planned sites and links."""
     vlan_ids_by_site: dict[str, set[int]] = {}
     if configuration is not None:
-        for action in configuration.actions_of_type(ConfigurationActionType.CREATE_VLAN):
+        for action in configuration.actions_of_type(
+            ConfigurationActionType.CREATE_VLAN
+        ):
             vlan_ids_by_site.setdefault(action.site_id, set()).add(action.vlan_id)
     else:
         for site in enterprise.sites:
             vlan_ids_by_site[site.site_id] = {
-                segment.vlan_id for segment in site.segments
+                segment.vlan_id
+                for segment in site.segments
                 if segment.vlan_id is not None
             }
 
@@ -417,7 +480,8 @@ def cp_scale_control_plane_intent(
     for site in sorted(enterprise.sites, key=lambda item: item.site_id):
         switches = sorted(
             (
-                item for item in topology.devices
+                item
+                for item in topology.devices
                 if item.site_id == site.site_id and item.category == "switch"
             ),
             key=lambda item: (layer_order.get(item.network_layer, 9), item.id),
@@ -426,23 +490,24 @@ def cp_scale_control_plane_intent(
         primary = {vlan_id: switches[0].id for vlan_id in vlan_ids}
         secondary = (
             {vlan_id: switches[1].id for vlan_id in vlan_ids}
-            if len(switches) > 1 else {}
+            if len(switches) > 1
+            else {}
         )
-        stp_domains.append(StpIntent(
-            id=f"stp/{site.site_id}/pvst",
-            site_id=site.site_id,
-            mode=StpMode.PVST,
-            vlan_ids=vlan_ids,
-            root_primary_by_vlan=primary,
-            root_secondary_by_vlan=secondary,
-        ))
+        stp_domains.append(
+            StpIntent(
+                id=f"stp/{site.site_id}/pvst",
+                site_id=site.site_id,
+                mode=StpMode.PVST,
+                vlan_ids=vlan_ids,
+                root_primary_by_vlan=primary,
+                root_secondary_by_vlan=secondary,
+            )
+        )
 
     routers = sorted(
         (item.id for item in topology.devices if item.category == "router"),
     )
-    serial_links = sorted(
-        item.id for item in topology.links if item.cable == "serial"
-    )
+    serial_links = sorted(item.id for item in topology.links if item.cable == "serial")
     return ControlPlaneIntent(
         id="control-plane/cp-scale",
         stp_domains=stp_domains,
@@ -456,10 +521,9 @@ def cp_scale_control_plane_intent(
 
 
 def cp_scale_voice_intent(topology: TopologyPlan) -> VoiceIntent:
+    """Select the wired voice endpoints from the qualified topology."""
     routers = {
-        item.site_id: item.id
-        for item in topology.devices
-        if item.category == "router"
+        item.site_id: item.id for item in topology.devices if item.category == "router"
     }
     return VoiceIntent(
         id="voice/cp-scale",

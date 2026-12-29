@@ -14,13 +14,17 @@ from pathlib import Path
 
 _PACKAGE = "packet_tracer_mcp"
 _ROOT = Path(__file__).resolve().parents[1] / "src" / _PACKAGE
-_ORDER = ("shared", "domain", "application", "infrastructure", "adapters")
+_ORDER = (
+    "shared",
+    "domain",
+    "measurements",
+    "application",
+    "infrastructure",
+    "adapters",
+)
 
 #: Use cases that name a concrete backend instead of a port.
 _APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.apply_control_plane": {
-        "infrastructure.catalog.control_plane_capabilities",
-    },
     "application.use_cases.apply_hardening": {
         "infrastructure.generator.hardening_cli_generator",
     },
@@ -32,9 +36,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.apply_vlan": {
         "infrastructure.generator.vlan_cli_generator",
-    },
-    "application.use_cases.compile_configuration": {
-        "infrastructure.catalog.link_mode_capabilities",
     },
     "application.use_cases.compose_enterprise_reference": {
         "infrastructure.catalog.enterprise_topology",
@@ -64,7 +65,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.qualify_cp_scale_offline": {
         "infrastructure.catalog.enterprise_topology",
-        "infrastructure.catalog.link_mode_capabilities",
     },
     "application.use_cases.qualify_dhcp_pool_command": {
         "infrastructure.execution.ios_terminal",
@@ -228,6 +228,12 @@ def test_the_scan_sees_the_package():
     """An empty scan would satisfy every other test here."""
     assert ("domain.rules.cable_rules", "domain.catalog.cables", True) in _edges()
     assert {_layer(importer) for importer, _name, _eager in _edges()} >= set(_ORDER)
+    folders = {
+        path.parts[0]
+        for source in _ROOT.rglob("*.py")
+        if len((path := source.relative_to(_ROOT)).parts) > 1
+    }
+    assert folders == set(_ORDER)
 
 
 def test_inner_layers_never_import_outward():

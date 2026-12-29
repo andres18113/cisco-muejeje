@@ -44,7 +44,7 @@ from the measurement, and a binding with no measurement is refused.
 
 from __future__ import annotations
 
-from ..enterprise.models.port_inventory import (
+from ..domain.enterprise.models.port_inventory import (
     BackendVerifiedPortInventory,
     PortInventoryResolution,
     resolve_port_inventory,

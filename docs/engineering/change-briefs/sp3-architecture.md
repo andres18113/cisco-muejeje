@@ -298,3 +298,29 @@ Use isolated, reviewable commits with focused offline characterization.
 Do not merge a behavior drift or assume static identity from green tests.
 Report remaining debt and any limitation explicitly. Delivery includes
 a fresh review of the combined code and distribution.
+
+### Separating measurements from decisions
+
+The first extraction put versioned tables in the domain. The existing
+backend-neutrality check rejected both the service and port tables. Preserve
+that check. The independent Claude review agreed on a separate, enumerated
+set of static measurements that imports only models and deterministic
+standard-library helpers. The domain cannot depend on these measurements.
+Application and adapter code may project the records. Runtime readers,
+file access, clocks, generation and network calls stay outside. Require
+the import guard to cover every package, including the measurement tables.
+
+Keep the public catalog imports bound to the same objects. Preserve the
+independent mail setup comparison, overrides for port and control-plane
+callers and the existing build-label behavior of control-plane profiles.
+A label alone provides no new capability evidence. Compare catalog digests,
+profile projections, rejection paths and the earlier neutrality failure.
+
+The neutrality test failed for two files before moving the tables and
+passed unchanged afterward. The 383 focused checks included both public
+service and inventory paths. Before and after, the same 16 port records,
+18 service projections and control-plane profiles produced identical
+digests. Direct link-profile comparison found 26 differences, all
+`EvidenceRecord.timestamp` defaults assigned during model construction.
+Excluding only those timestamps, the link digests matched. Keep model
+timestamps as part of the existing evidence contract.

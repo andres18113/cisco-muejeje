@@ -11,7 +11,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Protocol
 
-from ...domain.catalog.measured_port_inventories import backend_verified_port_inventory
 from ...domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -53,6 +52,7 @@ from ...domain.enterprise.models.port_inventory import PortInventoryResolution
 from ...domain.enterprise.models.port_qualification import module_state_token
 from ...domain.enterprise.services.topology_identity import compute_topology_hashes
 from ...domain.models.plans import DevicePlan, LinkPlan, ModulePlan, TopologyPlan
+from ...measurements.measured_port_inventories import backend_verified_port_inventory
 from ..ports.physical_topology import PhysicalTopologyRuntime
 
 

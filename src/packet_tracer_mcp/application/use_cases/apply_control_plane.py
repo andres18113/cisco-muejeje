@@ -7,7 +7,6 @@ from time import monotonic
 from typing import Protocol
 
 from ...domain.enterprise.models.configuration_runtime import (
-    mutation_execution_status,
     ActionApplicationResult,
     ActionExecutionStatus,
     ConfigurationApplicationStatus,
@@ -16,27 +15,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     FieldVerificationStatus,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
-)
-from ...domain.enterprise.models.deployment import (
-    DeploymentIdentityError,
-    DeploymentManifest,
-    requires_deployment_manifest,
-    resolve_manifest_targets,
-    validate_manifest_environment,
-)
-from ...infrastructure.catalog.control_plane_capabilities import (
-    packet_tracer_control_plane_capabilities,
-)
-from ...domain.enterprise.models.execution import (
-    CompensationStatus,
-    DirtyState,
-    MutationDisposition,
-    journal_from_action_results,
-    satisfies_apply_dependency,
-)
-from ...domain.enterprise.models.evidence import (
-    EvidenceRecord,
-    evidence_from_legacy_result,
+    mutation_execution_status,
 )
 from ...domain.enterprise.models.control_plane import (
     ConfigureEtherChannel,
@@ -59,6 +38,23 @@ from ...domain.enterprise.models.control_plane_runtime import (
     RuntimeControlPlaneVerification,
     RuntimeFailureScenarioResult,
 )
+from ...domain.enterprise.models.deployment import (
+    DeploymentIdentityError,
+    DeploymentManifest,
+    requires_deployment_manifest,
+    resolve_manifest_targets,
+    validate_manifest_environment,
+)
+from ...domain.enterprise.models.evidence import (
+    EvidenceRecord,
+    evidence_from_legacy_result,
+)
+from ...domain.enterprise.models.execution import (
+    CompensationStatus,
+    MutationDisposition,
+    journal_from_action_results,
+    satisfies_apply_dependency,
+)
 from ...domain.enterprise.models.security_plan import SecurityCapabilityStatus
 from ...domain.enterprise.models.verification import (
     PrerequisiteKind,
@@ -74,7 +70,9 @@ from ...domain.enterprise.services.configuration_dependencies import (
 from ...domain.enterprise.services.forwarding_target import (
     resolve_forwarding_runtime_endpoint,
 )
-
+from ...measurements.control_plane_capabilities import (
+    packet_tracer_control_plane_capabilities,
+)
 
 _OBSERVED_KINDS = {
     ControlPlaneVerificationKind.STP_STATE,
@@ -119,22 +117,30 @@ def _profiles_in_environment_scope(
 
 
 class ControlPlaneRuntime(Protocol):
-    def inventory(self) -> list[RuntimeConfigurationTarget]: ...
+    """Expose the observations and effects required by the control-plane plan."""
+
+    def inventory(self) -> list[RuntimeConfigurationTarget]:
+        """Read the active targets before dispatch."""
 
     def apply_actions(
-        self, actions: Sequence[ControlPlaneAction],
-    ) -> list[RuntimeActionMutation]: ...
+        self,
+        actions: Sequence[ControlPlaneAction],
+    ) -> list[RuntimeActionMutation]:
+        """Apply the ordered actions and report the effect of each one."""
 
     def verify(
-        self, expectations: Sequence[ControlPlaneVerificationExpectation],
-    ) -> list[RuntimeControlPlaneVerification]: ...
+        self,
+        expectations: Sequence[ControlPlaneVerificationExpectation],
+    ) -> list[RuntimeControlPlaneVerification]:
+        """Read each requested control-plane condition."""
 
     def execute_failure_scenario(
         self,
         scenario: LinkFailureScenario,
         failure_expectation: ControlPlaneVerificationExpectation,
         recovery_expectation: ControlPlaneVerificationExpectation,
-    ) -> RuntimeFailureScenarioResult: ...
+    ) -> RuntimeFailureScenarioResult:
+        """Exercise one planned failure and verify its recovery."""
 
 
 class ControlPlaneApplicator:
@@ -144,10 +150,10 @@ class ControlPlaneApplicator:
         self,
         runtime: ControlPlaneRuntime,
         *,
-        capability_provider: Callable[
-            [], Mapping[str, ControlPlaneCapabilityProfile]
-        ] | None = None,
+        capability_provider: Callable[[], Mapping[str, ControlPlaneCapabilityProfile]]
+        | None = None,
     ) -> None:
+        """Bind the runtime and the source of model-specific capabilities."""
         self._runtime = runtime
         # El producto resuelve capacidades desde el catálogo de evidencia viva.
         # Antes el valor por defecto era "ninguna evidencia", asi que toda
@@ -172,6 +178,7 @@ class ControlPlaneApplicator:
         mutation_action_ids: Collection[str] | None = None,
         retained_action_results: Sequence[ActionApplicationResult] = (),
     ) -> ControlPlaneApplicationResult:
+        """Admit the compiled plan and retain each action and verification result."""
         started = monotonic()
         context = runtime_context or ConfigurationRuntimeContext()
         deployment_id = deployment_manifest.deployment_id if deployment_manifest else ""
@@ -184,7 +191,11 @@ class ControlPlaneApplicator:
         if mismatch:
             code, message = mismatch
             return self._failure(
-                plan, code, message, context=context, started=started,
+                plan,
+                code,
+                message,
+                context=context,
+                started=started,
                 deployment_id=deployment_id,
             )
         if (
@@ -199,9 +210,8 @@ class ControlPlaneApplicator:
                 started=started,
                 deployment_id=deployment_id,
             )
-        if (
-            deployment_manifest is None
-            and requires_deployment_manifest(plan.source_topology_hash_schema)
+        if deployment_manifest is None and requires_deployment_manifest(
+            plan.source_topology_hash_schema
         ):
             return self._failure(
                 plan,
@@ -232,8 +242,11 @@ class ControlPlaneApplicator:
             ordered = order_dependency_actions(plan.actions)
         except ConfigurationDependencyError as exc:
             return self._failure(
-                plan, ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                str(exc), context=context, started=started,
+                plan,
+                ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                str(exc),
+                context=context,
+                started=started,
                 deployment_id=deployment_id,
             )
         if [item.id for item in ordered] != [item.id for item in plan.actions]:
@@ -276,7 +289,9 @@ class ControlPlaneApplicator:
             )
 
         foundation_errors = self._foundation_errors(
-            plan, foundational_statuses, foundational_hashes or {},
+            plan,
+            foundational_statuses,
+            foundational_hashes or {},
         )
         if foundation_errors:
             return self._failure(
@@ -292,9 +307,11 @@ class ControlPlaneApplicator:
             inventory_items = self._runtime.inventory()
         except Exception as exc:
             return self._failure(
-                plan, ConfigurationFailureCode.SESSION_FAILED,
+                plan,
+                ConfigurationFailureCode.SESSION_FAILED,
                 f"Control-plane runtime inventory failed: {exc}",
-                context=context, started=started,
+                context=context,
+                started=started,
                 deployment_id=deployment_id,
             )
         runtime_plan = verification_plan
@@ -334,7 +351,11 @@ class ControlPlaneApplicator:
                 else ConfigurationFailureCode.TARGET_NOT_FOUND
             )
             return self._failure(
-                plan, code, *target_errors, context=context, started=started,
+                plan,
+                code,
+                *target_errors,
+                context=context,
+                started=started,
                 deployment_id=deployment_id,
             )
 
@@ -356,7 +377,8 @@ class ControlPlaneApplicator:
         observed_results = self._verify_stage(
             runtime_plan,
             [
-                item for item in runtime_plan.verification_expectations
+                item
+                for item in runtime_plan.verification_expectations
                 if item.kind in _OBSERVED_KINDS
             ],
             ControlPlaneExecutionStage.OBSERVED,
@@ -365,13 +387,14 @@ class ControlPlaneApplicator:
             verification_statuses=verification_statuses,
             resource_statuses=dict(foundational_statuses),
         )
-        verification_statuses.update({
-            item.expectation_id: item.status for item in observed_results
-        })
+        verification_statuses.update(
+            {item.expectation_id: item.status for item in observed_results}
+        )
         behavior_results = self._verify_stage(
             runtime_plan,
             [
-                item for item in runtime_plan.verification_expectations
+                item
+                for item in runtime_plan.verification_expectations
                 if item.kind in _BEHAVIOR_KINDS
             ],
             ControlPlaneExecutionStage.BEHAVIOR,
@@ -380,34 +403,45 @@ class ControlPlaneApplicator:
             verification_statuses=verification_statuses,
             resource_statuses=dict(foundational_statuses),
         )
-        verification_statuses.update({
-            item.expectation_id: item.status for item in behavior_results
-        })
+        verification_statuses.update(
+            {item.expectation_id: item.status for item in behavior_results}
+        )
         bound_scenario_expectations = {
             expectation_id
             for scenario in runtime_plan.failure_scenarios
             for expectation_id in scenario.verification_expectation_ids
         }
         failover_results = self._unbound_failover_results(
-            runtime_plan, by_action, profiles, bound_scenario_expectations,
-            verification_statuses, dict(foundational_statuses),
+            runtime_plan,
+            by_action,
+            profiles,
+            bound_scenario_expectations,
+            verification_statuses,
+            dict(foundational_statuses),
         )
-        verification_statuses.update({
-            item.expectation_id: item.status for item in failover_results
-        })
+        verification_statuses.update(
+            {item.expectation_id: item.status for item in failover_results}
+        )
         scenario_results = self._execute_scenarios(
-            runtime_plan, by_action, inventory, profiles,
-            verification_statuses, dict(foundational_statuses),
+            runtime_plan,
+            by_action,
+            inventory,
+            profiles,
+            verification_statuses,
+            dict(foundational_statuses),
         )
 
         applied_status = self._aggregate(
-            [item.status for item in action_results], ActionExecutionStatus.APPLIED,
+            [item.status for item in action_results],
+            ActionExecutionStatus.APPLIED,
         )
         observed_status = self._aggregate(
-            [item.status for item in observed_results], ActionExecutionStatus.VERIFIED,
+            [item.status for item in observed_results],
+            ActionExecutionStatus.VERIFIED,
         )
         behavior_status = self._aggregate(
-            [item.status for item in behavior_results], ActionExecutionStatus.VERIFIED,
+            [item.status for item in behavior_results],
+            ActionExecutionStatus.VERIFIED,
         )
         failover_status = self._aggregate(
             [
@@ -427,10 +461,7 @@ class ControlPlaneApplicator:
             plan_id=plan.id,
             deployment_id=deployment_id,
             actions=list(plan.actions),
-            results=[
-                item for item in action_results
-                if item.action_id in mutation_ids
-            ],
+            results=[item for item in action_results if item.action_id in mutation_ids],
         )
         self._record_scenario_restore(journal, scenario_results)
         evidence_records = self._evidence_records(
@@ -494,10 +525,11 @@ class ControlPlaneApplicator:
     def _foundation_errors(plan, statuses, hashes) -> list[str]:
         errors: list[str] = []
         for requirement in plan.foundational_requirements:
-            if statuses.get(requirement.source_id) is not ActionExecutionStatus.VERIFIED:
-                errors.append(
-                    f"Foundation {requirement.source_id} is not VERIFIED."
-                )
+            if (
+                statuses.get(requirement.source_id)
+                is not ActionExecutionStatus.VERIFIED
+            ):
+                errors.append(f"Foundation {requirement.source_id} is not VERIFIED.")
             if (
                 requirement.source_hash
                 and hashes.get(requirement.source_id) != requirement.source_hash
@@ -515,9 +547,11 @@ class ControlPlaneApplicator:
         for item in plan.verification_expectations:
             if item.verification_prerequisites:
                 prerequisites = [
-                    prerequisite.model_copy(update={
-                        "kind": PrerequisiteKind.VERIFICATION_VERIFIED,
-                    })
+                    prerequisite.model_copy(
+                        update={
+                            "kind": PrerequisiteKind.VERIFICATION_VERIFIED,
+                        }
+                    )
                     if (
                         prerequisite.kind is PrerequisiteKind.ACTION_APPLIED
                         and prerequisite.reference_id in verification_ids
@@ -526,24 +560,32 @@ class ControlPlaneApplicator:
                     else prerequisite
                     for prerequisite in item.verification_prerequisites
                 ]
-                normalized.append(item.model_copy(update={
-                    "verification_prerequisites": prerequisites,
-                }))
+                normalized.append(
+                    item.model_copy(
+                        update={
+                            "verification_prerequisites": prerequisites,
+                        }
+                    )
+                )
                 continue
             references = [item.action_id, *item.depends_on]
-            normalized.append(item.model_copy(update={
-                "verification_prerequisites": [
-                    VerificationPrerequisite(
-                        kind=(
-                            PrerequisiteKind.VERIFICATION_VERIFIED
-                            if identifier in verification_ids
-                            else PrerequisiteKind.ACTION_APPLIED
-                        ),
-                        reference_id=identifier,
-                    )
-                    for identifier in sorted(set(filter(None, references)))
-                ],
-            }))
+            normalized.append(
+                item.model_copy(
+                    update={
+                        "verification_prerequisites": [
+                            VerificationPrerequisite(
+                                kind=(
+                                    PrerequisiteKind.VERIFICATION_VERIFIED
+                                    if identifier in verification_ids
+                                    else PrerequisiteKind.ACTION_APPLIED
+                                ),
+                                reference_id=identifier,
+                            )
+                            for identifier in sorted(set(filter(None, references)))
+                        ],
+                    }
+                )
+            )
         ordered = order_verification_expectations(normalized)
         return plan.model_copy(update={"verification_expectations": list(ordered)})
 
@@ -560,14 +602,19 @@ class ControlPlaneApplicator:
                     expectation.forwarding_endpoint.endpoint_device_id,
                 )
         for scenario in plan.failure_scenarios:
-            identifiers.update(filter(None, (
-                scenario.device_a_id,
-                scenario.device_b_id,
-                scenario.target_device_id,
-                scenario.peer_device_id,
-                scenario.probe_source_device_id,
-                scenario.probe_destination_device_id,
-            )))
+            identifiers.update(
+                filter(
+                    None,
+                    (
+                        scenario.device_a_id,
+                        scenario.device_b_id,
+                        scenario.target_device_id,
+                        scenario.peer_device_id,
+                        scenario.probe_source_device_id,
+                        scenario.probe_destination_device_id,
+                    ),
+                )
+            )
         return sorted(identifiers)
 
     @staticmethod
@@ -601,11 +648,14 @@ class ControlPlaneApplicator:
                 ) from exc
 
         actions = [
-            item.model_copy(update={
-                "device_name": resolve(
-                    item.device_id, f"Control-plane action {item.id}",
-                ),
-            })
+            item.model_copy(
+                update={
+                    "device_name": resolve(
+                        item.device_id,
+                        f"Control-plane action {item.id}",
+                    ),
+                }
+            )
             for item in plan.actions
         ]
         expectations = []
@@ -613,7 +663,8 @@ class ControlPlaneApplicator:
             expected = dict(item.expected)
             if item.device_id:
                 expected["source_device_name"] = resolve(
-                    item.device_id, f"Control-plane expectation {item.id}",
+                    item.device_id,
+                    f"Control-plane expectation {item.id}",
                 )
             runtime_endpoint = None
             if item.forwarding_endpoint is not None:
@@ -636,34 +687,44 @@ class ControlPlaneApplicator:
                     item.forwarding_endpoint,
                     deployment_manifest,
                 )
-            expectations.append(item.model_copy(update={
-                "expected": expected,
-                "forwarding_runtime_endpoint": runtime_endpoint,
-            }))
+            expectations.append(
+                item.model_copy(
+                    update={
+                        "expected": expected,
+                        "forwarding_runtime_endpoint": runtime_endpoint,
+                    }
+                )
+            )
         scenarios = [
-            item.model_copy(update={
-                "target_device_name": resolve(
-                    item.target_device_id, f"Failure scenario {item.id} target",
-                ),
-                "peer_device_name": resolve(
-                    item.peer_device_id, f"Failure scenario {item.id} peer",
-                ),
-                "probe_source_device_name": resolve(
-                    item.probe_source_device_id,
-                    f"Failure scenario {item.id} probe source",
-                ),
-                "probe_destination_device_name": resolve(
-                    item.probe_destination_device_id,
-                    f"Failure scenario {item.id} probe destination",
-                ),
-            })
+            item.model_copy(
+                update={
+                    "target_device_name": resolve(
+                        item.target_device_id,
+                        f"Failure scenario {item.id} target",
+                    ),
+                    "peer_device_name": resolve(
+                        item.peer_device_id,
+                        f"Failure scenario {item.id} peer",
+                    ),
+                    "probe_source_device_name": resolve(
+                        item.probe_source_device_id,
+                        f"Failure scenario {item.id} probe source",
+                    ),
+                    "probe_destination_device_name": resolve(
+                        item.probe_destination_device_id,
+                        f"Failure scenario {item.id} probe destination",
+                    ),
+                }
+            )
             for item in plan.failure_scenarios
         ]
-        return plan.model_copy(update={
-            "actions": actions,
-            "verification_expectations": expectations,
-            "failure_scenarios": scenarios,
-        })
+        return plan.model_copy(
+            update={
+                "actions": actions,
+                "verification_expectations": expectations,
+                "failure_scenarios": scenarios,
+            }
+        )
 
     @staticmethod
     def _target_errors(
@@ -724,7 +785,6 @@ class ControlPlaneApplicator:
         list[str],
     ]:
         """Validate an explicit control-plane mutation delta and retained facts."""
-
         plan_ids = {item.id for item in plan.actions}
         if mutation_action_ids is None:
             if retained_action_results:
@@ -752,8 +812,7 @@ class ControlPlaneApplicator:
             )
         if len(retained_by_id) != len(retained_action_results):
             errors.append(
-                "Retained control-plane action results contain duplicate "
-                "identities."
+                "Retained control-plane action results contain duplicate identities."
             )
         expected_retained = plan_ids - mutation_ids
         missing = sorted(expected_retained - set(retained_by_id))
@@ -817,7 +876,9 @@ class ControlPlaneApplicator:
             if action.id not in mutation_ids:
                 continue
             support = self._capability_status(
-                profiles, action.model, action.required_capability,
+                profiles,
+                action.model,
+                action.required_capability,
             )
             if support in _RUNNABLE_CAPABILITIES:
                 continue
@@ -842,7 +903,8 @@ class ControlPlaneApplicator:
             progress = False
             for action in list(pending):
                 blocked = [
-                    dependency for dependency in action.depends_on
+                    dependency
+                    for dependency in action.depends_on
                     if dependency in results
                     and not satisfies_apply_dependency(results[dependency].status)
                 ]
@@ -860,7 +922,8 @@ class ControlPlaneApplicator:
                 progress = True
 
             ready = [
-                action for action in pending
+                action
+                for action in pending
                 if all(
                     dependency in results
                     and satisfies_apply_dependency(results[dependency].status)
@@ -870,7 +933,8 @@ class ControlPlaneApplicator:
             if ready:
                 first = ready[0]
                 batch = [
-                    item for item in ready
+                    item
+                    for item in ready
                     if item.phase == first.phase and item.device_id == first.device_id
                 ]
                 mutations = self._safe_apply(batch)
@@ -880,24 +944,29 @@ class ControlPlaneApplicator:
                         action_id=action.id,
                         status=(
                             self._mutation_status(mutation)
-                            if mutation else ActionExecutionStatus.FAILED
+                            if mutation
+                            else ActionExecutionStatus.FAILED
                         ),
                         failure_code=(
                             ConfigurationFailureCode.NONE
-                            if mutation and mutation.applied else mutation.failure_code
+                            if mutation and mutation.applied
+                            else mutation.failure_code
                             if mutation
-                            and mutation.failure_code is not ConfigurationFailureCode.NONE
+                            and mutation.failure_code
+                            is not ConfigurationFailureCode.NONE
                             else ConfigurationFailureCode.APPLICATION_FAILED
                         ),
                         message=(
                             mutation.message
-                            if mutation else "Runtime returned no mutation result."
+                            if mutation
+                            else "Runtime returned no mutation result."
                         ),
                         batch_id=mutation.batch_id if mutation else "",
                         operation=action.operation,
                         disposition=(
                             mutation.disposition
-                            if mutation else MutationDisposition.UNKNOWN
+                            if mutation
+                            else MutationDisposition.UNKNOWN
                         ),
                     )
                     pending.remove(action)
@@ -921,7 +990,8 @@ class ControlPlaneApplicator:
         return mutation_execution_status(mutation)
 
     def _safe_apply(
-        self, actions: Sequence[ControlPlaneAction],
+        self,
+        actions: Sequence[ControlPlaneAction],
     ) -> dict[str, RuntimeActionMutation]:
         try:
             return {
@@ -992,11 +1062,15 @@ class ControlPlaneApplicator:
                     )
                 else:
                     observed = self._safe_verify([expectation], stage)
-                    item = observed[0] if observed else RuntimeControlPlaneVerification(
-                        expectation_id=expectation.id,
-                        stage=stage,
-                        status=ActionExecutionStatus.UNKNOWN,
-                        message="Runtime returned no verification result.",
+                    item = (
+                        observed[0]
+                        if observed
+                        else RuntimeControlPlaneVerification(
+                            expectation_id=expectation.id,
+                            stage=stage,
+                            status=ActionExecutionStatus.UNKNOWN,
+                            message="Runtime returned no verification result.",
+                        )
                     )
             results.append(self._verification_result(expectation, item, stage))
             current_statuses[expectation.id] = results[-1].status
@@ -1074,20 +1148,26 @@ class ControlPlaneApplicator:
                     status=ActionExecutionStatus.UNOBSERVABLE,
                     evidence_method=(
                         "failure_scenario_binding_gate"
-                        if supported else "control_plane_capability_gate"
+                        if supported
+                        else "control_plane_capability_gate"
                     ),
                     fields={"scenario": FieldVerificationStatus.UNOBSERVABLE},
                     message=(
                         "Failover expectation has no compiled typed failure scenario."
-                        if supported else (
+                        if supported
+                        else (
                             f"{action.model if action else 'unknown'}:"
                             f"{expectation.required_capability.value} is {support.value}."
                         )
                     ),
                 )
-            results.append(self._verification_result(
-                expectation, runtime_result, stage,
-            ))
+            results.append(
+                self._verification_result(
+                    expectation,
+                    runtime_result,
+                    stage,
+                )
+            )
             current_statuses[expectation.id] = results[-1].status
         return results
 
@@ -1125,9 +1205,7 @@ class ControlPlaneApplicator:
         scenarios: Sequence[FailureScenarioResult],
         context: ConfigurationRuntimeContext,
     ) -> list[EvidenceRecord]:
-        expectations = {
-            item.id: item for item in plan.verification_expectations
-        }
+        expectations = {item.id: item for item in plan.verification_expectations}
         actions = {item.id: item for item in plan.actions}
         scenario_plans = {item.id: item for item in plan.failure_scenarios}
         records = []
@@ -1137,60 +1215,17 @@ class ControlPlaneApplicator:
             subject = expectation.device_id or (
                 action.device_id if action else expectation.action_id
             )
-            records.append(evidence_from_legacy_result(
-                identifier=(
-                    f"evidence/control-plane/{item.expectation_id}/{item.stage.value}"
-                ),
-                subject=subject,
-                claim=f"{item.kind.value}:{item.stage.value}",
-                status=item.status,
-                evidence_method=item.evidence_method,
-                fresh_evidence=item.fresh_evidence,
-                observed_value={
-                    "stage": item.stage.value,
-                    "fields": {
-                        name: value.value
-                        for name, value in sorted(item.fields.items())
-                    },
-                    "convergence": (
-                        item.convergence.model_dump(mode="json")
-                        if item.convergence else None
-                    ),
-                },
-                backend=context.evidence_backend,
-                backend_version=context.evidence_backend_version,
-                environment_fingerprint=context.environment_semantic_hash,
-                capability_snapshot_hash=context.capability_snapshot_hash,
-                limitations=[item.message] if item.message else [],
-            ))
-        for scenario in scenarios:
-            scenario_plan = scenario_plans.get(scenario.scenario_id)
-            subject = (
-                scenario_plan.probe_source_device_id
-                if scenario_plan else scenario.scenario_id
-            )
-            runtime_stages = [
-                item for item in (scenario.before, scenario.during, scenario.after)
-                if item is not None
-            ]
-            for item in runtime_stages:
-                expectation = expectations.get(item.expectation_id)
-                records.append(evidence_from_legacy_result(
+            records.append(
+                evidence_from_legacy_result(
                     identifier=(
                         f"evidence/control-plane/{item.expectation_id}/{item.stage.value}"
                     ),
-                    subject=(expectation.device_id if expectation else subject),
-                    claim=(
-                        f"{expectation.kind.value}:{item.stage.value}"
-                        if expectation else f"failure_scenario:{item.stage.value}"
-                    ),
+                    subject=subject,
+                    claim=f"{item.kind.value}:{item.stage.value}",
                     status=item.status,
-                    evidence_method=(
-                        item.evidence_method or "behavioral_failure_scenario"
-                    ),
+                    evidence_method=item.evidence_method,
                     fresh_evidence=item.fresh_evidence,
                     observed_value={
-                        "scenario_id": scenario.scenario_id,
                         "stage": item.stage.value,
                         "fields": {
                             name: value.value
@@ -1198,7 +1233,8 @@ class ControlPlaneApplicator:
                         },
                         "convergence": (
                             item.convergence.model_dump(mode="json")
-                            if item.convergence else None
+                            if item.convergence
+                            else None
                         ),
                     },
                     backend=context.evidence_backend,
@@ -1206,37 +1242,90 @@ class ControlPlaneApplicator:
                     environment_fingerprint=context.environment_semantic_hash,
                     capability_snapshot_hash=context.capability_snapshot_hash,
                     limitations=[item.message] if item.message else [],
-                ))
-            records.append(evidence_from_legacy_result(
-                identifier=f"evidence/control-plane/scenario/{scenario.scenario_id}",
-                subject=subject,
-                claim="failure_scenario:composed",
-                status=scenario.status,
-                evidence_method=(
-                    "behavioral_failure_scenario" if runtime_stages else ""
-                ),
-                fresh_evidence=(
-                    bool(runtime_stages)
-                    and all(item.fresh_evidence for item in runtime_stages)
-                ),
-                observed_value={
-                    "baseline": scenario.baseline_status.value,
-                    "injection": scenario.injection_status.value,
-                    "failover": scenario.failover_status.value,
-                    "restore": scenario.restore_status.value,
-                    "recovery": scenario.recovery_status.value,
-                    "restore_attempted": scenario.restore_attempted,
-                    "transitions": [
-                        item.model_dump(mode="json")
-                        for item in scenario.transitions
-                    ],
-                },
-                backend=context.evidence_backend,
-                backend_version=context.evidence_backend_version,
-                environment_fingerprint=context.environment_semantic_hash,
-                capability_snapshot_hash=context.capability_snapshot_hash,
-                limitations=[scenario.message] if scenario.message else [],
-            ))
+                )
+            )
+        for scenario in scenarios:
+            scenario_plan = scenario_plans.get(scenario.scenario_id)
+            subject = (
+                scenario_plan.probe_source_device_id
+                if scenario_plan
+                else scenario.scenario_id
+            )
+            runtime_stages = [
+                item
+                for item in (scenario.before, scenario.during, scenario.after)
+                if item is not None
+            ]
+            for item in runtime_stages:
+                expectation = expectations.get(item.expectation_id)
+                records.append(
+                    evidence_from_legacy_result(
+                        identifier=(
+                            f"evidence/control-plane/{item.expectation_id}/{item.stage.value}"
+                        ),
+                        subject=(expectation.device_id if expectation else subject),
+                        claim=(
+                            f"{expectation.kind.value}:{item.stage.value}"
+                            if expectation
+                            else f"failure_scenario:{item.stage.value}"
+                        ),
+                        status=item.status,
+                        evidence_method=(
+                            item.evidence_method or "behavioral_failure_scenario"
+                        ),
+                        fresh_evidence=item.fresh_evidence,
+                        observed_value={
+                            "scenario_id": scenario.scenario_id,
+                            "stage": item.stage.value,
+                            "fields": {
+                                name: value.value
+                                for name, value in sorted(item.fields.items())
+                            },
+                            "convergence": (
+                                item.convergence.model_dump(mode="json")
+                                if item.convergence
+                                else None
+                            ),
+                        },
+                        backend=context.evidence_backend,
+                        backend_version=context.evidence_backend_version,
+                        environment_fingerprint=context.environment_semantic_hash,
+                        capability_snapshot_hash=context.capability_snapshot_hash,
+                        limitations=[item.message] if item.message else [],
+                    )
+                )
+            records.append(
+                evidence_from_legacy_result(
+                    identifier=f"evidence/control-plane/scenario/{scenario.scenario_id}",
+                    subject=subject,
+                    claim="failure_scenario:composed",
+                    status=scenario.status,
+                    evidence_method=(
+                        "behavioral_failure_scenario" if runtime_stages else ""
+                    ),
+                    fresh_evidence=(
+                        bool(runtime_stages)
+                        and all(item.fresh_evidence for item in runtime_stages)
+                    ),
+                    observed_value={
+                        "baseline": scenario.baseline_status.value,
+                        "injection": scenario.injection_status.value,
+                        "failover": scenario.failover_status.value,
+                        "restore": scenario.restore_status.value,
+                        "recovery": scenario.recovery_status.value,
+                        "restore_attempted": scenario.restore_attempted,
+                        "transitions": [
+                            item.model_dump(mode="json")
+                            for item in scenario.transitions
+                        ],
+                    },
+                    backend=context.evidence_backend,
+                    backend_version=context.evidence_backend_version,
+                    environment_fingerprint=context.environment_semantic_hash,
+                    capability_snapshot_hash=context.capability_snapshot_hash,
+                    limitations=[scenario.message] if scenario.message else [],
+                )
+            )
         return records
 
     def _execute_scenarios(
@@ -1257,33 +1346,46 @@ class ControlPlaneApplicator:
         results: list[FailureScenarioResult] = []
         for scenario in plan.failure_scenarios:
             if not scenario.restore_required:
-                results.append(FailureScenarioResult(
-                    scenario_id=scenario.id,
-                    status=ActionExecutionStatus.FAILED,
-                    failure_code=ConfigurationFailureCode.CLEANUP_FAILED,
-                    message="Failure scenarios require a mandatory inverse restore.",
-                ))
+                results.append(
+                    FailureScenarioResult(
+                        scenario_id=scenario.id,
+                        status=ActionExecutionStatus.FAILED,
+                        failure_code=ConfigurationFailureCode.CLEANUP_FAILED,
+                        message="Failure scenarios require a mandatory inverse restore.",
+                    )
+                )
                 continue
             bound = [
                 expectations[item]
                 for item in scenario.verification_expectation_ids
                 if item in expectations
             ]
-            failure = next((
-                item for item in bound
-                if item.kind is ControlPlaneVerificationKind.LINK_FAILURE_CONVERGENCE
-            ), None)
-            recovery = next((
-                item for item in bound
-                if item.kind is ControlPlaneVerificationKind.RESTORE_RECOVERY
-            ), None)
+            failure = next(
+                (
+                    item
+                    for item in bound
+                    if item.kind
+                    is ControlPlaneVerificationKind.LINK_FAILURE_CONVERGENCE
+                ),
+                None,
+            )
+            recovery = next(
+                (
+                    item
+                    for item in bound
+                    if item.kind is ControlPlaneVerificationKind.RESTORE_RECOVERY
+                ),
+                None,
+            )
             if failure is None or recovery is None:
-                results.append(FailureScenarioResult(
-                    scenario_id=scenario.id,
-                    status=ActionExecutionStatus.FAILED,
-                    failure_code=ConfigurationFailureCode.VERIFICATION_FAILED,
-                    message="Failure scenario lacks its failure or recovery expectation.",
-                ))
+                results.append(
+                    FailureScenarioResult(
+                        scenario_id=scenario.id,
+                        status=ActionExecutionStatus.FAILED,
+                        failure_code=ConfigurationFailureCode.VERIFICATION_FAILED,
+                        message="Failure scenario lacks its failure or recovery expectation.",
+                    )
+                )
                 continue
             satisfied, blocked = prerequisites_satisfied(
                 failure.verification_prerequisites,
@@ -1292,12 +1394,14 @@ class ControlPlaneApplicator:
                 resource_statuses=dict(resource_statuses),
             )
             if not satisfied:
-                results.append(FailureScenarioResult(
-                    scenario_id=scenario.id,
-                    status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                    failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                    message="Blocked by: " + ", ".join(blocked),
-                ))
+                results.append(
+                    FailureScenarioResult(
+                        scenario_id=scenario.id,
+                        status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                        failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                        message="Blocked by: " + ", ".join(blocked),
+                    )
+                )
                 continue
             target = inventory.get(scenario.target_device_name)
             fault_support = self._capability_status(
@@ -1315,7 +1419,10 @@ class ControlPlaneApplicator:
             recovery_support = self._capability_status(
                 profiles,
                 recovery_anchor.model
-                if recovery_anchor else target.model if target else "",
+                if recovery_anchor
+                else target.model
+                if target
+                else "",
                 recovery.required_capability,
             )
             if (
@@ -1323,33 +1430,42 @@ class ControlPlaneApplicator:
                 or verification_support not in _RUNNABLE_CAPABILITIES
                 or recovery_support not in _RUNNABLE_CAPABILITIES
             ):
-                results.append(FailureScenarioResult(
-                    scenario_id=scenario.id,
-                    status=ActionExecutionStatus.UNOBSERVABLE,
-                    failure_code=(
-                        ConfigurationFailureCode.CAPABILITY_UNSUPPORTED
-                        if SecurityCapabilityStatus.UNSUPPORTED in {
-                            fault_support, verification_support, recovery_support,
-                        }
-                        else ConfigurationFailureCode.CAPABILITY_UNKNOWN
-                    ),
-                    message=(
-                        "Failure control or failover verification capability is not supported."
-                    ),
-                ))
+                results.append(
+                    FailureScenarioResult(
+                        scenario_id=scenario.id,
+                        status=ActionExecutionStatus.UNOBSERVABLE,
+                        failure_code=(
+                            ConfigurationFailureCode.CAPABILITY_UNSUPPORTED
+                            if SecurityCapabilityStatus.UNSUPPORTED
+                            in {
+                                fault_support,
+                                verification_support,
+                                recovery_support,
+                            }
+                            else ConfigurationFailureCode.CAPABILITY_UNKNOWN
+                        ),
+                        message=(
+                            "Failure control or failover verification capability is not supported."
+                        ),
+                    )
+                )
                 continue
             try:
                 runtime_result = self._runtime.execute_failure_scenario(
-                    scenario, failure, recovery,
+                    scenario,
+                    failure,
+                    recovery,
                 )
             except Exception as exc:
-                results.append(FailureScenarioResult(
-                    scenario_id=scenario.id,
-                    status=ActionExecutionStatus.FAILED,
-                    failure_code=ConfigurationFailureCode.CLEANUP_FAILED,
-                    restore_status=ActionExecutionStatus.UNKNOWN,
-                    message=f"Failure scenario runtime raised: {exc}",
-                ))
+                results.append(
+                    FailureScenarioResult(
+                        scenario_id=scenario.id,
+                        status=ActionExecutionStatus.FAILED,
+                        failure_code=ConfigurationFailureCode.CLEANUP_FAILED,
+                        restore_status=ActionExecutionStatus.UNKNOWN,
+                        message=f"Failure scenario runtime raised: {exc}",
+                    )
+                )
                 continue
             recovery_verification_statuses = dict(current_verification_statuses)
             if runtime_result.during is not None:
@@ -1363,28 +1479,29 @@ class ControlPlaneApplicator:
                 resource_statuses=dict(resource_statuses),
             )
             if not recovery_ready:
-                runtime_result = runtime_result.model_copy(update={
-                    "after": RuntimeControlPlaneVerification(
-                        expectation_id=recovery.id,
-                        stage=ControlPlaneExecutionStage.RESTORE,
-                        status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                        evidence_method="verification_prerequisite_gate",
-                        fields={
-                            "prerequisites": FieldVerificationStatus.UNOBSERVABLE,
-                        },
-                        message="Blocked by: " + ", ".join(recovery_blocked),
-                    ),
-                })
+                runtime_result = runtime_result.model_copy(
+                    update={
+                        "after": RuntimeControlPlaneVerification(
+                            expectation_id=recovery.id,
+                            stage=ControlPlaneExecutionStage.RESTORE,
+                            status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                            evidence_method="verification_prerequisite_gate",
+                            fields={
+                                "prerequisites": FieldVerificationStatus.UNOBSERVABLE,
+                            },
+                            message="Blocked by: " + ", ".join(recovery_blocked),
+                        ),
+                    }
+                )
             scenario_result = self._scenario_result(
-                scenario, failure, recovery, runtime_result,
+                scenario,
+                failure,
+                recovery,
+                runtime_result,
             )
             results.append(scenario_result)
-            current_verification_statuses[failure.id] = (
-                scenario_result.failover_status
-            )
-            current_verification_statuses[recovery.id] = (
-                scenario_result.recovery_status
-            )
+            current_verification_statuses[failure.id] = scenario_result.failover_status
+            current_verification_statuses[recovery.id] = scenario_result.recovery_status
         return results
 
     @staticmethod
@@ -1411,7 +1528,8 @@ class ControlPlaneApplicator:
             ControlPlaneApplicator._mutation_status(runtime.restore)
             if runtime.restore
             else ActionExecutionStatus.FAILED
-            if runtime.restore_attempted else ActionExecutionStatus.SKIPPED
+            if runtime.restore_attempted
+            else ActionExecutionStatus.SKIPPED
         )
         recovery_status = (
             runtime.after.status if runtime.after else ActionExecutionStatus.UNKNOWN
@@ -1419,15 +1537,21 @@ class ControlPlaneApplicator:
         contract_errors: list[str] = []
         for label, item, expectation_id, stage in (
             (
-                "before", runtime.before, failure.id,
+                "before",
+                runtime.before,
+                failure.id,
                 ControlPlaneExecutionStage.BEHAVIOR,
             ),
             (
-                "during", runtime.during, failure.id,
+                "during",
+                runtime.during,
+                failure.id,
                 ControlPlaneExecutionStage.FAILOVER,
             ),
             (
-                "after", runtime.after, recovery.id,
+                "after",
+                runtime.after,
+                recovery.id,
                 ControlPlaneExecutionStage.RESTORE,
             ),
         ):
@@ -1441,13 +1565,15 @@ class ControlPlaneApplicator:
             elapsed = [item.elapsed_ms for item in transitions]
             canonical = {
                 phase: index
-                for index, phase in enumerate((
-                    FailureTransitionPhase.BASELINE_OBSERVED,
-                    FailureTransitionPhase.FAULT_INJECTED,
-                    FailureTransitionPhase.FAILOVER_OBSERVED,
-                    FailureTransitionPhase.RESTORE_DISPATCHED,
-                    FailureTransitionPhase.RECOVERY_OBSERVED,
-                ))
+                for index, phase in enumerate(
+                    (
+                        FailureTransitionPhase.BASELINE_OBSERVED,
+                        FailureTransitionPhase.FAULT_INJECTED,
+                        FailureTransitionPhase.FAILOVER_OBSERVED,
+                        FailureTransitionPhase.RESTORE_DISPATCHED,
+                        FailureTransitionPhase.RECOVERY_OBSERVED,
+                    )
+                )
             }
             phase_order = [canonical[item.phase] for item in transitions]
             if (
@@ -1461,10 +1587,7 @@ class ControlPlaneApplicator:
                 runtime.injection is not None
                 and runtime.injection.applied
                 and not runtime.restore_attempted
-            ) or (
-                runtime.restore_attempted
-                and not satisfies_apply_dependency(restore)
-            )
+            ) or (runtime.restore_attempted and not satisfies_apply_dependency(restore))
             return FailureScenarioResult(
                 scenario_id=scenario.id,
                 status=ActionExecutionStatus.FAILED,
@@ -1485,21 +1608,28 @@ class ControlPlaneApplicator:
                 transitions=transitions,
                 message=(
                     "Runtime returned invalid scenario evidence for: "
-                    + ", ".join(contract_errors) + "."
+                    + ", ".join(contract_errors)
+                    + "."
                 ),
             )
 
         status = ActionExecutionStatus.VERIFIED
         code = ConfigurationFailureCode.NONE
         message = runtime.message
-        if runtime.injection and runtime.injection.applied and not runtime.restore_attempted:
+        if (
+            runtime.injection
+            and runtime.injection.applied
+            and not runtime.restore_attempted
+        ):
             status = ActionExecutionStatus.FAILED
             code = ConfigurationFailureCode.CLEANUP_FAILED
             message = "An applied fault was not followed by a restore attempt."
         elif runtime.restore_attempted and not satisfies_apply_dependency(restore):
             status = ActionExecutionStatus.FAILED
             code = ConfigurationFailureCode.CLEANUP_FAILED
-        elif runtime.injection is not None and not satisfies_apply_dependency(injection):
+        elif runtime.injection is not None and not satisfies_apply_dependency(
+            injection
+        ):
             status = ActionExecutionStatus.FAILED
             code = ConfigurationFailureCode.APPLICATION_FAILED
         elif baseline is not ActionExecutionStatus.VERIFIED:
@@ -1546,14 +1676,14 @@ class ControlPlaneApplicator:
             journal.record_scenario_restore(CompensationStatus.UNKNOWN)
             return
         injected = [
-            item for item in scenarios
+            item
+            for item in scenarios
             if satisfies_apply_dependency(item.injection_status)
         ]
         if not injected:
             return
         restored = all(
-            item.restore_attempted
-            and satisfies_apply_dependency(item.restore_status)
+            item.restore_attempted and satisfies_apply_dependency(item.restore_status)
             for item in injected
         )
         if not restored:
@@ -1573,8 +1703,7 @@ class ControlPlaneApplicator:
     def _capability_status(profiles, model, dimension):
         profile = profiles.get(model)
         return (
-            profile.status(dimension)
-            if profile else SecurityCapabilityStatus.UNKNOWN
+            profile.status(dimension) if profile else SecurityCapabilityStatus.UNKNOWN
         )
 
     @staticmethod
@@ -1613,10 +1742,10 @@ class ControlPlaneApplicator:
                 ConfigurationApplicationStatus.FAILED,
                 ConfigurationFailureCode.APPLICATION_FAILED,
             )
-        failed_scenario = next((
-            item for item in scenarios
-            if item.status is ActionExecutionStatus.FAILED
-        ), None)
+        failed_scenario = next(
+            (item for item in scenarios if item.status is ActionExecutionStatus.FAILED),
+            None,
+        )
         if failed_scenario:
             return ConfigurationApplicationStatus.FAILED, failed_scenario.failure_code
         evidence = [*observed, *behavior, *failover]
@@ -1635,7 +1764,10 @@ class ControlPlaneApplicator:
         if any(item.status in incomplete for item in [*actions, *evidence, *scenarios]):
             return ConfigurationApplicationStatus.PARTIAL, ConfigurationFailureCode.NONE
         if evidence or scenarios:
-            return ConfigurationApplicationStatus.VERIFIED, ConfigurationFailureCode.NONE
+            return (
+                ConfigurationApplicationStatus.VERIFIED,
+                ConfigurationFailureCode.NONE,
+            )
         if actions:
             return ConfigurationApplicationStatus.APPLIED, ConfigurationFailureCode.NONE
         return ConfigurationApplicationStatus.SKIPPED, ConfigurationFailureCode.NONE
