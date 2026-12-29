@@ -376,3 +376,30 @@ the use cases, without a process-wide registry or a second import namespace.
 Import `read_git_repository_state` from
 `packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend` when
 providing Git evidence.
+
+### Independent review of the integrated layers
+
+At `8e4ee790` the independent Opus review confirmed the dependency
+directions and registration structure. It identified remaining responsibilities
+which an import count misses. Close them as part of the existing L change.
+
+- Keep application ports focused on typed requests, results and reader
+  contracts. Give the reusable observations from the IOS and DHCP readers
+  and the fixed capacity campaign facts explicit owners in `measurements`.
+  Retain one deterministic decoder for acquisition and replay. Check each
+  module's imports and prohibit access to I/O, clocks and environment
+  selection. Preserve immutable authority, identities and fail-closed
+  admission. Keep policy decisions with the corresponding workflow.
+- Move the two CP-SCALE report writers to infrastructure. Separate any
+  formatting that consumes workflow types from disk writes. Preserve the
+  exact filenames, path bounds and output bytes. Remove the source cycles
+  between checkpoint and run ports and between discovery and live safety.
+  Test the whole dependency graph including deferred and type-only edges.
+- The public service use case still executes too much of the admission
+  process inline. Separate bounded decisions from the ordered coordinator
+  without changing command order, lazy reads, refusals, result records,
+  effects or cleanup. Check valid and contradictory evidence, with and
+  without DHCP and mail, and replay representative failure paths.
+
+Keep the original observations and public MCP identities. A failure of
+parity blocks the affected change until it is corrected and reviewed.
