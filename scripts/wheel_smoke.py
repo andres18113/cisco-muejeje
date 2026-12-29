@@ -3,30 +3,157 @@
 import asyncio
 import json
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from importlib.metadata import version
 from pathlib import Path
 from sysconfig import get_path
+from tempfile import TemporaryDirectory
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 import packet_tracer_mcp
+from packet_tracer_mcp.adapters.cli.sp4_fixtures import sp4_fixture
 from packet_tracer_mcp.application.dto.requests import PlanTopologyDTO
 from packet_tracer_mcp.application.use_cases.plan_topology import plan_topology
+from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
+    packet_tracer_service_capabilities,
+)
 from packet_tracer_mcp.settings import VERSION
 from packet_tracer_mcp.shared.constants import CAPABILITIES
+
+BUILD = "9.0.1.0858"
+
+
+@asynccontextmanager
+async def _server(name: str, *args: str) -> AsyncIterator[ClientSession]:
+    """Launch the installed command without the user's mailbox or deployment store."""
+    binary = Path(get_path("scripts")) / (name + (".exe" if os.name == "nt" else ""))
+    with TemporaryDirectory(prefix="pt-stdio-") as work:
+        profile = Path(work) / "profile"
+        profile.mkdir()
+        env = dict.fromkeys(
+            ("HOME", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "XDG_STATE_HOME"),
+            str(profile),
+        )
+        env["PT_MCP_BRIDGE_TOKEN"] = "wheel-stdio-only-0123456789-0123456789"
+        env["PYTHONNOUSERSITE"] = "1"
+        params = StdioServerParameters(
+            command=str(binary),
+            args=list(args),
+            env=env,
+            cwd=work,
+        )
+        async with stdio_client(params) as streams, ClientSession(*streams) as sdk:
+            await sdk.initialize()
+            yield sdk
+        if any(profile.iterdir()) or (Path(work) / "data").exists():
+            raise RuntimeError(
+                f"{name} wrote to the offline profile or deployment store"
+            )
+
+
+async def _call(sdk: ClientSession, tool: str, **arguments):
+    reply = await sdk.call_tool(tool, arguments)
+    if reply.isError or len(reply.content) != 1 or reply.content[0].type != "text":
+        raise RuntimeError(f"installed tool failed: {tool}")
+    return json.loads(reply.content[0].text)
+
+
+def _service_intent() -> str:
+    """Exercise the installed compiler and the build and transport limits."""
+    keys = (
+        "PC-PT:client_gateway",
+        "Server-PT:dhcp_native_default_binding",
+        "PC-PT:email_client_state",
+        "PC-PT:nslookup",
+        "PC-PT:sp4_https_client",
+    )
+    for build, expected in ((BUILD, "supported"), ("9.0.2.0000", "unknown")):
+        records = packet_tracer_service_capabilities(
+            build, named_services=True, mail_configuration_channel="http"
+        )
+        for key in keys:
+            if records[key].support.value != expected:
+                raise RuntimeError(f"unexpected service capability: {build} {key}")
+        if records["PC-PT:email_end_to_end"].support.value != "unknown":
+            raise RuntimeError("service setup cannot qualify mail delivery")
+    defaults = packet_tracer_service_capabilities(BUILD)
+    if defaults["PC-PT:email_client_state"].support.value != "unknown":
+        raise RuntimeError("mail setup requires an explicit transport")
+    fixture = sp4_fixture(1, BUILD, "wheel")
+    services = fixture.contract.service_plan.services
+    if (
+        len(fixture.clients) != 2
+        or sorted(s.service_type.value for s in services)
+        != ["dns", "http", "http", "https", "https"]
+        or any(len(set(s.client_device_ids)) != 2 for s in services)
+    ):
+        raise RuntimeError("installed named service compilation failed")
+    return fixture.contract.intent_json
+
+
+async def _enterprise() -> None:
+    async with _server("pt-mcp", "--stdio") as sdk:
+        tools = (await sdk.list_tools()).tools
+        names = sorted(tool.name for tool in tools)
+        [resource] = (await sdk.read_resource("pt://capabilities")).contents
+        caps = json.loads(resource.text)
+        if (
+            caps["version"] != VERSION
+            or caps["public_surface"] != "enterprise"
+            or caps["tools"] != names
+            or caps["tools_count"] != len(set(names))
+            or "pt_send_raw" in names
+        ):
+            raise RuntimeError("unexpected installed enterprise surface")
+        [catalog] = (await sdk.read_resource("pt://catalog/devices")).contents
+        if json.loads(catalog.text)["Server-PT"]["category"] != "server":
+            raise RuntimeError("installed Server-PT catalog failed")
+        plan = await _call(
+            sdk, "pt_plan_topology", routers=2, pcs_per_lan=1, servers=1, dhcp=True
+        )
+        checked = await _call(sdk, "pt_validate_plan", plan_json=json.dumps(plan))
+        if (
+            checked["valid"] is not True
+            or (len(plan["devices"]), len(plan["links"])) != (7, 6)
+            or sum(d["model"] == "Server-PT" for d in plan["devices"]) != 1
+        ):
+            raise RuntimeError("installed server plan or validation failed")
+
+        endpoint = "pt_apply_enterprise_services"
+        [apply] = [tool for tool in tools if tool.name == endpoint]
+        if set(apply.inputSchema["properties"]) != {
+            "intent_json",
+            "deployment_id",
+            "packet_tracer_version",
+            "run_label",
+        }:
+            raise RuntimeError("unexpected installed service inputs")
+        for intent, expected in (
+            ("{", "intent_invalid"),
+            (_service_intent(), "deployment_manifest_missing"),
+        ):
+            result = await _call(
+                sdk,
+                endpoint,
+                intent_json=intent,
+                deployment_id="wheel",
+                packet_tracer_version=BUILD,
+            )
+            if (
+                result["status"] != "refused"
+                or result["refusal_code"] != expected
+                or result["transport"] != ""
+                or result["record_path"] != ""
+            ):
+                raise RuntimeError(f"expected pre-transport refusal: {expected}")
 
 
 async def _mail() -> None:
     """Exercise the installed stdio command without a native checkout or grant."""
-    executable = Path(get_path("scripts")) / (
-        "pt-mcp-mail.exe" if os.name == "nt" else "pt-mcp-mail"
-    )
-    params = StdioServerParameters(
-        command=str(executable), env={"PYTHONNOUSERSITE": "1"}
-    )
-    async with stdio_client(params) as streams, ClientSession(*streams) as sdk:
-        await sdk.initialize()
+    async with _server("pt-mcp-mail") as sdk:
         plan, run, status = (
             "pt_plan_mail_exchange",
             "pt_run_mail_exchange",
@@ -41,16 +168,6 @@ async def _mail() -> None:
         }:
             raise RuntimeError("unexpected installed mail tools")
 
-        async def call(tool: str, **arguments):
-            reply = await sdk.call_tool(tool, arguments)
-            if (
-                reply.isError
-                or len(reply.content) != 1
-                or reply.content[0].type != "text"
-            ):
-                raise RuntimeError("installed mail tool failed")
-            return json.loads(reply.content[0].text)
-
         for pcs, count, profile in (
             (2, 2, "pair"),
             (3, 6, "dhcp3"),
@@ -60,14 +177,14 @@ async def _mail() -> None:
             (200, 39_800, ""),
             (1000, 999_000, ""),
         ):
-            row = await call(plan, pcs=pcs, representative=pcs in (9, 20))
+            row = await _call(sdk, plan, pcs=pcs, representative=pcs in (9, 20))
             if (
                 row.get("status") != "PLANNED"
                 or row.get("messages") != count
                 or row.get("profiles") != ([profile] if profile else [])
             ):
                 raise RuntimeError("unexpected installed mail plan")
-        if await call(plan, pcs=1001) != {
+        if await _call(sdk, plan, pcs=1001) != {
             "status": "REFUSED",
             "reason": "unsupported_size",
         }:
@@ -75,8 +192,8 @@ async def _mail() -> None:
         job = "a" * 32
         denied = {"status": "REFUSED", "reason": "no_approval"}
         if (
-            await call(run, job=job, profile="pair") != denied
-            or await call(status, job=job) != denied
+            await _call(sdk, run, job=job, profile="pair") != denied
+            or await _call(sdk, status, job=job) != denied
         ):
             raise RuntimeError("unexpected mail authority")
 
@@ -93,7 +210,9 @@ def main() -> None:
     plan, validation = plan_topology(PlanTopologyDTO(routers=2, dhcp=True))
     if not validation.is_valid or (len(plan.devices), len(plan.links)) != (8, 7):
         raise RuntimeError("installed topology planning failed")
+    asyncio.run(asyncio.wait_for(_enterprise(), timeout=60))
     asyncio.run(asyncio.wait_for(_mail(), timeout=60))
+    print(f"Verified {VERSION} installed enterprise and mail workflows over stdio")
 
 
 if __name__ == "__main__":

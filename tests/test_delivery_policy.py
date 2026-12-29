@@ -1,6 +1,8 @@
 """Installation and continuous integration contract for this checkout."""
 
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -8,6 +10,7 @@ import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
+import pytest
 import yaml
 
 from packet_tracer_mcp.settings import VERSION
@@ -86,29 +89,84 @@ def test_lock_and_runtime_report_the_same_release():
     )
 
 
-def test_checks_install_the_wheel_without_the_checkout():
-    """Exercise built bytes over the locked runtime, outside the editable tree."""
+def test_checks_and_matrix_install_the_wheel_without_the_checkout():
+    """Every runner must qualify its distribution before reporting success."""
     workflow = yaml.load(
         (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"),
         Loader=yaml.BaseLoader,
     )
-    steps = workflow["jobs"]["checks"]["steps"]
-    commands = [step.get("run", "") for step in steps]
-    build = commands.index("uv build --wheel")
-    [smoke] = [cmd for cmd in commands[build + 1 :] if "wheel_smoke.py" in cmd]
-    assert "mktemp -d" in smoke and "RUNNER_TEMP" in smoke
-    assert "export UV_PROJECT_ENVIRONMENT" in smoke
-    assert "uv sync --locked --no-install-project --no-default-groups" in smoke
-    assert not any(flag in smoke for flag in ("--extra", "--all-extras", "--editable"))
-    assert "sha256sum dist/*.whl" in smoke
-    assert "uv pip install --no-deps" in smoke and "dist/*.whl" in smoke
-    for command in (
-        '"$bin/python" -I -m packet_tracer_mcp --help',
-        '"$bin/pt-mcp" --help',
-        '"$bin/pt-mcp-mail" --help',
-        '"$bin/python" -I "$GITHUB_WORKSPACE/scripts/wheel_smoke.py"',
-    ):
-        assert smoke.index('cd "$RUNNER_TEMP"') < smoke.index(command)
+    for job in ("checks", "pytest"):
+        steps = workflow["jobs"][job]["steps"]
+        commands = [s.get("run", "").strip() for s in steps if "if" not in s]
+        build = commands.index("uv build --wheel")
+        check = commands.index("python -I scripts/check_wheel.py dist")
+        assert build < check
+
+
+def test_wheel_check_isolates_the_runtime(monkeypatch, tmp_path, capsys):
+    """Observe the commands, working directories and environment of a dry run."""
+    from scripts import check_wheel
+
+    wheel = tmp_path / "packet_tracer_mcp-0.8.0-py3-none-any.whl"
+    wheel.write_bytes(b"distribution")
+    calls = []
+
+    def record(command, **kwargs):
+        assert kwargs["check"] and kwargs["timeout"] > 0
+        calls.append(([str(s) for s in command], kwargs["cwd"], kwargs["env"]))
+
+    monkeypatch.setenv("PT_MCP_BRIDGE_TOKEN", "operator-value")
+    monkeypatch.setenv("PT_MCP_PUBLIC_SURFACE", "developer-capability-investigation")
+    monkeypatch.setattr(subprocess, "run", record)
+    check_wheel.check_wheel(tmp_path)
+    assert hashlib.sha256(wheel.read_bytes()).hexdigest() in capsys.readouterr().out
+    sync, install, check, module, main, mail, smoke = calls
+    environment = Path(sync[2]["UV_PROJECT_ENVIRONMENT"])
+    assert not environment.is_relative_to(ROOT)
+    assert not environment.exists()
+    assert sync[1] == ROOT
+    assert sync[0] == [
+        "uv",
+        "sync",
+        "--locked",
+        "--no-install-project",
+        "--no-default-groups",
+        "--python",
+        sys.executable,
+    ]
+    binary = environment / ("Scripts" if os.name == "nt" else "bin")
+    suffix = ".exe" if os.name == "nt" else ""
+    python = str(binary / ("python" + suffix))
+    assert install[0] == [
+        "uv",
+        "pip",
+        "install",
+        "--no-deps",
+        "--python",
+        python,
+        str(wheel),
+    ]
+    assert check[0] == ["uv", "pip", "check", "--python", python]
+    assert module[0] == [python, "-I", "-m", "packet_tracer_mcp", "--help"]
+    assert main[0] == [str(binary / ("pt-mcp" + suffix)), "--help"]
+    assert mail[0] == [str(binary / ("pt-mcp-mail" + suffix)), "--help"]
+    assert smoke[0] == [python, "-I", str(ROOT / "scripts" / "wheel_smoke.py")]
+    for _, cwd, env in calls[3:]:
+        assert not cwd.is_relative_to(ROOT)
+        assert "PYTHONPATH" not in env and "PT_MCP_PUBLIC_SURFACE" not in env
+        assert env["PT_MCP_BRIDGE_TOKEN"] != "operator-value"
+        assert Path(env["LOCALAPPDATA"]).is_relative_to(cwd)
+
+
+def test_wheel_check_refuses_stale_artifacts(tmp_path):
+    """A previous build cannot stand in for a missing or ambiguous artifact."""
+    from scripts.check_wheel import check_wheel
+
+    for count in (0, 2):
+        for n in range(count):
+            (tmp_path / f"build{n}.whl").touch()
+        with pytest.raises(ValueError, match="exactly one wheel"):
+            check_wheel(tmp_path)
 
 
 def test_wheel_check_refuses_an_editable_checkout(tmp_path):
