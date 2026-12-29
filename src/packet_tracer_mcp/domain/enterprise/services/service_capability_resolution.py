@@ -10,10 +10,9 @@ separate processes on separate models.
 
 Two questions, two keys, one answer each:
 
-- applying an action resolves `"<host_model>:<action_type>"` first, and falls
-  back to the service profile of the same host model. The fallback is not a
-  loophole: the profile IS the explicit record for a server-hosted action, and
-  a host model with neither record resolves UNKNOWN.
+- applying an action resolves `"<host_model>:<action_type>"` first. Only an
+  absent operation permits fallback to the service profile of the same host
+  model. A conflicting record at an explicit key resolves UNKNOWN.
 - observing an expectation resolves `"<target_model>:<kind>"`, where the target
   is the CLIENT for a client expectation. A client expectation with no record
   is UNKNOWN. It never falls back to the server profile, because that fallback
@@ -51,13 +50,10 @@ _NATIVE_BINDING_KEY = "Server-PT:dhcp_native_default_binding"
 
 def _native_binding(records: Mapping[str, object]) -> ClientOperationCapability | None:
     """Return only an exact recorded native scope, never a generic DHCP grant."""
-    value = records.get(_NATIVE_BINDING_KEY)
+    value = operation_for(records, _NATIVE_BINDING_KEY)
     return (
         value
-        if isinstance(value, ClientOperationCapability)
-        and value.key == _NATIVE_BINDING_KEY
-        and value.model == "Server-PT"
-        and value.operation == "dhcp_native_default_binding"
+        if value is not None
         and value.support is CapabilityStatus.SUPPORTED
         and value.provenance is CapabilityProvenance.RECORDED_RUN
         and value.native_policy_scope is not None
@@ -73,13 +69,10 @@ _RELAY_BINDING_KEY = "Server-PT:dhcp_relay_named_pool_binding"
 
 def _relay_binding(records: Mapping[str, object]) -> ClientOperationCapability | None:
     """Return only an exact recorded relay named-pool binding."""
-    value = records.get(_RELAY_BINDING_KEY)
+    value = operation_for(records, _RELAY_BINDING_KEY)
     return (
         value
-        if isinstance(value, ClientOperationCapability)
-        and value.key == _RELAY_BINDING_KEY
-        and value.model == "Server-PT"
-        and value.operation == "dhcp_relay_named_pool_binding"
+        if value is not None
         and value.support is CapabilityStatus.SUPPORTED
         and value.provenance is CapabilityProvenance.RECORDED_RUN
         and value.build == value.packet_tracer_version
@@ -117,15 +110,28 @@ def profile_for(
 ) -> ServiceCapabilityProfile | None:
     """Return the service profile for one model, if the catalog has one."""
     candidate = records.get(f"{model}:{service_type.value}")
-    return candidate if isinstance(candidate, ServiceCapabilityProfile) else None
+    return (
+        candidate
+        if isinstance(candidate, ServiceCapabilityProfile)
+        and candidate.service_type is service_type
+        else None
+    )
 
 
-def _operation(
+def operation_for(
     records: Mapping[str, object],
     key: str,
 ) -> ClientOperationCapability | None:
+    """Return evidence only when the record identifies this model and operation."""
     candidate = records.get(key)
-    return candidate if isinstance(candidate, ClientOperationCapability) else None
+    if not isinstance(candidate, ClientOperationCapability) or candidate.key != key:
+        return None
+    model, _, operation = key.rpartition(":")
+    if not model or not operation:
+        return None
+    if candidate.model != model or candidate.operation != operation:
+        return None
+    return candidate
 
 
 def resolve_action_capability(
@@ -170,7 +176,7 @@ def resolve_action_capability(
             provenance=relay.provenance.value,
             source=relay.source,
         )
-    operation = _operation(records, key)
+    operation = operation_for(records, key)
     if operation is not None:
         return CapabilityResolution(
             key=key,
@@ -178,6 +184,8 @@ def resolve_action_capability(
             provenance=operation.provenance.value,
             source=operation.source,
         )
+    if key in records:
+        return CapabilityResolution(key=key, support=CapabilityStatus.UNKNOWN)
     profile = profile_for(
         records, model=action.host_model, service_type=action.service_type
     )
@@ -259,7 +267,7 @@ def resolve_verification_capability(
         # The probe established the HTTPS client primitive. The composed
         # name request additionally requires this PC's own IP and DNS proof.
         key = f"{target_model}:sp4_https_client"
-    operation = _operation(records, key)
+    operation = operation_for(records, key)
     if expectation.kind is ServiceVerificationKind.NSLOOKUP or key.endswith(
         ":sp4_https_client"
     ):
@@ -267,9 +275,6 @@ def resolve_verification_capability(
             operation is None
             or target_model != "PC-PT"
             or service.host_model != "Server-PT"
-            or operation.key != key
-            or operation.model != target_model
-            or operation.operation != key.split(":")[1]
             or operation.provenance is not CapabilityProvenance.RECORDED_RUN
             or not operation.build
             or operation.packet_tracer_version != operation.build
@@ -286,9 +291,9 @@ def resolve_verification_capability(
             readiness=readiness,
             source=operation.source,
         )
-    if expectation.client_device_id:
-        # A client expectation with no record of its own resolves UNKNOWN. The
-        # server's profile is evidence about the server.
+    if key in records or expectation.client_device_id:
+        # A profile can fill only an absent host observation. It cannot
+        # override a conflicting record or speak for a client.
         return CapabilityResolution(
             key=key, support=CapabilityStatus.UNKNOWN, readiness=readiness
         )

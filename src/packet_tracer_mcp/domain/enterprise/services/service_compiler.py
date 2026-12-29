@@ -79,7 +79,11 @@ from .native_dhcp_policy import (
     native_policy_within_scope,
 )
 from .server_name_binding import server_name_issues
-from .service_capability_resolution import profile_for, resolve_action_capability
+from .service_capability_resolution import (
+    operation_for,
+    profile_for,
+    resolve_action_capability,
+)
 
 _HOSTNAME_RE = re.compile(
     r"(?=^.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
@@ -167,10 +171,10 @@ MAX_HOST_DHCP_LEASE_ROWS = 1024
 MAX_NAMED_POOL_LEASES = 255
 
 
-def _recorded_binding(record: object) -> bool:
+def _recorded_binding(record: ClientOperationCapability | None) -> bool:
     """Accept only an exact-build, file-channel recorded binding."""
     return (
-        isinstance(record, ClientOperationCapability)
+        record is not None
         and record.support is CapabilityStatus.SUPPORTED
         and record.provenance is CapabilityProvenance.RECORDED_RUN
         and bool(record.build)
@@ -1486,7 +1490,9 @@ class ServiceCompiler:
         # Placement selects the physical strategy: a segment holding the server
         # is served by the native serverPool, a relayed one by its named pool.
         placed_remote = host_foundation.segment_id != client_segment
-        native_record = capabilities.get("Server-PT:dhcp_native_default_binding")
+        native_record = operation_for(
+            capabilities, "Server-PT:dhcp_native_default_binding"
+        )
         native_binding = (
             requirement.verification_mode == "state_only"
             and not placed_remote
@@ -1496,7 +1502,9 @@ class ServiceCompiler:
         relay_binding = (
             requirement.verification_mode == "state_only"
             and placed_remote
-            and _recorded_binding(capabilities.get(RELAY_NAMED_POOL_BINDING_KEY))
+            and _recorded_binding(
+                operation_for(capabilities, RELAY_NAMED_POOL_BINDING_KEY)
+            )
         )
         if requirement.verification_mode == "state_only" and placed_remote:
             if not relay_binding:
@@ -1735,7 +1743,7 @@ class ServiceCompiler:
             )
             return []
         if native_binding and not native_policy_within_scope(
-            native_record.native_policy_scope,
+            native_record.native_policy_scope if native_record is not None else None,
             network=str(network.network_address),
             netmask=first.netmask,
             server_address=str(server_address),

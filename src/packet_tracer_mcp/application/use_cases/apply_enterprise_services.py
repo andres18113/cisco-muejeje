@@ -93,7 +93,6 @@ from ...domain.enterprise.models.service_entry import (
     StageTransition,
 )
 from ...domain.enterprise.models.service_plan import (
-    ClientOperationCapability,
     ConfigureServerDhcpPool,
     EnableServerDhcp,
     ServiceCapabilityRecords,
@@ -131,6 +130,7 @@ from ...domain.enterprise.services.service_access_readiness import (
 )
 from ...domain.enterprise.services.service_capability_resolution import (
     SP4_MEASURED_CHANNEL,
+    operation_for,
     provenance_by_key,
     resolve_action_capability,
     resolve_verification_capability,
@@ -707,11 +707,9 @@ def _service_eligibility(
                     f"{foundation.model}:"
                     f"{ServiceVerificationKind.ENDPOINT_DHCP_MODE.value}"
                 )
-                record = capabilities.get(key)
+                record = operation_for(capabilities, key)
                 support = (
-                    record.support
-                    if isinstance(record, ClientOperationCapability)
-                    else CapabilityStatus.UNKNOWN
+                    record.support if record is not None else CapabilityStatus.UNKNOWN
                 )
                 if support is not CapabilityStatus.SUPPORTED:
                     missing.append(f"{key}={support.value}")
