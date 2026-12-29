@@ -127,8 +127,8 @@ def policy(path, host_roles):
         entry = assigned.GetAce(i)
         if len(entry) != 3:
             raise ValueError("unsupported ACL entry")
-        (kind, flags), access, sid = entry
-        rules.append((kind, flags, access, render(sid)))
+        kind, flags = entry[0]
+        rules.append((kind, flags, entry[1], render(entry[-1])))
     if not eligible(
         render(descriptor.GetSecurityDescriptorOwner()),
         host_roles["uid"],
