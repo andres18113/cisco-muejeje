@@ -8,7 +8,7 @@ observer reads and waits; it holds no mutation surface.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Generic, Protocol, TypeVar
 
 from ...shared.utils import same_interface_name
@@ -104,6 +104,8 @@ class PositiveVoiceFoundation:
     telephony_service: str = NOT_AVAILABLE
     call_control_table: str = UNOBSERVABLE
     call_control_ephone_rows: int | None = None
+    #: A late sample retains its measurements but cannot authorize a signal.
+    deadline_exceeded: bool = False
 
     @property
     def dhcp_pool_table_readback(self) -> str:
@@ -173,6 +175,7 @@ class PositiveVoiceFoundation:
             "telephony_service": self.telephony_service,
             "call_control_table": self.call_control_table,
             "call_control_ephone_rows": self.call_control_ephone_rows,
+            **({"deadline_exceeded": True} if self.deadline_exceeded else {}),
         }
 
 
@@ -375,19 +378,16 @@ _SHARED_FOUNDATION_DIMENSIONS = (
     "call_control_table",
 )
 
-_NETWORK_FOUNDATION_DIMENSIONS = tuple(
-    name
-    for name in _SHARED_FOUNDATION_DIMENSIONS
-    if name not in {"trunk_forwarding_voice", "call_control_table"}
-)
-
 
 def _shared_foundation_statuses(
     foundation: PositiveVoiceFoundation,
 ) -> tuple[tuple[str, str], ...]:
-    return tuple(
+    statuses = tuple(
         (name, str(getattr(foundation, name))) for name in _SHARED_FOUNDATION_DIMENSIONS
     )
+    if foundation.deadline_exceeded:
+        return (*statuses, ("sample_deadline", UNOBSERVABLE))
+    return statuses
 
 
 def shared_foundation_failures(
@@ -442,7 +442,11 @@ def network_foundation_status(
 ) -> str:
     """Return the worst dimension that needs no forwarding VLAN and no CME."""
     return worst_status(
-        *(str(getattr(foundation, name)) for name in _NETWORK_FOUNDATION_DIMENSIONS)
+        *(
+            status
+            for name, status in _shared_foundation_statuses(foundation)
+            if name not in {"trunk_forwarding_voice", "call_control_table"}
+        )
     )
 
 
@@ -460,9 +464,10 @@ def bootstrap_foundation_failures(
     foundation: PositiveVoiceFoundation,
 ) -> tuple[str, ...]:
     """Name every post-bootstrap dimension that is not VERIFIED."""
-    dimensions = (*_NETWORK_FOUNDATION_DIMENSIONS, "call_control_table")
     return tuple(
-        name for name in dimensions if str(getattr(foundation, name)) != VERIFIED
+        name
+        for name, status in _shared_foundation_statuses(foundation)
+        if name != "trunk_forwarding_voice" and status != VERIFIED
     )
 
 
@@ -769,6 +774,22 @@ class FoundationObserver:
         self, journal: LifecycleJournal, errors: list[str], prefix: str = ""
     ) -> PositiveVoiceFoundation:
         """Read the foundation both sides of the A/B share.  Reads only."""
+        return self._sample(journal, errors, prefix, deadline=None)
+
+    def _sample(
+        self,
+        journal: LifecycleJournal,
+        errors: list[str],
+        prefix: str,
+        deadline: float | None,
+    ) -> PositiveVoiceFoundation:
+        """Start the admitted sample and recheck time before each further read."""
+
+        def next_read(runtime: object, name: str, label: str, *arguments: str):
+            if deadline is not None and self.bound.clock() > deadline:
+                return None
+            return _optional_read(runtime, name, errors, label, *arguments)
+
         trunk = _optional_read(
             self.configuration,
             "read_trunk",
@@ -777,27 +798,24 @@ class FoundationObserver:
             self.switch_name,
             SWITCH_UPLINK_INTERFACE,
         )
-        rows = _optional_read(
+        rows = next_read(
             self.configuration,
             "read_interface_addresses",
-            errors,
             "router_interfaces",
             self.router_name,
         )
-        pool = _optional_read(
+        pool = next_read(
             self.configuration,
             "read_dhcp_pool",
-            errors,
             "dhcp_pool",
             self.router_name,
             VOICE_POOL_NAME,
             VOICE_LEASE_START,
             VOICE_LEASE_END,
         )
-        table = _optional_read(
+        table = next_read(
             self.call_control,
             "inspect_call_control",
-            errors,
             "call_control_table",
             self.router_name,
         )
@@ -922,27 +940,36 @@ class FoundationObserver:
         transitions: list[_TransitionT] = []
         while True:
             samples += 1
-            foundation = self.read(journal, errors, f"{label}_SAMPLE_{samples}_")
+            foundation = self._sample(
+                journal, errors, f"{label}_SAMPLE_{samples}_", deadline
+            )
+            completed = self.bound.clock()
+            if completed > deadline:
+                # The caller also judges the returned foundation independently.
+                foundation = replace(foundation, deadline_exceeded=True)
             status = judge(foundation)
-            elapsed_ms = max(0, int((self.bound.clock() - started) * 1000))
+            elapsed_ms = max(0, int((completed - started) * 1000))
             transition = describe(samples, elapsed_ms, status, foundation)
             if (
                 not transitions
                 or transitions[-1].state_signature != transition.state_signature
             ):
                 transitions.append(transition)
-            if status == VERIFIED:
+            if status == VERIFIED or completed >= deadline:
                 return _Convergence(
                     foundation, status, samples, elapsed_ms, tuple(transitions)
                 )
+            # The foundation takes one final sample at the deadline even
+            # when the last interval is shorter than the regular cadence.
             now = self.bound.clock()
-            if now >= deadline:
-                duration_ms = max(0, int((now - started) * 1000))
-                return _Convergence(
-                    foundation, status, samples, duration_ms, tuple(transitions)
-                )
-            self.bound.sleeper(
-                min(self.bound.interval_seconds, max(0.0, deadline - now))
+            if now < deadline:
+                self.bound.sleeper(min(self.bound.interval_seconds, deadline - now))
+                now = self.bound.clock()
+                if now <= deadline:
+                    continue
+            duration_ms = max(0, int((now - started) * 1000))
+            return _Convergence(
+                foundation, status, samples, duration_ms, tuple(transitions)
             )
 
 

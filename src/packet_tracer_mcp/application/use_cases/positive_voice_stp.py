@@ -7,7 +7,7 @@ forwards.  The gates poll and classify; they hold no mutation surface.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic, sleep
 
 from .positive_voice_evidence import (
@@ -17,7 +17,7 @@ from .positive_voice_evidence import (
     UNOBSERVABLE,
     flag_status,
 )
-from .positive_voice_phones import classify_stp_row
+from .positive_voice_phones import stp_row_evidence
 
 #: Natural STP convergence on this build is the classical listening+learning
 #: walk, so the bound must outlive it with margin; the interval is coarse
@@ -183,6 +183,22 @@ def _read_stp(
         )
 
 
+def _port_sample(
+    observation: StpReadObservation, vlan_id: int, interface: str
+) -> tuple[str, StpReadObservation]:
+    """Keep read provenance and refuse ambiguous evidence only for this port."""
+    if not observation.authoritative:
+        return UNOBSERVABLE, observation
+    state, ambiguity = stp_row_evidence(observation.instances, vlan_id, interface)
+    if ambiguity:
+        return UNOBSERVABLE, replace(
+            observation,
+            failure_dimensions=(STP_FAILURE_PARSING,),
+            failure_reason=ambiguity,
+        )
+    return state, observation
+
+
 def _finish_stp_gate(
     status: str,
     observed: list[str],
@@ -244,11 +260,13 @@ def await_stp_forwarding(
             configuration, switch_name, errors, "stp_gate_read_raised"
         )
         completed = clock()
-        classification = (
-            classify_stp_row(observation.instances, vlan_id, interface)
-            if observation.authoritative
-            else UNOBSERVABLE
-        )
+        classification, observation = _port_sample(observation, vlan_id, interface)
+        control_forwarding = control_interface is None
+        if control_interface is not None and classification == FORWARDING:
+            control, observation = _port_sample(observation, vlan_id, control_interface)
+            control_forwarding = control == FORWARDING
+            if not observation.authoritative:
+                classification = UNOBSERVABLE
         if not observed or observed[-1] != classification:
             observed.append(classification)
         transition = StpGateTransition(
@@ -261,11 +279,7 @@ def await_stp_forwarding(
         if (
             completed <= deadline
             and classification == FORWARDING
-            and (
-                control_interface is None
-                or classify_stp_row(observation.instances, vlan_id, control_interface)
-                == FORWARDING
-            )
+            and control_forwarding
         ):
             return _finish_stp_gate(
                 FORWARDING,
@@ -401,7 +415,7 @@ def await_paired_stp_forwarding(
     first_authoritative_ms: dict[str, int] = {}
     forwarding_ms: dict[str, int] = {}
     samples = 0
-    observation = StpReadObservation()
+    terminal = {role: StpReadObservation() for role, _ in ports}
     announced_first = False
 
     forwarding_now: set[str] = set()
@@ -415,12 +429,9 @@ def await_paired_stp_forwarding(
         elapsed_ms = int((completed - started) * 1000)
         forwarding_now.clear()
         for role, interface in ports:
-            classification = (
-                classify_stp_row(observation.instances, vlan_id, interface)
-                if observation.authoritative
-                else UNOBSERVABLE
-            )
-            if observation.authoritative:
+            classification, reading = _port_sample(observation, vlan_id, interface)
+            terminal[role] = reading
+            if reading.authoritative:
                 if role not in first_authoritative:
                     first_authoritative[role] = classification
                     first_authoritative_ms[role] = elapsed_ms
@@ -433,13 +444,17 @@ def await_paired_stp_forwarding(
                 states.append(classification)
             transition = StpGateTransition(
                 state=classification,
-                read_authority=observation.read_authority,
-                failure_dimensions=observation.failure_dimensions,
+                read_authority=reading.read_authority,
+                failure_dimensions=reading.failure_dimensions,
             )
             if not transitions[role] or transitions[role][-1] != transition:
                 transitions[role].append(transition)
 
-        if observation.authoritative and completed <= deadline and not announced_first:
+        if (
+            not announced_first
+            and completed <= deadline
+            and all(reading.authoritative for reading in terminal.values())
+        ):
             announced_first = True
             if milestone_observer is not None:
                 milestone_observer("FIRST_AUTHORITATIVE_STP_SAMPLE")
@@ -469,13 +484,13 @@ def await_paired_stp_forwarding(
             duration_ms=duration_ms,
             time_to_first_authoritative_ms=(first_authoritative_ms.get(role)),
             time_to_forwarding_ms=forwarding_ms.get(role),
-            terminal_read_authority=observation.read_authority,
-            terminal_failure_dimensions=(observation.failure_dimensions),
-            terminal_executed=flag_status(observation.executed),
-            terminal_fresh=flag_status(observation.fresh),
-            terminal_complete=flag_status(observation.complete),
-            terminal_identity_provenance=(observation.identity_provenance),
-            terminal_failure_reason=observation.failure_reason,
+            terminal_read_authority=terminal[role].read_authority,
+            terminal_failure_dimensions=terminal[role].failure_dimensions,
+            terminal_executed=flag_status(terminal[role].executed),
+            terminal_fresh=flag_status(terminal[role].fresh),
+            terminal_complete=flag_status(terminal[role].complete),
+            terminal_identity_provenance=terminal[role].identity_provenance,
+            terminal_failure_reason=terminal[role].failure_reason,
             transitions=tuple(transitions[role]),
         )
         for role, interface in ports

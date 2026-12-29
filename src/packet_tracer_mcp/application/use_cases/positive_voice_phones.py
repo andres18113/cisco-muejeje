@@ -345,25 +345,38 @@ def classify_stp_row(instances, vlan_id: int, interface: str) -> str:
     and collapsing them is exactly how CP-SCALE's missing VLAN20 rows would turn
     into an STP block that nobody measured.
     """
+    state, _ = stp_row_evidence(instances, vlan_id, interface)
+    return state
+
+
+def stp_row_evidence(instances, vlan_id: int, interface: str) -> tuple[str, str]:
+    """Require one VLAN instance and one matching IOS port, including aliases."""
     if instances is None:
-        return UNOBSERVABLE
-    for instance in instances:
-        if getattr(instance, "vlan_id", None) != vlan_id:
-            continue
-        for row in getattr(instance, "interfaces", ()):
-            # IOS prints `Fa0/1` where the plan says `FastEthernet0/1`.  A raw
-            # comparison turns every read row into ABSENT, and ABSENT is one of
-            # the two facts this A/B turns on.
-            if not same_interface_name(getattr(row, "interface", ""), interface):
-                continue
-            state = str(getattr(row, "state", "")).upper()
-            if state.startswith("FWD") or state.startswith("FORW"):
-                return FORWARDING
-            if state.startswith("BLK") or state.startswith("BLOCK"):
-                return BLOCKING
-            return state or UNOBSERVABLE
-        return ABSENT
-    return ABSENT
+        return UNOBSERVABLE, ""
+    matching = [
+        instance
+        for instance in instances
+        if getattr(instance, "vlan_id", None) == vlan_id
+    ]
+    if not matching:
+        return ABSENT, ""
+    if len(matching) != 1:
+        return UNOBSERVABLE, "Multiple STP instances for the requested VLAN."
+    rows = [
+        row
+        for row in getattr(matching[0], "interfaces", ())
+        if same_interface_name(getattr(row, "interface", ""), interface)
+    ]
+    if not rows:
+        return ABSENT, ""
+    if len(rows) != 1:
+        return UNOBSERVABLE, "Multiple STP rows for the requested port and VLAN."
+    state = str(getattr(rows[0], "state", "")).upper()
+    if state.startswith("FWD") or state.startswith("FORW"):
+        return FORWARDING, ""
+    if state.startswith("BLK") or state.startswith("BLOCK"):
+        return BLOCKING, ""
+    return state or UNOBSERVABLE, ""
 
 
 def compare_vlan(observed, expected: int) -> str:
