@@ -42,7 +42,7 @@ def test_tools_exclude_raw_source_and_bound_query_ids(tools):
     """Only five reviewed queries may enter the IOS request envelope."""
     agent, server = tools
     schemas = {item.name: item.inputSchema for item in asyncio.run(server.list_tools())}
-    assert len(schemas) == 9 and "pt_agent_operation" not in schemas
+    assert len(schemas) == 10 and "pt_agent_operation" not in schemas
     queries = schemas["pt_agent_ios_query"]["properties"]["query"]["enum"]
     assert set(queries) == {
         "show_ip_interface_brief",

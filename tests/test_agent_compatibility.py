@@ -42,9 +42,19 @@ def test_public_contracts_and_remaining_migration_gaps():
     server = create_server(agent, operations=True)
     current = _schemas(server)
     shared = old.keys() & current.keys()
-    assert "pt_query_topology" in shared
-    assert {k for k in shared if old[k] == current[k]} == {"pt_query_topology"}
-    assert shared - {"pt_query_topology"} <= {"pt_add_device", "pt_add_link"}
+    identical = {"pt_query_topology", "pt_list_modules"}
+    assert {k for k in shared if old[k] == current[k]} == identical
+    assert shared - identical <= {"pt_add_device", "pt_add_link"}
+    for filters in (
+        {},
+        {"router_model": "2911", "category": " router_hwic "},
+        {"router_model": "ISR4321"},
+        {"category": "missing"},
+    ):
+        reference = asyncio.run(original.call_tool("pt_list_modules", filters))
+        result = asyncio.run(server.call_tool("pt_list_modules", filters))
+        assert result == reference
+    assert {"pt_add_module", "pt_install_modules_batch"} <= old.keys() - current.keys()
     assert {
         "pt_lab_create",
         "pt_lab_delete",

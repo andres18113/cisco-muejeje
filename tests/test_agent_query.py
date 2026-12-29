@@ -100,6 +100,7 @@ def test_operation_surface_only_exports_typed_tools():
         "pt_agent_settle",
         "pt_add_device",
         "pt_add_link",
+        "pt_list_modules",
         "pt_agent_install_module",
         "pt_agent_modules",
         "pt_agent_static",

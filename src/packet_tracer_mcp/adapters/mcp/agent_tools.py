@@ -6,6 +6,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictInt, StrictStr
 
 from ...application.agent_device import create_device
+from ...application.agent_module import install_hwic, root_cards
 from ...application.ports.packet_tracer_agent import (
     AgentError,
     AgentRequest,
@@ -15,6 +16,7 @@ from ...application.ports.packet_tracer_agent import (
 from ...domain.catalog.cables import infer_cable
 from ...domain.catalog.devices import resolve_model
 from ...shared.constants import PT_CONNECT_TYPE, PT_DEVICE_TYPE
+from .module_catalog import pt_list_modules
 
 _Query = Literal[
     "show_vlan_brief",
@@ -159,29 +161,19 @@ def _checked_change(
         if request.name == "link.create":
             matched = _link_matches(inventory, args)
         else:
-            cards = inventory.get("modules")
             if (
                 prior is None
                 or not isinstance(prior.value, dict)
                 or not isinstance(reply.value, dict)
             ):
                 raise AgentError("INVALID_MODULE_INVENTORY")
-            power = prior.value["power"]
-            if not isinstance(cards, list) or not isinstance(
-                inventory.get("power"), bool
-            ):
-                raise AgentError("INVALID_MODULE_INVENTORY")
-            installed = [
-                card
-                for card in cards
-                if isinstance(card, dict) and card.get("slot") == args["slot"]
-            ]
+            if prior.key.op == observed.key.op:
+                raise AgentError("UNBOUND_OBSERVATION")
+            expected = root_cards(prior.value)
+            expected[str(args["slot"])] = (str(args["model"]), reply.value["type"])
             matched = (
-                len(installed) == 1
-                and installed[0].get("model") == args["model"]
-                and type(installed[0].get("type")) is int
-                and installed[0]["type"] == reply.value["type"]
-                and inventory["power"] is power
+                root_cards(inventory) == expected
+                and inventory["power"] is prior.value["power"]
             )
         report.update(
             verified=matched, verification="VERIFIED" if matched else "CONTRADICTED"
@@ -193,6 +185,7 @@ def _checked_change(
 
 def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
     """Expose one approved operation per call. The host and module enforce admission."""
+    server.add_tool(pt_list_modules)
 
     def send(operation: str, **args: object) -> dict:
         try:
@@ -265,16 +258,22 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         module_name: StrictStr,
         power_cycle: StrictBool,
     ) -> dict:
-        """Install one module in an empty root slot. Explicitly authorize power cycling."""
+        """Require power consent. For 2911 HWIC-2T at 0/0 verify the serial port effect."""
         if power_cycle is not True:
             return _refused("POWER_CYCLE_REQUIRED")
+        if "/" in slot or module_name == "HWIC-2T":
+            if slot != "0/0" or module_name != "HWIC-2T":
+                return _refused("MODULE_INSTALL_UNAVAILABLE")
+            return install_hwic(agent, device_name, power_cycle=power_cycle)
         read = AgentRequest("module.observe", {"name": device_name})
         try:
             prior, inventory = _read(agent, read)
+            if prior.identity.session != prior.key.session:
+                return _refused("UNBOUND_OBSERVATION")
+            if slot in root_cards(inventory):
+                return _refused("SLOT_OCCUPIED")
         except AgentError as exc:
             return _refused(exc.code)
-        if not isinstance(inventory.get("power"), bool):
-            return _refused("POWER_UNOBSERVABLE")
         request = AgentRequest(
             "module.install",
             {
