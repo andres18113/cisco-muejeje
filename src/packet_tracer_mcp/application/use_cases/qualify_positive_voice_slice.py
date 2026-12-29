@@ -170,21 +170,15 @@ EXPERIMENT_EDGE_BEFORE_VOICE_VLAN = "EDGE_BEFORE_VOICE_VLAN"
 #: pool and CME.  The control is signalled while the same authoritative trunk
 #: read says VLAN930 is not forwarding; the intervention is signalled only
 #: after that trunk transitions to forwarding.
-EXPERIMENT_TRUNK_FORWARDING_BEFORE_VOICE = (
-    "TRUNK_FORWARDING_BEFORE_VOICE"
-)
+EXPERIMENT_TRUNK_FORWARDING_BEFORE_VOICE = "TRUNK_FORWARDING_BEFORE_VOICE"
 #: Both phones share one prepared L2/L3/DHCP network.  The control receives
 #: its voice VLAN before Option150/CME/ephone/cnf dispatch; the intervention
 #: receives it after that same typed bootstrap batch has been applied.
-EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL = (
-    "VOICE_BOOTSTRAP_BEFORE_SIGNAL"
-)
+EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL = "VOICE_BOOTSTRAP_BEFORE_SIGNAL"
 #: Both phones are signalled in one late batch against one prepared foundation.
 #: Only the intervention port had received the same data-only access policy
 #: earlier; the control receives data and Voice together for the first time.
-EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE = (
-    "DATA_ACCESS_PREPARATION_BEFORE_VOICE"
-)
+EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE = "DATA_ACCESS_PREPARATION_BEFORE_VOICE"
 
 #: The FWD gate's terminal statuses.  FORWARDING and UNOBSERVABLE reuse the
 #: row classifications above; TIMEOUT is the bounded wait expiring while the
@@ -249,9 +243,7 @@ ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN = (
 EDGE_BEFORE_VOICE_VLAN_CAUSAL_EFFECT_OBSERVED = (
     "EDGE_BEFORE_VOICE_VLAN_CAUSAL_EFFECT_OBSERVED"
 )
-SHARED_PREPARED_FOUNDATION_ACQUISITION = (
-    "SHARED_PREPARED_FOUNDATION_ACQUISITION"
-)
+SHARED_PREPARED_FOUNDATION_ACQUISITION = "SHARED_PREPARED_FOUNDATION_ACQUISITION"
 EDGE_STP_EFFECT_OBSERVED_WITHOUT_DHCP_EFFECT = (
     "EDGE_STP_EFFECT_OBSERVED_WITHOUT_DHCP_EFFECT"
 )
@@ -259,34 +251,24 @@ EDGE_POLICY_EFFECT_NOT_ESTABLISHED = "EDGE_POLICY_EFFECT_NOT_ESTABLISHED"
 TRUNK_FORWARDING_BEFORE_VOICE_CAUSAL_EFFECT_OBSERVED = (
     "TRUNK_FORWARDING_BEFORE_VOICE_CAUSAL_EFFECT_OBSERVED"
 )
-TRUNK_FORWARDING_BEFORE_VOICE_NO_EFFECT = (
-    "TRUNK_FORWARDING_BEFORE_VOICE_NO_EFFECT"
-)
+TRUNK_FORWARDING_BEFORE_VOICE_NO_EFFECT = "TRUNK_FORWARDING_BEFORE_VOICE_NO_EFFECT"
 TRUNK_FORWARDING_BEFORE_VOICE_INSUFFICIENT = (
     "TRUNK_FORWARDING_BEFORE_VOICE_INSUFFICIENT"
 )
-TRUNK_FORWARDING_BEFORE_VOICE_REVERSED = (
-    "TRUNK_FORWARDING_BEFORE_VOICE_REVERSED"
-)
+TRUNK_FORWARDING_BEFORE_VOICE_REVERSED = "TRUNK_FORWARDING_BEFORE_VOICE_REVERSED"
 VOICE_BOOTSTRAP_BEFORE_SIGNAL_CAUSAL_EFFECT_OBSERVED = (
     "VOICE_BOOTSTRAP_BEFORE_SIGNAL_CAUSAL_EFFECT_OBSERVED"
 )
-VOICE_BOOTSTRAP_BEFORE_SIGNAL_NO_EFFECT = (
-    "VOICE_BOOTSTRAP_BEFORE_SIGNAL_NO_EFFECT"
-)
+VOICE_BOOTSTRAP_BEFORE_SIGNAL_NO_EFFECT = "VOICE_BOOTSTRAP_BEFORE_SIGNAL_NO_EFFECT"
 VOICE_BOOTSTRAP_BEFORE_SIGNAL_INSUFFICIENT = (
     "VOICE_BOOTSTRAP_BEFORE_SIGNAL_INSUFFICIENT"
 )
-VOICE_BOOTSTRAP_BEFORE_SIGNAL_REVERSED = (
-    "VOICE_BOOTSTRAP_BEFORE_SIGNAL_REVERSED"
-)
+VOICE_BOOTSTRAP_BEFORE_SIGNAL_REVERSED = "VOICE_BOOTSTRAP_BEFORE_SIGNAL_REVERSED"
 DATA_ACCESS_PREPARATION_CAUSAL_EFFECT_OBSERVED = (
     "DATA_ACCESS_PREPARATION_CAUSAL_EFFECT_OBSERVED"
 )
 DATA_ACCESS_PREPARATION_NO_EFFECT = "DATA_ACCESS_PREPARATION_NO_EFFECT"
-DATA_ACCESS_PREPARATION_INSUFFICIENT = (
-    "DATA_ACCESS_PREPARATION_INSUFFICIENT"
-)
+DATA_ACCESS_PREPARATION_INSUFFICIENT = "DATA_ACCESS_PREPARATION_INSUFFICIENT"
 DATA_ACCESS_PREPARATION_REVERSED = "DATA_ACCESS_PREPARATION_REVERSED"
 
 #: The bounded milestones run 15 observes the phone SVI at.  Four, not a
@@ -340,6 +322,7 @@ class StpReadObservation:
 
     @property
     def authoritative(self) -> bool:
+        """Return whether this one read may be used as state."""
         return bool(
             self.executed is True
             and self.fresh is True
@@ -351,6 +334,7 @@ class StpReadObservation:
 
     @property
     def read_authority(self) -> str:
+        """Return the authority label the evidence retains."""
         return STP_READ_AUTHORITATIVE if self.authoritative else UNOBSERVABLE
 
 
@@ -363,6 +347,7 @@ class StpGateTransition:
     failure_dimensions: tuple[str, ...] = ()
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "state": self.state,
             "read_authority": self.read_authority,
@@ -403,9 +388,11 @@ class StpForwardingGate:
 
     @property
     def forwarding_observed(self) -> bool:
+        """Return whether an authoritative sample saw the port forwarding."""
         return self.status == FORWARDING
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "status": self.status,
             "observed_states": list(self.observed_states),
@@ -413,15 +400,11 @@ class StpForwardingGate:
             "samples": self.samples,
             "forwarding_observed": self.forwarding_observed,
             "terminal_read_authority": self.terminal_read_authority,
-            "terminal_failure_dimensions": list(
-                self.terminal_failure_dimensions
-            ),
+            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
             "terminal_executed": self.terminal_executed,
             "terminal_fresh": self.terminal_fresh,
             "terminal_complete": self.terminal_complete,
-            "terminal_identity_provenance": (
-                self.terminal_identity_provenance
-            ),
+            "terminal_identity_provenance": (self.terminal_identity_provenance),
             "terminal_failure_reason": self.terminal_failure_reason,
             "terminal_read_duration_ms": self.terminal_read_duration_ms,
             "transitions": [item.as_evidence() for item in self.transitions],
@@ -481,7 +464,10 @@ def _finish_stp_gate(
 
 
 def await_stp_forwarding(
-    configuration, switch_name: str, vlan_id: int, interface: str,
+    configuration,
+    switch_name: str,
+    vlan_id: int,
+    interface: str,
     *,
     timeout_seconds: float = STP_FWD_GATE_TIMEOUT_SECONDS,
     interval_seconds: float = STP_FWD_GATE_INTERVAL_SECONDS,
@@ -506,14 +492,16 @@ def await_stp_forwarding(
         samples += 1
         try:
             diagnostic_read = getattr(
-                configuration, "read_spanning_tree_observation", None,
+                configuration,
+                "read_spanning_tree_observation",
+                None,
             )
             observation = (
                 diagnostic_read(switch_name)
                 if callable(diagnostic_read)
                 else _legacy_stp_observation(configuration, switch_name)
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if errors is not None:
                 errors.append(f"stp_gate_read_raised: {exc}")
             observation = StpReadObservation(
@@ -522,7 +510,8 @@ def await_stp_forwarding(
             )
         classification = (
             _classify_stp_row(observation.instances, vlan_id, interface)
-            if observation.authoritative else UNOBSERVABLE
+            if observation.authoritative
+            else UNOBSERVABLE
         )
         if not observed or observed[-1] != classification:
             observed.append(classification)
@@ -536,13 +525,21 @@ def await_stp_forwarding(
         duration_ms = int((clock() - started) * 1000)
         if classification == FORWARDING:
             return _finish_stp_gate(
-                FORWARDING, observed, duration_ms, samples,
-                observation, transitions,
+                FORWARDING,
+                observed,
+                duration_ms,
+                samples,
+                observation,
+                transitions,
             )
         if clock() - started >= timeout_seconds:
             return _finish_stp_gate(
-                GATE_TIMEOUT, observed, duration_ms, samples,
-                observation, transitions,
+                GATE_TIMEOUT,
+                observed,
+                duration_ms,
+                samples,
+                observation,
+                transitions,
             )
         sleeper(interval_seconds)
 
@@ -585,6 +582,7 @@ class PairedStpPortGate:
 
     @property
     def forwarding_observed(self) -> bool:
+        """Return whether an authoritative sample saw this port forwarding."""
         return self.status == FORWARDING
 
     @property
@@ -594,12 +592,15 @@ class PairedStpPortGate:
 
     @property
     def non_forwarding_states(self) -> tuple[str, ...]:
+        """Return the observed states that were read and were not FORWARDING."""
         return tuple(
-            item for item in self.observed_states
+            item
+            for item in self.observed_states
             if item not in {FORWARDING, UNOBSERVABLE}
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "interface": self.interface,
             "role": self.role,
@@ -609,22 +610,16 @@ class PairedStpPortGate:
             "non_forwarding_states": list(self.non_forwarding_states),
             "samples": self.samples,
             "duration_ms": self.duration_ms,
-            "time_to_first_authoritative_ms": (
-                self.time_to_first_authoritative_ms
-            ),
+            "time_to_first_authoritative_ms": (self.time_to_first_authoritative_ms),
             "time_to_forwarding_ms": self.time_to_forwarding_ms,
             "forwarding_observed": self.forwarding_observed,
             "authoritative": self.authoritative,
             "terminal_read_authority": self.terminal_read_authority,
-            "terminal_failure_dimensions": list(
-                self.terminal_failure_dimensions
-            ),
+            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
             "terminal_executed": self.terminal_executed,
             "terminal_fresh": self.terminal_fresh,
             "terminal_complete": self.terminal_complete,
-            "terminal_identity_provenance": (
-                self.terminal_identity_provenance
-            ),
+            "terminal_identity_provenance": (self.terminal_identity_provenance),
             "terminal_failure_reason": self.terminal_failure_reason,
             "transitions": [item.as_evidence() for item in self.transitions],
         }
@@ -657,9 +652,7 @@ def await_paired_stp_forwarding(
     # here.  Other callers retain the standalone gate's local origin.
     started = clock() if started_at is None else started_at
     observed: dict[str, list[str]] = {role: [] for role, _ in ports}
-    transitions: dict[str, list[StpGateTransition]] = {
-        role: [] for role, _ in ports
-    }
+    transitions: dict[str, list[StpGateTransition]] = {role: [] for role, _ in ports}
     first_authoritative: dict[str, str] = {}
     first_authoritative_ms: dict[str, int] = {}
     forwarding_ms: dict[str, int] = {}
@@ -671,14 +664,16 @@ def await_paired_stp_forwarding(
         samples += 1
         try:
             diagnostic_read = getattr(
-                configuration, "read_spanning_tree_observation", None,
+                configuration,
+                "read_spanning_tree_observation",
+                None,
             )
             observation = (
                 diagnostic_read(switch_name)
                 if callable(diagnostic_read)
                 else _legacy_stp_observation(configuration, switch_name)
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if errors is not None:
                 errors.append(f"paired_stp_gate_read_raised: {exc}")
             observation = StpReadObservation(
@@ -690,7 +685,8 @@ def await_paired_stp_forwarding(
         for role, interface in ports:
             classification = (
                 _classify_stp_row(observation.instances, vlan_id, interface)
-                if observation.authoritative else UNOBSERVABLE
+                if observation.authoritative
+                else UNOBSERVABLE
             )
             if observation.authoritative:
                 authoritative_sample = True
@@ -726,33 +722,25 @@ def await_paired_stp_forwarding(
                     interface=interface,
                     role=role,
                     status=(
-                        FORWARDING if role in forwarding_ms
+                        FORWARDING
+                        if role in forwarding_ms
                         else (GATE_TIMEOUT if timed_out else UNOBSERVABLE)
                     ),
                     first_authoritative_state=first_authoritative.get(
-                        role, UNOBSERVABLE,
+                        role,
+                        UNOBSERVABLE,
                     ),
                     observed_states=tuple(observed[role]),
                     samples=samples,
                     duration_ms=duration_ms,
-                    time_to_first_authoritative_ms=(
-                        first_authoritative_ms.get(role)
-                    ),
+                    time_to_first_authoritative_ms=(first_authoritative_ms.get(role)),
                     time_to_forwarding_ms=forwarding_ms.get(role),
                     terminal_read_authority=observation.read_authority,
-                    terminal_failure_dimensions=(
-                        observation.failure_dimensions
-                    ),
-                    terminal_executed=_yes_no_unobservable(
-                        observation.executed
-                    ),
+                    terminal_failure_dimensions=(observation.failure_dimensions),
+                    terminal_executed=_yes_no_unobservable(observation.executed),
                     terminal_fresh=_yes_no_unobservable(observation.fresh),
-                    terminal_complete=_yes_no_unobservable(
-                        observation.complete
-                    ),
-                    terminal_identity_provenance=(
-                        observation.identity_provenance
-                    ),
+                    terminal_complete=_yes_no_unobservable(observation.complete),
+                    terminal_identity_provenance=(observation.identity_provenance),
                     terminal_failure_reason=observation.failure_reason,
                     transitions=tuple(transitions[role]),
                 )
@@ -763,6 +751,8 @@ def await_paired_stp_forwarding(
 
 @dataclass(frozen=True)
 class BootstrapFoundationTransition:
+    """One state change in the bounded wait that follows the voice bootstrap."""
+
     sample: int = 0
     elapsed_ms: int = 0
     status: str = UNOBSERVABLE
@@ -770,9 +760,11 @@ class BootstrapFoundationTransition:
 
     @property
     def state_signature(self) -> tuple:
+        """Return the fields that make two samples the same state."""
         return self.status, self.failure_dimensions
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "sample": self.sample,
             "elapsed_ms": self.elapsed_ms,
@@ -783,6 +775,8 @@ class BootstrapFoundationTransition:
 
 @dataclass(frozen=True)
 class BootstrapFoundationWait:
+    """How the bounded post-bootstrap foundation wait ended."""
+
     status: str = UNOBSERVABLE
     samples: int = 0
     duration_ms: int = 0
@@ -791,14 +785,13 @@ class BootstrapFoundationWait:
     transitions: tuple[BootstrapFoundationTransition, ...] = ()
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "status": self.status,
             "samples": self.samples,
             "duration_ms": self.duration_ms,
             "first_verified_ms": self.first_verified_ms,
-            "terminal_failure_dimensions": list(
-                self.terminal_failure_dimensions
-            ),
+            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
             "transitions": [item.as_evidence() for item in self.transitions],
         }
 
@@ -821,9 +814,11 @@ class EdgeVoiceSviObservation:
 
     @property
     def addressed(self) -> str:
+        """Return whether the SVI answered with a usable address."""
         return _addressed(self.ipv4, self.address_channel == YES)
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "milestone": self.milestone,
             "phone": self.phone,
@@ -862,12 +857,13 @@ class LifecycleMilestone:
 
     @property
     def status(self) -> str:
+        """Return the strongest status this milestone's evidence supports."""
         if not self.observed:
             return UNOBSERVABLE
         return VERIFIED if self.evidence == OBSERVATION else APPLIED
 
     def as_evidence(self) -> dict:
-        """The retained shape, published here so it cannot drift.
+        """Return the retained shape, published here so it cannot drift.
 
         The runner used to rebuild this dict by hand, which is how a field that
         exists in the model can go missing from the artefact the investigation
@@ -917,6 +913,7 @@ class PhoneDhcpLifecycleEvidence:
     evidence_authority: str = UNOBSERVABLE
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "milestone": self.milestone,
             "phone": self.phone,
@@ -930,7 +927,7 @@ class PhoneDhcpLifecycleEvidence:
 
 
 def _ipv4_observed(ipv4: str) -> bool:
-    """The established endpoint-address semantics, shared by PRE and POST."""
+    """Apply the established endpoint-address semantics to one value."""
     value = ipv4.strip()
     if not value or value in {"0.0.0.0", "<not set>", "unassigned"}:
         return False
@@ -956,10 +953,12 @@ class PhonePreRetriggerEndpointState:
 
     @property
     def addressed(self) -> str:
+        """Return whether the SVI answered with a usable address."""
         return _addressed(self.ipv4, self.address_channel == YES)
 
     @property
     def valid(self) -> bool:
+        """Return whether this baseline authorizes the DHCP retrigger."""
         return (
             self.svi_present == YES
             and self.address_channel == YES
@@ -968,6 +967,7 @@ class PhonePreRetriggerEndpointState:
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "phone": self.phone,
             "svi_present": self.svi_present,
@@ -996,6 +996,7 @@ class PhoneSviDhcpTransitionEvidence:
 
     @property
     def p2_transition_valid(self) -> bool:
+        """Return whether the intervention phone went YES, NO, YES."""
         return (
             self.pre_enabled == YES
             and self.disable_before == YES
@@ -1008,6 +1009,7 @@ class PhoneSviDhcpTransitionEvidence:
 
     @property
     def valid(self) -> bool:
+        """Return whether the transition held and the control stayed enabled."""
         return (
             self.p2_transition_valid
             and bool(self.control_phone)
@@ -1016,6 +1018,7 @@ class PhoneSviDhcpTransitionEvidence:
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "phone": self.phone,
             "control_phone": self.control_phone,
@@ -1130,6 +1133,7 @@ class PositiveVoiceFoundation:
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "trunk_operational": self.trunk_operational,
             "trunk_allowed_voice": self.trunk_allowed_voice,
@@ -1141,15 +1145,18 @@ class PositiveVoiceFoundation:
             "trunk_native_vlan": self.trunk_native_vlan,
             "trunk_allowed_vlans": (
                 list(self.trunk_allowed_vlans)
-                if self.trunk_allowed_vlans is not None else None
+                if self.trunk_allowed_vlans is not None
+                else None
             ),
             "trunk_active_vlans": (
                 list(self.trunk_active_vlans)
-                if self.trunk_active_vlans is not None else None
+                if self.trunk_active_vlans is not None
+                else None
             ),
             "trunk_forwarding_vlans": (
                 list(self.trunk_forwarding_vlans)
-                if self.trunk_forwarding_vlans is not None else None
+                if self.trunk_forwarding_vlans is not None
+                else None
             ),
             "trunk_read_authority": self.trunk_read_authority,
             "trunk_executed": self.trunk_executed,
@@ -1170,9 +1177,7 @@ class PositiveVoiceFoundation:
             "dhcp_pool_range_end": self.dhcp_pool_range_end,
             "dhcp_pool_total_addresses": self.dhcp_pool_total_addresses,
             "dhcp_pool_leased_addresses": self.dhcp_pool_leased_addresses,
-            "dhcp_pool_excluded_address_count": (
-                self.dhcp_pool_excluded_address_count
-            ),
+            "dhcp_pool_excluded_address_count": (self.dhcp_pool_excluded_address_count),
             "dhcp_pool_available_addresses": self.dhcp_pool_available_addresses,
             "dhcp_pool_default_router": self.dhcp_pool_default_router,
             "dhcp_pool_exclusions": self.dhcp_pool_exclusions,
@@ -1203,6 +1208,7 @@ class SharedFoundationTransition:
 
     @property
     def state_signature(self) -> tuple:
+        """Return the fields that make two samples the same state."""
         return (
             self.status,
             self.failure_dimensions,
@@ -1212,6 +1218,7 @@ class SharedFoundationTransition:
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "sample": self.sample,
             "elapsed_ms": self.elapsed_ms,
@@ -1220,7 +1227,8 @@ class SharedFoundationTransition:
             "trunk_forwarding_voice": self.trunk_forwarding_voice,
             "trunk_forwarding_vlans": (
                 list(self.trunk_forwarding_vlans)
-                if self.trunk_forwarding_vlans is not None else None
+                if self.trunk_forwarding_vlans is not None
+                else None
             ),
             "trunk_read_authority": self.trunk_read_authority,
         }
@@ -1242,27 +1250,26 @@ class SharedFoundationWait:
 
     @property
     def trunk_forwarding_transition(self) -> str:
+        """Return the not-forwarding to forwarding change, if it was read."""
         observed_not_forwarding = False
         for item in self.transitions:
             if item.trunk_forwarding_voice == CONTRADICTED:
                 observed_not_forwarding = True
-            elif (
-                observed_not_forwarding
-                and item.trunk_forwarding_voice == VERIFIED
-            ):
+            elif observed_not_forwarding and item.trunk_forwarding_voice == VERIFIED:
                 return "NOT_FORWARDING -> FORWARDING"
         return NOT_ESTABLISHED
 
     @property
     def trunk_forwarding_convergence(self) -> str:
+        """Return whether the trunk change was directly observed."""
         return (
             "DIRECTLY_OBSERVED"
-            if self.trunk_forwarding_transition
-            == "NOT_FORWARDING -> FORWARDING"
+            if self.trunk_forwarding_transition == "NOT_FORWARDING -> FORWARDING"
             else NOT_ESTABLISHED
         )
 
     def as_evidence(self) -> dict:
+        """Return the retained evidence shape for this record."""
         return {
             "status": self.status,
             "terminal_foundation_status": self.terminal_foundation_status,
@@ -1270,17 +1277,11 @@ class SharedFoundationWait:
             "duration_ms": self.duration_ms,
             "first_verified_ms": self.first_verified_ms,
             "terminal_read_authority": self.terminal_read_authority,
-            "terminal_failure_dimensions": list(
-                self.terminal_failure_dimensions
-            ),
+            "terminal_failure_dimensions": list(self.terminal_failure_dimensions),
             "terminal_failure_reason": self.terminal_failure_reason,
             "transitions": [item.as_evidence() for item in self.transitions],
-            "trunk_forwarding_transition": (
-                self.trunk_forwarding_transition
-            ),
-            "trunk_forwarding_convergence": (
-                self.trunk_forwarding_convergence
-            ),
+            "trunk_forwarding_transition": (self.trunk_forwarding_transition),
+            "trunk_forwarding_convergence": (self.trunk_forwarding_convergence),
         }
 
 
@@ -1338,10 +1339,12 @@ class PositiveVoicePhoneOutcome:
 
     @property
     def addressed(self) -> str:
+        """Return whether the phone answered with a usable address."""
         return _addressed(self.ipv4, self.address_channel)
 
     @property
     def succeeded(self) -> bool:
+        """Return whether every success dimension was independently met."""
         return (
             self.voice_vlan_readback == VERIFIED
             and self.dhcp_enabled == YES
@@ -1378,9 +1381,7 @@ class PositiveVoiceSliceResult:
     phones: tuple[PositiveVoicePhoneOutcome, ...] = ()
     lifecycle: tuple[LifecycleMilestone, ...] = ()
     phone_dhcp_lifecycle: tuple[PhoneDhcpLifecycleEvidence, ...] = ()
-    pre_retrigger_endpoint_states: tuple[
-        PhonePreRetriggerEndpointState, ...
-    ] = ()
+    pre_retrigger_endpoint_states: tuple[PhonePreRetriggerEndpointState, ...] = ()
     phone_svi_dhcp_transitions: tuple[PhoneSviDhcpTransitionEvidence, ...] = ()
     #: Read-only foundation evidence.  It localises the outcome; it never
     #: participates in computing it.
@@ -1452,6 +1453,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def trunk_forwarding_convergence(self) -> str:
+        """Return the shared wait's trunk convergence evidence."""
         if self.shared_foundation_wait is None:
             return NOT_ESTABLISHED
         return self.shared_foundation_wait.trunk_forwarding_convergence
@@ -1476,6 +1478,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def paired_stp_timing_comparability(self) -> str:
+        """Return whether the two port gates share a comparable clock."""
         if self.experiment == EXPERIMENT_TRUNK_FORWARDING_BEFORE_VOICE:
             return "NOT_COMPARABLE_DIFFERENT_VOICE_SIGNAL_ORIGINS"
         if self.experiment == EXPERIMENT_EDGE_BEFORE_VOICE_VLAN:
@@ -1484,6 +1487,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def trunk_forwarding_controls_voice_acquisition(self) -> str:
+        """Return the trunk-order experiment's verdict."""
         verdict = self.causal_experiment_result
         if verdict == TRUNK_FORWARDING_BEFORE_VOICE_CAUSAL_EFFECT_OBSERVED:
             return YES
@@ -1493,6 +1497,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def voice_bootstrap_controls_acquisition(self) -> str:
+        """Return the bootstrap-order experiment's verdict."""
         verdict = self.causal_experiment_result
         if verdict == VOICE_BOOTSTRAP_BEFORE_SIGNAL_CAUSAL_EFFECT_OBSERVED:
             return YES
@@ -1502,6 +1507,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def data_access_preparation_controls_acquisition(self) -> str:
+        """Return the access-preparation experiment's verdict."""
         verdict = self.causal_experiment_result
         if verdict == DATA_ACCESS_PREPARATION_CAUSAL_EFFECT_OBSERVED:
             return YES
@@ -1518,36 +1524,47 @@ class PositiveVoiceSliceResult:
         behind the first gap would lose the symptoms already measured.
         """
         foundation = self.foundation
-        return tuple(zip(FOUNDATION_STAGES, (
-            _worst(
-                *(item.data_vlan_readback for item in self.phones),
-                *(item.voice_vlan_readback for item in self.phones),
-            ),
-            _worst(
-                foundation.trunk_operational,
-                foundation.trunk_allowed_voice,
-                foundation.trunk_active_voice,
-                foundation.trunk_forwarding_voice,
-            ),
-            _worst(
-                foundation.router_subinterface_present,
-                foundation.router_subinterface_ipv4,
-                foundation.router_subinterface_state,
-            ),
-            foundation.dhcp_pool_table_readback,
-            foundation.call_control_table,
-            _worst(*(
-                _as_status(item.dhcp_enabled, YES, NO) for item in self.phones
-            )),
-            _worst(*(
-                _as_status(item.addressed, YES, NO) for item in self.phones
-            )),
-            _as_status(self.voice_bindings_observed, YES, NO),
-            _worst(*(
-                _as_status(item.registration, REGISTERED, NOT_REGISTERED)
-                for item in self.phones
-            )),
-        )))
+        return tuple(
+            zip(
+                FOUNDATION_STAGES,
+                (
+                    _worst(
+                        *(item.data_vlan_readback for item in self.phones),
+                        *(item.voice_vlan_readback for item in self.phones),
+                    ),
+                    _worst(
+                        foundation.trunk_operational,
+                        foundation.trunk_allowed_voice,
+                        foundation.trunk_active_voice,
+                        foundation.trunk_forwarding_voice,
+                    ),
+                    _worst(
+                        foundation.router_subinterface_present,
+                        foundation.router_subinterface_ipv4,
+                        foundation.router_subinterface_state,
+                    ),
+                    foundation.dhcp_pool_table_readback,
+                    foundation.call_control_table,
+                    _worst(
+                        *(
+                            _as_status(item.dhcp_enabled, YES, NO)
+                            for item in self.phones
+                        )
+                    ),
+                    _worst(
+                        *(_as_status(item.addressed, YES, NO) for item in self.phones)
+                    ),
+                    _as_status(self.voice_bindings_observed, YES, NO),
+                    _worst(
+                        *(
+                            _as_status(item.registration, REGISTERED, NOT_REGISTERED)
+                            for item in self.phones
+                        )
+                    ),
+                ),
+                strict=False,
+            )
+        )
 
     @property
     def first_boundary_stage(self) -> str:
@@ -1559,6 +1576,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def first_boundary_status(self) -> str:
+        """Return the status of the first stage that is not VERIFIED."""
         for _, status in self.foundation_ladder:
             if status != VERIFIED:
                 return status
@@ -1566,6 +1584,7 @@ class PositiveVoiceSliceResult:
 
     @property
     def voice_bindings_observed(self) -> str:
+        """Return whether the voice subnet has any DHCP binding."""
         if self.voice_binding_count is None:
             return UNOBSERVABLE
         return YES if self.voice_binding_count > 0 else NO
@@ -1581,8 +1600,7 @@ class PositiveVoiceSliceResult:
             return UNOBSERVABLE
         intervention_name = self.phone_svi_dhcp_transitions[0].phone
         intervention = [
-            item for item in self.phones
-            if item.phone_name == intervention_name
+            item for item in self.phones if item.phone_name == intervention_name
         ]
         if len(intervention) != 1:
             return UNOBSERVABLE
@@ -1607,8 +1625,7 @@ class PositiveVoiceSliceResult:
         if gate is None:
             return UNOBSERVABLE
         intervention = [
-            item for item in self.phones
-            if item.switch_interface == gate.interface
+            item for item in self.phones if item.switch_interface == gate.interface
         ]
         if len(intervention) != 1:
             return UNOBSERVABLE
@@ -1646,8 +1663,7 @@ class PositiveVoiceSliceResult:
         if gate is None:
             return None
         matches = [
-            item for item in self.phones
-            if item.switch_interface == gate.interface
+            item for item in self.phones if item.switch_interface == gate.interface
         ]
         return matches[0] if len(matches) == 1 else None
 
@@ -1666,10 +1682,12 @@ class PositiveVoiceSliceResult:
 
     @property
     def control_matching_binding(self) -> str:
+        """Return whether a binding matches the control phone's address."""
         return self._edge_matching_binding(self.control_stp_port_gate)
 
     @property
     def intervention_matching_binding(self) -> str:
+        """Return whether a binding matches the intervention phone's address."""
         return self._edge_matching_binding(self.intervention_stp_port_gate)
 
     def _edge_matching_binding(self, gate: PairedStpPortGate | None) -> str:
@@ -1723,11 +1741,9 @@ class PositiveVoiceSliceResult:
         if (
             self.pre_control_foundation_status != VERIFIED
             or self.pre_control_foundation is None
-            or self.pre_control_foundation.trunk_forwarding_voice
-            != CONTRADICTED
+            or self.pre_control_foundation.trunk_forwarding_voice != CONTRADICTED
             or self.shared_foundation_ready != VERIFIED
-            or self.trunk_order_forwarding_transition
-            != "NOT_FORWARDING -> FORWARDING"
+            or self.trunk_order_forwarding_transition != "NOT_FORWARDING -> FORWARDING"
             or self.control_stp_port_gate is None
             or self.intervention_stp_port_gate is None
             or not self.control_stp_port_gate.forwarding_observed
@@ -1735,9 +1751,7 @@ class PositiveVoiceSliceResult:
         ):
             return UNOBSERVABLE
         control_acquired = self._edge_acquired(self.control_stp_port_gate)
-        intervention_acquired = self._edge_acquired(
-            self.intervention_stp_port_gate
-        )
+        intervention_acquired = self._edge_acquired(self.intervention_stp_port_gate)
         if control_acquired == NO and intervention_acquired == YES:
             return TRUNK_FORWARDING_BEFORE_VOICE_CAUSAL_EFFECT_OBSERVED
         if control_acquired == YES and intervention_acquired == YES:
@@ -1761,9 +1775,7 @@ class PositiveVoiceSliceResult:
         ):
             return UNOBSERVABLE
         control_acquired = self._edge_acquired(self.control_stp_port_gate)
-        intervention_acquired = self._edge_acquired(
-            self.intervention_stp_port_gate
-        )
+        intervention_acquired = self._edge_acquired(self.intervention_stp_port_gate)
         if control_acquired == NO and intervention_acquired == YES:
             return VOICE_BOOTSTRAP_BEFORE_SIGNAL_CAUSAL_EFFECT_OBSERVED
         if control_acquired == YES and intervention_acquired == YES:
@@ -1788,9 +1800,7 @@ class PositiveVoiceSliceResult:
         ):
             return UNOBSERVABLE
         control_acquired = self._edge_acquired(self.control_stp_port_gate)
-        intervention_acquired = self._edge_acquired(
-            self.intervention_stp_port_gate
-        )
+        intervention_acquired = self._edge_acquired(self.intervention_stp_port_gate)
         if control_acquired == NO and intervention_acquired == YES:
             return DATA_ACCESS_PREPARATION_CAUSAL_EFFECT_OBSERVED
         if control_acquired == YES and intervention_acquired == YES:
@@ -1833,10 +1843,7 @@ class PositiveVoiceSliceResult:
         """Whether every phone established PRE NO + accepted + POST YES."""
         transition = self.dhcp_flag_transition
         accepted = self.all_endpoint_arms_accepted
-        if (
-            transition == DHCP_FLAG_TRANSITION_OBSERVED_OFF_TO_ON
-            and accepted == YES
-        ):
+        if transition == DHCP_FLAG_TRANSITION_OBSERVED_OFF_TO_ON and accepted == YES:
             return YES
         if transition == DHCP_FLAG_TRANSITION_NOT_OBSERVED or accepted == NO:
             return NO
@@ -1865,7 +1872,8 @@ class PositiveVoiceSliceResult:
         if all(item.valid for item in states):
             return YES
         if any(
-            UNOBSERVABLE in (
+            UNOBSERVABLE
+            in (
                 item.svi_present,
                 item.address_channel,
                 item.dhcp_enabled,
@@ -1904,12 +1912,14 @@ class PositiveVoiceSliceResult:
     def first_observed_svi_dhcp_enabled_milestone_by_phone(
         self,
     ) -> dict[str, str]:
+        """Return each phone's first milestone with SVI DHCP enabled."""
         return self._first_enabled_milestone_by_phone("svi_dhcp_enabled")
 
     @property
     def first_observed_device_dhcp_enabled_milestone_by_phone(
         self,
     ) -> dict[str, str]:
+        """Return each phone's first milestone with device DHCP enabled."""
         return self._first_enabled_milestone_by_phone("device_dhcp_enabled")
 
     @property
@@ -1930,19 +1940,20 @@ class PositiveVoiceSliceResult:
 
     @property
     def svi_dhcp_enabled_before_fwd_by_phone(self) -> dict[str, str]:
+        """Return, per phone, whether SVI DHCP preceded forwarding."""
         return self._enabled_before_fwd_by_phone("svi_dhcp_enabled")
 
     @property
     def device_dhcp_enabled_before_fwd_by_phone(self) -> dict[str, str]:
+        """Return, per phone, whether device DHCP preceded forwarding."""
         return self._enabled_before_fwd_by_phone("device_dhcp_enabled")
 
     def _lifecycle_phones(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(
-            item.phone for item in self.phone_dhcp_lifecycle
-        ))
+        return tuple(dict.fromkeys(item.phone for item in self.phone_dhcp_lifecycle))
 
     def _first_enabled_milestone_by_phone(
-        self, channel: str,
+        self,
+        channel: str,
     ) -> dict[str, str]:
         answers: dict[str, str] = {}
         for phone in self._lifecycle_phones():
@@ -1967,7 +1978,8 @@ class PositiveVoiceSliceResult:
         before_fwd = PHONE_DHCP_LIFECYCLE_MILESTONES[:-1]
         for phone in phones:
             rows = tuple(
-                item for item in self.phone_dhcp_lifecycle
+                item
+                for item in self.phone_dhcp_lifecycle
                 if item.phone == phone and item.milestone in before_fwd
             )
             if any(getattr(item, channel) == YES for item in rows):
@@ -1982,7 +1994,8 @@ class PositiveVoiceSliceResult:
 
     @staticmethod
     def _uniform_phone_derivation(
-        answers: dict[str, str], empty: str,
+        answers: dict[str, str],
+        empty: str,
     ) -> str:
         values = set(answers.values())
         if not values:
@@ -2065,15 +2078,14 @@ class PositiveVoiceSliceResult:
             return self._trunk_before_voice_vlan_verdict()
         if self.experiment == EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL:
             return self._bootstrap_before_voice_vlan_verdict()
-        if (
-            self.experiment
-            == EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE
-        ):
+        if self.experiment == EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE:
             return self._access_preparation_before_voice_vlan_verdict()
         if self.experiment == EXPERIMENT_PHONE_SVI_DHCP_RETRIGGER:
-            if self.acquisition_boundary == (
-                ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET
-            ) or self.both_phone_ports_authoritative_fwd != YES:
+            if (
+                self.acquisition_boundary
+                == (ACQUISITION_NOT_STARTED_STP_PRECONDITION_UNMET)
+                or self.both_phone_ports_authoritative_fwd != YES
+            ):
                 return "STP_PRECONDITION_NOT_ESTABLISHED"
             if self.acquisition_boundary == (
                 ACQUISITION_NOT_STARTED_SVI_DHCP_PRECONDITION_UNMET
@@ -2089,8 +2101,7 @@ class PositiveVoiceSliceResult:
                 or self.pre_retrigger_address_baseline_valid != YES
             ):
                 if any(
-                    item.addressed == YES
-                    for item in self.pre_retrigger_endpoint_states
+                    item.addressed == YES for item in self.pre_retrigger_endpoint_states
                 ):
                     return "PRE_RETRIGGER_ACQUISITION_ALREADY_OCCURRED"
                 return "PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN"
@@ -2100,14 +2111,14 @@ class PositiveVoiceSliceResult:
                 or self.phone_svi_dhcp_transition_valid_for_experiment != YES
             ):
                 return "PHONE_SVI_DHCP_TRANSITION_UNPROVEN"
-            transition, = self.phone_svi_dhcp_transitions
+            (transition,) = self.phone_svi_dhcp_transitions
             control = [
-                item for item in self.phones
+                item
+                for item in self.phones
                 if item.phone_name == transition.control_phone
             ]
             intervention = [
-                item for item in self.phones
-                if item.phone_name == transition.phone
+                item for item in self.phones if item.phone_name == transition.phone
             ]
             if len(control) != 1 or len(intervention) != 1:
                 return UNOBSERVABLE
@@ -2137,12 +2148,10 @@ class PositiveVoiceSliceResult:
         if self.dhcp_flag_transition_valid_for_experiment != YES:
             return "FRESH_DHCP_TRIGGER_UNPROVEN"
         control = [
-            item for item in self.phones
-            if item.access_vlan_expected == DATA_VLAN_ID
+            item for item in self.phones if item.access_vlan_expected == DATA_VLAN_ID
         ]
         intervention = [
-            item for item in self.phones
-            if item.access_vlan_expected == VOICE_VLAN_ID
+            item for item in self.phones if item.access_vlan_expected == VOICE_VLAN_ID
         ]
         if not control or not intervention:
             return UNOBSERVABLE
@@ -2169,23 +2178,49 @@ class PositiveVoiceSliceResult:
 
 
 class VoicePhysicalRuntime(Protocol):
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
-    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult: ...
-    def observe_device(self, device: DevicePlan): ...
-    def remove_device(self, device: DevicePlan) -> PhysicalMutationResult: ...
-    def ensure_link(self, link: LinkPlan) -> PhysicalMutationResult: ...
+    """Typed physical runtime that owns devices, links and the inventory."""
+
+    def observe_workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the whole workspace inventory."""
+
+    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult:
+        """Create one planned device."""
+
+    def observe_device(self, device: DevicePlan):
+        """Read one planned device."""
+
+    def remove_device(self, device: DevicePlan) -> PhysicalMutationResult:
+        """Remove one planned device."""
+
+    def ensure_link(self, link: LinkPlan) -> PhysicalMutationResult:
+        """Create one planned link."""
 
 
 class VoiceConfigurationRuntime(Protocol):
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]: ...
+    """Typed configuration runtime and the readbacks every slice needs."""
+
+    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
+        """Apply one typed batch and report one mutation per action."""
+
     def read_access_port(
-        self, device_name: str, interface: str, expected_access_vlan: int,
-    ): ...
-    def read_spanning_tree(self, device_name: str): ...
+        self,
+        device_name: str,
+        interface: str,
+        expected_access_vlan: int,
+    ):
+        """Read one access port's data and voice VLANs."""
+
+    def read_spanning_tree(self, device_name: str):
+        """Read the parsed STP instances, or None when unread."""
+
     def read_spanning_tree_observation(
-        self, device_name: str,
-    ) -> StpReadObservation: ...
-    def read_dhcp_bindings(self, device_name: str): ...
+        self,
+        device_name: str,
+    ) -> StpReadObservation:
+        """Read the STP instances with the authority of that read."""
+
+    def read_dhcp_bindings(self, device_name: str):
+        """Read the DHCP binding rows, or None when unread."""
 
 
 class VoiceFoundationConfigurationRuntime(Protocol):
@@ -2196,22 +2231,37 @@ class VoiceFoundationConfigurationRuntime(Protocol):
     UNOBSERVABLE without an error being invented for it.
     """
 
-    def read_trunk(self, device_name: str, interface: str): ...
-    def read_interface_addresses(self, device_name: str) -> list | None: ...
+    def read_trunk(self, device_name: str, interface: str):
+        """Read one trunk's operational evidence."""
+
+    def read_interface_addresses(self, device_name: str) -> list | None:
+        """Read the interface address table, or None when unread."""
+
     def read_dhcp_pool(
-        self, device_name: str, pool_name: str, lease_start: str, lease_end: str,
-    ): ...
+        self,
+        device_name: str,
+        pool_name: str,
+        lease_start: str,
+        lease_end: str,
+    ):
+        """Read one DHCP pool against its intended lease window."""
 
 
 class VoiceCallControlRuntime(Protocol):
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]: ...
-    def observe_registrations(self, expectations) -> list: ...
+    """Typed call-control runtime."""
+
+    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
+        """Apply one typed batch and report one mutation per action."""
+
+    def observe_registrations(self, expectations) -> list:
+        """Observe one registration per verification expectation."""
 
 
 class VoiceFoundationCallControlRuntime(Protocol):
     """OPTIONAL read-only extension of `VoiceCallControlRuntime`."""
 
-    def inspect_call_control(self, device_name: str) -> dict: ...
+    def inspect_call_control(self, device_name: str) -> dict:
+        """Read the published call-control table."""
 
 
 class VoiceControlPlaneRuntime(Protocol):
@@ -2223,20 +2273,36 @@ class VoiceControlPlaneRuntime(Protocol):
     comparison this experiment exists to make.
     """
 
-    def apply_actions(self, actions) -> list[RuntimeActionMutation]: ...
+    def apply_actions(self, actions) -> list[RuntimeActionMutation]:
+        """Apply one typed batch and report one mutation per action."""
 
 
 class VoiceEndpointRuntime(Protocol):
-    def configure_endpoint_dhcp(self, device_name: str, interface: str) -> bool: ...
-    def read_endpoint_address(self, device_name: str, interface: str): ...
+    """Typed endpoint runtime for the phone's DHCP client and address."""
+
+    def configure_endpoint_dhcp(self, device_name: str, interface: str) -> bool:
+        """Ask one endpoint to acquire; only True is acceptance."""
+
+    def read_endpoint_address(self, device_name: str, interface: str):
+        """Read one endpoint interface's address evidence."""
+
     def set_endpoint_dhcp_client_state(
-        self, device_name: str, interface: str, enabled: bool,
-    ): ...
+        self,
+        device_name: str,
+        interface: str,
+        enabled: bool,
+    ):
+        """Set one endpoint interface's DHCP client state."""
 
 
 class VoiceModeRuntime(Protocol):
-    def read_simulation_state(self): ...
-    def set_simulation_mode(self, on: bool): ...
+    """Typed access to the Realtime/Simulation mode."""
+
+    def read_simulation_state(self):
+        """Read the current mode."""
+
+    def set_simulation_mode(self, on: bool):
+        """Select Simulation (True) or Realtime (False)."""
 
 
 @dataclass
@@ -2271,7 +2337,7 @@ def _bind_action_id(extension: str) -> str:
 
 
 def _mutation_applied(result) -> bool:
-    """Did the typed runtime state that this mutation was applied?
+    """Return whether the typed runtime stated this mutation was applied.
 
     `applied` is the field `PhysicalMutationResult` and `RuntimeActionMutation`
     both publish, and it is read with NO fail-open default.  A result that does
@@ -2282,8 +2348,11 @@ def _mutation_applied(result) -> bool:
 
 
 def _worst(*statuses: str) -> str:
-    """CONTRADICTED beats UNOBSERVABLE beats VERIFIED, and nothing is VERIFIED
-    by omission: an empty set of dimensions has established nothing."""
+    """Return the worst status: CONTRADICTED, then UNOBSERVABLE, then VERIFIED.
+
+    Nothing is VERIFIED by omission: an empty set of dimensions has established
+    nothing.
+    """
     values = [item for item in statuses]
     if CONTRADICTED in values:
         return CONTRADICTED
@@ -2326,31 +2395,32 @@ _SHARED_FOUNDATION_DIMENSIONS = (
 )
 
 _NETWORK_FOUNDATION_DIMENSIONS = tuple(
-    name for name in _SHARED_FOUNDATION_DIMENSIONS
+    name
+    for name in _SHARED_FOUNDATION_DIMENSIONS
     if name not in {"trunk_forwarding_voice", "call_control_table"}
 )
 
 
 def _shared_foundation_statuses(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> tuple[tuple[str, str], ...]:
     return tuple(
-        (name, str(getattr(foundation, name)))
-        for name in _SHARED_FOUNDATION_DIMENSIONS
+        (name, str(getattr(foundation, name))) for name in _SHARED_FOUNDATION_DIMENSIONS
     )
 
 
 def _shared_foundation_failure_dimensions(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> tuple[str, ...]:
     return tuple(
-        name for name, status in _shared_foundation_statuses(foundation)
+        name
+        for name, status in _shared_foundation_statuses(foundation)
         if status != VERIFIED
     )
 
 
-def _shared_foundation_ready(foundation: "PositiveVoiceFoundation") -> str:
-    """The worst of only the upstream dimensions run 15 needs BEFORE VLAN930.
+def _shared_foundation_ready(foundation: PositiveVoiceFoundation) -> str:
+    """Return the worst upstream dimension run 15 needs BEFORE VLAN930.
 
     Every one of these belongs to the network the phone will need the moment
     its access port signals a voice VLAN: the VLAN can cross the trunk and is
@@ -2360,20 +2430,20 @@ def _shared_foundation_ready(foundation: "PositiveVoiceFoundation") -> str:
     excluded ranges -- are NOT_AVAILABLE and are deliberately not gated on:
     failing closed on an observer's limit would stop every run forever.
     """
-    return _worst(*(
-        status for _, status in _shared_foundation_statuses(foundation)
-    ))
+    return _worst(*(status for _, status in _shared_foundation_statuses(foundation)))
 
 
 def _pre_control_foundation_ready(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> str:
     """Require one authoritative not-forwarding contrast and nothing else."""
-    other = _worst(*(
-        status
-        for name, status in _shared_foundation_statuses(foundation)
-        if name != "trunk_forwarding_voice"
-    ))
+    other = _worst(
+        *(
+            status
+            for name, status in _shared_foundation_statuses(foundation)
+            if name != "trunk_forwarding_voice"
+        )
+    )
     if other != VERIFIED:
         return other
     if foundation.trunk_forwarding_voice == CONTRADICTED:
@@ -2384,16 +2454,15 @@ def _pre_control_foundation_ready(
 
 
 def _network_foundation_ready(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> str:
-    return _worst(*(
-        str(getattr(foundation, name))
-        for name in _NETWORK_FOUNDATION_DIMENSIONS
-    ))
+    return _worst(
+        *(str(getattr(foundation, name)) for name in _NETWORK_FOUNDATION_DIMENSIONS)
+    )
 
 
 def _voice_bootstrap_foundation_ready(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> str:
     return _worst(
         _network_foundation_ready(foundation),
@@ -2402,12 +2471,11 @@ def _voice_bootstrap_foundation_ready(
 
 
 def _voice_bootstrap_failure_dimensions(
-    foundation: "PositiveVoiceFoundation",
+    foundation: PositiveVoiceFoundation,
 ) -> tuple[str, ...]:
     dimensions = (*_NETWORK_FOUNDATION_DIMENSIONS, "call_control_table")
     return tuple(
-        name for name in dimensions
-        if str(getattr(foundation, name)) != VERIFIED
+        name for name in dimensions if str(getattr(foundation, name)) != VERIFIED
     )
 
 
@@ -2438,11 +2506,9 @@ def _classify_trunk(observation) -> dict:
     executed_value = getattr(observation, "executed", None)
     fresh_value = getattr(observation, "fresh_output_observed", None)
     if fresh_value is None and hasattr(observation, "fresh_evidence"):
-        fresh_value = bool(getattr(observation, "fresh_evidence"))
+        fresh_value = bool(observation.fresh_evidence)
     complete_value = getattr(observation, "output_complete", None)
-    identity = str(
-        getattr(observation, "device_identity_provenance", "") or ""
-    )
+    identity = str(getattr(observation, "device_identity_provenance", "") or "")
     exact = {
         "trunk_interface": str(getattr(observation, "interface", "") or ""),
         "trunk_status": str(getattr(observation, "status", "") or ""),
@@ -2450,15 +2516,17 @@ def _classify_trunk(observation) -> dict:
         "trunk_allowed_vlans": getattr(observation, "allowed_vlans", None),
         "trunk_active_vlans": getattr(observation, "active_vlans", None),
         "trunk_forwarding_vlans": getattr(
-            observation, "forwarding_vlans", None,
+            observation,
+            "forwarding_vlans",
+            None,
         ),
         "trunk_executed": _yes_no_unobservable(executed_value),
         "trunk_fresh": _yes_no_unobservable(fresh_value),
         "trunk_complete": _yes_no_unobservable(complete_value),
         "trunk_identity_provenance": identity,
-        "trunk_failure_reason": str(
-            getattr(observation, "failure_reason", "") or ""
-        )[:240],
+        "trunk_failure_reason": str(getattr(observation, "failure_reason", "") or "")[
+            :240
+        ],
     }
     unread.update(exact)
     authoritative = bool(
@@ -2472,7 +2540,8 @@ def _classify_trunk(observation) -> dict:
     native = getattr(observation, "native_vlan", None)
     try:
         native_status = (
-            UNOBSERVABLE if native is None
+            UNOBSERVABLE
+            if native is None
             else (VERIFIED if int(native) == TRUNK_NATIVE_VLAN_ID else CONTRADICTED)
         )
     except (TypeError, ValueError):
@@ -2486,13 +2555,16 @@ def _classify_trunk(observation) -> dict:
             else CONTRADICTED
         ),
         "trunk_allowed_voice": _vlan_section(
-            getattr(observation, "allowed_vlans", None), VOICE_VLAN_ID,
+            getattr(observation, "allowed_vlans", None),
+            VOICE_VLAN_ID,
         ),
         "trunk_active_voice": _vlan_section(
-            getattr(observation, "active_vlans", None), VOICE_VLAN_ID,
+            getattr(observation, "active_vlans", None),
+            VOICE_VLAN_ID,
         ),
         "trunk_forwarding_voice": _vlan_section(
-            getattr(observation, "forwarding_vlans", None), VOICE_VLAN_ID,
+            getattr(observation, "forwarding_vlans", None),
+            VOICE_VLAN_ID,
         ),
         "trunk_native": native_status,
         **exact,
@@ -2510,12 +2582,17 @@ def _classify_router_subinterface(rows) -> dict:
             "router_subinterface_state": UNOBSERVABLE,
             "router_subinterface_state_detail": "",
         }
-    row = next((
-        item for item in rows
-        if same_interface_name(
-            str(getattr(item, "interface", "") or ""), ROUTER_VOICE_SUBINTERFACE,
-        )
-    ), None)
+    row = next(
+        (
+            item
+            for item in rows
+            if same_interface_name(
+                str(getattr(item, "interface", "") or ""),
+                ROUTER_VOICE_SUBINTERFACE,
+            )
+        ),
+        None,
+    )
     if row is None:
         # The table WAS read and the subinterface was not in it.  That is a
         # finding about the router, and it is the only way to reach one here.
@@ -2534,11 +2611,13 @@ def _classify_router_subinterface(rows) -> dict:
         # An empty address column is a column nobody read, not an interface
         # without an address; `show ip interface brief` prints `unassigned`.
         "router_subinterface_ipv4": (
-            UNOBSERVABLE if not address
+            UNOBSERVABLE
+            if not address
             else (VERIFIED if address == VOICE_GATEWAY else CONTRADICTED)
         ),
         "router_subinterface_state": (
-            UNOBSERVABLE if not detail
+            UNOBSERVABLE
+            if not detail
             else (
                 VERIFIED
                 if status.casefold() == "up" and protocol.casefold() == "up"
@@ -2588,39 +2667,43 @@ def _classify_dhcp_pool(observation) -> dict:
     return {
         "dhcp_pool_existence": VERIFIED,
         "dhcp_pool_range": (
-            VERIFIED if range_covered is True
-            else CONTRADICTED if range_covered is False
+            VERIFIED
+            if range_covered is True
+            else CONTRADICTED
+            if range_covered is False
             else UNOBSERVABLE
         ),
         "dhcp_pool_available_space": (
-            VERIFIED if isinstance(available, int) and available > 0
-            else CONTRADICTED if isinstance(available, int) and available == 0
+            VERIFIED
+            if isinstance(available, int) and available > 0
+            else CONTRADICTED
+            if isinstance(available, int) and available == 0
             else UNOBSERVABLE
         ),
-        "dhcp_pool_name": str(
-            getattr(observation, "requested_pool_name", "") or ""
-        ),
-        "dhcp_pool_range_start": str(
-            getattr(observation, "range_start", "") or ""
-        ),
-        "dhcp_pool_range_end": str(
-            getattr(observation, "range_end", "") or ""
-        ),
+        "dhcp_pool_name": str(getattr(observation, "requested_pool_name", "") or ""),
+        "dhcp_pool_range_start": str(getattr(observation, "range_start", "") or ""),
+        "dhcp_pool_range_end": str(getattr(observation, "range_end", "") or ""),
         "dhcp_pool_total_addresses": getattr(
-            observation, "total_addresses", None,
+            observation,
+            "total_addresses",
+            None,
         ),
         "dhcp_pool_leased_addresses": getattr(
-            observation, "leased_addresses", None,
+            observation,
+            "leased_addresses",
+            None,
         ),
         "dhcp_pool_excluded_address_count": getattr(
-            observation, "excluded_addresses", None,
+            observation,
+            "excluded_addresses",
+            None,
         ),
         "dhcp_pool_available_addresses": available,
     }
 
 
 def _classify_call_control(table) -> tuple[str, int | None]:
-    """The one call-control surface PT 9.0.1 publishes, judged as a read.
+    """Judge the one call-control surface PT 9.0.1 publishes, as a read.
 
     VERIFIED here says the table exists and was read whole -- the foundation
     answered.  It deliberately does NOT say a phone registered: that is a
@@ -2648,9 +2731,10 @@ _EDGE_MARKER = re.compile(r"(?i)\bedge\b")
 
 
 def _classify_edge_marker(
-    instances, interface: str,
+    instances,
+    interface: str,
 ) -> tuple[tuple[str, ...], str]:
-    """Did the port announce itself as an edge port, in ANY STP instance?
+    """Return whether ANY STP instance announced the port as an edge port.
 
     Being an edge port is a property of the PORT, and `show spanning-tree`
     prints one row per VLAN instance.  So EVERY instance is searched and every
@@ -2679,7 +2763,7 @@ def _classify_edge_marker(
 
 
 def _classify_stp_row(instances, vlan_id: int, interface: str) -> str:
-    """FORWARDING / BLOCKING / ABSENT / UNOBSERVABLE for one phone port.
+    """Classify one phone port as FORWARDING, BLOCKING, ABSENT or UNOBSERVABLE.
 
     An instance that was never read is UNOBSERVABLE.  An instance that was read
     and simply has no row for this port is ABSENT.  Those are different facts,
@@ -2738,6 +2822,7 @@ class PositiveVoiceSliceQualifier:
         gate_clock=monotonic,
         gate_sleeper=sleep,
     ) -> None:
+        """Bind the typed runtimes and validate the one selected experiment."""
         self._physical = physical
         self._configuration = configuration
         self._call_control = call_control
@@ -2774,11 +2859,16 @@ class PositiveVoiceSliceQualifier:
         self._fwd_gated = bool(fwd_gated_fresh_dhcp)
         self._phone_dhcp_lifecycle = bool(phone_dhcp_lifecycle)
         self._phone_svi_dhcp_retrigger = bool(phone_svi_dhcp_retrigger)
-        if sum((
-            self._fwd_gated,
-            self._phone_dhcp_lifecycle,
-            self._phone_svi_dhcp_retrigger,
-        )) > 1:
+        if (
+            sum(
+                (
+                    self._fwd_gated,
+                    self._phone_dhcp_lifecycle,
+                    self._phone_svi_dhcp_retrigger,
+                )
+            )
+            > 1
+        ):
             raise ValueError(
                 "the FWD-gated DHCP experiments and the observational phone "
                 "DHCP lifecycle diagnostic are separate modes"
@@ -2791,9 +2881,7 @@ class PositiveVoiceSliceQualifier:
         self._edge_before_voice_vlan = bool(edge_before_voice_vlan)
         self._trunk_before_voice_vlan = bool(trunk_before_voice_vlan)
         self._trunk_roles_reversed = bool(trunk_roles_reversed)
-        self._bootstrap_before_voice_vlan = bool(
-            bootstrap_before_voice_vlan
-        )
+        self._bootstrap_before_voice_vlan = bool(bootstrap_before_voice_vlan)
         self._bootstrap_roles_reversed = bool(bootstrap_roles_reversed)
         self._access_preparation_before_voice_vlan = bool(
             access_preparation_before_voice_vlan
@@ -2803,13 +2891,9 @@ class PositiveVoiceSliceQualifier:
         )
         if self._trunk_roles_reversed and not self._trunk_before_voice_vlan:
             raise ValueError(
-                "reversed trunk roles require the trunk-before-voice-VLAN "
-                "experiment"
+                "reversed trunk roles require the trunk-before-voice-VLAN experiment"
             )
-        if (
-            self._bootstrap_roles_reversed
-            and not self._bootstrap_before_voice_vlan
-        ):
+        if self._bootstrap_roles_reversed and not self._bootstrap_before_voice_vlan:
             raise ValueError(
                 "reversed bootstrap roles require the "
                 "bootstrap-before-voice-VLAN experiment"
@@ -2822,12 +2906,17 @@ class PositiveVoiceSliceQualifier:
                 "reversed access-preparation roles require the "
                 "access-preparation-before-voice-VLAN experiment"
             )
-        if sum((
-            self._edge_before_voice_vlan,
-            self._trunk_before_voice_vlan,
-            self._bootstrap_before_voice_vlan,
-            self._access_preparation_before_voice_vlan,
-        )) > 1:
+        if (
+            sum(
+                (
+                    self._edge_before_voice_vlan,
+                    self._trunk_before_voice_vlan,
+                    self._bootstrap_before_voice_vlan,
+                    self._access_preparation_before_voice_vlan,
+                )
+            )
+            > 1
+        ):
             raise ValueError(
                 "one causal variable per run: edge, trunk, bootstrap and "
                 "access-preparation experiments cannot be combined"
@@ -2859,9 +2948,7 @@ class PositiveVoiceSliceQualifier:
                     "edge-before-voice-VLAN needs a typed control-plane "
                     "runtime to dispatch its one edge action"
                 )
-            if self._phone_count != 2 or VOICE_VLAN_ID in (
-                self._phone_access_vlans
-            ):
+            if self._phone_count != 2 or VOICE_VLAN_ID in (self._phone_access_vlans):
                 raise ValueError(
                     "edge-before-voice-VLAN requires exactly two phones that "
                     "share the data access VLAN: the access VLAN is not this "
@@ -2874,10 +2961,7 @@ class PositiveVoiceSliceQualifier:
                     "cannot be combined with another gated experiment or "
                     "PortFast"
                 )
-            if (
-                self._phone_count != 2
-                or VOICE_VLAN_ID in self._phone_access_vlans
-            ):
+            if self._phone_count != 2 or VOICE_VLAN_ID in self._phone_access_vlans:
                 raise ValueError(
                     "trunk-before-voice-VLAN requires exactly two phones that "
                     "share the data access VLAN"
@@ -2889,10 +2973,7 @@ class PositiveVoiceSliceQualifier:
                     "cannot be combined with another gated experiment or "
                     "PortFast"
                 )
-            if (
-                self._phone_count != 2
-                or VOICE_VLAN_ID in self._phone_access_vlans
-            ):
+            if self._phone_count != 2 or VOICE_VLAN_ID in self._phone_access_vlans:
                 raise ValueError(
                     "bootstrap-before-voice-VLAN requires exactly two phones "
                     "that share the data access VLAN"
@@ -2900,8 +2981,7 @@ class PositiveVoiceSliceQualifier:
         if self._gate_enabled:
             if self._phone_svi_dhcp_retrigger and (
                 self._phone_count != 2
-                or self._phone_access_vlans
-                != (VOICE_VLAN_ID, VOICE_VLAN_ID)
+                or self._phone_access_vlans != (VOICE_VLAN_ID, VOICE_VLAN_ID)
             ):
                 raise ValueError(
                     "the phone-SVI DHCP retrigger requires exactly two phones "
@@ -2929,9 +3009,7 @@ class PositiveVoiceSliceQualifier:
         # Derived once, next to the knobs that define it, so a result can name
         # its experiment without re-deriving it from the mapping later.
         if self._access_preparation_before_voice_vlan:
-            self._experiment = (
-                EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE
-            )
+            self._experiment = EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE
         elif self._bootstrap_before_voice_vlan:
             self._experiment = EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL
         elif self._trunk_before_voice_vlan:
@@ -2960,19 +3038,23 @@ class PositiveVoiceSliceQualifier:
         *,
         require_empty_workspace: bool = True,
     ) -> PositiveVoiceSliceResult:
+        """Build, measure and always clean up one disposable Voice slice."""
         errors: list[str] = []
         try:
             baseline = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return PositiveVoiceSliceResult(
-                router_model=router_model, switch_model=switch_model,
+                router_model=router_model,
+                switch_model=switch_model,
                 phone_model=phone_model,
                 errors=(f"Read-only workspace inventory failed: {exc}",),
             )
         if require_empty_workspace and not baseline.safe_for_disposable_mutation:
             return PositiveVoiceSliceResult(
-                router_model=router_model, switch_model=switch_model,
-                phone_model=phone_model, baseline_inventory=baseline,
+                router_model=router_model,
+                switch_model=switch_model,
+                phone_model=phone_model,
+                baseline_inventory=baseline,
                 errors=(
                     "The workspace inventory is not a complete empty baseline "
                     f"(observed={baseline.observed}, "
@@ -2993,9 +3075,7 @@ class PositiveVoiceSliceQualifier:
         stp_gate: StpForwardingGate | None = None
         acquisition_boundary = ""
         phone_dhcp_lifecycle: list[PhoneDhcpLifecycleEvidence] = []
-        pre_retrigger_endpoint_states: list[
-            PhonePreRetriggerEndpointState
-        ] = []
+        pre_retrigger_endpoint_states: list[PhonePreRetriggerEndpointState] = []
         phone_svi_dhcp_transitions: list[PhoneSviDhcpTransitionEvidence] = []
         retrigger_stp_gates: dict[str, StpForwardingGate] = {}
         edge_stp_port_gates: dict[str, PairedStpPortGate] = {}
@@ -3004,19 +3084,33 @@ class PositiveVoiceSliceQualifier:
         voice_binding_ipv4s: list[str] = []
         try:
             (
-                original_simulation, phones, binding_count,
-                realtime_before, realtime_after, foundation,
-                stp_gate, acquisition_boundary, measured_errors,
+                original_simulation,
+                phones,
+                binding_count,
+                realtime_before,
+                realtime_after,
+                foundation,
+                stp_gate,
+                acquisition_boundary,
+                measured_errors,
             ) = self._measure(
-                router_model, switch_model, phone_model,
-                created, owned_links, journal, phone_dhcp_lifecycle,
+                router_model,
+                switch_model,
+                phone_model,
+                created,
+                owned_links,
+                journal,
+                phone_dhcp_lifecycle,
                 pre_retrigger_endpoint_states,
-                phone_svi_dhcp_transitions, retrigger_stp_gates,
+                phone_svi_dhcp_transitions,
+                retrigger_stp_gates,
                 voice_binding_ipv4s,
-                edge_stp_port_gates, edge_voice_svi, edge_state,
+                edge_stp_port_gates,
+                edge_voice_svi,
+                edge_state,
             )
             errors.extend(measured_errors)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"positive_voice_raised: {type(exc).__name__}: {exc}")
         finally:
             realtime_restored, restore_errors = self._restore_mode(original_simulation)
@@ -3036,88 +3130,94 @@ class PositiveVoiceSliceQualifier:
             else PORTFAST_NOT_APPLIED
         )
         return PositiveVoiceSliceResult(
-            router_model=router_model, switch_model=switch_model,
+            router_model=router_model,
+            switch_model=switch_model,
             phone_model=phone_model,
-            router_name=self._name("R"), switch_name=self._name("SW"),
-            phones=phones, lifecycle=journal.frozen(),
+            router_name=self._name("R"),
+            switch_name=self._name("SW"),
+            phones=phones,
+            lifecycle=journal.frozen(),
             phone_dhcp_lifecycle=tuple(phone_dhcp_lifecycle),
-            pre_retrigger_endpoint_states=tuple(
-                pre_retrigger_endpoint_states
-            ),
+            pre_retrigger_endpoint_states=tuple(pre_retrigger_endpoint_states),
             phone_svi_dhcp_transitions=tuple(phone_svi_dhcp_transitions),
-            foundation=foundation, portfast=portfast,
-            portfast_readback=_worst(*(
-                item.portfast_readback for item in phones
-            )),
+            foundation=foundation,
+            portfast=portfast,
+            portfast_readback=_worst(*(item.portfast_readback for item in phones)),
             voice_binding_count=binding_count,
             voice_binding_ipv4s=(
-                tuple(voice_binding_ipv4s)
-                if binding_count is not None else None
+                tuple(voice_binding_ipv4s) if binding_count is not None else None
             ),
-            realtime_before=realtime_before, realtime_after=realtime_after,
+            realtime_before=realtime_before,
+            realtime_after=realtime_after,
             experiment=self._experiment,
             stp_gate=stp_gate,
             control_stp_gate=retrigger_stp_gates.get("control"),
             intervention_stp_gate=retrigger_stp_gates.get("intervention"),
             control_stp_port_gate=edge_stp_port_gates.get("control"),
-            intervention_stp_port_gate=edge_stp_port_gates.get(
-                "intervention"
-            ),
+            intervention_stp_port_gate=edge_stp_port_gates.get("intervention"),
             edge_voice_svi_lifecycle=tuple(edge_voice_svi),
             edge_policy_dispatch=edge_state.get(
-                "edge_policy_dispatch", PORTFAST_NOT_APPLIED,
+                "edge_policy_dispatch",
+                PORTFAST_NOT_APPLIED,
             ),
             shared_foundation_ready=edge_state.get(
-                "shared_foundation_ready", UNOBSERVABLE,
+                "shared_foundation_ready",
+                UNOBSERVABLE,
             ),
             shared_foundation_wait=edge_state.get("shared_foundation_wait"),
             pre_control_foundation=edge_state.get("pre_control_foundation"),
             pre_control_foundation_status=edge_state.get(
-                "pre_control_foundation_status", UNOBSERVABLE,
+                "pre_control_foundation_status",
+                UNOBSERVABLE,
             ),
             post_control_signal_foundation=edge_state.get(
                 "post_control_signal_foundation"
             ),
             post_control_signal_foundation_status=edge_state.get(
-                "post_control_signal_foundation_status", UNOBSERVABLE,
+                "post_control_signal_foundation_status",
+                UNOBSERVABLE,
             ),
-            pre_intervention_foundation=edge_state.get(
-                "pre_intervention_foundation"
-            ),
+            pre_intervention_foundation=edge_state.get("pre_intervention_foundation"),
             trunk_roles_reversed=self._trunk_roles_reversed,
             voice_bootstrap_dispatch=edge_state.get(
-                "voice_bootstrap_dispatch", NOT_APPLIED,
+                "voice_bootstrap_dispatch",
+                NOT_APPLIED,
             ),
             control_voice_bootstrap_dispatch=edge_state.get(
-                "control_voice_bootstrap_dispatch", UNOBSERVABLE,
+                "control_voice_bootstrap_dispatch",
+                UNOBSERVABLE,
             ),
             bootstrap_foundation_ready=edge_state.get(
-                "bootstrap_foundation_ready", UNOBSERVABLE,
+                "bootstrap_foundation_ready",
+                UNOBSERVABLE,
             ),
-            bootstrap_foundation_wait=edge_state.get(
-                "bootstrap_foundation_wait"
-            ),
+            bootstrap_foundation_wait=edge_state.get("bootstrap_foundation_wait"),
             bootstrap_roles_reversed=self._bootstrap_roles_reversed,
             control_access_preparation=edge_state.get(
-                "control_access_preparation", UNOBSERVABLE,
+                "control_access_preparation",
+                UNOBSERVABLE,
             ),
             intervention_access_preparation=edge_state.get(
-                "intervention_access_preparation", UNOBSERVABLE,
+                "intervention_access_preparation",
+                UNOBSERVABLE,
             ),
             control_access_preparation_readback=edge_state.get(
-                "control_access_preparation_readback", UNOBSERVABLE,
+                "control_access_preparation_readback",
+                UNOBSERVABLE,
             ),
             intervention_access_preparation_readback=edge_state.get(
-                "intervention_access_preparation_readback", UNOBSERVABLE,
+                "intervention_access_preparation_readback",
+                UNOBSERVABLE,
             ),
-            access_preparation_roles_reversed=(
-                self._access_preparation_roles_reversed
-            ),
+            access_preparation_roles_reversed=(self._access_preparation_roles_reversed),
             acquisition_started=not acquisition_boundary,
             acquisition_boundary=acquisition_boundary,
-            baseline_inventory=baseline, final_inventory=final,
-            workspace_restored=restored, realtime_restored=realtime_restored,
-            owned_links=tuple(owned_links), removed=tuple(removed),
+            baseline_inventory=baseline,
+            final_inventory=final,
+            workspace_restored=restored,
+            realtime_restored=realtime_restored,
+            owned_links=tuple(owned_links),
+            removed=tuple(removed),
             errors=tuple(errors),
         )
 
@@ -3127,7 +3227,7 @@ class PositiveVoiceSliceQualifier:
             return True, []
         try:
             self._mode.set_simulation_mode(bool(original))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return False, [f"mode_restore_failed: {exc}"]
         return True, []
 
@@ -3138,14 +3238,14 @@ class PositiveVoiceSliceQualifier:
             try:
                 self._physical.remove_device(device)
                 removed.append(device.name)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(f"cleanup_failed:{device.name}: {exc}")
         final = None
         restored = False
         try:
             final = self._physical.observe_workspace()
             restored = physical_workspace_restoration_matches(baseline, final)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"final_inventory_failed: {exc}")
         return removed, errors, final, restored
 
@@ -3160,11 +3260,11 @@ class PositiveVoiceSliceQualifier:
     def _configuration_actions(self, phone_ports: tuple[str, ...]) -> list:
         from ...domain.enterprise.models.configuration import (
             AddressRange,
+            ConfigurationPhase,
             ConfigureAccessPort,
             ConfigureDhcpPool,
             ConfigureSubinterface,
             ConfigureTrunk,
-            ConfigurationPhase,
             CreateVlan,
         )
 
@@ -3173,37 +3273,45 @@ class PositiveVoiceSliceQualifier:
         site = "voiceab"
         actions: list = [
             CreateVlan(
-                id="voiceab/vlan/data", phase=ConfigurationPhase.L2_DEFINITIONS,
-                device_id="voiceab/sw", device_name=switch, site_id=site,
-                vlan_id=DATA_VLAN_ID, name="VOICEAB_DATA",
+                id="voiceab/vlan/data",
+                phase=ConfigurationPhase.L2_DEFINITIONS,
+                device_id="voiceab/sw",
+                device_name=switch,
+                site_id=site,
+                vlan_id=DATA_VLAN_ID,
+                name="VOICEAB_DATA",
             ),
             CreateVlan(
-                id="voiceab/vlan/voice", phase=ConfigurationPhase.L2_DEFINITIONS,
-                device_id="voiceab/sw", device_name=switch, site_id=site,
-                vlan_id=VOICE_VLAN_ID, name="VOICEAB_VOICE",
+                id="voiceab/vlan/voice",
+                phase=ConfigurationPhase.L2_DEFINITIONS,
+                device_id="voiceab/sw",
+                device_name=switch,
+                site_id=site,
+                vlan_id=VOICE_VLAN_ID,
+                name="VOICEAB_VOICE",
             ),
             ConfigureTrunk(
-                id="voiceab/trunk/uplink", phase=ConfigurationPhase.L2_INTERFACES,
-                device_id="voiceab/sw", device_name=switch, site_id=site,
+                id="voiceab/trunk/uplink",
+                phase=ConfigurationPhase.L2_INTERFACES,
+                device_id="voiceab/sw",
+                device_name=switch,
+                site_id=site,
                 interface=SWITCH_UPLINK_INTERFACE,
                 allowed_vlans=[DATA_VLAN_ID, VOICE_VLAN_ID],
                 native_vlan_id=TRUNK_NATIVE_VLAN_ID,
             ),
         ]
         for index, interface in enumerate(phone_ports, start=1):
-            unprepared_index = (
-                2 if self._access_preparation_roles_reversed else 1
-            )
-            if (
-                self._access_preparation_before_voice_vlan
-                and index == unprepared_index
-            ):
+            unprepared_index = 2 if self._access_preparation_roles_reversed else 1
+            if self._access_preparation_before_voice_vlan and index == unprepared_index:
                 continue
             actions.append(
                 ConfigureAccessPort(
                     id=f"voiceab/access/{index}",
                     phase=ConfigurationPhase.L2_INTERFACES,
-                    device_id="voiceab/sw", device_name=switch, site_id=site,
+                    device_id="voiceab/sw",
+                    device_name=switch,
+                    site_id=site,
                     interface=interface,
                     data_vlan_id=self._phone_access_vlans[index - 1],
                     # Run 15 withholds the voice VLAN here.  A 7960 creates its
@@ -3223,45 +3331,69 @@ class PositiveVoiceSliceQualifier:
                     ),
                 )
             )
-        actions.extend([
-            ConfigureSubinterface(
-                id="voiceab/sub/data", phase=ConfigurationPhase.L3_INTERFACES,
-                device_id="voiceab/r", device_name=router, site_id=site,
-                parent_interface=ROUTER_UPLINK_INTERFACE, vlan_id=DATA_VLAN_ID,
-                ipv4=DATA_GATEWAY, prefix=VOICE_PREFIX, netmask=VOICE_NETMASK,
-                segment_id="voiceab/seg/data",
-            ),
-            ConfigureSubinterface(
-                id="voiceab/sub/voice", phase=ConfigurationPhase.L3_INTERFACES,
-                device_id="voiceab/r", device_name=router, site_id=site,
-                parent_interface=ROUTER_UPLINK_INTERFACE, vlan_id=VOICE_VLAN_ID,
-                ipv4=VOICE_GATEWAY, prefix=VOICE_PREFIX, netmask=VOICE_NETMASK,
-                segment_id="voiceab/seg/voice",
-            ),
-            ConfigureDhcpPool(
-                id="voiceab/pool/voice", phase=ConfigurationPhase.SERVICES,
-                device_id="voiceab/r", device_name=router, site_id=site,
-                pool_name=VOICE_POOL_NAME, segment_id="voiceab/seg/voice",
-                network=VOICE_NETWORK, prefix=VOICE_PREFIX,
-                netmask=VOICE_NETMASK, gateway=VOICE_GATEWAY,
-                excluded_ranges=[AddressRange(start=VOICE_GATEWAY, end="10.93.0.9")],
-                lease_start=VOICE_LEASE_START, lease_end=VOICE_LEASE_END,
-            ),
-        ])
+        actions.extend(
+            [
+                ConfigureSubinterface(
+                    id="voiceab/sub/data",
+                    phase=ConfigurationPhase.L3_INTERFACES,
+                    device_id="voiceab/r",
+                    device_name=router,
+                    site_id=site,
+                    parent_interface=ROUTER_UPLINK_INTERFACE,
+                    vlan_id=DATA_VLAN_ID,
+                    ipv4=DATA_GATEWAY,
+                    prefix=VOICE_PREFIX,
+                    netmask=VOICE_NETMASK,
+                    segment_id="voiceab/seg/data",
+                ),
+                ConfigureSubinterface(
+                    id="voiceab/sub/voice",
+                    phase=ConfigurationPhase.L3_INTERFACES,
+                    device_id="voiceab/r",
+                    device_name=router,
+                    site_id=site,
+                    parent_interface=ROUTER_UPLINK_INTERFACE,
+                    vlan_id=VOICE_VLAN_ID,
+                    ipv4=VOICE_GATEWAY,
+                    prefix=VOICE_PREFIX,
+                    netmask=VOICE_NETMASK,
+                    segment_id="voiceab/seg/voice",
+                ),
+                ConfigureDhcpPool(
+                    id="voiceab/pool/voice",
+                    phase=ConfigurationPhase.SERVICES,
+                    device_id="voiceab/r",
+                    device_name=router,
+                    site_id=site,
+                    pool_name=VOICE_POOL_NAME,
+                    segment_id="voiceab/seg/voice",
+                    network=VOICE_NETWORK,
+                    prefix=VOICE_PREFIX,
+                    netmask=VOICE_NETMASK,
+                    gateway=VOICE_GATEWAY,
+                    excluded_ranges=[
+                        AddressRange(start=VOICE_GATEWAY, end="10.93.0.9")
+                    ],
+                    lease_start=VOICE_LEASE_START,
+                    lease_end=VOICE_LEASE_END,
+                ),
+            ]
+        )
         return actions
 
     def _voice_vlan_boundary_actions(
-        self, phone_ports: tuple[str, ...],
+        self,
+        phone_ports: tuple[str, ...],
     ) -> list:
-        """The causal clock boundary: the SAME voice VLAN, both ports, once.
+        """Build the causal clock boundary: the SAME voice VLAN, once per port.
 
         Nothing else rides in this batch.  A pool or a subinterface here would
         cross the boundary with it and the measurement would no longer be of
         one event.
         """
         from ...domain.enterprise.models.configuration import (
-            ConfigureAccessPort,
             ConfigurationPhase,
+            ConfigureAccessPort,
         )
 
         switch = self._name("SW")
@@ -3270,7 +3402,9 @@ class PositiveVoiceSliceQualifier:
             ConfigureAccessPort(
                 id=f"voiceab/access/voice/{index}",
                 phase=ConfigurationPhase.L2_INTERFACES,
-                device_id="voiceab/sw", device_name=switch, site_id="voiceab",
+                device_id="voiceab/sw",
+                device_name=switch,
+                site_id="voiceab",
                 interface=interface,
                 data_vlan_id=self._phone_access_vlans[index - 1],
                 voice_vlan_id=VOICE_VLAN_ID,
@@ -3287,8 +3421,8 @@ class PositiveVoiceSliceQualifier:
 
     def _voice_actions(self) -> list:
         from ...domain.enterprise.models.voice_plan import (
-            ConfigureCallControlSource,
             BindPhoneToExtension,
+            ConfigureCallControlSource,
             ConfigureVoiceDhcpOption,
             CreateExtension,
             EnableCallControl,
@@ -3309,32 +3443,43 @@ class PositiveVoiceSliceQualifier:
             # Option 150 is a DHCP-pool attribute, so it is named against the
             # pool the configuration stage already created.
             ConfigureVoiceDhcpOption(
-                id="voiceab/option150", phase=VoicePhase.CALL_CONTROL,
+                id="voiceab/option150",
+                phase=VoicePhase.CALL_CONTROL,
                 required_capability=VoiceCapabilityDimension.VOICE_DHCP_OPTIONS,
-                pool_name=VOICE_POOL_NAME, tftp_address=VOICE_GATEWAY,
-                source_configuration_action_id="voiceab/sub/voice", **common,
+                pool_name=VOICE_POOL_NAME,
+                tftp_address=VOICE_GATEWAY,
+                source_configuration_action_id="voiceab/sub/voice",
+                **common,
             ),
             ConfigureCallControlSource(
-                id="voiceab/cme/source", phase=VoicePhase.CALL_CONTROL,
+                id="voiceab/cme/source",
+                phase=VoicePhase.CALL_CONTROL,
                 required_capability=VoiceCapabilityDimension.CALL_CONTROL_CONFIG,
-                source_address=VOICE_GATEWAY, signaling_port=2000,
-                source_configuration_action_id="voiceab/sub/voice", **common,
+                source_address=VOICE_GATEWAY,
+                signaling_port=2000,
+                source_configuration_action_id="voiceab/sub/voice",
+                **common,
             ),
             EnableCallControl(
-                id="voiceab/cme/enable", phase=VoicePhase.CALL_CONTROL,
+                id="voiceab/cme/enable",
+                phase=VoicePhase.CALL_CONTROL,
                 required_capability=VoiceCapabilityDimension.CALL_CONTROL_CONFIG,
-                max_phones=self._phone_count, max_extensions=self._phone_count,
+                max_phones=self._phone_count,
+                max_extensions=self._phone_count,
                 **common,
             ),
         ]
         for index, extension in enumerate(EXTENSIONS[: self._phone_count], start=1):
             actions.append(
                 CreateExtension(
-                    id=f"voiceab/cme/ext/{extension}", phase=VoicePhase.EXTENSIONS,
+                    id=f"voiceab/cme/ext/{extension}",
+                    phase=VoicePhase.EXTENSIONS,
                     required_capability=(
                         VoiceCapabilityDimension.PHONE_EXTENSION_CONFIG
                     ),
-                    extension=extension, directory_index=index, **common,
+                    extension=extension,
+                    directory_index=index,
+                    **common,
                 )
             )
         for index, extension in enumerate(EXTENSIONS[: self._phone_count], start=1):
@@ -3347,13 +3492,16 @@ class PositiveVoiceSliceQualifier:
                     ),
                     phone_id=f"voiceab/p{index}",
                     physical_device_name=self._name(f"P{index}"),
-                    phone_model=self._phone_model, extension=extension,
-                    directory_index=index, **common,
+                    phone_model=self._phone_model,
+                    extension=extension,
+                    directory_index=index,
+                    **common,
                 )
             )
         actions.append(
             GeneratePhoneConfigurationFiles(
-                id="voiceab/cme/cnf", phase=VoicePhase.PHONE_BOOTSTRAP,
+                id="voiceab/cme/cnf",
+                phase=VoicePhase.PHONE_BOOTSTRAP,
                 required_capability=VoiceCapabilityDimension.TFTP_PHONE_BOOTSTRAP,
                 **common,
             )
@@ -3361,16 +3509,21 @@ class PositiveVoiceSliceQualifier:
         return actions
 
     def _apply_voice_foundation(
-        self, journal: _Journal, errors: list[str],
+        self,
+        journal: _Journal,
+        errors: list[str],
     ) -> bool:
         applied, voice_errors = self._apply(
-            self._call_control.apply_actions, self._voice_actions(),
+            self._call_control.apply_actions,
+            self._voice_actions(),
         )
         errors.extend(voice_errors)
         journal.record("WHEN_OPTION150_APPLIED", applied, VOICE_GATEWAY)
         journal.record("WHEN_CME_ENABLED", applied, "telephony-service")
         journal.record(
-            "WHEN_PHONE_BINDING_EXISTS", applied, ", ".join(EXTENSIONS),
+            "WHEN_PHONE_BINDING_EXISTS",
+            applied,
+            ", ".join(EXTENSIONS),
         )
         journal.record("WHEN_CNF_FILES_GENERATED", applied, "create cnf-files")
         return applied
@@ -3380,12 +3533,15 @@ class PositiveVoiceSliceQualifier:
     # ------------------------------------------------------------------
 
     def _measure(
-        self, router_model: str, switch_model: str, phone_model: str,
-        created, owned_links, journal: _Journal,
+        self,
+        router_model: str,
+        switch_model: str,
+        phone_model: str,
+        created,
+        owned_links,
+        journal: _Journal,
         phone_dhcp_lifecycle: list[PhoneDhcpLifecycleEvidence],
-        pre_retrigger_endpoint_states: list[
-            PhonePreRetriggerEndpointState
-        ],
+        pre_retrigger_endpoint_states: list[PhonePreRetriggerEndpointState],
         phone_svi_dhcp_transitions: list[PhoneSviDhcpTransitionEvidence],
         retrigger_stp_gates: dict[str, StpForwardingGate],
         voice_binding_ipv4s: list[str],
@@ -3393,9 +3549,7 @@ class PositiveVoiceSliceQualifier:
         edge_voice_svi: list[EdgeVoiceSviObservation] | None = None,
         edge_state: dict[str, object] | None = None,
     ):
-        edge_stp_port_gates = (
-            {} if edge_stp_port_gates is None else edge_stp_port_gates
-        )
+        edge_stp_port_gates = {} if edge_stp_port_gates is None else edge_stp_port_gates
         edge_voice_svi = [] if edge_voice_svi is None else edge_voice_svi
         edge_state = {} if edge_state is None else edge_state
         self._router_model = router_model
@@ -3404,17 +3558,29 @@ class PositiveVoiceSliceQualifier:
         errors: list[str] = []
 
         router = DevicePlan(
-            id="voiceab/r", name=self._name("R"), model=router_model,
-            category="", x=9000, y=9000,
+            id="voiceab/r",
+            name=self._name("R"),
+            model=router_model,
+            category="",
+            x=9000,
+            y=9000,
         )
         switch = DevicePlan(
-            id="voiceab/sw", name=self._name("SW"), model=switch_model,
-            category="", x=9000, y=9400,
+            id="voiceab/sw",
+            name=self._name("SW"),
+            model=switch_model,
+            category="",
+            x=9000,
+            y=9400,
         )
         phones = [
             DevicePlan(
-                id=f"voiceab/p{index}", name=self._name(f"P{index}"),
-                model=phone_model, category="", x=8800 + 300 * index, y=9800,
+                id=f"voiceab/p{index}",
+                name=self._name(f"P{index}"),
+                model=phone_model,
+                category="",
+                x=8800 + 300 * index,
+                y=9800,
             )
             for index in range(1, self._phone_count + 1)
         ]
@@ -3425,21 +3591,38 @@ class PositiveVoiceSliceQualifier:
         for device in (router, switch):
             if not self._create(device, created, errors):
                 return (
-                    original_simulation, empty, None, False, False,
-                    PositiveVoiceFoundation(), None, "", errors,
+                    original_simulation,
+                    empty,
+                    None,
+                    False,
+                    False,
+                    PositiveVoiceFoundation(),
+                    None,
+                    "",
+                    errors,
                 )
         journal.record("DEVICE_CREATE_ORDER", True, "router, switch, then phones")
         for device in phones:
             if not self._create(device, created, errors):
                 return (
-                    original_simulation, empty, None, False, False,
-                    PositiveVoiceFoundation(), None, "", errors,
+                    original_simulation,
+                    empty,
+                    None,
+                    False,
+                    False,
+                    PositiveVoiceFoundation(),
+                    None,
+                    "",
+                    errors,
                 )
         journal.record("WHEN_PHONE_EXISTS", True, ", ".join(p.name for p in phones))
         lifecycle_observations: dict[str, object | None] = {}
         if self._phone_dhcp_lifecycle:
             lifecycle_observations = self._retain_phone_dhcp_lifecycle(
-                "AFTER_PHONE_CREATION", phones, phone_dhcp_lifecycle, errors,
+                "AFTER_PHONE_CREATION",
+                phones,
+                phone_dhcp_lifecycle,
+                errors,
             )
         # PT publishes no phone power or boot state on this build.  This one is
         # an OBSERVATION milestone with nothing to observe on, which is exactly
@@ -3447,35 +3630,53 @@ class PositiveVoiceSliceQualifier:
         # borrowing the create mutation's acceptance for it, is what it exists
         # to prevent.
         journal.record(
-            "WHEN_PHONE_IS_POWERED", False, "no measured boot surface", OBSERVATION,
+            "WHEN_PHONE_IS_POWERED",
+            False,
+            "no measured boot surface",
+            OBSERVATION,
         )
 
         uplink = LinkPlan(
-            device_a=router.name, port_a=ROUTER_UPLINK_INTERFACE,
-            device_b=switch.name, port_b=SWITCH_UPLINK_INTERFACE, cable="straight",
+            device_a=router.name,
+            port_a=ROUTER_UPLINK_INTERFACE,
+            device_b=switch.name,
+            port_b=SWITCH_UPLINK_INTERFACE,
+            cable="straight",
         )
         phone_ports = tuple(
             self._switch_interface(index) for index in range(1, len(phones) + 1)
         )
         links = [uplink] + [
             LinkPlan(
-                device_a=switch.name, port_a=port,
-                device_b=phone.name, port_b=PHONE_LINK_PORT, cable="straight",
+                device_a=switch.name,
+                port_a=port,
+                device_b=phone.name,
+                port_b=PHONE_LINK_PORT,
+                cable="straight",
             )
-            for port, phone in zip(phone_ports, phones)
+            for port, phone in zip(phone_ports, phones, strict=False)
         ]
         for link in links:
             if not self._link(link, owned_links, errors):
                 return (
-                    original_simulation, empty, None, False, False,
-                    PositiveVoiceFoundation(), None, "", errors,
+                    original_simulation,
+                    empty,
+                    None,
+                    False,
+                    False,
+                    PositiveVoiceFoundation(),
+                    None,
+                    "",
+                    errors,
                 )
         journal.record("LINK_CREATE_ORDER", True, "uplink first, then phone links")
         journal.record("WHEN_PHONE_IS_LINKED", True, ", ".join(phone_ports))
         if self._phone_dhcp_lifecycle:
             lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                 "AFTER_PHYSICAL_LINK_CREATION",
-                phones, phone_dhcp_lifecycle, errors,
+                phones,
+                phone_dhcp_lifecycle,
+                errors,
             )
 
         applied, config_errors = self._apply(
@@ -3487,13 +3688,16 @@ class PositiveVoiceSliceQualifier:
             getattr(self._configuration, "voice_signal_deferred", False)
         )
         journal.record(
-            "WHEN_ACCESS_VLAN_APPLIED", applied,
+            "WHEN_ACCESS_VLAN_APPLIED",
+            applied,
             # The actual per-port intent, not a shared constant: run 9's paired
             # mapping proved a uniform "data vlan 931" here was false for the
             # intervention port the moment the experiment existed.
             ", ".join(
                 f"{port}:{vlan}"
-                for port, vlan in zip(phone_ports, self._phone_access_vlans)
+                for port, vlan in zip(
+                    phone_ports, self._phone_access_vlans, strict=False
+                )
             ),
         )
         if (
@@ -3504,7 +3708,8 @@ class PositiveVoiceSliceQualifier:
             or production_voice_deferred
         ):
             journal.record(
-                "WHEN_VOICE_VLAN_WITHHELD", applied,
+                "WHEN_VOICE_VLAN_WITHHELD",
+                applied,
                 (
                     "initial access batch keeps every configured phone port "
                     "data-only; the access-preparation control is unconfigured"
@@ -3519,7 +3724,8 @@ class PositiveVoiceSliceQualifier:
             )
         else:
             journal.record(
-                "WHEN_VOICE_VLAN_APPLIED", applied,
+                "WHEN_VOICE_VLAN_APPLIED",
+                applied,
                 f"voice vlan {VOICE_VLAN_ID}",
             )
         journal.record("WHEN_DHCP_POOL_EXISTS", applied, VOICE_POOL_NAME)
@@ -3527,7 +3733,9 @@ class PositiveVoiceSliceQualifier:
         if self._phone_dhcp_lifecycle:
             lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                 "AFTER_NETWORK_CONFIGURATION_BATCH",
-                phones, phone_dhcp_lifecycle, errors,
+                phones,
+                phone_dhcp_lifecycle,
+                errors,
             )
 
         # Immediately after the L2 configuration and before anything else, which
@@ -3545,9 +3753,13 @@ class PositiveVoiceSliceQualifier:
             )
         else:
             self._apply_voice_foundation(journal, errors)
-            if bool(getattr(
-                self._configuration, "voice_signal_completed", False,
-            )):
+            if bool(
+                getattr(
+                    self._configuration,
+                    "voice_signal_completed",
+                    False,
+                )
+            ):
                 journal.record(
                     "WHEN_VOICE_VLAN_APPLIED_AFTER_BOOTSTRAP",
                     True,
@@ -3557,7 +3769,9 @@ class PositiveVoiceSliceQualifier:
         if self._phone_dhcp_lifecycle:
             lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                 "AFTER_VOICE_CME_CONFIGURATION",
-                phones, phone_dhcp_lifecycle, errors,
+                phones,
+                phone_dhcp_lifecycle,
+                errors,
             )
 
         # The typed endpoint runtime answers with a bool, and only True is its
@@ -3570,14 +3784,22 @@ class PositiveVoiceSliceQualifier:
             and not self._trunk_before_voice_vlan
             and not self._bootstrap_before_voice_vlan
             and not self._access_preparation_before_voice_vlan
-            and not bool(getattr(
-                self._configuration, "production_pipeline", False,
-            ))
+            and not bool(
+                getattr(
+                    self._configuration,
+                    "production_pipeline",
+                    False,
+                )
+            )
         ):
             self._arm_endpoints(phones, journal, errors)
-        elif bool(getattr(
-            self._configuration, "production_pipeline", False,
-        )):
+        elif bool(
+            getattr(
+                self._configuration,
+                "production_pipeline",
+                False,
+            )
+        ):
             journal.record(
                 "WHEN_ENDPOINT_DHCP_ACTIVATION_NOT_APPLICABLE",
                 True,
@@ -3593,12 +3815,15 @@ class PositiveVoiceSliceQualifier:
         if self._phone_dhcp_lifecycle:
             lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                 "AFTER_REALTIME_VERIFICATION",
-                phones, phone_dhcp_lifecycle, errors,
+                phones,
+                phone_dhcp_lifecycle,
+                errors,
                 observable=realtime_before,
             )
         stp_before = self._read_stp(switch.name, errors)
         journal.record(
-            "REALTIME_VERIFIED_BEFORE_WINDOW", realtime_before,
+            "REALTIME_VERIFIED_BEFORE_WINDOW",
+            realtime_before,
             evidence=OBSERVATION,
         )
 
@@ -3609,38 +3834,71 @@ class PositiveVoiceSliceQualifier:
         post_arm: dict[str, str] = {}
         if self._access_preparation_before_voice_vlan:
             boundary = self._access_preparation_before_voice_vlan_window(
-                phones, phone_ports, switch.name, router.name, journal,
-                errors, edge_stp_port_gates, edge_voice_svi, edge_state,
+                phones,
+                phone_ports,
+                switch.name,
+                router.name,
+                journal,
+                errors,
+                edge_stp_port_gates,
+                edge_voice_svi,
+                edge_state,
             )
         elif self._bootstrap_before_voice_vlan:
             boundary = self._bootstrap_before_voice_vlan_window(
-                phones, phone_ports, switch.name, router.name, journal,
-                errors, edge_stp_port_gates, edge_voice_svi, edge_state,
+                phones,
+                phone_ports,
+                switch.name,
+                router.name,
+                journal,
+                errors,
+                edge_stp_port_gates,
+                edge_voice_svi,
+                edge_state,
             )
         elif self._trunk_before_voice_vlan:
             boundary = self._trunk_before_voice_vlan_window(
-                phones, phone_ports, switch.name, router.name, journal,
-                errors, edge_stp_port_gates, edge_voice_svi, edge_state,
+                phones,
+                phone_ports,
+                switch.name,
+                router.name,
+                journal,
+                errors,
+                edge_stp_port_gates,
+                edge_voice_svi,
+                edge_state,
             )
         elif self._edge_before_voice_vlan:
             boundary = self._edge_before_voice_vlan_window(
-                phones, phone_ports, switch.name, router.name, journal,
-                errors, edge_stp_port_gates, edge_voice_svi, edge_state,
+                phones,
+                phone_ports,
+                switch.name,
+                router.name,
+                journal,
+                errors,
+                edge_stp_port_gates,
+                edge_voice_svi,
+                edge_state,
             )
         elif self._gate_enabled:
             if self._phone_dhcp_lifecycle:
                 lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                     "IMMEDIATELY_BEFORE_STP_FWD_GATE",
-                    phones, phone_dhcp_lifecycle, errors,
+                    phones,
+                    phone_dhcp_lifecycle,
+                    errors,
                     observable=realtime_before,
                 )
             if self._phone_svi_dhcp_retrigger:
                 control_gate = await_stp_forwarding(
-                    self._configuration, switch.name, VOICE_VLAN_ID,
+                    self._configuration,
+                    switch.name,
+                    VOICE_VLAN_ID,
                     phone_ports[0],
                     timeout_seconds=self._gate_timeout_seconds,
                     interval_seconds=self._gate_interval_seconds,
-                    clock=self._gate_clock, sleeper=self._gate_sleeper,
+                    clock=self._gate_clock,
+                    sleeper=self._gate_sleeper,
                     errors=errors,
                 )
                 retrigger_stp_gates["control"] = control_gate
@@ -3648,15 +3906,19 @@ class PositiveVoiceSliceQualifier:
                 journal.record(
                     "WHEN_CONTROL_STP_FWD_OBSERVED",
                     control_gate.forwarding_observed,
-                    " -> ".join(control_gate.observed_states), OBSERVATION,
+                    " -> ".join(control_gate.observed_states),
+                    OBSERVATION,
                 )
                 if control_gate.forwarding_observed:
                     intervention_gate = await_stp_forwarding(
-                        self._configuration, switch.name, VOICE_VLAN_ID,
+                        self._configuration,
+                        switch.name,
+                        VOICE_VLAN_ID,
                         phone_ports[1],
                         timeout_seconds=self._gate_timeout_seconds,
                         interval_seconds=self._gate_interval_seconds,
-                        clock=self._gate_clock, sleeper=self._gate_sleeper,
+                        clock=self._gate_clock,
+                        sleeper=self._gate_sleeper,
                         errors=errors,
                     )
                     retrigger_stp_gates["intervention"] = intervention_gate
@@ -3672,30 +3934,35 @@ class PositiveVoiceSliceQualifier:
                     self._phone_access_vlans.index(VOICE_VLAN_ID)
                 ]
                 gate = await_stp_forwarding(
-                    self._configuration, switch.name, VOICE_VLAN_ID,
+                    self._configuration,
+                    switch.name,
+                    VOICE_VLAN_ID,
                     intervention,
                     timeout_seconds=self._gate_timeout_seconds,
                     interval_seconds=self._gate_interval_seconds,
-                    clock=self._gate_clock, sleeper=self._gate_sleeper,
+                    clock=self._gate_clock,
+                    sleeper=self._gate_sleeper,
                     errors=errors,
                 )
                 journal.record(
                     "WHEN_INTERVENTION_STP_FWD_OBSERVED",
                     gate.forwarding_observed,
-                    " -> ".join(gate.observed_states), OBSERVATION,
+                    " -> ".join(gate.observed_states),
+                    OBSERVATION,
                 )
             both_retrigger_ports_forwarding = (
                 self._phone_svi_dhcp_retrigger
                 and len(retrigger_stp_gates) == 2
                 and all(
-                    item.forwarding_observed
-                    for item in retrigger_stp_gates.values()
+                    item.forwarding_observed for item in retrigger_stp_gates.values()
                 )
             )
             if self._phone_dhcp_lifecycle:
                 lifecycle_observations = self._retain_phone_dhcp_lifecycle(
                     "IMMEDIATELY_AFTER_AUTHORITATIVE_FWD",
-                    phones, phone_dhcp_lifecycle, errors,
+                    phones,
+                    phone_dhcp_lifecycle,
+                    errors,
                     observable=gate.forwarding_observed,
                 )
                 boundary = (
@@ -3715,18 +3982,19 @@ class PositiveVoiceSliceQualifier:
                     # BOTH the DHCP and address baseline.  A second read here
                     # would reintroduce the temporal confound this gate closes.
                     self._retain_pre_retrigger_endpoint_states(
-                        phones, pre_retrigger_endpoint_states, errors,
+                        phones,
+                        pre_retrigger_endpoint_states,
+                        errors,
                     )
-                    pre_arm.update({
-                        item.phone: item.dhcp_enabled
-                        for item in pre_retrigger_endpoint_states
-                    })
+                    pre_arm.update(
+                        {
+                            item.phone: item.dhcp_enabled
+                            for item in pre_retrigger_endpoint_states
+                        }
+                    )
                     journal.record(
                         "WHEN_PRE_RETRIGGER_ENDPOINT_BASELINE_OBSERVED",
-                        all(
-                            item.valid
-                            for item in pre_retrigger_endpoint_states
-                        ),
+                        all(item.valid for item in pre_retrigger_endpoint_states),
                         ", ".join(
                             f"{item.phone}:svi={item.svi_present},"
                             f"channel={item.address_channel},"
@@ -3736,12 +4004,8 @@ class PositiveVoiceSliceQualifier:
                         ),
                         OBSERVATION,
                     )
-                    if not all(
-                        item.valid for item in pre_retrigger_endpoint_states
-                    ):
-                        boundary = (
-                            ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN
-                        )
+                    if not all(item.valid for item in pre_retrigger_endpoint_states):
+                        boundary = ACQUISITION_NOT_STARTED_PRE_RETRIGGER_ADDRESS_BASELINE_UNPROVEN
                     else:
                         control_phone, intervention_phone = phones
                         transition = self._transition_phone_svi_dhcp_client(
@@ -3767,45 +4031,39 @@ class PositiveVoiceSliceQualifier:
                 else:
                     for phone in phones:
                         pre_arm[phone.name] = self._read_endpoint_dhcp_flag(
-                            phone.name, errors,
+                            phone.name,
+                            errors,
                         )
                     journal.record(
                         "WHEN_ENDPOINT_DHCP_PRE_ARM_READ",
-                        all(
-                            value != UNOBSERVABLE
-                            for value in pre_arm.values()
-                        ),
-                        ", ".join(
-                            f"{k}:{v}" for k, v in pre_arm.items()
-                        ),
+                        all(value != UNOBSERVABLE for value in pre_arm.values()),
+                        ", ".join(f"{k}:{v}" for k, v in pre_arm.items()),
                         OBSERVATION,
                     )
                     # The older gated experiment needs a PRE-NO state because
                     # its device-level configurePcIp path only asks for ON.
                     if any(value != NO for value in pre_arm.values()):
-                        boundary = (
-                            ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
-                        )
+                        boundary = ACQUISITION_NOT_STARTED_FRESH_DHCP_TRIGGER_UNPROVEN
                     else:
                         armed = self._arm_endpoints(
-                            phones, journal, errors, arm_acceptance,
+                            phones,
+                            journal,
+                            errors,
+                            arm_acceptance,
                         )
                         for phone in phones:
                             post_arm[phone.name] = self._read_endpoint_dhcp_flag(
-                                phone.name, errors,
+                                phone.name,
+                                errors,
                             )
                         journal.record(
                             "WHEN_ENDPOINT_DHCP_POST_ARM_READ",
-                            all(
-                                value != UNOBSERVABLE
-                                for value in post_arm.values()
-                            ),
+                            all(value != UNOBSERVABLE for value in post_arm.values()),
                             ", ".join(f"{k}:{v}" for k, v in post_arm.items()),
                             OBSERVATION,
                         )
-                        transition_valid = (
-                            armed is True
-                            and all(value == YES for value in post_arm.values())
+                        transition_valid = armed is True and all(
+                            value == YES for value in post_arm.values()
                         )
                         journal.record(
                             "WHEN_ENDPOINT_DHCP_FLAG_TRANSITION_VALID",
@@ -3827,45 +4085,56 @@ class PositiveVoiceSliceQualifier:
         else:
             registrations = self._observe_registrations(phones, errors)
             journal.record(
-                "ACQUISITION_WINDOW_RUN", True, "registration convergence",
+                "ACQUISITION_WINDOW_RUN",
+                True,
+                "registration convergence",
                 OBSERVATION,
             )
         if (
-            (
-                self._edge_before_voice_vlan
-                or self._trunk_before_voice_vlan
-                or self._bootstrap_before_voice_vlan
-                or self._access_preparation_before_voice_vlan
-            )
-            and not boundary
-        ):
+            self._edge_before_voice_vlan
+            or self._trunk_before_voice_vlan
+            or self._bootstrap_before_voice_vlan
+            or self._access_preparation_before_voice_vlan
+        ) and not boundary:
             # The last of run 15's four milestones.  It is taken only when the
             # window actually ran: a milestone named after a window that never
             # opened would be evidence of nothing.
             self._retain_edge_voice_svi(
-                "END_OF_ACQUISITION_WINDOW", phones, edge_voice_svi, errors,
+                "END_OF_ACQUISITION_WINDOW",
+                phones,
+                edge_voice_svi,
+                errors,
             )
 
         stp_after = self._read_stp(switch.name, errors)
         binding_count = self._read_bindings(
-            router.name, errors, voice_binding_ipv4s,
+            router.name,
+            errors,
+            voice_binding_ipv4s,
         )
         foundation = self._read_foundation(switch.name, router.name, journal, errors)
         realtime_after = self._realtime(errors, "after")
         journal.record(
-            "REALTIME_VERIFIED_AFTER_WINDOW", realtime_after, evidence=OBSERVATION,
+            "REALTIME_VERIFIED_AFTER_WINDOW",
+            realtime_after,
+            evidence=OBSERVATION,
         )
 
         outcomes = tuple(
             self._phone_outcome(
-                phone, phone_ports[index],
+                phone,
+                phone_ports[index],
                 self._phone_access_vlans[index],
                 EXTENSIONS[index] if index < len(EXTENSIONS) else "",
-                switch.name, registrations.get(phone.name),
-                stp_before, stp_after, errors,
+                switch.name,
+                registrations.get(phone.name),
+                stp_before,
+                stp_after,
+                errors,
                 dhcp_pre_arm=pre_arm.get(phone.name, UNOBSERVABLE),
                 arm_call_accepted=arm_acceptance.get(
-                    phone.name, UNOBSERVABLE,
+                    phone.name,
+                    UNOBSERVABLE,
                 ),
                 dhcp_post_arm=post_arm.get(phone.name, UNOBSERVABLE),
                 endpoint_observation=lifecycle_observations.get(phone.name),
@@ -3874,8 +4143,15 @@ class PositiveVoiceSliceQualifier:
             for index, phone in enumerate(phones)
         )
         return (
-            original_simulation, outcomes, binding_count,
-            realtime_before, realtime_after, foundation, gate, boundary, errors,
+            original_simulation,
+            outcomes,
+            binding_count,
+            realtime_before,
+            realtime_after,
+            foundation,
+            gate,
+            boundary,
+            errors,
         )
 
     def _await_voice_bootstrap_foundation(
@@ -3904,20 +4180,18 @@ class PositiveVoiceSliceQualifier:
             )
             terminal_status = _voice_bootstrap_foundation_ready(terminal)
             elapsed_ms = max(
-                0, int((self._gate_clock() - started) * 1000),
+                0,
+                int((self._gate_clock() - started) * 1000),
             )
             transition = BootstrapFoundationTransition(
                 sample=samples,
                 elapsed_ms=elapsed_ms,
                 status=terminal_status,
-                failure_dimensions=_voice_bootstrap_failure_dimensions(
-                    terminal
-                ),
+                failure_dimensions=_voice_bootstrap_failure_dimensions(terminal),
             )
             if (
                 not transitions
-                or transitions[-1].state_signature
-                != transition.state_signature
+                or transitions[-1].state_signature != transition.state_signature
             ):
                 transitions.append(transition)
             if terminal_status == VERIFIED:
@@ -3940,10 +4214,12 @@ class PositiveVoiceSliceQualifier:
                     ),
                     transitions=tuple(transitions),
                 )
-            self._gate_sleeper(min(
-                self._gate_interval_seconds,
-                max(0.0, deadline - now),
-            ))
+            self._gate_sleeper(
+                min(
+                    self._gate_interval_seconds,
+                    max(0.0, deadline - now),
+                )
+            )
 
     def _access_preparation_before_voice_vlan_window(
         self,
@@ -3959,7 +4235,10 @@ class PositiveVoiceSliceQualifier:
     ) -> str:
         """Signal prepared and unprepared access ports in one late batch."""
         foundation, foundation_wait = self._await_shared_foundation(
-            switch_name, router_name, journal, errors,
+            switch_name,
+            router_name,
+            journal,
+            errors,
         )
         ready = _shared_foundation_ready(foundation)
         edge_state["shared_foundation_ready"] = ready
@@ -3980,31 +4259,27 @@ class PositiveVoiceSliceQualifier:
         edge_state["control_access_preparation"] = NOT_APPLIED
         edge_state["intervention_access_preparation"] = APPLIED
         control_readback = self._read_access_preparation_status(
-            switch_name, control_port, errors,
+            switch_name,
+            control_port,
+            errors,
         )
         intervention_readback = self._read_access_preparation_status(
-            switch_name, intervention_port, errors,
+            switch_name,
+            intervention_port,
+            errors,
         )
         edge_state["control_access_preparation_readback"] = control_readback
-        edge_state["intervention_access_preparation_readback"] = (
-            intervention_readback
-        )
+        edge_state["intervention_access_preparation_readback"] = intervention_readback
         journal.record(
             "WHEN_ACCESS_PREPARATION_ASYMMETRY_OBSERVED",
-            (
-                control_readback == CONTRADICTED
-                and intervention_readback == VERIFIED
-            ),
+            (control_readback == CONTRADICTED and intervention_readback == VERIFIED),
             (
                 f"control {control_port}:{control_readback}; "
                 f"intervention {intervention_port}:{intervention_readback}"
             ),
             OBSERVATION,
         )
-        if (
-            control_readback != CONTRADICTED
-            or intervention_readback != VERIFIED
-        ):
+        if control_readback != CONTRADICTED or intervention_readback != VERIFIED:
             return ACQUISITION_NOT_STARTED_ACCESS_PREPARATION_UNPROVEN
 
         applied, boundary_errors = self._apply(
@@ -4042,7 +4317,10 @@ class PositiveVoiceSliceQualifier:
             started_at=boundary_started,
             errors=errors,
             milestone_observer=lambda name: self._retain_edge_voice_svi(
-                name, phones, edge_voice_svi, errors,
+                name,
+                phones,
+                edge_voice_svi,
+                errors,
             ),
         )
         edge_stp_port_gates.update(gates)
@@ -4073,10 +4351,8 @@ class PositiveVoiceSliceQualifier:
                 interface,
                 DATA_VLAN_ID,
             )
-        except Exception as exc:  # noqa: BLE001
-            errors.append(
-                f"access_preparation_unreadable:{interface}: {exc}"
-            )
+        except Exception as exc:
+            errors.append(f"access_preparation_unreadable:{interface}: {exc}")
             return UNOBSERVABLE
         if observed is None:
             return UNOBSERVABLE
@@ -4148,14 +4424,13 @@ class PositiveVoiceSliceQualifier:
         if not bootstrap_applied:
             return ACQUISITION_NOT_STARTED_VOICE_BOOTSTRAP_UNREADY
 
-        pre_intervention, bootstrap_wait = (
-            self._await_voice_bootstrap_foundation(
-                switch_name, router_name, journal, errors,
-            )
+        pre_intervention, bootstrap_wait = self._await_voice_bootstrap_foundation(
+            switch_name,
+            router_name,
+            journal,
+            errors,
         )
-        bootstrap_ready = _voice_bootstrap_foundation_ready(
-            pre_intervention
-        )
+        bootstrap_ready = _voice_bootstrap_foundation_ready(pre_intervention)
         edge_state["pre_intervention_foundation"] = pre_intervention
         edge_state["bootstrap_foundation_ready"] = bootstrap_ready
         edge_state["bootstrap_foundation_wait"] = bootstrap_wait
@@ -4200,7 +4475,10 @@ class PositiveVoiceSliceQualifier:
             started_at=boundary_started,
             errors=errors,
             milestone_observer=lambda name: self._retain_edge_voice_svi(
-                name, phones, edge_voice_svi, errors,
+                name,
+                phones,
+                edge_voice_svi,
+                errors,
             ),
         )
         edge_stp_port_gates.update(gates)
@@ -4277,9 +4555,7 @@ class PositiveVoiceSliceQualifier:
         )
         post_signal_status = _pre_control_foundation_ready(post_signal)
         edge_state["post_control_signal_foundation"] = post_signal
-        edge_state["post_control_signal_foundation_status"] = (
-            post_signal_status
-        )
+        edge_state["post_control_signal_foundation_status"] = post_signal_status
         journal.record(
             "WHEN_POSTCONTROL_TRUNK_STILL_NOT_FORWARDING",
             post_signal_status == VERIFIED,
@@ -4296,7 +4572,10 @@ class PositiveVoiceSliceQualifier:
         )
 
         post_control, foundation_wait = self._await_shared_foundation(
-            switch_name, router_name, journal, errors,
+            switch_name,
+            router_name,
+            journal,
+            errors,
         )
         ready = _shared_foundation_ready(post_control)
         edge_state["shared_foundation_ready"] = ready
@@ -4343,7 +4622,10 @@ class PositiveVoiceSliceQualifier:
             started_at=boundary_started,
             errors=errors,
             milestone_observer=lambda name: self._retain_edge_voice_svi(
-                name, phones, edge_voice_svi, errors,
+                name,
+                phones,
+                edge_voice_svi,
+                errors,
             ),
         )
         edge_stp_port_gates.update(gates)
@@ -4386,13 +4668,18 @@ class PositiveVoiceSliceQualifier:
         # can matter.  UNKNOWN and a real contradiction both keep the waiter
         # closed; only one current VERIFIED sample can authorize mutation.
         pre_foundation, foundation_wait = self._await_shared_foundation(
-            switch_name, router_name, journal, errors,
+            switch_name,
+            router_name,
+            journal,
+            errors,
         )
         ready = _shared_foundation_ready(pre_foundation)
         edge_state["shared_foundation_ready"] = ready
         edge_state["shared_foundation_wait"] = foundation_wait
         journal.record(
-            "WHEN_SHARED_FOUNDATION_READY", ready == VERIFIED, ready,
+            "WHEN_SHARED_FOUNDATION_READY",
+            ready == VERIFIED,
+            ready,
             OBSERVATION,
         )
         if ready != VERIFIED:
@@ -4400,7 +4687,9 @@ class PositiveVoiceSliceQualifier:
 
         control_port, intervention_port = phone_ports[0], phone_ports[1]
         dispatched = self._dispatch_edge_policy(
-            (intervention_port,), journal, errors,
+            (intervention_port,),
+            journal,
+            errors,
         )
         edge_state["edge_policy_dispatch"] = (
             PORTFAST_APPLIED if dispatched else PORTFAST_NOT_APPLIED
@@ -4416,25 +4705,35 @@ class PositiveVoiceSliceQualifier:
         boundary_started = self._gate_clock()
         errors.extend(boundary_errors)
         journal.record(
-            "WHEN_VOICE_VLAN_APPLICATION_BOUNDARY", applied,
+            "WHEN_VOICE_VLAN_APPLICATION_BOUNDARY",
+            applied,
             f"voice vlan {VOICE_VLAN_ID}: {control_port}, {intervention_port}",
         )
         if not applied:
             return ACQUISITION_NOT_STARTED_SHARED_FOUNDATION_UNREADY
 
         self._retain_edge_voice_svi(
-            "IMMEDIATELY_AFTER_VOICE_VLAN", phones, edge_voice_svi, errors,
+            "IMMEDIATELY_AFTER_VOICE_VLAN",
+            phones,
+            edge_voice_svi,
+            errors,
         )
         gates = await_paired_stp_forwarding(
-            self._configuration, switch_name, VOICE_VLAN_ID,
+            self._configuration,
+            switch_name,
+            VOICE_VLAN_ID,
             (("control", control_port), ("intervention", intervention_port)),
             timeout_seconds=self._gate_timeout_seconds,
             interval_seconds=self._gate_interval_seconds,
-            clock=self._gate_clock, sleeper=self._gate_sleeper,
+            clock=self._gate_clock,
+            sleeper=self._gate_sleeper,
             started_at=boundary_started,
             errors=errors,
             milestone_observer=lambda name: self._retain_edge_voice_svi(
-                name, phones, edge_voice_svi, errors,
+                name,
+                phones,
+                edge_voice_svi,
+                errors,
             ),
         )
         edge_stp_port_gates.update(gates)
@@ -4488,7 +4787,8 @@ class PositiveVoiceSliceQualifier:
             )
             terminal_status = _shared_foundation_ready(terminal)
             elapsed_ms = max(
-                0, int((self._gate_clock() - started) * 1000),
+                0,
+                int((self._gate_clock() - started) * 1000),
             )
             failure_dimensions = _shared_foundation_failure_dimensions(
                 terminal,
@@ -4504,8 +4804,7 @@ class PositiveVoiceSliceQualifier:
             )
             if (
                 not transitions
-                or transitions[-1].state_signature
-                != transition.state_signature
+                or transitions[-1].state_signature != transition.state_signature
             ):
                 transitions.append(transition)
 
@@ -4531,8 +4830,7 @@ class PositiveVoiceSliceQualifier:
                     samples=samples,
                     duration_ms=max(0, int((now - started) * 1000)),
                     terminal_read_authority=(
-                        terminal.trunk_read_authority
-                        if trunk_failure else UNOBSERVABLE
+                        terminal.trunk_read_authority if trunk_failure else UNOBSERVABLE
                     ),
                     terminal_failure_dimensions=failure_dimensions,
                     terminal_failure_reason=(
@@ -4543,10 +4841,12 @@ class PositiveVoiceSliceQualifier:
                     transitions=tuple(transitions),
                 )
 
-            self._gate_sleeper(min(
-                self._gate_interval_seconds,
-                max(0.0, deadline - now),
-            ))
+            self._gate_sleeper(
+                min(
+                    self._gate_interval_seconds,
+                    max(0.0, deadline - now),
+                )
+            )
 
     def _retain_pre_retrigger_endpoint_states(
         self,
@@ -4558,12 +4858,11 @@ class PositiveVoiceSliceQualifier:
         for phone in phones:
             try:
                 observation = self._endpoints.read_endpoint_address(
-                    phone.name, PHONE_ADDRESSING_INTERFACE,
+                    phone.name,
+                    PHONE_ADDRESSING_INTERFACE,
                 )
-            except Exception as exc:  # noqa: BLE001
-                errors.append(
-                    f"pre_retrigger_endpoint_unreadable:{phone.name}: {exc}"
-                )
+            except Exception as exc:
+                errors.append(f"pre_retrigger_endpoint_unreadable:{phone.name}: {exc}")
                 observation = None
 
             svi_present = address_channel = dhcp_enabled = UNOBSERVABLE
@@ -4584,13 +4883,15 @@ class PositiveVoiceSliceQualifier:
                 flag = getattr(observation, "dhcp_enabled", None)
                 dhcp_enabled = _yes_no_unobservable(flag)
 
-            retained.append(PhonePreRetriggerEndpointState(
-                phone=phone.name,
-                svi_present=svi_present,
-                address_channel=address_channel,
-                dhcp_enabled=dhcp_enabled,
-                ipv4=ipv4,
-            ))
+            retained.append(
+                PhonePreRetriggerEndpointState(
+                    phone=phone.name,
+                    svi_present=svi_present,
+                    address_channel=address_channel,
+                    dhcp_enabled=dhcp_enabled,
+                    ipv4=ipv4,
+                )
+            )
 
     def _retain_phone_dhcp_lifecycle(
         self,
@@ -4616,9 +4917,10 @@ class PositiveVoiceSliceQualifier:
             if observable:
                 try:
                     observation = self._endpoints.read_endpoint_address(
-                        phone.name, PHONE_ADDRESSING_INTERFACE,
+                        phone.name,
+                        PHONE_ADDRESSING_INTERFACE,
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     errors.append(
                         "phone_dhcp_lifecycle_unreadable:"
                         f"{milestone}:{phone.name}: {exc}"
@@ -4645,7 +4947,9 @@ class PositiveVoiceSliceQualifier:
                     svi_dhcp_enabled = NO
 
                 device_flag = getattr(
-                    observation, "device_dhcp_enabled", None,
+                    observation,
+                    "device_dhcp_enabled",
+                    None,
                 )
                 if device_flag is True:
                     device_dhcp_enabled = YES
@@ -4671,25 +4975,32 @@ class PositiveVoiceSliceQualifier:
                     device_ipv4 = observed_device_ipv4
 
                 exposed_authority = getattr(
-                    observation, "evidence_authority", None,
+                    observation,
+                    "evidence_authority",
+                    None,
                 )
                 if exposed_authority:
                     authority = str(exposed_authority)
 
-            retained.append(PhoneDhcpLifecycleEvidence(
-                milestone=milestone,
-                phone=phone.name,
-                svi_present=svi_present,
-                svi_dhcp_enabled=svi_dhcp_enabled,
-                device_dhcp_enabled=device_dhcp_enabled,
-                svi_ipv4=svi_ipv4,
-                device_ipv4=device_ipv4,
-                evidence_authority=authority,
-            ))
+            retained.append(
+                PhoneDhcpLifecycleEvidence(
+                    milestone=milestone,
+                    phone=phone.name,
+                    svi_present=svi_present,
+                    svi_dhcp_enabled=svi_dhcp_enabled,
+                    device_dhcp_enabled=device_dhcp_enabled,
+                    svi_ipv4=svi_ipv4,
+                    device_ipv4=device_ipv4,
+                    evidence_authority=authority,
+                )
+            )
         return observations
 
     def _arm_endpoints(
-        self, phones, journal: _Journal, errors: list[str],
+        self,
+        phones,
+        journal: _Journal,
+        errors: list[str],
         acceptance: dict[str, str] | None = None,
     ) -> bool:
         """Ask every phone to acquire, through the typed endpoint runtime.
@@ -4704,9 +5015,10 @@ class PositiveVoiceSliceQualifier:
         for phone in phones:
             try:
                 accepted = self._endpoints.configure_endpoint_dhcp(
-                    phone.name, PHONE_ADDRESSING_INTERFACE,
+                    phone.name,
+                    PHONE_ADDRESSING_INTERFACE,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(f"endpoint_dhcp_failed:{phone.name}: {exc}")
                 if acceptance is not None:
                     acceptance[phone.name] = NO
@@ -4720,7 +5032,8 @@ class PositiveVoiceSliceQualifier:
             elif acceptance is not None:
                 acceptance[phone.name] = YES
         journal.record(
-            "WHEN_ENDPOINT_DHCP_ARMED", armed,
+            "WHEN_ENDPOINT_DHCP_ARMED",
+            armed,
             "typed endpoint runtime accepted every phone",
         )
         return armed
@@ -4740,16 +5053,16 @@ class PositiveVoiceSliceQualifier:
         enable_accepted = reenabled = UNOBSERVABLE
         try:
             mutation = self._endpoints.set_endpoint_dhcp_client_state(
-                device_name, PHONE_ADDRESSING_INTERFACE, False,
+                device_name,
+                PHONE_ADDRESSING_INTERFACE,
+                False,
             )
             before = getattr(mutation, "before_enabled", None)
-            disable_before = (
-                UNOBSERVABLE if before is None else (YES if before else NO)
-            )
+            disable_before = UNOBSERVABLE if before is None else (YES if before else NO)
             disable_accepted = YES if mutation.accepted is True else NO
             after = getattr(mutation, "after_enabled", None)
             disabled = UNOBSERVABLE if after is None else (YES if after else NO)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"endpoint_svi_dhcp_disable_failed:{device_name}: {exc}")
             disable_accepted = NO
         journal.record(
@@ -4758,14 +5071,12 @@ class PositiveVoiceSliceQualifier:
             f"{device_name}:accepted={disable_accepted},readback={disabled}",
             OBSERVATION,
         )
-        if (
-            disable_before == YES
-            and disable_accepted == YES
-            and disabled == NO
-        ):
+        if disable_before == YES and disable_accepted == YES and disabled == NO:
             try:
                 mutation = self._endpoints.set_endpoint_dhcp_client_state(
-                    device_name, PHONE_ADDRESSING_INTERFACE, True,
+                    device_name,
+                    PHONE_ADDRESSING_INTERFACE,
+                    True,
                 )
                 before = getattr(mutation, "before_enabled", None)
                 enable_before = (
@@ -4773,13 +5084,9 @@ class PositiveVoiceSliceQualifier:
                 )
                 enable_accepted = YES if mutation.accepted is True else NO
                 after = getattr(mutation, "after_enabled", None)
-                reenabled = (
-                    UNOBSERVABLE if after is None else (YES if after else NO)
-                )
-            except Exception as exc:  # noqa: BLE001
-                errors.append(
-                    f"endpoint_svi_dhcp_enable_failed:{device_name}: {exc}"
-                )
+                reenabled = UNOBSERVABLE if after is None else (YES if after else NO)
+            except Exception as exc:
+                errors.append(f"endpoint_svi_dhcp_enable_failed:{device_name}: {exc}")
                 enable_accepted = NO
         journal.record(
             "WHEN_INTERVENTION_SVI_DHCP_REENABLED",
@@ -4798,7 +5105,8 @@ class PositiveVoiceSliceQualifier:
         control_post_enabled = UNOBSERVABLE
         if p2_transition_valid:
             control_post_enabled = self._read_endpoint_dhcp_flag(
-                control_device_name, errors,
+                control_device_name,
+                errors,
             )
         journal.record(
             "WHEN_CONTROL_SVI_DHCP_POST_INTERVENTION_READ",
@@ -4821,7 +5129,7 @@ class PositiveVoiceSliceQualifier:
         )
 
     def _read_endpoint_dhcp_flag(self, device_name: str, errors: list[str]) -> str:
-        """The phone's own DHCP flag, on the SVI this plan addresses it on.
+        """Read the phone's own DHCP flag, on the SVI this plan addresses it on.
 
         Read through the SAME endpoint surface the outcome pass uses -- no new
         observer -- at a moment it was never read before.  None anywhere in
@@ -4829,9 +5137,10 @@ class PositiveVoiceSliceQualifier:
         """
         try:
             observation = self._endpoints.read_endpoint_address(
-                device_name, PHONE_ADDRESSING_INTERFACE,
+                device_name,
+                PHONE_ADDRESSING_INTERFACE,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"endpoint_dhcp_flag_unreadable:{device_name}: {exc}")
             return UNOBSERVABLE
         if observation is None:
@@ -4854,13 +5163,17 @@ class PositiveVoiceSliceQualifier:
             return None
         try:
             return reader(*arguments)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"{label}_unreadable: {exc}")
             return None
 
     def _read_foundation(
-        self, switch_name: str, router_name: str, journal: _Journal,
-        errors: list[str], prefix: str = "",
+        self,
+        switch_name: str,
+        router_name: str,
+        journal: _Journal,
+        errors: list[str],
+        prefix: str = "",
     ) -> PositiveVoiceFoundation:
         """Read the foundation both sides of the A/B share.  Reads only.
 
@@ -4870,20 +5183,36 @@ class PositiveVoiceSliceQualifier:
         different experiment from the one it has to reproduce.
         """
         trunk = self._optional_read(
-            self._configuration, "read_trunk", errors, "switch_trunk",
-            switch_name, SWITCH_UPLINK_INTERFACE,
+            self._configuration,
+            "read_trunk",
+            errors,
+            "switch_trunk",
+            switch_name,
+            SWITCH_UPLINK_INTERFACE,
         )
         rows = self._optional_read(
-            self._configuration, "read_interface_addresses", errors,
-            "router_interfaces", router_name,
+            self._configuration,
+            "read_interface_addresses",
+            errors,
+            "router_interfaces",
+            router_name,
         )
         pool = self._optional_read(
-            self._configuration, "read_dhcp_pool", errors, "dhcp_pool",
-            router_name, VOICE_POOL_NAME, VOICE_LEASE_START, VOICE_LEASE_END,
+            self._configuration,
+            "read_dhcp_pool",
+            errors,
+            "dhcp_pool",
+            router_name,
+            VOICE_POOL_NAME,
+            VOICE_LEASE_START,
+            VOICE_LEASE_END,
         )
         table = self._optional_read(
-            self._call_control, "inspect_call_control", errors,
-            "call_control_table", router_name,
+            self._call_control,
+            "inspect_call_control",
+            errors,
+            "call_control_table",
+            router_name,
         )
 
         trunk_fields = _classify_trunk(trunk)
@@ -4893,41 +5222,49 @@ class PositiveVoiceSliceQualifier:
         journal.record(
             prefix + "SWITCH_TRUNK_OBSERVED",
             trunk_fields["trunk_operational"] != UNOBSERVABLE,
-            f"{switch_name} {SWITCH_UPLINK_INTERFACE}", OBSERVATION,
+            f"{switch_name} {SWITCH_UPLINK_INTERFACE}",
+            OBSERVATION,
         )
         journal.record(
             prefix + "ROUTER_VOICE_SUBINTERFACE_OBSERVED",
             router_fields["router_subinterface_present"] != UNOBSERVABLE,
-            ROUTER_VOICE_SUBINTERFACE, OBSERVATION,
+            ROUTER_VOICE_SUBINTERFACE,
+            OBSERVATION,
         )
         journal.record(
             prefix + "DHCP_POOL_OBSERVED",
             pool_fields["dhcp_pool_existence"] != UNOBSERVABLE,
-            VOICE_POOL_NAME, OBSERVATION,
+            VOICE_POOL_NAME,
+            OBSERVATION,
         )
         journal.record(
             prefix + "CALL_CONTROL_TABLE_OBSERVED",
             call_control != UNOBSERVABLE,
-            router_name, OBSERVATION,
+            router_name,
+            OBSERVATION,
         )
         return PositiveVoiceFoundation(
             call_control_table=call_control,
             call_control_ephone_rows=ephone_rows,
-            **trunk_fields, **router_fields, **pool_fields,
+            **trunk_fields,
+            **router_fields,
+            **pool_fields,
         )
 
     def _apply_edge_portfast(
-        self, phone_ports: tuple[str, ...], journal: _Journal, errors: list[str],
+        self,
+        phone_ports: tuple[str, ...],
+        journal: _Journal,
+        errors: list[str],
     ) -> None:
-        """The intervention.  Nothing happens here in the baseline."""
+        """Dispatch the intervention.  Nothing happens here in the baseline."""
         if not self._edge_portfast:
             return
         if self._control_plane is None:
-            errors.append(
-                "edge_portfast_requested_without_control_plane_runtime"
-            )
+            errors.append("edge_portfast_requested_without_control_plane_runtime")
             journal.record(
-                "WHEN_EDGE_PORTFAST_APPLIED", False,
+                "WHEN_EDGE_PORTFAST_APPLIED",
+                False,
                 "no typed control-plane runtime was supplied",
             )
             return
@@ -4937,12 +5274,16 @@ class PositiveVoiceSliceQualifier:
         )
         errors.extend(edge_errors)
         journal.record(
-            "WHEN_EDGE_PORTFAST_APPLIED", applied,
+            "WHEN_EDGE_PORTFAST_APPLIED",
+            applied,
             "portfast on, bpduguard off: " + ", ".join(phone_ports),
         )
 
     def _dispatch_edge_policy(
-        self, ports: tuple[str, ...], journal: _Journal, errors: list[str],
+        self,
+        ports: tuple[str, ...],
+        journal: _Journal,
+        errors: list[str],
     ) -> bool:
         """Dispatch the typed edge policy to exactly the named ports.
 
@@ -4956,7 +5297,8 @@ class PositiveVoiceSliceQualifier:
         )
         errors.extend(edge_errors)
         journal.record(
-            "WHEN_EDGE_POLICY_DISPATCHED", applied,
+            "WHEN_EDGE_POLICY_DISPATCHED",
+            applied,
             "portfast on, bpduguard off: " + ", ".join(ports),
         )
         return applied
@@ -4972,9 +5314,10 @@ class PositiveVoiceSliceQualifier:
         for phone in phones:
             try:
                 observation = self._endpoints.read_endpoint_address(
-                    phone.name, PHONE_ADDRESSING_INTERFACE,
+                    phone.name,
+                    PHONE_ADDRESSING_INTERFACE,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(
                     f"edge_voice_svi_unreadable:{milestone}:{phone.name}: {exc}"
                 )
@@ -4996,11 +5339,16 @@ class PositiveVoiceSliceQualifier:
                     getattr(observation, "dhcp_enabled", None)
                 )
 
-            retained.append(EdgeVoiceSviObservation(
-                milestone=milestone, phone=phone.name,
-                svi_present=svi_present, address_channel=address_channel,
-                dhcp_enabled=dhcp_enabled, ipv4=ipv4,
-            ))
+            retained.append(
+                EdgeVoiceSviObservation(
+                    milestone=milestone,
+                    phone=phone.name,
+                    svi_present=svi_present,
+                    address_channel=address_channel,
+                    dhcp_enabled=dhcp_enabled,
+                    ipv4=ipv4,
+                )
+            )
 
     def _edge_stp_actions(self, phone_ports: tuple[str, ...]) -> list:
         """One typed edge action per phone-facing port.  No new primitive.
@@ -5023,11 +5371,11 @@ class PositiveVoiceSliceQualifier:
             ConfigureStpEdgePort(
                 id=f"voiceab/stp/edge/{index}",
                 phase=ControlPlanePhase.L2_RESILIENCY,
-                device_id="voiceab/sw", device_name=switch,
-                model=self._switch_model, site_id="voiceab",
-                required_capability=(
-                    ControlPlaneCapabilityDimension.STP_EDGE_CONFIG
-                ),
+                device_id="voiceab/sw",
+                device_name=switch,
+                model=self._switch_model,
+                site_id="voiceab",
+                required_capability=(ControlPlaneCapabilityDimension.STP_EDGE_CONFIG),
                 interface=interface,
                 portfast=True,
                 bpduguard=False,
@@ -5039,16 +5387,16 @@ class PositiveVoiceSliceQualifier:
     def _read_mode(self, errors: list[str]) -> bool | None:
         try:
             state = self._mode.read_simulation_state()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"simulation_state_unreadable: {exc}")
             return None
         return bool(getattr(state, "simulation_mode", False))
 
     def _realtime(self, errors: list[str], label: str) -> bool:
-        """A pure read.  Realtime is verified, never inferred from not switching."""
+        """Read the mode.  Realtime is verified, never inferred from not switching."""
         try:
             state = self._mode.read_simulation_state()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"realtime_unreadable_{label}: {exc}")
             return False
         if not bool(getattr(state, "observed", True)):
@@ -5065,7 +5413,7 @@ class PositiveVoiceSliceQualifier:
         created.append(device)
         try:
             outcome = self._physical.ensure_device(device)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"device_create_raised:{device.name}: {exc}")
             return False
         if not _mutation_applied(outcome):
@@ -5084,7 +5432,7 @@ class PositiveVoiceSliceQualifier:
         )
         try:
             outcome = self._physical.ensure_link(link)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"link_raised:{link.device_a}->{link.device_b}: {exc}")
             return False
         if not _mutation_applied(outcome):
@@ -5102,7 +5450,7 @@ class PositiveVoiceSliceQualifier:
         """
         try:
             results = runner(actions)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return False, [f"apply_raised: {type(exc).__name__}: {exc}"]
         mutations = list(results or ())
         errors = []
@@ -5123,28 +5471,30 @@ class PositiveVoiceSliceQualifier:
         """None means the table was never read; it never means no rows."""
         try:
             return self._configuration.read_spanning_tree(switch_name)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"stp_unreadable: {exc}")
             return None
 
     def _read_bindings(
-        self, router_name: str, errors: list[str], retained: list[str],
+        self,
+        router_name: str,
+        errors: list[str],
+        retained: list[str],
     ) -> int | None:
         try:
             rows = self._configuration.read_dhcp_bindings(router_name)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"dhcp_bindings_unreadable: {exc}")
             return None
         if rows is None:
             return None
         prefix = VOICE_NETWORK.rsplit(".", 1)[0] + "."
         retained.extend(
-            value for row in rows
-            if (
-                value := str(
-                    getattr(row, "ip_address", "") or ""
-                ).strip()
-            ).startswith(prefix)
+            value
+            for row in rows
+            if (value := str(getattr(row, "ip_address", "") or "").strip()).startswith(
+                prefix
+            )
         )
         return len(retained)
 
@@ -5165,9 +5515,7 @@ class PositiveVoiceSliceQualifier:
 
         expectations = []
         for index, phone in enumerate(phones, start=1):
-            extension = (
-                EXTENSIONS[index - 1] if index - 1 < len(EXTENSIONS) else ""
-            )
+            extension = EXTENSIONS[index - 1] if index - 1 < len(EXTENSIONS) else ""
             expectations.append(
                 VoiceVerificationExpectation(
                     id=f"voiceab/reg/{index}",
@@ -5182,17 +5530,24 @@ class PositiveVoiceSliceQualifier:
             )
         try:
             observed = self._call_control.observe_registrations(expectations)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"registration_unobservable: {exc}")
             return {}
         by_name: dict = {}
-        for expectation, item in zip(expectations, observed or ()):
+        for expectation, item in zip(expectations, observed or (), strict=False):
             by_name[expectation.endpoint_device_name] = item
         return by_name
 
     def _phone_outcome(
-        self, phone: DevicePlan, interface: str, expected_access_vlan: int,
-        extension: str, switch_name: str, registration, stp_before, stp_after,
+        self,
+        phone: DevicePlan,
+        interface: str,
+        expected_access_vlan: int,
+        extension: str,
+        switch_name: str,
+        registration,
+        stp_before,
+        stp_after,
         errors: list[str],
         *,
         dhcp_pre_arm: str = UNOBSERVABLE,
@@ -5204,17 +5559,21 @@ class PositiveVoiceSliceQualifier:
         data_status = voice_status = UNOBSERVABLE
         try:
             port = self._configuration.read_access_port(
-                switch_name, interface, expected_access_vlan,
+                switch_name,
+                interface,
+                expected_access_vlan,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"access_port_unreadable:{interface}: {exc}")
             port = None
         if port is not None:
             data_status = _compare_vlan(
-                getattr(port, "data_vlan_id", None), expected_access_vlan,
+                getattr(port, "data_vlan_id", None),
+                expected_access_vlan,
             )
             voice_status = _compare_vlan(
-                getattr(port, "voice_vlan_id", None), VOICE_VLAN_ID,
+                getattr(port, "voice_vlan_id", None),
+                VOICE_VLAN_ID,
             )
 
         ipv4 = ""
@@ -5249,9 +5608,10 @@ class PositiveVoiceSliceQualifier:
             if not endpoint_observation_supplied:
                 try:
                     observation = self._endpoints.read_endpoint_address(
-                        phone.name, PHONE_ADDRESSING_INTERFACE,
+                        phone.name,
+                        PHONE_ADDRESSING_INTERFACE,
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     errors.append(f"endpoint_address_unreadable:{phone.name}: {exc}")
                     observation = None
             if observation is not None:
@@ -5278,25 +5638,30 @@ class PositiveVoiceSliceQualifier:
 
         link_types, portfast_readback = _classify_edge_marker(stp_after, interface)
         return PositiveVoicePhoneOutcome(
-            phone_name=phone.name, extension=extension,
+            phone_name=phone.name,
+            extension=extension,
             switch_interface=interface,
             access_vlan_expected=expected_access_vlan,
-            portfast_readback=portfast_readback, stp_link_types=link_types,
-            data_vlan_readback=data_status, voice_vlan_readback=voice_status,
+            portfast_readback=portfast_readback,
+            stp_link_types=link_types,
+            data_vlan_readback=data_status,
+            voice_vlan_readback=voice_status,
             dhcp_enabled=dhcp_enabled,
             dhcp_enabled_pre_arm=dhcp_pre_arm,
             arm_call_accepted=arm_call_accepted,
             dhcp_enabled_post_arm=dhcp_post_arm,
             ipv4=ipv4,
-            voice_svi_present=svi_present, address_channel=address_channel,
-            device_ipv4=device_ipv4, registration=registered,
+            voice_svi_present=svi_present,
+            address_channel=address_channel,
+            device_ipv4=device_ipv4,
+            registration=registered,
             stp_row_before=_classify_stp_row(stp_before, VOICE_VLAN_ID, interface),
             stp_row_after=_classify_stp_row(stp_after, VOICE_VLAN_ID, interface),
         )
 
 
 def _compare_vlan(observed, expected: int) -> str:
-    """VERIFIED / CONTRADICTED / UNOBSERVABLE, with absence kept separate."""
+    """Compare one VLAN readback, with absence kept separate."""
     if observed is None:
         return UNOBSERVABLE
     try:
