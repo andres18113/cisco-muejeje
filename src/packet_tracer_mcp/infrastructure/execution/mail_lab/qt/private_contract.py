@@ -3,7 +3,7 @@
 import json
 import re
 
-from .mail import proof
+from . import proof
 from .tab_contract import decode_tab
 
 CONTEXT = (

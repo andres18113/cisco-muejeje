@@ -7,17 +7,13 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
 from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (
     ImportIsolationPreflight,
 )
 
-from ..private_qt import private_contract
-from ..private_qt.mail import proof, worker
+from . import ROOT, pipe, private_contract, proof
 from .binding import Batch, NativeTarget, bind
-
-_ROOT = Path(__file__).resolve().parents[3]
 
 
 @dataclass(frozen=True)
@@ -42,7 +38,7 @@ class _Session:
     capture: Callable[[str], bool]
     stop: float
     cancelled: Callable[[], bool]
-    trace: worker.Trace
+    trace: pipe.Trace
     stage: str = "preflight"
     restored: bool = False
     facts: dict[str, object] = field(default_factory=dict)
@@ -60,7 +56,7 @@ class _Session:
         """Check process isolation again before permission can cross the pipe."""
         if self.expired():
             raise TimeoutError
-        if ImportIsolationPreflight(_ROOT).ensure_isolated().isolated is not True:
+        if ImportIsolationPreflight(ROOT).ensure_isolated().isolated is not True:
             self.stage = "preflight"
             raise ValueError("import isolation")
 
@@ -100,7 +96,7 @@ class _Session:
         self.stage = "launch"
         profile = self.batch.profile(self.target)
         child = self.batch.start(self.target)
-        raw, state, code = worker._interact(
+        raw, state, code = pipe._interact(
             child,
             self.trace,
             self.stop,
@@ -130,7 +126,7 @@ class _Session:
                 reads=mail["RowReads"],
             )
         self.trace.phase = "returned"
-        exact = self.trace == worker.Trace(
+        exact = self.trace == pipe.Trace(
             phase="returned", sent=5, complete=True, exited=True
         )
         if code or not self.trace.exited:
@@ -178,7 +174,7 @@ def receive(
     checks both mailboxes at save, baseline, fetched and closed. A denied check,
     a lost response or an uncertain helper exit cannot verify the receipt.
     """
-    trace = worker.Trace()
+    trace = pipe.Trace()
     session = None
     verified = False
     try:

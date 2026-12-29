@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts.sp3.private_qt.tab_contract import decode_tab
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt.tab_contract import (
+    decode_tab,
+)
 from scripts.sp3.view_observer import _SHELL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,7 +136,9 @@ def test_partial_group_is_not_an_actionable_target():
 
 def test_missing_up_reply_remains_inconclusive():
     """The discovery 17 fault must never become a confirmed click."""
-    from scripts.sp3.private_qt.private_contract import click_complete
+    from packet_tracer_mcp.infrastructure.execution.mail_lab.qt.private_contract import (
+        click_complete,
+    )
 
     for values in product((True, False), repeat=4):
         sample = dict(zip(("Down", "Up", "Bound", "CaptureFree"), values, strict=True))
@@ -145,7 +149,9 @@ def test_named_dialog_needs_both_the_window_and_fresh_ipc():
     """Replay the public cell observations independently of tab discovery."""
     import json
 
-    from scripts.sp3.private_qt.private_contract import decode_recipient
+    from packet_tracer_mcp.infrastructure.execution.mail_lab.qt.private_contract import (
+        decode_recipient,
+    )
 
     evidence = ROOT / "docs/reference/server-pt/evidence/sp3c/discovery-18.json"
     row = json.loads(evidence.read_bytes())["metadata"]

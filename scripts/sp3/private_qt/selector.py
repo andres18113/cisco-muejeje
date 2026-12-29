@@ -7,8 +7,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import (
+    private_contract as contract,
+)
+
 from ..view_observer import _SHELL
-from . import private_contract as contract
 from . import recipient
 
 

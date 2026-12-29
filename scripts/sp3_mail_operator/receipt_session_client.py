@@ -12,8 +12,11 @@ from packet_tracer_mcp.application.use_cases.record_mail_receipt import (
     A1ReceiptRecorder,
 )
 from packet_tracer_mcp.domain.enterprise.models.mail_authorization import AccountGrant
-from scripts.sp3.private_qt import private_contract
-from scripts.sp3.private_qt.mail import proof, reader, worker
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import (
+    private_contract,
+    proof,
+)
+from scripts.sp3.private_qt.mail import reader, worker
 
 from .receipt_session_binding import Flight, require
 

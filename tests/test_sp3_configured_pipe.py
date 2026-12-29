@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import pipe
 from scripts.sp3.private_qt.mail import worker as w
 
 POSITIVE = b'{"Status":"VERIFIED","Restored":true}'
@@ -255,7 +256,7 @@ sys.exit(1 if mode=="nonzero" else 0)
         return data
 
     if fault == "timeout":
-        monkeypatch.setattr(w, "_RELEASE_SECONDS", 0.2)
+        monkeypatch.setattr(pipe, "_RELEASE_SECONDS", 0.2)
     now = time.monotonic()
     outcome = w.run(
         target,
@@ -359,7 +360,7 @@ cancel.with_name("released").touch()
         w, "_command", lambda *_: [sys.executable, "-I", str(peer), mode]
     )
     if mode == "unresponsive":
-        monkeypatch.setattr(w, "_RELEASE_SECONDS", 0.2)
+        monkeypatch.setattr(pipe, "_RELEASE_SECONDS", 0.2)
 
     authorized = []
 

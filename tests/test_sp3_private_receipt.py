@@ -4,7 +4,7 @@ from itertools import product
 
 import pytest
 
-from scripts.sp3.private_qt.mail import proof
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import proof
 
 
 def observations():
@@ -107,7 +107,7 @@ def test_no_desktop_input_or_credential_access():
     """Keep the private mail reader out of the empty-PC worker and global desktop."""
     from pathlib import Path
 
-    worker = Path(proof.__file__).parent
+    worker = Path(__file__).resolve().parents[1] / "scripts/sp3/private_qt/mail"
     files = ["MailSetup.cs", "MailProbe.cs"]
     source = "\n".join((worker / name).read_text() for name in files)
     entry = (worker.parent / "Workspace.ps1").read_text()

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 import time
-from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 
 from packet_tracer_mcp.application.use_cases.mail_flow import Refused, digest, require
 from packet_tracer_mcp.domain.enterprise.models.execution import (
@@ -24,21 +23,43 @@ from packet_tracer_mcp.infrastructure.execution.mail_lab.envelopes import (
 from .identity import ROOT
 
 
-def native_receipt():
-    """Load the checkout's reviewed C# driver, whose assets are in the source inventory."""
-    # -I omits the checkout root. Limit visibility to the reviewed import itself.
-    sys.path.append(str(ROOT))
-    try:
-        receipt = import_module("scripts.sp3.public_qt.receipt")
-        for name, mod in tuple(sys.modules.items()):
-            if not name.startswith("scripts.sp3."):
-                continue
-            origin: str | None = getattr(mod, "__file__", None)
-            if origin:
-                expected = ROOT.joinpath(*name.split(".")).with_suffix(".py")
-                require(Path(origin).resolve() == expected, "qt_origin")
-    finally:
-        sys.path.pop()
+def native_receipt() -> ModuleType:
+    """Bind the canonical Qt modules and fixed helper to the reviewed checkout."""
+    from packet_tracer_mcp.infrastructure.execution.mail_lab import qt
+    from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import (
+        binding,
+        pipe,
+        private_contract,
+        proof,
+        receipt,
+        tab_contract,
+    )
+
+    directory = ROOT / "src/packet_tracer_mcp/infrastructure/execution/mail_lab/qt"
+    for filename, module in (
+        ("__init__.py", qt),
+        ("binding.py", binding),
+        ("pipe.py", pipe),
+        ("private_contract.py", private_contract),
+        ("proof.py", proof),
+        ("receipt.py", receipt),
+        ("tab_contract.py", tab_contract),
+    ):
+        expected = directory / filename
+        require(
+            module.__file__ is not None
+            and Path(module.__file__).resolve() == expected
+            and expected.is_file(),
+            "qt_origin",
+        )
+    helper = ROOT / "scripts/sp3/public_qt/Receipt.ps1"
+    require(
+        qt.ROOT == receipt.ROOT == ROOT
+        and binding.RECEIPT_SCRIPT == helper
+        and helper.resolve() == helper
+        and helper.is_file(),
+        "qt_origin",
+    )
     return receipt
 
 

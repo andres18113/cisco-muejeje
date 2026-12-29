@@ -8,8 +8,10 @@ from pathlib import Path
 import pytest
 from test_sp3_private_receipt import observations, sample
 
-from scripts.sp3.private_qt import private_contract as contract
-from scripts.sp3.private_qt.mail import proof
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import (
+    private_contract as contract,
+)
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import proof
 from scripts.sp3.private_qt.recipient import handshake
 from scripts.sp3.view_observer import _SHELL
 

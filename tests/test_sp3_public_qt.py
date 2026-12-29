@@ -13,9 +13,17 @@ from unittest.mock import Mock
 import pytest
 from test_sp3_private_diagnostics import _row
 
-from scripts.sp3.private_qt import private_contract
-from scripts.sp3.private_qt.mail import proof, worker
-from scripts.sp3.public_qt import binding, receipt
+from packet_tracer_mcp.adapters.cli.mail_lab import delivery
+from packet_tracer_mcp.application.use_cases.mail_flow import Refused
+from packet_tracer_mcp.infrastructure.execution.mail_lab import qt
+from packet_tracer_mcp.infrastructure.execution.mail_lab.qt import (
+    binding,
+    pipe,
+    private_contract,
+    proof,
+    receipt,
+    tab_contract,
+)
 
 DEVICES = {
     "HQ-DEFAULT-ACCESS-SW-01": "IE-2000",
@@ -41,6 +49,57 @@ SCHEDULE = [
     "dialog.released",
     "capture.closed",
 ]
+
+
+def test_canonical_driver_loads_from_an_isolated_process(tmp_path):
+    """Use the editable package outside the checkout without importing scripts."""
+    check = """
+import sys
+from pathlib import Path
+
+before = tuple(sys.path)
+from packet_tracer_mcp.adapters.cli.mail_lab.delivery import native_receipt
+
+driver = native_receipt()
+assert driver.__name__ == "packet_tracer_mcp.infrastructure.execution.mail_lab.qt.receipt"
+assert driver.ROOT == Path(sys.argv[1])
+assert not any(name.startswith("scripts.sp3") for name in sys.modules)
+assert tuple(sys.path) == before
+"""
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            check,
+            str(Path(__file__).resolve().parents[1]),
+        ],
+        cwd=tmp_path,
+        timeout=30,
+        check=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "module", [qt, binding, pipe, private_contract, proof, receipt, tab_contract]
+)
+def test_foreign_driver_origin_is_refused(monkeypatch, module):
+    """Every module in the Qt launch and proof path belongs to the approved tree."""
+    monkeypatch.setattr(module, "__file__", __file__)
+    with pytest.raises(Refused, match="qt_origin"):
+        delivery.native_receipt()
+
+
+def test_a_foreign_script_or_wheel_cannot_supply_the_checkout(monkeypatch, tmp_path):
+    """Refuse alternate native helpers and installations outside the source tree."""
+    with monkeypatch.context() as patch:
+        patch.setattr(binding, "RECEIPT_SCRIPT", Path(__file__))
+        with pytest.raises(Refused, match="qt_origin"):
+            delivery.native_receipt()
+    monkeypatch.setattr(delivery, "ROOT", tmp_path)
+    with pytest.raises(Refused, match="qt_origin"):
+        delivery.native_receipt()
 
 
 class _Sink(io.BytesIO):
@@ -432,7 +491,7 @@ def test_private_roles_do_not_accept_a_public_challenge(tmp_path):
         private_contract.decode_batch(b"{}", "recipient", profile="A1", devices=4)
     denied = Mock(side_effect=AssertionError("unexpected callback"))
     with pytest.raises(ValueError):
-        worker.exchange(
+        pipe.exchange(
             batch.profile(target),
             False,
             denied,
@@ -440,7 +499,7 @@ def test_private_roles_do_not_accept_a_public_challenge(tmp_path):
             denied,
             denied,
             denied,
-            worker.Trace(),
+            pipe.Trace(),
         )
     denied.assert_not_called()
     row = _row("A1")["Tab"]["Mail"] | {"Rows": 2}
@@ -502,9 +561,12 @@ def test_fixed_launch_does_not_inherit_private_material(monkeypatch, tmp_path):
     assert batch.start(target) is spawn.return_value
     spawn.assert_called_once()
     (args,), options = spawn.call_args
-    assert args[0] == str(worker._SHELL)
+    assert args[0] == str(pipe._SHELL)
     assert args[1:5] == ["-NoProfile", "-NonInteractive", "-Mta", "-File"]
-    assert Path(args[5]) == Path(binding.__file__).with_name("Receipt.ps1")
+    assert (
+        Path(args[5])
+        == Path(__file__).resolve().parents[1] / "scripts/sp3/public_qt/Receipt.ps1"
+    )
     assert options["env"]["SP3_BATCH"] == batch.payload
     assert "PT_MCP_BRIDGE_TOKEN" not in options["env"]
     assert "user01" not in repr(args)
@@ -521,7 +583,7 @@ def test_csharp_batch_controls_without_any_desktop(monkeypatch, tmp_path):
     check = Path(__file__).parent / "fixtures/sp3/PublicReceiptCheck.ps1"
     result = subprocess.run(
         [
-            str(worker._SHELL),
+            str(pipe._SHELL),
             "-NoProfile",
             "-NonInteractive",
             "-Mta",

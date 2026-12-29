@@ -11,8 +11,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..private_qt import private_contract
-from ..private_qt.mail import worker
+from . import ROOT, pipe, private_contract
+
+RECEIPT_SCRIPT = ROOT / "scripts/sp3/public_qt/Receipt.ps1"
 
 _MODELS = {"PC-PT", "Server-PT", "IE-2000", "1941", "2911", "2960-24TT", "3560-24PS"}
 _DIALOG = """
@@ -96,14 +97,19 @@ class Batch:
 
     def start(self, target: NativeTarget) -> subprocess.Popen[bytes]:
         """Start the single fixed helper on the inherited non-input desktop."""
+        if (
+            RECEIPT_SCRIPT.resolve(strict=True) != RECEIPT_SCRIPT
+            or not RECEIPT_SCRIPT.is_file()
+        ):
+            raise ValueError("receipt script")
         return subprocess.Popen(
             [
-                str(worker._SHELL),
+                str(pipe._SHELL),
                 "-NoProfile",
                 "-NonInteractive",
                 "-Mta",
                 "-File",
-                str(Path(__file__).resolve().with_name("Receipt.ps1")),
+                str(RECEIPT_SCRIPT),
                 "-ProcessId",
                 str(target.pid),
                 "-StartTicks",
@@ -113,7 +119,7 @@ class Batch:
                 "-LogHandle",
                 str(target.log),
             ],
-            env=worker.desktop_environment(target.cancel) | {"SP3_BATCH": self.payload},
+            env=pipe.desktop_environment(target.cancel) | {"SP3_BATCH": self.payload},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
