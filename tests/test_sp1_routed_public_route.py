@@ -36,14 +36,15 @@ def workload():
 
 def _run(tmp_path, monkeypatch, workload, configure=None):
     if configure is not None:
-        # A refusing routed group waits out its whole window on the real
-        # clock. Faults are about WHICH dependents refuse, not how long the
-        # window is, so fault runs use a short window.
+        # Finish persistent faults on a complete round. Otherwise a final
+        # read racing the deadline can mask the routing cause. Five rounds
+        # at one-second intervals still exercise the three-second recovery.
         from packet_tracer_mcp.application.use_cases import (
             service_access_readiness_gate as gate,
         )
 
         monkeypatch.setattr(gate, "ROUTED_GROUP_DEADLINE_SECONDS", 8.0)
+        monkeypatch.setattr(gate, "ROUTED_MAX_ROUNDS", 5)
     return run_public_routed(
         tmp_path,
         monkeypatch,
