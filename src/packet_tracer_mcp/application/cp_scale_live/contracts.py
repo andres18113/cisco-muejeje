@@ -5,147 +5,100 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Literal
 
-from ..use_cases.compose_cp_scale_canonical import (
-    CPScaleCanonicalTarget,
-    CPScaleCanonicalTargetContract,
-)
-from .process_identity import packet_tracer_version_path_error
-
-from ..use_cases.compose_cp_scale_canonical import (
-    CPScaleCanonicalStage, CPScaleCanonicalStageProjection,
-    CPScaleSiteForwardingCheck, CPScaleUserCommunicationCheck,
-)
-from ..use_cases.compose_enterprise_reference import EnterpriseReferenceComposition
-from ..use_cases.observe_serial_orientation import SerialOrientationResult
-from ..use_cases.qualify_cp_scale_live import CanonicalMutationReplayAudit, CPScaleCanonicalVoiceEvidence
-from ...domain.enterprise.models.configuration_runtime import (
-    ActionApplicationResult, ActionExecutionStatus, ConfigurationApplicationResult,
-)
-from ...domain.enterprise.models.forwarding import ForwardingEndpointBinding
 from ...domain.enterprise.models.configuration import ConfigurationPhase
-from ...domain.enterprise.models.control_plane_runtime import ControlPlaneApplicationResult
-from ...domain.enterprise.models.deployment import DeploymentManifest, EnvironmentFingerprint
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CP_SCALE_REALTIME_FIELDS as CP_SCALE_REALTIME_FIELDS,
+)
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CPScaleRealtimeField as CPScaleRealtimeField,
+)
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CPScaleRealtimeState as CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.deployment import (
+    EnvironmentFingerprint,
+)
 from ...domain.enterprise.models.physical_deployment import (
-    PhysicalDeploymentResult, PhysicalWorkspaceObservation,
+    PhysicalDeploymentResult,
 )
 from ...domain.enterprise.models.voice_runtime import (
     PhoneExecutionMethod,
-    VoiceApplicationResult,
 )
-from ...domain.models.plans import TopologyPlan
-from ...domain.models.typed_ping import TypedPingResult
-
-
-CPScaleRealtimeField = Literal[
-    "observed", "simulation_mode", "frames", "sim_time",
-    "current_index", "message", "mode",
-]
-CP_SCALE_REALTIME_FIELDS: tuple[CPScaleRealtimeField, ...] = (
-    "observed", "simulation_mode", "frames", "sim_time",
-    "current_index", "message", "mode",
+from ..ports.cp_scale_stage import (
+    CPScaleConfigurationReport as CPScaleConfigurationReport,
 )
-
-
-@dataclass(frozen=True)
-class CPScaleRealtimeState:
-    """Finite Realtime readback; ``present`` preserves observed field absence."""
-
-    observed: bool | None = None
-    simulation_mode: bool | None = None
-    frames: int | None = None
-    sim_time: float | int | None = None
-    current_index: int | None = None
-    message: str | None = None
-    mode: str | None = None
-    present: tuple[CPScaleRealtimeField, ...] = ()
-
-
-@dataclass(frozen=True)
-class CPScaleStageContinuity:
-    """Caller-owned replacement snapshot; no runtime or session ownership."""
-
-    previous_projection: CPScaleCanonicalStageProjection | None = None
-    previous_configuration: ConfigurationApplicationResult | None = None
-    previous_voice_action_results: tuple[ActionApplicationResult, ...] = ()
-    previous_control_plane_action_results: tuple[ActionApplicationResult, ...] = ()
-    verified_serial_topology: TopologyPlan | None = None
-    verified_serial_manifest: DeploymentManifest | None = None
-    last_workspace: PhysicalWorkspaceObservation | None = None
-
-
-@dataclass(frozen=True)
-class CPScaleObservationRecord:
-    """One bounded read with named provenance and its raw observation evidence."""
-
-    kind: str
-    stage: CPScaleCanonicalStage
-    provenance: str
-    status: str
-    evidence: dict[str, object]
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleRealtimeObservation:
-    """One required stage boundary with typed Realtime state and no new authority."""
-
-    kind: Literal["voice_window_before", "voice_window_after"]
-    stage: CPScaleCanonicalStage
-    provenance: str
-    status: str
-    state: CPScaleRealtimeState | None
-    error: str = ""
-    authority: Literal["REQUIRED_STAGE_OBSERVATION"] = field(
-        default="REQUIRED_STAGE_OBSERVATION",
-        init=False,
-    )
-
-
-CPScaleRequiredObservation = CPScaleObservationRecord | CPScaleRealtimeObservation
-
-
-@dataclass(frozen=True)
-class CPScaleStageSecondaryFailure:
-    """One later observation failure; never an acceptance or first-cause claim."""
-
-    operation: str
-    error: str
-
-
-@dataclass(frozen=True)
-class CPScaleDiagnosticRequest:
-    projection: CPScaleCanonicalStageProjection
-    voice: CPScaleVoiceStageResult
-    realtime_failure_established: bool
-
-
-@dataclass(frozen=True)
-class CPScaleDiagnosticRecord:
-    """Diagnostic evidence has no acceptance or primary-failure field."""
-
-    stage: CPScaleCanonicalStage
-    evidence: dict[str, object]
-    initial_mode: str = ""
-    final_mode: str = ""
-    attempted_mutations: tuple[str, ...] = ()
-    restoration_verified: bool = False
-    error: str = ""
-    authority: str = field(default="DIAGNOSTIC_ONLY", init=False)
-
-
-@dataclass(frozen=True)
-class CPScaleDhcpStatisticsTarget:
-    device_name: str
-    interface: str = ""
-    segment_id: str = ""
-    control_interface: str = ""
-    control_segment_id: str = ""
+from ..ports.cp_scale_stage import (
+    CPScaleCoreForwardingObservation as CPScaleCoreForwardingObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleDhcpStatisticsTarget,
+    CPScaleObservationRecord,
+    CPScaleStageContinuity,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleDiagnosticRecord as CPScaleDiagnosticRecord,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleDiagnosticRequest as CPScaleDiagnosticRequest,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleForwardingResult as CPScaleForwardingResult,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleLiveStageResult as CPScaleLiveStageResult,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleMutationScope as CPScaleMutationScope,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleRealtimeObservation as CPScaleRealtimeObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleRealtimeWindow as CPScaleRealtimeWindow,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleRequiredObservation as CPScaleRequiredObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleRereadScope as CPScaleRereadScope,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleSelectedSiteForwardingObservation as CPScaleSelectedSiteForwardingObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleSiteForwardingObservation as CPScaleSiteForwardingObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleStageReport as CPScaleStageReport,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleStageSecondaryFailure as CPScaleStageSecondaryFailure,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleUserForwardingObservation as CPScaleUserForwardingObservation,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleVoiceLifecycleEvent as CPScaleVoiceLifecycleEvent,
+)
+from ..ports.cp_scale_stage import (
+    CPScaleVoiceStageResult as CPScaleVoiceStageResult,
+)
+from ..ports.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
+    CPScaleCanonicalTarget,
+    CPScaleCanonicalTargetContract,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
+)
+from ..use_cases.compose_enterprise_reference import EnterpriseReferenceComposition
+from .process_identity import packet_tracer_version_path_error
 
 
 @dataclass(frozen=True)
 class CPScaleStageExecutionInput:
+    """Bind one execution to a projection, deployment and prior observations."""
+
     projection: CPScaleCanonicalStageProjection
     composition: EnterpriseReferenceComposition
     deployment: PhysicalDeploymentResult
@@ -166,6 +119,7 @@ class CPScaleStageExecutionInput:
 
     @property
     def diagnostic_attempt_limit(self) -> int:
+        """Allow one diagnostic only for a stage with voice actions."""
         return int(bool(self.projection.voice and self.projection.voice.actions))
 
     @property
@@ -183,175 +137,14 @@ class CPScaleStageExecutionInput:
         and forwarding attempts have their own typed result slots.
         """
         phases = {action.phase for action in self.projection.configuration.actions}
-        l2_count = sum(phase in phases for phase in (
-            ConfigurationPhase.L2_DEFINITIONS, ConfigurationPhase.L2_INTERFACES,
-        ))
-        return 6 + l2_count + 3 * self.diagnostic_attempt_limit
-
-
-@dataclass(frozen=True)
-class CPScaleVoiceStageResult:
-    result: VoiceApplicationResult | None
-    staged: bool
-    error: str = ""
-    reason: str = ""
-    runtime_diagnostics: CPScaleObservationRecord | None = None
-
-
-@dataclass(frozen=True)
-class CPScaleMutationScope:
-    configuration: tuple[str, ...]
-    retained_configuration: tuple[str, ...]
-    control_plane: tuple[str, ...]
-    retained_control_plane: tuple[str, ...]
-    voice: tuple[str, ...]
-    retained_voice: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class CPScaleRereadScope:
-    verified: bool
-    mutation_action_ids: tuple[str, ...] = ()
-    retained_action_ids: tuple[str, ...] = ()
-    retained_deferred_voice_action_ids: tuple[str, ...] = ()
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleConfigurationReport:
-    contradictions: tuple[str, ...] = ()
-    serial_interfaces: CPScaleObservationRecord | None = None
-    reread_scope: CPScaleRereadScope | None = None
-    acceptance_error: str | None = None
-
-
-@dataclass(frozen=True)
-class CPScaleVoiceLifecycleEvent:
-    event: str
-    sequence: int
-    monotonic_ns: int
-    recorded_at: datetime
-
-
-@dataclass(frozen=True)
-class CPScaleRealtimeWindow:
-    before: CPScaleRealtimeObservation
-    after: CPScaleRealtimeObservation | None = None
-    verified: bool = False
-    failure_reason: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleCoreForwardingObservation:
-    source_device_name: str
-    destination_ipv4: str
-    attempts: tuple[TypedPingResult, ...]
-    verified: bool
-
-
-@dataclass(frozen=True)
-class CPScaleSiteForwardingObservation:
-    check: CPScaleSiteForwardingCheck
-    attempts: tuple[TypedPingResult, ...]
-    verified: bool
-
-
-@dataclass(frozen=True)
-class CPScaleSelectedSiteForwardingObservation(CPScaleSiteForwardingObservation):
-    status: ActionExecutionStatus
-    destination_binding: ForwardingEndpointBinding | None = None
-    probes: tuple[object, ...] = ()
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleUserForwardingObservation:
-    """A PC-origin measurement with both endpoint bindings kept distinct."""
-
-    check: CPScaleUserCommunicationCheck
-    attempts: tuple[TypedPingResult, ...]
-    status: ActionExecutionStatus
-    verified: bool
-    source_binding: ForwardingEndpointBinding | None = None
-    destination_binding: ForwardingEndpointBinding | None = None
-    probes: tuple[object, ...] = ()
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleForwardingResult:
-    core_verified: bool
-    core: tuple[CPScaleCoreForwardingObservation, ...]
-    site: tuple[CPScaleSiteForwardingObservation, ...] = ()
-    site_verified: bool | None = None
-    first_failure: str = ""
-    error: str = ""
-    user: tuple[CPScaleUserForwardingObservation, ...] = ()
-    user_verified: bool | None = None
-    user_first_failure: str = ""
-
-    @property
-    def verified(self) -> bool:
-        return (
-            self.core_verified
-            and self.site_verified is not False
-            and self.user_verified is not False
+        l2_count = sum(
+            phase in phases
+            for phase in (
+                ConfigurationPhase.L2_DEFINITIONS,
+                ConfigurationPhase.L2_INTERFACES,
+            )
         )
-
-
-@dataclass(frozen=True)
-class CPScaleStageReport:
-    """Closed reporting facts, never a second copy of application journals."""
-
-    scope: CPScaleMutationScope | None
-    configuration: CPScaleConfigurationReport | None
-    voice: CPScaleVoiceStageResult | None
-    lifecycle: tuple[CPScaleVoiceLifecycleEvent, ...]
-    realtime: CPScaleRealtimeWindow | None
-    canonical_voice: CPScaleCanonicalVoiceEvidence | None
-    canonical_voice_error: str
-    forwarding: CPScaleForwardingResult | None
-    workspace_first: PhysicalWorkspaceObservation | None
-    workspace_second: PhysicalWorkspaceObservation | None
-    workspace_verified: bool | None
-    site_forwarding_checks: tuple[CPScaleSiteForwardingCheck, ...]
-    user_forwarding_checks: tuple[CPScaleUserCommunicationCheck, ...] = ()
-
-
-@dataclass(frozen=True)
-class CPScaleLiveStageResult:
-    """Typed authority survives failures; evidence is a compatibility view only.
-
-    The executor owns this snapshot. It keeps each application attempt once;
-    `configuration` refers to the last attempt, it is never reconstructed from
-    the reporting view. Retry bounds remain owned by the existing applicators.
-    """
-
-    stage: CPScaleCanonicalStage
-    outcome: str
-    projection: CPScaleCanonicalStageProjection
-    deployment: PhysicalDeploymentResult
-    delta_deployment: PhysicalDeploymentResult | None
-    manifest: DeploymentManifest | None
-    workspace: PhysicalWorkspaceObservation | None
-    configuration: ConfigurationApplicationResult | None
-    configuration_accepted: bool
-    configuration_attempts: tuple[ConfigurationApplicationResult, ...]
-    control_plane: ControlPlaneApplicationResult | None
-    voice: VoiceApplicationResult | None
-    replay_audit: CanonicalMutationReplayAudit | None
-    orientation: SerialOrientationResult | None
-    required_observations: tuple[CPScaleRequiredObservation, ...]
-    diagnostics: tuple[CPScaleDiagnosticRecord, ...]
-    first_failed_boundary: str | None
-    failure: str
-    continuity: CPScaleStageContinuity
-    report: CPScaleStageReport
-    secondary_failures: tuple[CPScaleStageSecondaryFailure, ...] = ()
-
-    @property
-    def forwarding(self) -> tuple[CPScaleSiteForwardingObservation, ...]:
-        return self.report.forwarding.site if self.report.forwarding else ()
+        return 6 + l2_count + 3 * self.diagnostic_attempt_limit
 
 
 class CPScaleCheckState(str, Enum):
@@ -442,7 +235,6 @@ def qualification_policy_describes(
     backend_version: str,
 ) -> bool:
     """A declared policy governs a run only for the exact backend and build it observed."""
-
     return bool(
         isinstance(policy, CPScaleBackendQualificationPolicy)
         and isinstance(backend, str)
@@ -463,7 +255,6 @@ def call_observations_required(
     Only an explicit backend declaration of UNQUALIFIED call behavior lifts the
     gate; an absent policy keeps it.
     """
-
     return bool(
         target.requires_call_observability
         and (
@@ -723,7 +514,8 @@ class CPScalePreflightResult:
         if not (
             isinstance(self.runtime, CPScaleRuntimeEvidence)
             and isinstance(
-                self.import_isolation, CPScaleImportIsolationEvidence,
+                self.import_isolation,
+                CPScaleImportIsolationEvidence,
             )
             and isinstance(self.repository, CPScaleRepositoryEvidence)
             and isinstance(self.process, CPScaleProcessEvidence)
@@ -736,18 +528,15 @@ class CPScalePreflightResult:
         # An absent policy keeps the strict call gate; a declared one must
         # describe exactly the backend and build this session observed.
         call_observability_coherent = (
-            (
-                self.call_observability.passed_coherently
-                if call_observations_required(self.target, policy)
-                else self.call_observability.state is CPScaleCheckState.NOT_RUN
-            )
-            and (
-                policy is None
-                or qualification_policy_describes(
-                    policy,
-                    backend=identity.backend,
-                    backend_version=identity.packet_tracer_version,
-                )
+            self.call_observability.passed_coherently
+            if call_observations_required(self.target, policy)
+            else self.call_observability.state is CPScaleCheckState.NOT_RUN
+        ) and (
+            policy is None
+            or qualification_policy_describes(
+                policy,
+                backend=identity.backend,
+                backend_version=identity.packet_tracer_version,
             )
         )
         # Every canonical target runs only under an authorization for itself,
@@ -791,8 +580,7 @@ class CPScalePreflightResult:
             self.process,
         )
         all_passed = all(
-            getattr(item, "state", None) is CPScaleCheckState.PASSED
-            for item in checks
+            getattr(item, "state", None) is CPScaleCheckState.PASSED for item in checks
         )
         issues_are_typed = isinstance(self.issues, tuple) and all(
             isinstance(item, str) for item in self.issues

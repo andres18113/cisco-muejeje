@@ -4,18 +4,20 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from ...application.cp_scale_live.contracts import (
-    CP_SCALE_REALTIME_FIELDS,
+from ...application.cp_scale_live.run_contracts import CPScaleCleanupRealtime
+from ...application.ports.cp_scale_stage import (
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
-    CPScaleRealtimeState,
 )
-from ...application.cp_scale_live.run_contracts import CPScaleCleanupRealtime
-from ...application.cp_scale_live.voice_stage import realtime_boundary_error
 from ...application.ports.cp_scale_topology import (
     CPScaleCanonicalStage,
     CPScaleCanonicalStageProjection,
 )
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CP_SCALE_REALTIME_FIELDS,
+    CPScaleRealtimeState,
+)
+from ...domain.enterprise.services.cp_scale_observation import realtime_boundary_error
 from ..execution.ios_terminal import ControlledIosExecutor
 from ..execution.simulation_trace_runtime import SimulationTraceRuntime
 from .cp_scale_live import (

@@ -35,9 +35,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.catalog.cp_scale_qualification_policy": {
         "application.cp_scale_live.contracts",
     },
-    "infrastructure.diagnostics.cp_scale_live": {
-        "application.cp_scale_live.contracts",
-    },
     "infrastructure.execution.call_observability_provider": {
         "application.cp_scale_live.contracts",
         "application.cp_scale_live.errors",
@@ -53,13 +50,8 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.execution.live_environment_preflight": {
         "application.cp_scale_live.process_identity",
     },
-    "infrastructure.observation.cp_scale_live": {
-        "application.cp_scale_live.contracts",
-    },
     "infrastructure.observation.cp_scale_live_run": {
-        "application.cp_scale_live.contracts",
         "application.cp_scale_live.run_contracts",
-        "application.cp_scale_live.voice_stage",
     },
     "infrastructure.persistence.cp_scale_live": {
         "application.cp_scale_live.run_contracts",
@@ -67,9 +59,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.persistence.cp_scale_run_evidence": {
         "application.cp_scale_live",
         "application.cp_scale_live.run_contracts",
-    },
-    "infrastructure.persistence.cp_scale_stage_evidence": {
-        "application.cp_scale_live.contracts",
     },
     "infrastructure.persistence.sp2_capacity_history": {
         "application.use_cases.server_pt_campaign",

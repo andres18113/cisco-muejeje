@@ -5,16 +5,18 @@ from __future__ import annotations
 import collections
 from dataclasses import asdict
 
-from ...application.cp_scale_live.contracts import (
-    CP_SCALE_REALTIME_FIELDS,
+from ...application.ports.cp_scale_stage import (
     CPScaleLiveStageResult,
     CPScaleRealtimeObservation,
-    CPScaleRealtimeState,
     CPScaleVoiceStageResult,
 )
 from ...application.ports.cp_scale_topology import CPScaleCanonicalStageProjection
 from ...domain.enterprise.models.configuration import VerificationKind
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CP_SCALE_REALTIME_FIELDS,
+    CPScaleRealtimeState,
+)
 from ...domain.models.typed_ping import TypedPingResult
 from ...infrastructure.execution.forwarding_probe import forwarding_probe_evidence
 from ...shared.utils import serialize_typed_ping_evidence

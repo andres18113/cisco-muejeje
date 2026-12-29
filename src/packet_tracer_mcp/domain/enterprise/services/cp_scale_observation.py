@@ -3,6 +3,7 @@
 from typing import Protocol
 
 from ...models.typed_ping import TypedPingResult
+from ..models.cp_scale_realtime import CP_SCALE_REALTIME_FIELDS, CPScaleRealtimeState
 
 
 class _FixedSiteTarget(Protocol):
@@ -54,4 +55,45 @@ def stp_retry_refusal(
         return "IOS_REJECTED"
     if not continuation_failed or not truncated_by_pager or output_complete:
         return "NOT_A_QUALIFIED_PAGER_FAILURE"
+    return ""
+
+
+def realtime_boundary_error(state: CPScaleRealtimeState | None, edge: str) -> str:
+    """Reject missing, simulated or ambiguous realtime observations."""
+    if state is None or type(state) is not CPScaleRealtimeState:
+        return (
+            f"The simulation state {edge} the authoritative voice window was not "
+            "observable, so the window cannot be attributed to REALTIME."
+        )
+    if (
+        type(state.present) is not tuple
+        or any(
+            type(name) is not str or name not in CP_SCALE_REALTIME_FIELDS
+            for name in state.present
+        )
+        or "observed" not in state.present
+        or "simulation_mode" not in state.present
+    ):
+        return (
+            f"The simulation state {edge} the authoritative voice window did not "
+            "explicitly expose both observed and simulation_mode, so the window "
+            "cannot be attributed to REALTIME."
+        )
+    if type(state.observed) is not bool or type(state.simulation_mode) is not bool:
+        return (
+            f"The simulation state {edge} the authoritative voice window did not "
+            "contain explicit boolean observed and simulation_mode values, so the "
+            "window cannot be attributed to REALTIME."
+        )
+    if state.observed is not True:
+        return (
+            f"The simulation state {edge} the authoritative voice window was not "
+            "observable, so the window cannot be attributed to REALTIME."
+        )
+    if state.simulation_mode is True:
+        return (
+            f"Packet Tracer was in Simulation mode {edge} the authoritative voice "
+            "window. Packets do not progress autonomously there, so the window "
+            "is not a REALTIME acquisition."
+        )
     return ""

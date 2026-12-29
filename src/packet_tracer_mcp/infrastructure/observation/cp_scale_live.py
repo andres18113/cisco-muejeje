@@ -11,11 +11,10 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TypeVar
 
-from ...application.cp_scale_live.contracts import (
+from ...application.ports.cp_scale_stage import (
     CPScaleCoreForwardingObservation,
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
-    CPScaleRealtimeState,
     CPScaleSelectedSiteForwardingObservation,
     CPScaleSiteForwardingObservation,
     CPScaleUserForwardingObservation,
@@ -33,6 +32,9 @@ from ...domain.enterprise.models.configuration import (
     VerificationKind,
 )
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CPScaleRealtimeState,
+)
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation
 from ...domain.enterprise.models.serial_orientation import SerialOrientationResult
