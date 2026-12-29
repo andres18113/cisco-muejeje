@@ -426,3 +426,16 @@ stock lab. Refuse module installation before any hardware access. The
 enterprise backend is unchanged. Claude Opus 5.6 High reviewed the bounded
 catalog and required explicit refusal for module installation. Require
 independent import and repeated clean exit before claiming a mitigation.
+
+#### Controlled installation on Windows
+
+The first independent import passed source checks. The WSL controller
+observed a future heartbeat after three reads. No write was sent. Both
+observers recorded zero and no fault was observed. Keep the freshness
+rule and run the controller on the same Windows clock as the module.
+On Windows Python 3.13, lstat and fstat returned the same creation and
+modification times but different ctime for the same file. Compare creation
+time across these APIs on Windows when available. Compare full metadata,
+including each API's ctime, before and after the read within that API.
+Preserve all identity, link, path and digest checks. Exercise both
+stable timestamps and changes during verification before lab use.

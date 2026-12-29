@@ -22,14 +22,20 @@ _SOURCE_LIMIT = 1 << 20
 
 
 def _stamp(metadata: os.stat_result) -> tuple[int, ...]:
+    # Windows lstat and fstat can disagree on the meaning of ctime.
+    # Match birth time across APIs and retain ctime for same-API rechecks.
+    timestamp = metadata.st_ctime_ns
+    if os.name == "nt":
+        timestamp = getattr(metadata, "st_birthtime_ns", timestamp)
     return (
         metadata.st_dev,
         metadata.st_ino,
         metadata.st_size,
         metadata.st_mtime_ns,
-        metadata.st_ctime_ns,
+        timestamp,
         metadata.st_mode,
         metadata.st_nlink,
+        metadata.st_ctime_ns,
     )
 
 
@@ -73,11 +79,12 @@ def _read(path: Path, expected: tuple[int, ...], limit: int) -> bytes:
         flags |= getattr(os, option, 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as stream:
-        if _stamp(os.fstat(descriptor)) != expected:
+        opened = _stamp(os.fstat(descriptor))
+        if opened[:-1] != expected[:-1]:
             raise AgentError("INSTALL_FILE_CHANGED")
         data = stream.read(limit + 1)
         after = os.fstat(descriptor)
-        if len(data) != after.st_size or _stamp(after) != expected:
+        if len(data) != after.st_size or _stamp(after) != opened:
             raise AgentError("INSTALL_FILE_CHANGED")
         return data
 

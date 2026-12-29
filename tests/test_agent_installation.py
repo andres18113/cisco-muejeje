@@ -236,3 +236,35 @@ def test_foreign_session_cannot_be_claimed_by_a_pinned_reader(
     with pytest.raises(AgentError, match="INSTALL_IDENTITY_MISMATCH"):
         client.identity()
     assert not list(folder.iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS metadata")
+def test_windows_copied_artifact(install):
+    """Changing metadata before admission must not invalidate identical bytes."""
+    import time
+
+    time.sleep(0.02)
+    install.artifact.write_bytes(_ARTIFACT)
+    assert install.verify(_ID, _PIN) is None
+
+
+def test_descriptor_metadata_must_stay_stable(install, monkeypatch):
+    """A changed ctime on the same open descriptor still invalidates admission."""
+    from types import SimpleNamespace
+
+    original = os.fstat
+    calls = 0
+
+    def changed(fd):
+        nonlocal calls
+        metadata = original(fd)
+        calls += 1
+        if calls != 2:
+            return metadata
+        fields = {k: getattr(metadata, k) for k in dir(metadata) if k.startswith("st_")}
+        fields["st_ctime_ns"] += 1
+        return SimpleNamespace(**fields)
+
+    monkeypatch.setattr(os, "fstat", changed)
+    with pytest.raises(AgentError, match="INSTALL_FILE_CHANGED"):
+        install.verify(_ID, _PIN)
