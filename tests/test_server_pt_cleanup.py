@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from test_server_pt_cleanup_ownership import _verified_e4
 
 from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
@@ -120,3 +121,43 @@ def test_foreign_precleanup_object_stops_before_any_removal(tmp_path: Path):
     assert result.restored is False
     assert "precleanup_workspace_drift" in result.errors
     assert physical.removals == []
+
+
+@pytest.mark.parametrize("fault", ["precleanup", "cleanup_item", "cleanup"])
+def test_cleanup_storage_fault_never_continues_or_retries(tmp_path, monkeypatch, fault):
+    """An ambiguous write stops the next removal and preserves the reservation."""
+    from packet_tracer_mcp.application.use_cases.cleanup_server_pt_commissioning import (
+        run_server_pt_cleanup,
+    )
+
+    topology, e4 = _verified_e4()
+    store = _store(tmp_path, topology, e4)
+    physical = _OwnedCampus(topology)
+    save = getattr(store, "save_" + fault)
+    calls = []
+
+    def lose_reply(*args):
+        calls.append(args[0])
+        save(*args)
+        raise OSError("lost write response")
+
+    def cleanup():
+        return run_server_pt_cleanup(
+            ATTEMPT, store=store, physical_runtime=physical, admission=lambda: ()
+        )
+
+    monkeypatch.setattr(store, "save_" + fault, lose_reply)
+    result = cleanup()
+    assert not result.restored
+    expected = {
+        "precleanup": (0, "precleanup_unavailable:OSError"),
+        "cleanup_item": (1, "cleanup_device_unobservable:OSError"),
+        "cleanup": (35, "cleanup_persistence_failed:OSError"),
+    }
+    count, error = expected[fault]
+    assert result.errors == [error]
+    assert cleanup().errors == ["cleanup_attempt_already_started"]
+    assert calls == [ATTEMPT]
+    assert (
+        physical.removals == [item.name for item in reversed(topology.devices)][:count]
+    )

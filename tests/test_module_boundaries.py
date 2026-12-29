@@ -33,9 +33,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.apply_vlan": {
         "infrastructure.generator.vlan_cli_generator",
     },
-    "application.use_cases.cleanup_server_pt_commissioning": {
-        "infrastructure.persistence.server_pt_commissioning_store",
-    },
     "application.use_cases.compile_configuration": {
         "infrastructure.catalog.link_mode_capabilities",
     },
@@ -88,10 +85,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.reconcile_canonical_stage": {
         "infrastructure.catalog.modules",
-    },
-    "application.use_cases.seal_server_pt_acceptance": {
-        "infrastructure.persistence.deployment_manifest_store",
-        "infrastructure.persistence.server_pt_commissioning_store",
     },
 }
 

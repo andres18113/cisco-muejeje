@@ -34,6 +34,7 @@ from ...domain.enterprise.models.physical_deployment import (
 )
 from ...domain.models.plans import TopologyPlan
 from ...shared.utils import resolve_within, safe_name_component
+from .deployment_manifest_store import DeploymentManifestStore
 
 CAMPAIGN_ID = "SERVER-PT-C31-COMMISSION-01"
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
@@ -183,6 +184,10 @@ class ServerPtCommissioningStore:
             raise ValueError("setup bundle changed: unreadable") from exc
         if actual != expected:
             raise ValueError("setup bundle changed")
+
+    def precleanup_exists(self, attempt_id: str) -> bool:
+        """Check only the snapshot written immediately before owned removal."""
+        return self.record_path_for(attempt_id, "precleanup").exists()
 
     def cleanup_started(self, attempt_id: str) -> bool:
         """Refuse acceptance after any owned cleanup reservation or effect."""
@@ -438,6 +443,27 @@ class ServerPtCommissioningStore:
         if not isinstance(value, dict):
             raise ValueError(f"commissioning {name} is not a JSON object")
         return value
+
+    def acceptance_manifests(self, deployment_id: str) -> DeploymentManifestStore:
+        """Open one reader under this root only after confirming empty history."""
+        history = resolve_within(
+            self.root,
+            "data",
+            "services",
+            safe_name_component(deployment_id, "deployment"),
+        )
+        try:
+            if history.exists() and any(history.iterdir()):
+                raise ValueError("deployment already has service history")
+        except OSError as exc:
+            raise ValueError("service history is unreadable") from exc
+        return DeploymentManifestStore(self.root / "data" / "deployments")
+
+    def record_sha256(self, attempt_id: str, name: str) -> str:
+        """Digest the stored record itself, independently of its sidecar."""
+        return hashlib.sha256(
+            self.record_path_for(attempt_id, name).read_bytes()
+        ).hexdigest()
 
     def save_acceptance_prepare(
         self, attempt_id: str, document: Mapping[str, object]

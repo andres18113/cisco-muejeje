@@ -7,6 +7,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from campus_product_simulation import campus_payload, compose_campus
 from cold_http_acceptance_harness import (
     ATTEMPT,
@@ -68,11 +69,8 @@ from packet_tracer_mcp.infrastructure.persistence.server_pt_raw_archive import (
 )
 
 
-def test_empty_commissioning_reaches_the_product_and_all_30_clients(
-    tmp_path_factory, capsys
-):
-    """Only the PT boundary is simulated. Each production phase retains data."""
-    tmp_path = tmp_path_factory.mktemp("e2e")
+def _retained_setup(tmp_path, capsys):
+    """Build a real archived setup with the simulated PT boundary."""
     root = tmp_path / "checkout"
     root.mkdir()
     store = ServerPtCommissioningStore(root)
@@ -189,6 +187,15 @@ def test_empty_commissioning_reaches_the_product_and_all_30_clients(
     store.save_archive_admission(ATTEMPT, "setup")
     store.refresh_index()
 
+    return store, bundle, setup, source, process, ci
+
+
+def test_empty_commissioning_reaches_the_product_and_all_30_clients(
+    tmp_path_factory, capsys
+):
+    """Only the PT boundary is simulated. Each production phase retains data."""
+    tmp_path = tmp_path_factory.mktemp("e2e")
+    store, bundle, setup, source, process, ci = _retained_setup(tmp_path, capsys)
     intent = EnterpriseIntent.model_validate_json(bundle.intent_json)
     composed = compose_enterprise_reference(
         intent,
@@ -292,3 +299,94 @@ def test_acceptance_does_not_start_http_without_the_l2_setup_effects(tmp_path: P
 
     assert result.accepted is False
     assert "http_start" not in harness.product_dispatches()
+
+
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("process", "source or receiver differs"),
+        ("history", "already has service history"),
+        ("unreadable", "service history is unreadable"),
+        ("manifest", "setup manifest reload differs"),
+        ("none", ""),
+    ],
+)
+def test_seal_uses_one_lazy_governed_manifest_reader(
+    tmp_path_factory, capsys, monkeypatch, fault, reason
+):
+    """Reject drift before preparing a grant even under an unrelated working directory."""
+    from packet_tracer_mcp.application.use_cases.seal_server_pt_acceptance import (
+        seal_server_pt_acceptance,
+    )
+
+    tmp_path = tmp_path_factory.mktemp("seal")
+    store, _, setup, source, process, ci = _retained_setup(tmp_path, capsys)
+    deployment = setup.physical.deployment_id
+    foreign = tmp_path / "unrelated"
+    foreign.mkdir()
+    monkeypatch.chdir(foreign)
+    history = store.root / "data" / "services" / deployment
+    if fault == "process":
+        process = replace(process, process_id=process.process_id + 1)
+    if fault in {"history", "unreadable"}:
+        history.mkdir(parents=True)
+        (history / "record").write_bytes(b"prior")
+    if fault == "unreadable":
+        iterdir = Path.iterdir
+
+        def deny(path):
+            if path == history:
+                raise PermissionError("history")
+            return iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", deny)
+
+    opened = []
+    reads = []
+    constructor = DeploymentManifestStore.__init__
+    latest = DeploymentManifestStore.latest_by_deployment_id
+
+    def observe_open(reader, *args, **kwargs):
+        constructor(reader, *args, **kwargs)
+        opened.append(reader)
+
+    def observe_read(reader, deployment_id):
+        reads.append((reader, deployment_id))
+        manifest = latest(reader, deployment_id)
+        assert manifest is not None and manifest == setup.physical.manifest
+        if fault == "manifest":
+            return manifest.model_copy(update={"deployment_id": "foreign"})
+        return manifest
+
+    monkeypatch.setattr(DeploymentManifestStore, "__init__", observe_open)
+    monkeypatch.setattr(
+        DeploymentManifestStore, "latest_by_deployment_id", observe_read
+    )
+
+    def seal():
+        return seal_server_pt_acceptance(
+            ATTEMPT, store=store, source=source, process=process, ci=ci
+        )
+
+    if reason:
+        with pytest.raises(ValueError, match=reason):
+            seal()
+        for name in ("acceptance-prepare", "acceptance-grant", "acceptance-seal"):
+            assert not store.record_path_for(ATTEMPT, name).exists()
+    else:
+        sealed = seal()
+        evidence = json.loads(Path(sealed.seal_path).read_bytes())
+        for key, name in (
+            ("setup_grant", "setup-grant"),
+            ("prepare", "acceptance-prepare"),
+            ("grant", "acceptance-grant"),
+        ):
+            raw = store.record_path_for(ATTEMPT, name).read_bytes()
+            assert evidence[key + "_sha256"] == hashlib.sha256(raw).hexdigest()
+    if fault in {"none", "manifest"}:
+        (reader,) = opened
+        assert reader.base_dir == store.root / "data" / "deployments"
+        assert reads == [(reader, deployment)] * (1 if reason else 3)
+    else:
+        assert not opened and not reads
+    assert not list(foreign.iterdir())
