@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from pathlib import Path
+from typing import SupportsIndex, SupportsInt, TypeGuard
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,7 @@ from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import (
     ConfigurationPlan,
     ConfigureAccessPort,
+    VerificationExpectation,
     VerificationKind,
 )
 from ...domain.enterprise.models.configuration_runtime import (
@@ -51,7 +53,10 @@ from ...domain.enterprise.models.voice_plan import (
     VoiceIntent,
     VoicePlan,
 )
-from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
+from ...domain.enterprise.models.voice_runtime import (
+    PhoneRegistrationResult,
+    VoiceApplicationResult,
+)
 from ...domain.enterprise.scenarios.cp_scale import CPScalePoint, cp_scale_intent_for
 from ...domain.enterprise.services.convergence import classify_extension_stop_reason
 from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
@@ -1298,6 +1303,29 @@ def _group_convergence_outcome(
     return outcome
 
 
+def _ordered_interfaces(raw: object) -> list[object]:
+    """Sort the recorded values without dropping or coercing invalid labels."""
+    if not isinstance(raw, Iterable):
+        raise TypeError("voice interface evidence must be iterable")
+    return sorted(raw)
+
+
+def _interface_names(values: list[object]) -> TypeGuard[list[str]]:
+    return all(isinstance(value, str) for value in values)
+
+
+def _voice_group_count(value: object) -> int:
+    """Preserve the integer conversion used for replayed convergence counters."""
+    if not value:
+        return 0
+    if isinstance(
+        value,
+        (str, bytes, bytearray, memoryview, SupportsInt, SupportsIndex),
+    ):
+        return int(value)
+    raise TypeError("voice convergence counter must be numeric")
+
+
 def _canonical_voice_access_groups(
     plan: ConfigurationPlan,
     result: ConfigurationApplicationResult,
@@ -1319,10 +1347,12 @@ def _canonical_voice_access_groups(
             barrier.post_signal_convergence_results if barrier is not None else []
         )
     }
-    grouped: dict[tuple[str, int], list[tuple[ConfigureAccessPort, object]]] = {}
+    grouped: dict[
+        tuple[str, int], list[tuple[ConfigureAccessPort, VerificationExpectation]]
+    ] = {}
     for action in voice_actions.values():
         expectation = expectation_by_action.get(action.id)
-        if expectation is None:
+        if expectation is None or action.voice_vlan_id is None:
             continue
         grouped.setdefault(
             (action.device_name, int(action.voice_vlan_id)),
@@ -1341,13 +1371,16 @@ def _canonical_voice_access_groups(
             and item.convergence.details.get("kind") == "voice_access_forwarding_group"
         ]
         details = structured[0] if structured else {}
-        detailed_verified = sorted(details.get("verified_fwd_interfaces", []))
-        detailed_missing = sorted(details.get("missing_interfaces", []))
+        detailed_verified = _ordered_interfaces(
+            details.get("verified_fwd_interfaces", [])
+        )
+        detailed_missing = _ordered_interfaces(details.get("missing_interfaces", []))
+        states = details.get("non_fwd_interfaces", {})
+        if not isinstance(states, Iterable):
+            raise TypeError("voice interface states must be a mapping or pairs")
         detailed_non_fwd = {
             str(interface): str(state)
-            for interface, state in sorted(
-                dict(details.get("non_fwd_interfaces", {})).items()
-            )
+            for interface, state in sorted(dict(states).items())
         }
         detailed_classification = (
             detailed_verified + detailed_missing + sorted(detailed_non_fwd)
@@ -1370,11 +1403,16 @@ def _canonical_voice_access_groups(
             )
             and details.get("switch") == switch
             and details.get("voice_vlan_id") == voice_vlan
-            and sorted(details.get("expected_interfaces", [])) == expected_interfaces
-            and sorted(detailed_classification) == expected_interfaces
+            and _ordered_interfaces(details.get("expected_interfaces", []))
+            == expected_interfaces
+            and _ordered_interfaces(detailed_classification) == expected_interfaces
             and len(set(detailed_classification)) == len(expected_interfaces)
         )
-        if structured_consistent:
+        if (
+            structured_consistent
+            and _interface_names(detailed_verified)
+            and _interface_names(detailed_missing)
+        ):
             verified = detailed_verified
             missing = detailed_missing
             non_fwd = detailed_non_fwd
@@ -1384,8 +1422,8 @@ def _canonical_voice_access_groups(
             failure_dimension = str(
                 details.get("terminal_failure_dimension") or "GROUP_EVIDENCE_MISSING"
             )
-            sample_count = int(details.get("sample_count") or 0)
-            elapsed_ms = int(details.get("elapsed_ms") or 0)
+            sample_count = _voice_group_count(details.get("sample_count"))
+            elapsed_ms = _voice_group_count(details.get("elapsed_ms"))
             stop_reason = str(
                 details.get("learning_extension_stop_reason") or "",
             )
@@ -1478,14 +1516,12 @@ def _voice_binding_sets(
             segment = str(pool.get("segment_id") or "")
             if segment not in candidates:
                 continue
-            addresses = {
-                str(address)
-                for address in (
-                    pool.get("bindings")
-                    if isinstance(pool.get("bindings"), list)
-                    else []
-                )
-            }
+            bindings = pool.get("bindings")
+            addresses = (
+                {str(address) for address in bindings}
+                if isinstance(bindings, list)
+                else set()
+            )
             count = pool.get("binding_count")
             candidates[segment].append(
                 (
@@ -1568,7 +1604,7 @@ def canonical_cp_scale_voice_evidence(
         )
     )
 
-    registrations: dict[str, object] = {}
+    registrations: dict[str, PhoneRegistrationResult] = {}
     duplicated_registrations: set[str] = set()
     expected_registration_ids = Counter(item.phone_id for item in assignments)
     expected_call_ids = Counter(item.id for item in voice_plan.call_expectations)

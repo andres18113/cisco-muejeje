@@ -584,3 +584,58 @@ def test_canonical_archive_is_unique_exact_and_never_overwritten(tmp_path):
             run_identity="canonical-run-24",
             phase="precleanup",
         )
+
+
+def test_group_readings_preserve_equivalent_legacy_container_and_counter_forms():
+    """Preserve all evidence fields when replaying equivalent recorded values."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
+
+    def observe():
+        return canonical_cp_scale_voice_evidence(
+            stage="floor1",
+            configuration_plan=projection.configuration,
+            configuration_result=configuration,
+            voice_plan=projection.voice,
+            voice_result=voice,
+            dhcp_server_bindings=bindings,
+            lifecycle_events=lifecycle,
+        )
+
+    original = observe()
+    assert original.complete
+    barrier = configuration.voice_signal_barrier
+    assert barrier is not None
+    for item in barrier.post_signal_convergence_results:
+        assert item.convergence is not None
+        details = item.convergence.details
+        details["verified_fwd_interfaces"] = tuple(
+            reversed(original.phone_access_fwd_groups[0].verified_fwd_interfaces)
+        )
+        details["non_fwd_interfaces"] = []
+        details["sample_count"] = "13"
+        details["elapsed_ms"] = 31_000.0
+    assert observe().model_dump_json() == original.model_dump_json()
+
+
+def test_invalid_interface_label_cannot_supply_complete_voice_evidence():
+    """Refuse a non-string label even when every port flag claims forwarding."""
+    projection, configuration, voice, bindings, lifecycle = _complete_floor1_evidence()
+    barrier = configuration.voice_signal_barrier
+    assert barrier is not None
+    for item in barrier.post_signal_convergence_results:
+        assert item.convergence is not None
+        item.convergence.details["verified_fwd_interfaces"] = [1]
+
+    evidence = canonical_cp_scale_voice_evidence(
+        stage="floor1",
+        configuration_plan=projection.configuration,
+        configuration_result=configuration,
+        voice_plan=projection.voice,
+        voice_result=voice,
+        dhcp_server_bindings=bindings,
+        lifecycle_events=lifecycle,
+    )
+    assert not evidence.complete
+    assert evidence.phone_access_fwd_verified == 0
+    assert evidence.phone_access_fwd_unobservable == 21
+    assert evidence.first_contradicted_boundary == "PHONE_ACCESS_FORWARDING"
