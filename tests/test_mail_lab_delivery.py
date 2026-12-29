@@ -13,6 +13,7 @@ from packet_tracer_mcp.adapters.cli.mail_lab import (
     delivery,
     identity,
     projection,
+    routing,
     session,
     transport,
     verdict,
@@ -41,6 +42,7 @@ from packet_tracer_mcp.domain.enterprise.services.mail_dhcp import (
 from packet_tracer_mcp.infrastructure.execution.transport_outcome import (
     BridgeDispatchOutcome,
 )
+from tests.test_mail_exchange_routes import _Lab as _RouteLab
 
 _MARK = "offline-synthetic-password/"
 _TOKEN = "0123456789abcdef" * 4
@@ -449,15 +451,16 @@ def _install_session(monkeypatch, lab):
 
     def routes(f, wire, managed, reserve, record, *, leased):
         assert bool(leased) == lab.grant.limit.dhcp
-        for i, _ in enumerate(f.clients):
-            record("routing_ping", {"pc": i, "state": "reachable"})
-        return dict(
-            clients=len(f.clients),
-            pings=len(f.clients),
-            ip_reachability=True,
-            vlan_forwarding=True,
-            bidirectional_paths=True,
+        # Exercise the actual gate and attempt records, including a settled retry.
+        clock = [0.0]
+        monkeypatch.setattr(routing, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(
+            routing, "sleep", lambda delay: clock.__setitem__(0, clock[0] + delay)
         )
+        probe = _RouteLab(f, monkeypatch, "startup" if len(f.clients) == 9 else "")
+        probe.names = [d.name for d in f.topology.devices] + [d.name for d in managed]
+        probe.logs = lab.events
+        return routing.verify_routes(f, probe, managed, reserve, record, leased=leased)
 
     def dhcp(*args, reserve, **kwargs):
         _, plan = plan_mail_dhcp(
@@ -520,6 +523,28 @@ def test_witnessed_session_and_independent_crosschecks(monkeypatch, tmp_path, pr
     lab.reserve("process-close")
     assert not [d for k, d in lab.events if k == "failure"]
     assert verdict.complete(lab.grant, lab.events, out)
+    if profile in ("vlan6", "sites9"):
+        gate = next(i for i, (k, _) in enumerate(lab.events) if k == "routing_gate")
+        ping = next(i for i, (k, _) in enumerate(lab.events) if k == "routing_ping")
+        if profile == "sites9":
+            assert lab.events[ping][1]["state"] == "startup"
+        for index in (gate - 1, gate, ping, ping - 1):
+            missing = lab.events[:index] + lab.events[index + 1 :]
+            assert not verdict.complete(lab.grant, missing, out)
+        for index in (gate, ping):
+            late = list(lab.events)
+            late.append(late.pop(index))
+            assert not verdict.complete(lab.grant, late, out)
+        assert not verdict.complete(lab.grant, [*lab.events, ("routing_stop", {})], out)
+        false_out = deepcopy(out)
+        false_out["routes"].update(access_groups=0, routed_groups=0)
+        assert not verdict.complete(lab.grant, lab.events, false_out)
+        altered = deepcopy(lab.events)
+        altered[gate][1]["routed_groups"] = 0
+        assert not verdict.complete(lab.grant, altered, out)
+        altered = deepcopy(lab.events)
+        altered[ping][1]["attempt"] = 2
+        assert not verdict.complete(lab.grant, altered, out)
     assert not verdict.complete(lab.grant, lab.events[:-1], out)
     first = next(i for i, (k, _) in enumerate(lab.events) if k == "deposit")
     assert not verdict.complete(

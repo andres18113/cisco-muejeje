@@ -5,8 +5,14 @@ from __future__ import annotations
 import hashlib
 import re
 
+from packet_tracer_mcp.adapters.cli.mail_lab.routing import _layout
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import mail_exchange_fixture
-from packet_tracer_mcp.application.use_cases.mail_flow import Approval, canonical
+from packet_tracer_mcp.application.use_cases.mail_flow import (
+    Approval,
+    Refused,
+    canonical,
+    require,
+)
 from packet_tracer_mcp.domain.enterprise.services.mail_dhcp import plan_mail_dhcp
 
 
@@ -54,8 +60,58 @@ def complete(grant: Approval, events: list[tuple[str, dict]], out: dict) -> bool
     """Demand both the expected message data and independently witnessed transitions."""
     try:
         return _complete(grant, events, out)
-    except (KeyError, TypeError, AttributeError, IndexError, ValueError):
+    except (KeyError, TypeError, AttributeError, IndexError, ValueError, Refused):
         return False
+
+
+def _routing_trace(f, events, routes):
+    """Reconstruct the gate and each settled attempt from the same topology."""
+    plan, _ = _layout(f)
+    n = len(f.clients)
+    groups = dict(
+        clients=n, access_groups=len(plan.requirements), routed_groups=len(plan.routed)
+    )
+    report = dict(
+        **groups,
+        pings=n,
+        vlan_forwarding=True,
+        bidirectional_paths=True,
+        ip_reachability=True,
+    )
+    require(canonical(routes) == canonical(report), "route_summary")
+    (gate,) = (d for k, d in events if k == "routing_gate")
+    calls = gate["calls"]
+    ios = sum(
+        k == "reserve" and d["effect"].startswith("routing.ios.") for k, d in events
+    )
+    switches = {r.switch_device_name for r in plan.requirements}
+    routers = {device for group in plan.routed for device in group.device_ids}
+    require(
+        type(calls) is int and calls >= ios >= len(switches) + len(routers),
+        "route_dispatches",
+    )
+    trace: list[object] = [f"routing.ios.{i + 1}" for i in range(ios)]
+    trace.append(["routing_gate", dict(**groups, pings=0, calls=calls)])
+    pc, attempt = 0, 1
+    for key, row in events:
+        if key != "routing_ping":
+            continue
+        state = row["state"]
+        require(pc < n and state in ("startup", "reachable"), "route_ping")
+        ios += 1
+        trace.extend(
+            [
+                f"routing.ping.{ios}",
+                ["routing_ping", dict(pc=pc, attempt=attempt, state=state)],
+            ]
+        )
+        if state == "reachable":
+            pc, attempt = pc + 1, 1
+        else:
+            require(attempt < 3, "route_startup")
+            attempt += 1
+    require(pc == n, "route_coverage")
+    return trace
 
 
 def _complete(grant, events, out):
@@ -76,8 +132,12 @@ def _complete(grant, events, out):
         return False
     trace = []
     for k, d in events:
-        if k == "reserve" and not d["effect"].startswith("routing."):
+        if k == "reserve":
             trace.append(d["effect"])
+        elif k == "durable":
+            trace.append([k])
+        elif k.startswith("routing_"):
+            trace.append([k, d])
         elif k == "qt_receipt":
             if not (
                 d["verified"] is d["restored"] is True
@@ -90,7 +150,7 @@ def _complete(grant, events, out):
             trace.append([k, d])
         elif k == "leases":
             trace.append("lease-" + d["phase"])
-    expected = ["private-desktop", "process-launch"]
+    expected: list[object] = ["private-desktop", "process-launch"]
     expected.extend(f"device-{i}" for i in range(len(f.topology.devices)))
     expected.extend(f"link-{i}" for i in range(len(f.topology.links)))
     expected.append("configure-e5")
@@ -110,8 +170,9 @@ def _complete(grant, events, out):
             ]
         )
         lease("acquired")
-    expected.append("configure-e6")
+    expected.extend(["configure-e6", ["durable"]])
     lease("accounts_configured")
+    expected.extend(_routing_trace(f, events, out["routes"]))
     for op, row in zip(ops, out["messages"], strict=True):
         i = op.index
         r = op.recipient
@@ -149,20 +210,5 @@ def _complete(grant, events, out):
     if trace and trace[-1] == "process-answer":
         expected.append("process-answer")
     if canonical(expected) != canonical(trace):
-        return False
-    routes = out["routes"]
-    if not (
-        routes["ip_reachability"]
-        is routes["bidirectional_paths"]
-        is routes["vlan_forwarding"]
-        is True
-        and routes["clients"] == routes["pings"] == n
-        and [
-            d["pc"]
-            for k, d in events
-            if k == "routing_ping" and d["state"] == "reachable"
-        ]
-        == list(range(n))
-    ):
         return False
     return not grant.limit.dhcp or _leases(f, events, out, phases)
