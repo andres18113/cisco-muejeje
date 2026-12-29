@@ -286,3 +286,11 @@ CRLF to LF conversion in editor exports. Reject lone carriage returns and
 any other difference. Inspect the registered resource ID separately. A missing, renamed or mismatched resource requires
 stopping qualification and checking the selected package. No installation
 claim follows from a successful read-only handshake.
+
+The diagnostic resource comparison requires two independent editor exports
+and three staged files, each a regular file with one link. Use the checkout
+that produced the kit to recalculate the full manifest and both assets.
+Reject a BOM, ambiguous JSON or a different identity before accepting the
+comparison. On failure preserve the original exports and check the kit,
+revision and file origins. This offline comparison cannot attest the
+registration, installed privileges or running code.

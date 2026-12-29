@@ -3,6 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
+import stat
+from codecs import BOM_UTF8
 from pathlib import Path
 
 from packet_tracer_mcp.shared.utils import resolve_within
@@ -12,6 +15,7 @@ PANEL = SOURCE.parent / "panel"
 PANEL_FILES = ("index.html", "engine.js")
 INTERFACE = "Interface0.htm"
 _PIN = b"var CM_PANEL_SHA256 = "
+_READ_LIMIT = 1 << 20
 FILES = (
     "operations.js",
     "lab.js",
@@ -52,6 +56,21 @@ def assemble(
         has_interface or (output / "main.js").exists()
     ):
         raise ValueError("Use a separate output directory for the custom interface")
+    manifest, assets = _render(source, panel=panel, panel_resource=panel_resource)
+    assets["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    output.mkdir(parents=True, exist_ok=True)
+    for filename, payload in assets.items():
+        destination = resolve_within(output, filename)
+        if destination != output.resolve() / filename:
+            raise ValueError("Refusing redirected output")
+        destination.write_bytes(payload)
+    return manifest
+
+
+def _render(
+    source: Path, *, panel: bool, panel_resource: bool
+) -> tuple[dict, dict[str, bytes]]:
+    """Calculate the kit from the checkout without writing to the staging area."""
     parts = []
     inputs = []
     for name in FILES:
@@ -98,58 +117,72 @@ def assemble(
     if interface is not None:
         manifest["interface"] = {"file": INTERFACE, "sha256": _digest(interface)}
         assets[INTERFACE] = interface
-    assets["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
-    output.mkdir(parents=True, exist_ok=True)
-    for filename, payload in assets.items():
-        destination = resolve_within(output, filename)
-        if destination != output.resolve() / filename:
-            raise ValueError("Refusing redirected output")
-        destination.write_bytes(payload)
-    return manifest
+    return manifest, assets
+
+
+def _single_file(path: Path) -> bytes:
+    entry = path.lstat()
+    if (
+        not stat.S_ISREG(entry.st_mode)
+        or entry.st_nlink != 1
+        or getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise ValueError("Expected a single regular file")
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not os.path.samestat(entry, opened) or opened.st_nlink != 1:
+            raise ValueError("File identity changed")
+        data = stream.read(_READ_LIMIT + 1)
+    if len(data) > _READ_LIMIT or data.startswith(BOM_UTF8):
+        raise ValueError("Invalid readback")
+    return data
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate manifest key")
+    return fields
 
 
 def _editor_matches(export: Path, trusted: bytes) -> bool:
     """Compare Windows editor output without rewriting the evidence."""
-    data = export.read_bytes().replace(b"\r\n", b"\n")
+    data = _single_file(export).replace(b"\r\n", b"\n")
     return b"\r" not in data and data == trusted
 
 
 def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) -> bool:
-    """Compare independently exported inputs with the trusted local manifest."""
-    expected = json.loads(resolve_within(output, "manifest.json").read_bytes())
-    main = resolve_within(output, "main.js")
-    script = main.read_bytes()
-    if expected["source_sha256"] != _digest(script):
-        return False
-    if _PIN not in script:
+    """Compare independent editor exports without accepting aliases or an ambiguous kit."""
+    try:
+        raw = _single_file(output / "manifest.json")
+        expected = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+        if not isinstance(expected, dict):
+            return False
+        main = output / "main.js"
+        script = _single_file(main)
+        if interface is None:
+            return (
+                _PIN not in script
+                and "interface" not in expected
+                and not (output / INTERFACE).exists()
+                and expected.get("source_sha256") == _digest(script)
+                and loaded.read_bytes() == script
+            )
+        # Dict equality alone would equate JSON true and 1.0 with protocol 1.
+        identity, assets = _render(SOURCE, panel=False, panel_resource=True)
+        staged = output / INTERFACE
         return (
-            loaded.read_bytes() == script
-            and "interface" not in expected
-            and interface is None
-            and not (output / INTERFACE).exists()
+            type(expected.get("protocol")) is int
+            and expected == identity
+            and script == assets["main.js"]
+            and _single_file(staged) == assets[INTERFACE]
+            and not loaded.samefile(main)
+            and not interface.samefile(staged)
+            and _editor_matches(loaded, script)
+            and _editor_matches(interface, assets[INTERFACE])
         )
-    staged = resolve_within(output, INTERFACE)
-    if interface is None or not interface.is_file() or not staged.is_file():
+    except (OSError, ValueError, RecursionError):
         return False
-    page = staged.read_bytes()
-    digest = _digest(page)
-    header, _, body = script.partition(b"\n")
-    build = _digest(body)
-    inputs = expected.get("inputs")
-    if not isinstance(inputs, list) or not all(isinstance(row, dict) for row in inputs):
-        return False
-    pages = [row for row in inputs if row.get("file") == "panel/index.html"]
-    return (
-        expected.get("build") == build
-        and header == b'var CM_BUILD = "' + build.encode("ascii") + b'";'
-        and pages == [{"file": "panel/index.html", "sha256": digest}]
-        and expected.get("interface") == {"file": INTERFACE, "sha256": digest}
-        and _PIN + json.dumps(digest).encode("ascii") + b";" in script
-        and not loaded.samefile(main)
-        and not interface.samefile(staged)
-        and _editor_matches(loaded, script)
-        and _editor_matches(interface, page)
-    )
 
 
 def panel_options(parser: argparse.ArgumentParser) -> None:
@@ -179,6 +212,8 @@ def main() -> None:
     if args.verify_interface is not None and args.verify_loaded is None:
         parser.error("--verify-interface requires --verify-loaded")
     if args.verify_loaded is not None:
+        if args.panel and args.verify_interface is not None:
+            parser.error("An embedded panel has no separate interface")
         if args.panel_resource and args.verify_interface is None:
             parser.error("A resource build requires --verify-interface")
         if not verify_loaded(
