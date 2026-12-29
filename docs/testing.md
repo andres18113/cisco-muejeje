@@ -78,6 +78,16 @@ the resolved comparison identity. `--files` is focused feedback only.
 Repository-wide legacy debt remains outside this incremental boundary. See the
 [engineering standard](engineering/standards.md) for the normative policy.
 
+## Type checks
+
+Run `uv run --no-sync python -m mypy` after the locked sync with the
+quality extra. The configured paths include all MCP adapter modules, all
+application ports, the deterministic measurement readers and the installed
+wheel checks, plus the selected application, domain and backend modules
+listed in `pyproject.toml`. A clean result applies to that scope. See the
+[type boundary](engineering/change-briefs/sp3-type-boundary.md) for how to
+verify that added sources are actually checked.
+
 ## Installed wheel
 
 Both `checks` and each test runner build a wheel with uv 0.13.15.

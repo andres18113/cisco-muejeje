@@ -147,9 +147,9 @@ if (Test-Path -LiteralPath $base) { throw "Choose a fresh test directory" }
 .\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal --basetemp $base
 ```
 
-The type check covers the modules listed in [pyproject.toml](pyproject.toml),
-including mail authorization and receipts, classic transport, ACLs, interface
-tuning and DHCP observation. Linux reports branch coverage without a minimum
+The type check covers the paths listed in [pyproject.toml](pyproject.toml),
+including the MCP adapter package, application ports, measurement readers,
+mail receipts, configuration decisions and installed distribution checks. Linux reports branch coverage without a minimum
 threshold. Main pushes run one Linux suite. Ready pull requests test Linux and
 Windows. The four-leg matrix remains available on demand.
 

@@ -109,7 +109,7 @@ jobs:
           python -m pip install uv==0.13.15
           uv sync --locked --python 3.13 --extra quality --extra docs
 
-      - name: Check the typed ACL, tuning and mail scan boundaries
+      - name: Check application ports, MCP adapters and distribution types
         run: .venv/bin/python -m mypy
 
       - name: Resolve comparison base
