@@ -37,6 +37,30 @@ particularly when the observation changes after approval or becomes stale.
 The Node harness simulates effects and responses independently. Its
 behavior cannot establish Packet Tracer semantics.
 
+### Offline command clock
+
+On `1ff6aaa7` the first-match recipient test observed one transport
+handoff but zero simulated SMTP calls. The final report file timestamp
+preceded the earlier message reservation by 677 ms and the dispatch
+reason was `call_unconfirmed`. Moving Node's clock back 1.8 seconds
+reproduced both this failure and the first-call failure in the SDK
+lost-reply test on the previous implementation. The original SDK run
+did not record clock readings, so its cause remains unconfirmed.
+
+Keep the tests for account loss and lost replies independent of host
+clock corrections. Give the synthetic issuer and Node one shared instant
+per test. Retain real access expiry and independent monotonic budgets.
+Exercise early and expired commands explicitly through the whole
+synthetic transport. Keep the existing before-expiry check and raw
+engine tests. No changes to production timing or LIVE evidence.
+
+With the fixture pinned, all 28 focused cases passed both with Node
+1.8 seconds behind and 12 seconds ahead. The explicit handoff test
+delivers one script each at -1, 0 and +10,000 ms from issue. Only the
+middle case records an SMTP call. The others observe no client claim
+and retain the unconfirmed dispatch. The SDK test still loses the
+answer for the reply after its effect and checks that the reply is never resent.
+
 ### Reproduction
 
 Run from the checkout with Node and the local test environment. The files

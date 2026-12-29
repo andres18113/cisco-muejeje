@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 import test_service_mail_script_harness as stub
 from test_sp3b5_authority import BUILD, write_setup
-from test_sp3b6b_execution import _Transport
+from test_sp3b6b_execution import _Transport, install_mail_engine
 
 from packet_tracer_mcp.adapters.cli import mail_execution
 from packet_tracer_mcp.adapters.cli.mail_execution import MailExecution, _plan
@@ -121,15 +121,6 @@ def test_unknown_scope_or_pair_never_opt_in(episode):
     for suffix in ("", "0", "1234567", "\uff112", "13\n", "12-extra"):
         with pytest.raises(ValueError):
             _private(episode, suffix)
-    for wrong in (
-        True,
-        list(pair),
-        pair[::-1],
-        _PAIRS[5 - episode],
-        ("user02", "user01"),
-    ):
-        with pytest.raises(ValueError):
-            sp3a_fixture(episode, BUILD, scope, private_routed_pair=wrong)
     for other in (1, 5 - episode):
         with pytest.raises(ValueError):
             sp3a_fixture(other, BUILD, scope, private_routed_pair=pair)
@@ -139,6 +130,26 @@ def test_unknown_scope_or_pair_never_opt_in(episode):
         sp3a_fixture(
             episode, BUILD, f"sp3c-a{5 - episode}-45", private_routed_pair=pair
         )
+
+
+@pytest.mark.parametrize(
+    ("episode", "wrong"),
+    [
+        (episode, wrong)
+        for episode, pair in _PAIRS.items()
+        for wrong in (
+            True,
+            list(pair),
+            pair[::-1],
+            _PAIRS[5 - episode],
+            ("user02", "user01"),
+        )
+    ],
+)
+def test_malformed_or_substituted_pair_is_refused(episode, wrong):
+    """Exercise malformed inputs and incorrect pairs at the fixture boundary."""
+    with pytest.raises(ValueError):
+        sp3a_fixture(episode, BUILD, f"sp3c-a{episode}-45", private_routed_pair=wrong)
 
 
 @pytest.fixture(scope="module", params=[2, 3])
@@ -292,13 +303,13 @@ def test_private_setup_requires_the_exact_fixture_and_provenance(routed):
 @pytest.fixture
 def routed_operation(tmp_path, routed, monkeypatch):
     """Instrument the real census and dispatch scripts on all configured PCs."""
+    install_mail_engine(monkeypatch)
     monkeypatch.setattr(
         stub,
         "_STUB_JS",
         stub._STUB_JS.replace(
-            "getSmtpClient: () => ({",
-            "getSmtpClient: () => ({getOwnerDevice: () => deviceApi(dev.name),",
-        ).replace("log.push('getMails:' + name);", "S.accounts_read.push(name);"),
+            "log.push('getMails:' + name);", "S.accounts_read.push(name);"
+        ),
     )
     fixture = routed.fixture
     clients = _clients(fixture)
@@ -497,7 +508,11 @@ def test_routed_grant_needs_its_own_exact_receipt_authority(routed, tmp_path):
     base = (grant, identity, campaign, 120, True, True, True)
     original = receipt.ReceiptApproval(*base)
     approval = receipt.RoutedReceiptApproval(*base, pair)
-    observed = []
+    observed: list[bool] = []
+
+    def current() -> bool:
+        observed.append(True)
+        return True
 
     def evaluate(candidate, permission, kind=receipt.RoutedReceiptRecorder):
         observed.clear()
@@ -506,7 +521,7 @@ def test_routed_grant_needs_its_own_exact_receipt_authority(routed, tmp_path):
             candidate,
             campaign,
             authorize=lambda: permission,
-            current=lambda: observed.append(True) is None,
+            current=current,
             clock=lambda: 100,
         ).current()
 
@@ -514,9 +529,13 @@ def test_routed_grant_needs_its_own_exact_receipt_authority(routed, tmp_path):
     assert observed == [True]
     assert not evaluate(grant, approval, receipt.A1ReceiptRecorder)
     assert not evaluate(grant, original)
-    for altered in (pair[::-1], ("user04", "user02"), ("user07", "user04"), None):
+
+    def reject_pair(altered):
         assert not evaluate(grant, replace(approval, pair=altered))
         assert not observed
+
+    for altered in (pair[::-1], ("user04", "user02"), ("user07", "user04"), None):
+        reject_pair(altered)
     for label in ("sender_name", "sender_account", "recipient_account"):
         fault = replace(grant, **{label: "c" * 64})
         assert not evaluate(fault, replace(approval, grant=fault))

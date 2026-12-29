@@ -18,7 +18,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from test_sp3b5_authority import BUILD, write_setup
 from test_sp3b6_identity import ISSUER, RESOURCE, SCOPES
-from test_sp3b6b_execution import install_owner_getter, make_execution_lab
+from test_sp3b6b_execution import install_mail_engine, make_execution_lab
 from test_sp3b6b_tools import REQUEST, STATUS
 from test_sp3b6b_tools import anyio_backend as anyio_backend
 from test_sp3b6b_tools import setup_record as setup_record
@@ -209,7 +209,7 @@ def setups(tmp_path_factory):
 @pytest.fixture
 def campaign(tmp_path_factory, setups, monkeypatch):
     """Isolate each test in fresh host and transport state."""
-    install_owner_getter(monkeypatch)
+    install_mail_engine(monkeypatch)
     return _Campaign(tmp_path_factory, setups[0], "alice")
 
 

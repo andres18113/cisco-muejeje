@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 from dataclasses import asdict, replace
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +10,7 @@ from uuid import uuid4
 import pytest
 import test_service_mail_script_harness as stub
 
+from packet_tracer_mcp.adapters.cli import mail_execution
 from packet_tracer_mcp.adapters.cli.mail_execution import MailExecution
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
 from packet_tracer_mcp.application.ports.secret_resolver import SecretValue
@@ -36,37 +38,74 @@ class _Transport(PacketTracerHttpTransport):
     def is_connected(self):
         return True
 
-    def send_and_wait(self, script, timeout, *, before_handoff=None):
+    def send_and_wait(self, js_code, timeout=12.0, *, before_handoff=None):
         if before_handoff is not None and not before_handoff():
             return None
-        self.events.append("profile" if "getSmtpClient" in script else "server")
-        return self.engine.evaluate(script)
+        self.events.append("profile" if "getSmtpClient" in js_code else "server")
+        return self.engine.evaluate(js_code)
 
-    def dispatch_and_wait(self, script, timeout, *, before_handoff=None):
+    def dispatch_and_wait(self, js_code, timeout=12.0, *, before_handoff=None):
         if before_handoff is not None and not before_handoff():
             raise TimeoutError
         self.events.append("send")
-        return self.engine.dispatch_and_wait(script, timeout)
+        return self.engine.dispatch_and_wait(js_code, timeout)
 
 
 @pytest.fixture
 def execution_lab(tmp_path, monkeypatch):
     """Model the actual paired fixture with the measured P07 owner getter."""
-    install_owner_getter(monkeypatch)
+    install_mail_engine(monkeypatch)
     return make_execution_lab(tmp_path, sp3a_fixture(1, "9.0.1.0858", "sp3b5-a1-01"))
 
 
-def install_owner_getter(monkeypatch):
-    """Install the P07 getter once per test, even with multiple engines."""
+def install_mail_engine(monkeypatch):
+    """Give synthetic senders and Node one command instant and the P07 getter."""
     stub._needs_node()
+    # Keep access expiry on its own clock. Only the scripted handoff needs
+    # to be independent of the host resetting its clock while Node starts.
+    issued_ns = time.time_ns()
+    monkeypatch.setattr(
+        mail_execution,
+        "time",
+        SimpleNamespace(time=time.time, time_ns=lambda: issued_ns),
+    )
+    node_clock = "Date.now=()=>" + json.dumps(issued_ns // 1_000_000) + ";\n"
     monkeypatch.setattr(
         stub,
         "_STUB_JS",
-        stub._STUB_JS.replace(
+        node_clock
+        + stub._STUB_JS.replace(
             "getSmtpClient: () => ({",
             "getSmtpClient: () => ({getOwnerDevice: () => deviceApi(dev.name),",
         ),
     )
+
+
+@pytest.mark.parametrize("offset_ms", [-1, 0, 10_000])
+def test_command_clock_at_handoff(execution_lab, offset_ms):
+    """Deliver one command to the engine even when its wall clock is out of range."""
+    lab = execution_lab
+    handoff = lab.wire.dispatch_and_wait
+
+    def shift(script, timeout, **kwargs):
+        # Change only the receiver's clock, independently of the generated script.
+        adjustment = (
+            "const read=Date.now;Date.now=()=>read()+(" + json.dumps(offset_ms) + ");"
+        )
+        return handoff(adjustment + script, timeout, **kwargs)
+
+    lab.wire.dispatch_and_wait = shift
+    trace = lab.execute(lab.grant, lambda: True)
+    assert lab.wire.events.count("send") == 1
+    assert len(lab.engine.state["sends"]) == int(offset_ms == 0)
+    if offset_ms:
+        assert (trace.dispatch, trace.dispatch_reason) == (
+            "UNKNOWN",
+            "call_unconfirmed",
+        )
+        assert not lab.engine.claims()
+    else:
+        assert trace.dispatch == "VERIFIED" and lab.engine.claims()
 
 
 def make_execution_lab(tmp_path, f):
@@ -327,8 +366,6 @@ def test_no_retry_or_false_delivery_on_fault(execution_lab, fault):
 )
 def test_switched_request_cannot_enter_runtime(execution_lab, monkeypatch, field):
     """A changed action after reservation must stop before credential resolution."""
-    from packet_tracer_mcp.adapters.cli import mail_execution
-
     lab = execution_lab
     reserve = mail_execution.dispatch_once
 

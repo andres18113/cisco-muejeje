@@ -17,7 +17,7 @@ import test_service_mail_script_harness as simulator
 from test_sp3_private_diagnostics import _row
 from test_sp3b5_authority import BUILD, write_setup
 from test_sp3b6_identity import ISSUER, SCOPES
-from test_sp3b6b_execution import install_owner_getter, make_execution_lab
+from test_sp3b6b_execution import install_mail_engine, make_execution_lab
 from test_sp3b6b_tools import setup_record as setup_record
 from test_sp3b6b_tools import synthetic_process as synthetic_process
 
@@ -132,7 +132,7 @@ def _install_client_mailbox(monkeypatch):
 
 
 def _simulate_lab(monkeypatch, case):
-    install_owner_getter(monkeypatch)
+    install_mail_engine(monkeypatch)
     _install_client_mailbox(monkeypatch)
     library = simulator._STUB_JS.replace(
         "global.ipc = {network:",
@@ -686,6 +686,7 @@ def test_sdk_loss_or_divergent_response_is_not_retried(case, monkeypatch, fault,
             if fault == "timeout":
                 raise TimeoutError(PRIVATE)
             if fault == "text":
+                assert answer.content[0].type == "text"
                 answer.content[0].text += " "
             if fault == "structured":
                 answer.structuredContent = {"dispatch": PRIVATE}
