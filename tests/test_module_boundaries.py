@@ -1,9 +1,4 @@
-"""Imports between the package layers point inward.
-
-The two lists name the imports that crossed a boundary when this control was
-added. A new crossing fails, and so does an entry that no longer exists, so the
-lists can only shrink.
-"""
+"""Check every package dependency, including imports inside functions and type guards."""
 
 from __future__ import annotations
 
@@ -22,12 +17,6 @@ _ORDER = (
     "infrastructure",
     "adapters",
 )
-
-#: Use cases that name a concrete backend instead of a port.
-_APPLICATION_TO_INFRASTRUCTURE = {}
-
-#: Backends that depend on application code other than its ports.
-_INFRASTRUCTURE_TO_USE_CASES = {}
 
 
 def _module_names() -> dict[str, Path]:
@@ -68,6 +57,14 @@ def _edges() -> frozenset[tuple[str, str, bool]]:
             for inner in ast.walk(outer)
         }
         for node in ast.walk(tree):
+            # A runtime lookup would bypass the static graph, even inside a function.
+            if _layer(module) in _ORDER:
+                if isinstance(node, ast.ImportFrom) and node.module == "importlib":
+                    assert all(a.name != "import_module" for a in node.names), module
+                elif isinstance(node, ast.Attribute):
+                    assert node.attr != "import_module", module
+                elif isinstance(node, ast.Name):
+                    assert node.id != "__import__", module
             for target in _targets(node, module, path.name == "__init__.py"):
                 if not target.startswith(_PACKAGE + "."):
                     continue
@@ -83,14 +80,19 @@ def _layer(module: str) -> str:
     return module.split(".")[0]
 
 
-def _crossings(source: str, target: str, *, ports: bool = True) -> dict:
-    found: dict[str, set[str]] = {}
-    for importer, imported, _eager in _edges():
-        if _layer(importer) != source or _layer(imported) != target:
-            continue
-        if ports or not imported.startswith("application.ports"):
-            found.setdefault(importer, set()).add(imported)
-    return found
+def _port(module: str) -> bool:
+    return module == "application.ports" or module.startswith("application.ports.")
+
+
+def _forbidden(importer: str, imported: str) -> bool:
+    source, target = _layer(importer), _layer(imported)
+    if source not in _ORDER:
+        return False  # Root entry points wire the outermost components.
+    if target not in _ORDER or _ORDER.index(source) < _ORDER.index(target):
+        return True
+    if target == "application" and (source == "infrastructure" or _port(importer)):
+        return not _port(imported)
+    return False
 
 
 def test_the_scan_sees_the_package():
@@ -106,29 +108,29 @@ def test_the_scan_sees_the_package():
 
 
 def test_inner_layers_never_import_outward():
-    """The domain and shared code know no backend, use case or MCP boundary."""
-    outward = {
+    """Allow infrastructure to consume explicit ports without importing workflows."""
+    violations = {
         (importer, imported)
         for importer, imported, _eager in _edges()
-        if _layer(importer) in _ORDER
-        and _layer(imported) in _ORDER
-        and _ORDER.index(_layer(imported)) > _ORDER.index(_layer(importer))
+        if _forbidden(importer, imported)
     }
-    known = {
-        (importer, imported)
-        for importer, targets in _APPLICATION_TO_INFRASTRUCTURE.items()
-        for imported in targets
-    }
-    assert outward - known == set()
+    assert not violations
 
 
-def test_the_known_exceptions_only_shrink():
-    """A new crossing needs a port; a removed one leaves its list."""
-    assert _crossings("application", "infrastructure") == _APPLICATION_TO_INFRASTRUCTURE
-    assert (
-        _crossings("infrastructure", "application", ports=False)
-        == _INFRASTRUCTURE_TO_USE_CASES
-    )
+def test_ports_cannot_reexport_workflows_or_hide_a_backend():
+    """Reject outward imports, protocol lookalikes and indirect use-case dependencies."""
+    adapter = "infrastructure.persistence.archive"
+    port = "application.ports.archive"
+    workflow = "application.use_cases.publish"
+    assert not _forbidden(adapter, port)
+    assert not _forbidden(workflow, port)
+    assert not _forbidden(port, "domain.models.receipt")
+    assert _forbidden(workflow, adapter)
+    assert _forbidden(adapter, workflow)
+    assert _forbidden(adapter, "application.ports_extra")
+    assert _forbidden(port, workflow)
+    assert _forbidden(port, adapter)
+    assert _forbidden(port, "server")
 
 
 def test_modules_load_without_an_import_cycle():
