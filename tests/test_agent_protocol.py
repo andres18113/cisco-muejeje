@@ -141,7 +141,6 @@ def test_one_handshake_and_exclusive_controller(peer, tmp_path):
         {"state": "blocked"},
         {"heartbeat_ms": 0},
         {"last_seq": 1},
-        {"heartbeat_ms": int(time.time() * 1000) + 90000},
         {"capabilities": ["hello"]},
     ],
 )
@@ -151,6 +150,18 @@ def test_mismatched_identity_never_publishes(tmp_path, changes):
     with pytest.raises(AgentError):
         MailboxAgent(BUILD, tmp_path).dispatch(QUERY)
     assert not list((folder / "in").iterdir())
+
+
+@pytest.mark.parametrize("offset_ms", [1, 90_000])
+def test_future_heartbeat_never_publishes(tmp_path, monkeypatch, offset_ms):
+    """A future timestamp must stay in the future regardless of collection time."""
+    now = 1_800_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
+    folder = make_session(tmp_path, heartbeat_ms=now * 1000 + offset_ms)
+    with pytest.raises(AgentError, match="STALE_ENGINE"):
+        MailboxAgent(BUILD, tmp_path).dispatch(QUERY)
+    assert not list((folder / "in").iterdir())
+    assert not (folder / "controller").exists()
 
 
 def test_two_instances_refused(tmp_path):
