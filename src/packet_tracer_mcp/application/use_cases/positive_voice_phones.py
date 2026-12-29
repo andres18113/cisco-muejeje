@@ -372,11 +372,22 @@ def stp_row_evidence(instances, vlan_id: int, interface: str) -> tuple[str, str]
     if len(rows) != 1:
         return UNOBSERVABLE, "Multiple STP rows for the requested port and VLAN."
     state = str(getattr(rows[0], "state", "")).upper()
-    if state.startswith("FWD") or state.startswith("FORW"):
+    if state in {"FWD", FORWARDING}:
         return FORWARDING, ""
-    if state.startswith("BLK") or state.startswith("BLOCK"):
+    if state in {"BLK", BLOCKING}:
         return BLOCKING, ""
-    return state or UNOBSERVABLE, ""
+    if state in {
+        "LIS",
+        "LISTENING",
+        "LRN",
+        "LEARNING",
+        "DIS",
+        "DISABLED",
+        "BKN",
+        "BROKEN",
+    }:
+        return state, ""
+    return UNOBSERVABLE, "Unrecognized STP state for the requested port and VLAN."
 
 
 def compare_vlan(observed, expected: int) -> str:

@@ -78,6 +78,30 @@ def test_duplicate_port_rows_withhold_only_the_ambiguous_port(extra: str) -> Non
     assert call_control.expectations == []
 
 
+@pytest.mark.parametrize("state", ["FWD?", "FORW", "FORWARDING-UNKNOWN", "BLK?"])
+def test_truncated_or_extended_state_cannot_supply_gate_authority(state):
+    """Reject malformed state tokens even when the IOS table layout is valid."""
+    rows = parse_show_spanning_tree(_VOICE.replace(" FWD ", f" {state} ", 1))
+    assert rows[0].interfaces[0].state == state
+    result, _, _, _, calls, _ = edge._run_edge(
+        stp_sequence=[rows], gate_timeout_seconds=2, gate_interval_seconds=1
+    )
+    assert not result.acquisition_started
+    assert calls.expectations == []
+    assert result.control_stp_port_gate.terminal_failure_dimensions == (
+        STP_FAILURE_PARSING,
+    )
+    assert result.intervention_stp_port_gate.status == FORWARDING
+
+
+@pytest.mark.parametrize("state", ["FWD", "forwarding", "FORWARDING"])
+def test_complete_forwarding_states_authorize_the_window(state):
+    """Accept either complete spelling and keep matching case insensitive."""
+    rows = parse_show_spanning_tree(_VOICE.replace(" FWD ", f" {state} "))
+    result, *_ = edge._run_edge(stp_sequence=[rows])
+    assert result.acquisition_started
+
+
 def test_vlan_scope_and_aliases_apply_before_counting_port_rows() -> None:
     """Separate legitimate instances from a repeated stanza for the same VLAN."""
     data = _VOICE.replace("0930", "0931").replace("FWD", "BLK")

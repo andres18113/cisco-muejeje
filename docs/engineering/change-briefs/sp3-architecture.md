@@ -486,3 +486,7 @@ to a caller that cannot consume partial outcomes. Stop later phases,
 retain uncertain effects in the journal and never replay. Check the
 application, direct callers and cleanup separately. Keep confirmed
 rejection, pre-dispatch failure and native response semantics distinct.
+
+The IOS parser retains the state column verbatim. A truncated or extended
+forwarding token must not authorize the phone experiment. Test malformed
+prefixes and retain the short and long states in the recorded fixtures.
