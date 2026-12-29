@@ -172,12 +172,11 @@ function cmRegistry(ipc, primitivesOnly) {
         return result;
     }
 
-    // Use only stock pairs observed on this build. The factory can crash at exit.
+    // Bounded stock candidates on this build. Never consult the factory at runtime.
     function qualifiedDevice(type, model) {
         return (type === 0 && model === "2911") ||
             (type === 0 && model === "2811") ||
             (type === 16 && model === "3560-24PS") ||
-            (type === 16 && model === "3650-24PS") ||
             (type === 12 && model === "7960") ||
             (type === 1 && model === "2960-24TT") ||
             (type === 8 && model === "PC-PT") ||

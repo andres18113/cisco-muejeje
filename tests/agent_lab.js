@@ -247,7 +247,7 @@ for (const tamper of [
 }
 
 // Test stock creation only. No ports, power or phone capabilities are inferred.
-for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [16, "3650-24PS"], [12, "7960"]]) {
+for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [12, "7960"]]) {
     const f = mock();
     const spec = {...a, name: "Lab-" + model, type, model};
     let calls = 0;
@@ -255,7 +255,7 @@ for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [16, "3650-24PS"], 
     for (let other = 0; other <= 40; ++other) {
         if (other !== type) f.refuse("create", {...spec, type: other}, "MODEL_UNAVAILABLE");
     }
-    for (const other of [model + " ", "3650-24ps", "3560-24ps", "3650", "ip_phone", "7961", "2801"]) {
+    for (const other of [model + " ", "3650-24PS", "3650-24ps", "3560-24ps", "3650", "ip_phone", "7961", "2801"]) {
         f.refuse("create", {...spec, model: other}, "MODEL_UNAVAILABLE");
     }
     f.app.getVersion = () => "9.0.1";
@@ -272,7 +272,7 @@ for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [16, "3650-24PS"], 
 
 // A new model may not expose its identity immediately. Never retry an add
 // or remove a device if the post-add identity cannot be established.
-for (const [type, model] of [[16, "3650-24PS"], [12, "7960"]]) {
+for (const [type, model] of [[12, "7960"]]) {
     for (const field of ["getObjectUuid", "getSerialNumber"]) {
         const f = mock();
         const add = f.logical.addDevice;
