@@ -49,9 +49,14 @@ funciona.
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Protocol
 
+from ...domain.enterprise.models.configuration import (
+    ConfigurationPhase,
+    ConfigureRoutedInterface,
+    SetEndpointStaticAddress,
+)
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
     physical_workspace_restoration_matches,
@@ -65,11 +70,6 @@ from ...domain.enterprise.models.security_plan import (
     SecurityCapabilityDimension,
     SecurityDecision,
     SecurityPhase,
-)
-from ...domain.enterprise.models.configuration import (
-    ConfigurationPhase,
-    ConfigureRoutedInterface,
-    SetEndpointStaticAddress,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan
 from ...infrastructure.execution.ios_terminal import (
@@ -111,31 +111,62 @@ _OUTSIDE_HOST = "198.18.161.10"
 
 
 class ReplayPhysicalRuntime(Protocol):
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
-    def ensure_device(self, device: DevicePlan): ...
-    def observe_device(self, device: DevicePlan): ...
-    def remove_device(self, device: DevicePlan): ...
+    """Workspace operations the security replay needs."""
+
+    def observe_workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the current workspace inventory."""
+
+    def ensure_device(self, device: DevicePlan):
+        """Create the planned disposable device."""
+
+    def observe_device(self, device: DevicePlan):
+        """Read back one planned device."""
+
+    def remove_device(self, device: DevicePlan):
+        """Remove one planned disposable device."""
 
 
 class ReplaySecurityRuntime(Protocol):
-    def inventory(self) -> list: ...
-    def apply_actions(self, actions) -> list: ...
-    def cleanup_actions(self, actions) -> list: ...
+    """Typed security actions applied twice by the pass."""
+
+    def inventory(self) -> list:
+        """List the devices visible to this runtime."""
+
+    def apply_actions(self, actions) -> list:
+        """Apply typed security actions."""
+
+    def cleanup_actions(self, actions) -> list:
+        """Remove previously applied security actions."""
 
 
 class ReplayConfigurationRuntime(Protocol):
-    def inventory(self) -> list: ...
-    def apply_actions(self, actions) -> list: ...
+    """Typed configuration of the measured slice."""
+
+    def inventory(self) -> list:
+        """List the devices visible to this runtime."""
+
+    def apply_actions(self, actions) -> list:
+        """Apply typed configuration actions."""
 
 
 class ReplayPingRuntime(Protocol):
-    def ping(self, source_device: str, destination: str): ...
+    """Reachability measurements between slice endpoints."""
+
+    def ping(self, source_device: str, destination: str):
+        """Measure one flow from a source device."""
 
 
 class ReplayQueryRuntime(Protocol):
+    """Registered IOS queries available to the pass."""
+
     def execute(
-        self, device_name: str, query_id: OperationalQueryId, *, interface: str = "",
-    ) -> IosCommandResult: ...
+        self,
+        device_name: str,
+        query_id: OperationalQueryId,
+        *,
+        interface: str = "",
+    ) -> IosCommandResult:
+        """Run one registered read-only query on a device."""
 
 
 @dataclass(frozen=True)
@@ -188,6 +219,7 @@ class ReplayReading:
         return all(item.matched for item in self.flows)
 
     def rows_for(self, acl_name: str) -> tuple[AccessListRuleRow, ...]:
+        """Return the observed entries of one access list."""
         return tuple(item for item in self.acl_rows if item.acl_name == acl_name)
 
     @property
@@ -198,6 +230,8 @@ class ReplayReading:
 
 @dataclass(frozen=True)
 class SecurityReplayQualificationResult:
+    """Everything one pass observed, including its cleanup."""
+
     model: str = ""
     device_name: str = ""
     baseline_flows: tuple[FlowMeasurement, ...] = ()
@@ -259,6 +293,7 @@ class SecurityReplayQualifier:
         ping: ReplayPingRuntime | None = None,
         name_token: str = "",
     ) -> None:
+        """Bind the runtimes and the token that names the disposables."""
         self._physical = physical
         self._security = security
         self._query = query
@@ -271,14 +306,19 @@ class SecurityReplayQualifier:
         return self._configuration is not None and self._ping is not None
 
     def qualify(
-        self, model: str, *, require_empty_workspace: bool = True,
+        self,
+        model: str,
+        *,
+        require_empty_workspace: bool = True,
     ) -> SecurityReplayQualificationResult:
+        """Run the pass, clean up its own devices and report what was observed."""
         errors: list[str] = []
         try:
             baseline = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001 - la pasada reporta, no decide
+        except Exception as exc:  # la pasada reporta, no decide
             return SecurityReplayQualificationResult(
-                model=model, errors=(f"Read-only workspace inventory failed: {exc}",),
+                model=model,
+                errors=(f"Read-only workspace inventory failed: {exc}",),
             )
         if require_empty_workspace and baseline.semantic_devices:
             return SecurityReplayQualificationResult(
@@ -295,7 +335,10 @@ class SecurityReplayQualifier:
         device = DevicePlan(
             id="secqual/00",
             name=f"{QUALIFICATION_PREFIX}{self._token}_00",
-            model=model, category="", x=9400, y=9400,
+            model=model,
+            category="",
+            x=9400,
+            y=9400,
         )
         created: list[DevicePlan] = []
         actions: list[SecurityAction] = []
@@ -303,10 +346,12 @@ class SecurityReplayQualifier:
         baseline_flows: tuple[FlowMeasurement, ...] = ()
         try:
             readings, baseline_flows, step_errors = self._measure(
-                device, created, actions,
+                device,
+                created,
+                actions,
             )
             errors.extend(step_errors)
-        except Exception as exc:  # noqa: BLE001 - la limpieza manda
+        except Exception as exc:  # la limpieza manda
             errors.append(f"qualification_raised: {type(exc).__name__}: {exc}")
         finally:
             errors.extend(self._undo(actions))
@@ -327,12 +372,15 @@ class SecurityReplayQualifier:
 
     # -- la pasada -----------------------------------------------------
     def _measure(
-        self, device: DevicePlan, created: list[DevicePlan], actions: list[SecurityAction],
+        self,
+        device: DevicePlan,
+        created: list[DevicePlan],
+        actions: list[SecurityAction],
     ):
         errors: list[str] = []
         try:
             creation = self._physical.ensure_device(device)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             created.append(device)
             return (), (), [f"device_creation_raised: {type(exc).__name__}: {exc}"]
         if not creation.applied:
@@ -341,21 +389,26 @@ class SecurityReplayQualifier:
 
         try:
             observation = self._physical.observe_device(device)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return (), (), [f"observation_raised: {type(exc).__name__}: {exc}"]
         routed = tuple(
-            item for item in observation.interfaces
+            item
+            for item in observation.interfaces
             if "Ethernet" in item and not item.lower().startswith("vlan")
         )
         if len(routed) < 2:
-            return (), (), [
-                "Fewer than two routed Ethernet interfaces were observed; the "
-                "NAT inside/outside pair cannot be established.",
-            ]
+            return (
+                (),
+                (),
+                [
+                    "Fewer than two routed Ethernet interfaces were observed; the "
+                    "NAT inside/outside pair cannot be established.",
+                ],
+            )
 
         try:
             self._security.inventory()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"inventory_raised: {type(exc).__name__}: {exc}")
 
         endpoints: tuple[str, str] | None = None
@@ -381,14 +434,17 @@ class SecurityReplayQualifier:
             DevicePlan(
                 id=f"secqual/pc-{index}",
                 name=f"{QUALIFICATION_PREFIX}{self._token}_PC{index}",
-                model="PC-PT", category="", x=9400 + index * 80, y=9500,
+                model="PC-PT",
+                category="",
+                x=9400 + index * 80,
+                y=9500,
             )
             for index in (0, 1)
         )
         for pc in pcs:
             try:
                 result = self._physical.ensure_device(pc)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 created.append(pc)
                 return None, [f"endpoint_creation_raised: {type(exc).__name__}: {exc}"]
             created.append(pc)
@@ -398,47 +454,73 @@ class SecurityReplayQualifier:
         for index, pc in enumerate(pcs):
             link = LinkPlan(
                 id=f"secqual/link-{index}",
-                device_a=pc.name, port_a="FastEthernet0",
-                device_b=device.name, port_b=routed[index],
+                device_a=pc.name,
+                port_a="FastEthernet0",
+                device_b=device.name,
+                port_b=routed[index],
                 cable="straight",
             )
             try:
                 result = self._physical.ensure_link(link)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 return None, [f"link_raised: {type(exc).__name__}: {exc}"]
             if not result.applied and result.disposition.value != "no_op":
                 return None, [f"link_not_created: {result.message}"]
 
         actions = [
             ConfigureRoutedInterface(
-                id="secqual/l3-inside", phase=ConfigurationPhase.L3_INTERFACES,
-                device_id=device.id, device_name=device.name, site_id="secqual",
-                interface=routed[0], ipv4=_INSIDE_GATEWAY, prefix=24,
-                netmask=_MASK, segment_id="secqual-inside",
+                id="secqual/l3-inside",
+                phase=ConfigurationPhase.L3_INTERFACES,
+                device_id=device.id,
+                device_name=device.name,
+                site_id="secqual",
+                interface=routed[0],
+                ipv4=_INSIDE_GATEWAY,
+                prefix=24,
+                netmask=_MASK,
+                segment_id="secqual-inside",
             ),
             ConfigureRoutedInterface(
-                id="secqual/l3-outside", phase=ConfigurationPhase.L3_INTERFACES,
-                device_id=device.id, device_name=device.name, site_id="secqual",
-                interface=routed[1], ipv4=_OUTSIDE_GATEWAY, prefix=24,
-                netmask=_MASK, segment_id="secqual-outside",
+                id="secqual/l3-outside",
+                phase=ConfigurationPhase.L3_INTERFACES,
+                device_id=device.id,
+                device_name=device.name,
+                site_id="secqual",
+                interface=routed[1],
+                ipv4=_OUTSIDE_GATEWAY,
+                prefix=24,
+                netmask=_MASK,
+                segment_id="secqual-outside",
             ),
             SetEndpointStaticAddress(
-                id="secqual/pc0", phase=ConfigurationPhase.ENDPOINT_ADDRESSING,
-                device_id=pcs[0].id, device_name=pcs[0].name, site_id="secqual",
-                interface="FastEthernet0", ipv4=_INSIDE_HOST, netmask=_MASK,
-                gateway=_INSIDE_GATEWAY, segment_id="secqual-inside",
+                id="secqual/pc0",
+                phase=ConfigurationPhase.ENDPOINT_ADDRESSING,
+                device_id=pcs[0].id,
+                device_name=pcs[0].name,
+                site_id="secqual",
+                interface="FastEthernet0",
+                ipv4=_INSIDE_HOST,
+                netmask=_MASK,
+                gateway=_INSIDE_GATEWAY,
+                segment_id="secqual-inside",
             ),
             SetEndpointStaticAddress(
-                id="secqual/pc1", phase=ConfigurationPhase.ENDPOINT_ADDRESSING,
-                device_id=pcs[1].id, device_name=pcs[1].name, site_id="secqual",
-                interface="FastEthernet0", ipv4=_OUTSIDE_HOST, netmask=_MASK,
-                gateway=_OUTSIDE_GATEWAY, segment_id="secqual-outside",
+                id="secqual/pc1",
+                phase=ConfigurationPhase.ENDPOINT_ADDRESSING,
+                device_id=pcs[1].id,
+                device_name=pcs[1].name,
+                site_id="secqual",
+                interface="FastEthernet0",
+                ipv4=_OUTSIDE_HOST,
+                netmask=_MASK,
+                gateway=_OUTSIDE_GATEWAY,
+                segment_id="secqual-outside",
             ),
         ]
         try:
             self._configuration.inventory()
             mutations = self._configuration.apply_actions(actions)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return None, [f"slice_configuration_raised: {type(exc).__name__}: {exc}"]
         refused = [item.action_id for item in mutations if not item.applied]
         if refused:
@@ -459,13 +541,17 @@ class SecurityReplayQualifier:
     def _flow(self, label: str, source: str, destination: str, expected: bool):
         try:
             result = self._ping.ping(source, destination)
-        except Exception:  # noqa: BLE001 - una medida que falla no afirma nada
+        except Exception:  # una medida que falla no afirma nada
             return FlowMeasurement(
-                label=label, source=source, destination=destination,
+                label=label,
+                source=source,
+                destination=destination,
                 expected_reachable=expected,
             )
         return FlowMeasurement(
-            label=label, source=source, destination=destination,
+            label=label,
+            source=source,
+            destination=destination,
             expected_reachable=expected,
             reachable=bool(result.reachable),
             fresh=bool(result.fresh_output_observed),
@@ -474,7 +560,10 @@ class SecurityReplayQualifier:
         )
 
     def _actions(
-        self, device: DevicePlan, inside: str, outside: str,
+        self,
+        device: DevicePlan,
+        inside: str,
+        outside: str,
     ) -> list[SecurityAction]:
         common = {
             "device_id": device.id,
@@ -546,14 +635,15 @@ class SecurityReplayQualifier:
         try:
             for mutation in self._security.apply_actions(actions):
                 (applied if mutation.applied else refused).append(mutation.action_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"
 
         acl = self._read(device_name, OperationalQueryId.SHOW_ACCESS_LISTS)
         nat = self._read(device_name, OperationalQueryId.SHOW_IP_NAT_STATISTICS)
         flows = (
             self._flows(endpoints[0], expected_reachable=False)
-            if endpoints is not None else ()
+            if endpoints is not None
+            else ()
         )
         return ReplayReading(
             pass_number=number,
@@ -574,7 +664,7 @@ class SecurityReplayQualifier:
     def _read(self, device_name: str, query: OperationalQueryId):
         try:
             return self._query.execute(device_name, query)
-        except Exception:  # noqa: BLE001 - una lectura que falla no afirma nada
+        except Exception:  # una lectura que falla no afirma nada
             return None
 
     # -- limpieza ------------------------------------------------------
@@ -584,11 +674,12 @@ class SecurityReplayQualifier:
             return []
         try:
             results = self._security.cleanup_actions(list(reversed(actions)))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return [f"security_cleanup_raised: {type(exc).__name__}: {exc}"]
         return [
             f"Typed E8 cleanup did not apply for {item.action_id!r}: {item.message}"
-            for item in results if not item.applied
+            for item in results
+            if not item.applied
         ]
 
     def _cleanup(self, created: list[DevicePlan], baseline):
@@ -597,7 +688,7 @@ class SecurityReplayQualifier:
         for device in reversed(created):
             try:
                 result = self._physical.remove_device(device)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(f"Cleanup failed for {device.name!r}: {exc}")
                 continue
             if result.applied:
@@ -608,12 +699,14 @@ class SecurityReplayQualifier:
                 )
         try:
             final = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"Final workspace inventory failed: {exc}")
             return removed, errors, None, None
         if baseline is None:
             return removed, errors, final, None
         return (
-            removed, errors, final,
+            removed,
+            errors,
+            final,
             physical_workspace_restoration_matches(baseline, final),
         )

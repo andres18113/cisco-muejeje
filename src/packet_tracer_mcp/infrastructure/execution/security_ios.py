@@ -10,6 +10,8 @@ from .ios_terminal import normalize_terminal_output
 
 @dataclass(frozen=True)
 class AccessListRuleRow:
+    """One access list entry as the backend printed it."""
+
     acl_name: str
     sequence: int
     decision: str
@@ -20,6 +22,8 @@ class AccessListRuleRow:
 
 @dataclass(frozen=True)
 class IpInterfaceSecurityState:
+    """Access lists bound to one interface."""
+
     interface: str
     inbound_acl: str
     outbound_acl: str
@@ -27,6 +31,8 @@ class IpInterfaceSecurityState:
 
 @dataclass(frozen=True)
 class NatTranslationRow:
+    """One row of the NAT translation table."""
+
     protocol: str
     inside_global: str
     inside_local: str
@@ -36,6 +42,8 @@ class NatTranslationRow:
 
 @dataclass(frozen=True)
 class NatStatisticsState:
+    """NAT totals, interface roles and counters."""
+
     total_translations: int
     static_translations: int
     dynamic_translations: int
@@ -48,6 +56,8 @@ class NatStatisticsState:
 
 @dataclass(frozen=True)
 class PortSecurityState:
+    """Port-security status of one interface."""
+
     interface: str
     enabled: bool
     port_status: str
@@ -59,6 +69,8 @@ class PortSecurityState:
 
 @dataclass(frozen=True)
 class DhcpSnoopingState:
+    """DHCP snooping status, VLANs and trusted interfaces."""
+
     enabled: bool
     vlan_ids: list[int] = field(default_factory=list)
     trusted_interfaces: list[str] = field(default_factory=list)
@@ -66,6 +78,8 @@ class DhcpSnoopingState:
 
 @dataclass(frozen=True)
 class DynamicArpInspectionState:
+    """VLANs with ARP inspection enabled and active."""
+
     enabled_vlans: list[int] = field(default_factory=list)
     active_vlans: list[int] = field(default_factory=list)
 
@@ -120,18 +134,21 @@ def parse_show_access_lists(value: str) -> list[AccessListRuleRow]:
         protocol = "" if standard else match.group(3).lower()
         expression = (match.group(3) if standard else match.group(4)).strip()
         hits = match.group(4) if standard else match.group(5)
-        rows.append(AccessListRuleRow(
-            acl_name=acl_name,
-            sequence=int(match.group(1)),
-            decision=match.group(2).lower(),
-            protocol=protocol,
-            expression=expression,
-            hit_count=int(hits) if hits is not None else None,
-        ))
+        rows.append(
+            AccessListRuleRow(
+                acl_name=acl_name,
+                sequence=int(match.group(1)),
+                decision=match.group(2).lower(),
+                protocol=protocol,
+                expression=expression,
+                hit_count=int(hits) if hits is not None else None,
+            )
+        )
     return rows
 
 
 def parse_show_ip_interface_security(value: str) -> IpInterfaceSecurityState | None:
+    """Parse the access list bindings of one interface."""
     output = normalize_terminal_output(value)
     first = next((line.strip() for line in output.splitlines() if " is " in line), "")
     interface_match = re.match(r"^(\S+)\s+is\s+", first)
@@ -147,6 +164,7 @@ def parse_show_ip_interface_security(value: str) -> IpInterfaceSecurityState | N
 
 
 def parse_show_ip_nat_translations(value: str) -> list[NatTranslationRow]:
+    """Parse the rows of the NAT translation table."""
     rows: list[NatTranslationRow] = []
     for line in normalize_terminal_output(value).splitlines():
         parts = line.split()
@@ -159,6 +177,7 @@ def parse_show_ip_nat_translations(value: str) -> list[NatTranslationRow]:
 
 
 def parse_show_ip_nat_statistics(value: str) -> NatStatisticsState | None:
+    """Parse NAT totals, or return None when they are incomplete."""
     output = normalize_terminal_output(value)
     totals = re.search(
         r"Total translations:\s*(\d+)\s*\((\d+) static,\s*(\d+) dynamic,\s*(\d+) extended\)",
@@ -181,6 +200,7 @@ def parse_show_ip_nat_statistics(value: str) -> NatStatisticsState | None:
 
 
 def parse_show_port_security_interface(value: str) -> PortSecurityState | None:
+    """Parse port security, or return None when a field is missing."""
     output = normalize_terminal_output(value)
     fields = {
         key.strip().casefold(): item.strip()
@@ -189,8 +209,12 @@ def parse_show_port_security_interface(value: str) -> PortSecurityState | None:
         for key, item in [line.split(":", 1)]
     }
     required = {
-        "port security", "port status", "violation mode",
-        "maximum mac addresses", "sticky mac addresses", "security violation count",
+        "port security",
+        "port status",
+        "violation mode",
+        "maximum mac addresses",
+        "sticky mac addresses",
+        "security violation count",
     }
     if not required.issubset(fields):
         return None
@@ -207,13 +231,16 @@ def parse_show_port_security_interface(value: str) -> PortSecurityState | None:
 
 
 def parse_show_ip_dhcp_snooping(value: str) -> DhcpSnoopingState | None:
+    """Parse DHCP snooping, or return None without its status line."""
     output = normalize_terminal_output(value)
     enabled = re.search(r"Switch DHCP snooping is\s+(enabled|disabled)", output, re.I)
     if enabled is None:
         return None
     vlan_ids: list[int] = []
     vlan_block = re.search(
-        r"configured on following VLANs:\s*\n([^\n]*)", output, re.I,
+        r"configured on following VLANs:\s*\n([^\n]*)",
+        output,
+        re.I,
     )
     if vlan_block:
         vlan_ids = _parse_vlan_values(vlan_block.group(1))
@@ -230,6 +257,7 @@ def parse_show_ip_dhcp_snooping(value: str) -> DhcpSnoopingState | None:
 
 
 def parse_show_ip_arp_inspection(value: str) -> DynamicArpInspectionState | None:
+    """Parse the VLANs under ARP inspection, or return None if unread."""
     enabled: list[int] = []
     active: list[int] = []
     for line in normalize_terminal_output(value).splitlines():
