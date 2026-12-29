@@ -39,9 +39,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.compose_enterprise_reference": {
         "infrastructure.catalog.enterprise_topology",
     },
-    "application.use_cases.deploy_enterprise_topology": {
-        "infrastructure.catalog.measured_port_inventories",
-    },
     "application.use_cases.export_artifacts": {
         "infrastructure.execution.manual_executor",
     },
@@ -71,9 +68,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.qualify_dhcp_pool_command": {
         "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.qualify_port_inventories": {
-        "infrastructure.catalog.measured_port_inventories",
     },
     "application.use_cases.qualify_security_replay": {
         "infrastructure.execution.ios_terminal",
@@ -115,7 +109,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.execution.cp_scale_live_session": {
         "application.cp_scale_live.run_contracts",
         "application.cp_scale_live.session",
-        "application.use_cases.deploy_enterprise_topology",
     },
     "infrastructure.execution.live_environment_preflight": {
         "application.cp_scale_live.process_identity",

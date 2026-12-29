@@ -8,14 +8,15 @@ emitted after every planned device, port and link has fresh exact read-back.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Protocol
 
+from ...domain.catalog.measured_port_inventories import backend_verified_port_inventory
 from ...domain.enterprise.models.configuration_runtime import RuntimeConfigurationTarget
 from ...domain.enterprise.models.deployment import (
+    DeploymentIdentityError,
     DeploymentLinkBinding,
     DeploymentLinkEndpoint,
-    DeploymentIdentityError,
     EnvironmentFingerprint,
     build_deployment_manifest,
 )
@@ -48,13 +49,11 @@ from ...domain.enterprise.models.physical_deployment import (
     PhysicalObjectKind,
     PhysicalWorkspaceObservation,
 )
+from ...domain.enterprise.models.port_inventory import PortInventoryResolution
+from ...domain.enterprise.models.port_qualification import module_state_token
 from ...domain.enterprise.services.topology_identity import compute_topology_hashes
 from ...domain.models.plans import DevicePlan, LinkPlan, ModulePlan, TopologyPlan
-from ...domain.enterprise.models.port_inventory import PortInventoryResolution
-from ...infrastructure.catalog.measured_port_inventories import (
-    backend_verified_port_inventory,
-    module_state_token,
-)
+from ..ports.physical_topology import PhysicalTopologyRuntime
 
 
 class PortInventoryResolver(Protocol):
@@ -67,7 +66,8 @@ class PortInventoryResolver(Protocol):
         backend: str = ...,
         backend_version: str = ...,
         installed_modules: list[str] | tuple[str, ...] | None = ...,
-    ) -> PortInventoryResolution: ...
+    ) -> PortInventoryResolution:
+        """Resolve evidence for the requested model, version and module state."""
 
 
 _SUCCESSFUL_DISPOSITIONS = {
@@ -77,37 +77,11 @@ _SUCCESSFUL_DISPOSITIONS = {
 }
 
 
-class PhysicalTopologyRuntime(Protocol):
-    """Minimal structured runtime required by E4 physical deployment."""
-
-    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult: ...
-
-    def observe_device(self, device: DevicePlan) -> PhysicalDeviceObservation: ...
-
-    def module_effect_capability(
-        self,
-        module: ModulePlan,
-        device: DevicePlan,
-    ) -> PhysicalModuleEffectCapability: ...
-
-    def ensure_module(self, module: ModulePlan) -> PhysicalMutationResult: ...
-
-    def observe_module_effect(self, module: ModulePlan) -> PhysicalModuleObservation: ...
-
-    def ensure_link(self, link: LinkPlan) -> PhysicalMutationResult: ...
-
-    def observe_link(self, link: LinkPlan) -> PhysicalLinkObservation: ...
-
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
-
-
 def disposable_workspace_error(observation: PhysicalWorkspaceObservation) -> str:
     """Return the hard-stop reason for a complete disposable-workspace inventory."""
-
     if not observation.observed:
-        return (
-            "Read-only workspace inventory was incomplete: "
-            + (observation.message or "unknown observation failure")
+        return "Read-only workspace inventory was incomplete: " + (
+            observation.message or "unknown observation failure"
         )
     invalid_backend_managed = [
         item
@@ -139,6 +113,7 @@ class EnterprisePhysicalTopologyDeployer:
         *,
         port_inventory: PortInventoryResolver = backend_verified_port_inventory,
     ) -> None:
+        """Bind a runtime and its inventory resolver before deployment."""
         self._runtime = runtime
         #: Where concrete port names are authorised from.  It is injectable for
         #: the same reason the runtime is: a caller driving a substitute backend
@@ -155,15 +130,20 @@ class EnterprisePhysicalTopologyDeployer:
         deployment_id: str = "",
         require_empty_workspace: bool = False,
     ) -> PhysicalDeploymentResult:
+        """Deploy a validated topology and retain the observed runtime evidence."""
         physical_hash = topology.physical_identity_hash
         resolved_deployment_id = deployment_id or (
-            f"deployment/{physical_hash[:16]}" if physical_hash else "deployment/unverified"
+            f"deployment/{physical_hash[:16]}"
+            if physical_hash
+            else "deployment/unverified"
         )
         journal = ApplicationExecutionJournal(
             plan_id=topology.id or topology.name,
             deployment_id=resolved_deployment_id,
         )
-        item_results: dict[tuple[PhysicalObjectKind, str], PhysicalDeploymentItemResult] = {}
+        item_results: dict[
+            tuple[PhysicalObjectKind, str], PhysicalDeploymentItemResult
+        ] = {}
         evidence: list[EvidenceRecord] = []
 
         preflight_errors, failure_code = _preflight(
@@ -187,11 +167,13 @@ class EnterprisePhysicalTopologyDeployer:
 
         if require_empty_workspace:
             workspace, workspace_error = self._observe_workspace()
-            evidence.append(_workspace_evidence(
-                workspace,
-                error=workspace_error,
-                fingerprint=environment_fingerprint,
-            ))
+            evidence.append(
+                _workspace_evidence(
+                    workspace,
+                    error=workspace_error,
+                    fingerprint=environment_fingerprint,
+                )
+            )
             if workspace_error:
                 journal.mark_preflight_failure(workspace_error)
                 return _result(
@@ -222,12 +204,14 @@ class EnterprisePhysicalTopologyDeployer:
             )
             if capability is not None:
                 module_capabilities[target_id] = capability
-            evidence.append(_module_capability_evidence(
-                module,
-                capability,
-                error=error,
-                fingerprint=environment_fingerprint,
-            ))
+            evidence.append(
+                _module_capability_evidence(
+                    module,
+                    capability,
+                    error=error,
+                    fingerprint=environment_fingerprint,
+                )
+            )
             if error:
                 module_capability_errors.append(error)
                 journal.mark_preflight_failure(error)
@@ -253,7 +237,8 @@ class EnterprisePhysicalTopologyDeployer:
             mutation, error = self._ensure_device(device)
             _append_mutation(journal, mutation, error=error)
             item_results[(PhysicalObjectKind.DEVICE, target_id)] = _item_from_mutation(
-                mutation, error=error,
+                mutation,
+                error=error,
             )
             if error:
                 return _result(
@@ -294,24 +279,30 @@ class EnterprisePhysicalTopologyDeployer:
                 module,
                 module_capabilities[target_id],
             )
-            evidence.append(_module_effect_evidence(
-                module,
-                module_capabilities[target_id],
-                observation,
-                error=error,
-                fingerprint=environment_fingerprint,
-            ))
-            evidence.append(_module_identity_evidence(
-                module,
-                observation,
-                error=error,
-                fingerprint=environment_fingerprint,
-            ))
-            evidence.append(_module_placement_evidence(
-                module,
-                observation,
-                fingerprint=environment_fingerprint,
-            ))
+            evidence.append(
+                _module_effect_evidence(
+                    module,
+                    module_capabilities[target_id],
+                    observation,
+                    error=error,
+                    fingerprint=environment_fingerprint,
+                )
+            )
+            evidence.append(
+                _module_identity_evidence(
+                    module,
+                    observation,
+                    error=error,
+                    fingerprint=environment_fingerprint,
+                )
+            )
+            evidence.append(
+                _module_placement_evidence(
+                    module,
+                    observation,
+                    fingerprint=environment_fingerprint,
+                )
+            )
             item = item_results[(PhysicalObjectKind.MODULE, target_id)]
             if error:
                 item.status = PhysicalDeploymentItemStatus.FAILED
@@ -344,18 +335,20 @@ class EnterprisePhysicalTopologyDeployer:
         planned_ports = _planned_ports(topology)
         for device in devices:
             target_id = _device_id(device)
-            observation, error, failure_code = self._observe_device(
+            device_observation, error, failure_code = self._observe_device(
                 device,
                 required_ports=planned_ports.get(target_id, set()),
             )
-            if observation is not None:
-                device_observations[target_id] = observation
-            evidence.append(_device_evidence(
-                device,
-                observation,
-                error=error,
-                fingerprint=environment_fingerprint,
-            ))
+            if device_observation is not None:
+                device_observations[target_id] = device_observation
+            evidence.append(
+                _device_evidence(
+                    device,
+                    device_observation,
+                    error=error,
+                    fingerprint=environment_fingerprint,
+                )
+            )
             item = item_results[(PhysicalObjectKind.DEVICE, target_id)]
             if error:
                 item.status = PhysicalDeploymentItemStatus.FAILED
@@ -388,7 +381,8 @@ class EnterprisePhysicalTopologyDeployer:
             mutation, error = self._ensure_link(link)
             _append_mutation(journal, mutation, error=error)
             item_results[(PhysicalObjectKind.LINK, target_id)] = _item_from_mutation(
-                mutation, error=error,
+                mutation,
+                error=error,
             )
             if error:
                 return _result(
@@ -406,21 +400,25 @@ class EnterprisePhysicalTopologyDeployer:
         link_observation_errors: list[str] = []
         for link in links:
             target_id = _link_id(link)
-            observation, error = self._observe_link(link)
-            if observation is not None:
-                link_observations[target_id] = observation
-            evidence.append(_link_evidence(
-                link,
-                observation,
-                error=error,
-                fingerprint=environment_fingerprint,
-            ))
-            if observation is not None and not observation.cable_observed:
-                evidence.append(_link_cable_evidence(
+            link_observation, error = self._observe_link(link)
+            if link_observation is not None:
+                link_observations[target_id] = link_observation
+            evidence.append(
+                _link_evidence(
                     link,
-                    observation,
+                    link_observation,
+                    error=error,
                     fingerprint=environment_fingerprint,
-                ))
+                )
+            )
+            if link_observation is not None and not link_observation.cable_observed:
+                evidence.append(
+                    _link_cable_evidence(
+                        link,
+                        link_observation,
+                        fingerprint=environment_fingerprint,
+                    )
+                )
             item = item_results[(PhysicalObjectKind.LINK, target_id)]
             if error:
                 item.status = PhysicalDeploymentItemStatus.FAILED
@@ -492,7 +490,9 @@ class EnterprisePhysicalTopologyDeployer:
                 errors=[message],
             )
 
-        evidence_by_subject = {item.subject: item.id for item in evidence if item.verifies_claim}
+        evidence_by_subject = {
+            item.subject: item.id for item in evidence if item.verifies_claim
+        }
         for binding in manifest.bindings:
             binding.creation_evidence = evidence_by_subject.get(
                 binding.semantic_device_id,
@@ -550,10 +550,12 @@ class EnterprisePhysicalTopologyDeployer:
             mutation.target_id != target_id
             or mutation.target_kind is not PhysicalObjectKind.DEVICE
         ):
-            mutation = mutation.model_copy(update={
-                "target_id": target_id,
-                "target_kind": PhysicalObjectKind.DEVICE,
-            })
+            mutation = mutation.model_copy(
+                update={
+                    "target_id": target_id,
+                    "target_kind": PhysicalObjectKind.DEVICE,
+                }
+            )
         return mutation, error
 
     def _module_effect_capability(
@@ -651,7 +653,10 @@ class EnterprisePhysicalTopologyDeployer:
         if observation.freshness is not EvidenceFreshness.FRESH:
             return observation, f"Module effect for {target_id!r} is stale or undated."
         if not observation.port_inventory_observed:
-            return observation, f"Module effect port inventory for {target_id!r} was unobservable."
+            return (
+                observation,
+                f"Module effect port inventory for {target_id!r} was unobservable.",
+            )
         expected_ports = set(capability.expected_ports)
         if set(observation.expected_ports) != expected_ports:
             return observation, (
@@ -664,7 +669,10 @@ class EnterprisePhysicalTopologyDeployer:
                 + ", ".join(missing)
             )
         if not expected_ports.issubset(observation.observed_expected_ports):
-            return observation, f"Module effect for {target_id!r} is only partially observed."
+            return (
+                observation,
+                f"Module effect for {target_id!r} is only partially observed.",
+            )
         if not set(capability.expected_port_classes).issubset(
             observation.observed_port_classes,
         ):
@@ -710,10 +718,12 @@ class EnterprisePhysicalTopologyDeployer:
             mutation.target_id != target_id
             or mutation.target_kind is not PhysicalObjectKind.LINK
         ):
-            mutation = mutation.model_copy(update={
-                "target_id": target_id,
-                "target_kind": PhysicalObjectKind.LINK,
-            })
+            mutation = mutation.model_copy(
+                update={
+                    "target_id": target_id,
+                    "target_kind": PhysicalObjectKind.LINK,
+                }
+            )
         return mutation, error
 
     def _observe_device(
@@ -829,14 +839,23 @@ def _preflight(
     if topology.errors:
         errors.extend(f"Topology error: {message}" for message in topology.errors)
     if topology.hash_schema_version != "2" or not topology.physical_topology_hash:
-        errors.append("E4 physical deployment requires an explicit physical-topology-v2 hash.")
+        errors.append(
+            "E4 physical deployment requires an explicit physical-topology-v2 hash."
+        )
         return errors, PhysicalDeploymentFailureCode.PHYSICAL_HASH_MISMATCH
     recomputed = compute_topology_hashes(topology).physical_topology_hash
     if recomputed != topology.physical_topology_hash:
-        errors.append("Stored physical topology hash does not match the current E4 physical plan.")
+        errors.append(
+            "Stored physical topology hash does not match the current E4 physical plan."
+        )
         return errors, PhysicalDeploymentFailureCode.PHYSICAL_HASH_MISMATCH
-    if not environment_fingerprint.backend.strip() or not environment_fingerprint.backend_version.strip():
-        errors.append("A real backend and backend version fingerprint must be injected before deployment.")
+    if (
+        not environment_fingerprint.backend.strip()
+        or not environment_fingerprint.backend_version.strip()
+    ):
+        errors.append(
+            "A real backend and backend version fingerprint must be injected before deployment."
+        )
         return errors, PhysicalDeploymentFailureCode.ENVIRONMENT_FINGERPRINT_INVALID
 
     device_ids = [_device_id(item) for item in topology.devices]
@@ -937,7 +956,6 @@ def _port_evidence_errors(
     because a port that only exists once a card is installed is not evidence
     about the same device without it.
     """
-
     planned = _planned_ports(topology)
     modules_by_device: dict[str, list[str]] = {}
     for module in topology.modules:
@@ -977,9 +995,7 @@ def _module_id(module: ModulePlan) -> str:
 
 
 def _link_id(link: LinkPlan) -> str:
-    return link.id or (
-        f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}"
-    )
+    return link.id or (f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}")
 
 
 def _planned_ports(topology: TopologyPlan) -> dict[str, set[str]]:
@@ -995,10 +1011,11 @@ def _link_binding_from_observation(
     observation: PhysicalLinkObservation,
 ) -> DeploymentLinkBinding:
     """Bind semantic endpoints to the interfaces returned by exact read-back."""
-
     if observation.device_a == link.device_a and observation.device_b == link.device_b:
         interface_a, interface_b = observation.port_a, observation.port_b
-    elif observation.device_a == link.device_b and observation.device_b == link.device_a:
+    elif (
+        observation.device_a == link.device_b and observation.device_b == link.device_a
+    ):
         interface_a, interface_b = observation.port_b, observation.port_a
     else:
         raise DeploymentIdentityError(
@@ -1034,11 +1051,18 @@ def _mutation_error(
             f"does not match {expected_kind.value}:{expected_id!r}."
         )
     if mutation.disposition not in _SUCCESSFUL_DISPOSITIONS:
-        return mutation.message or f"Runtime did not ensure {expected_kind.value} {expected_id!r}."
-    if mutation.disposition in {
-        MutationDisposition.CHANGED,
-        MutationDisposition.REASSERTED,
-    } and not mutation.applied:
+        return (
+            mutation.message
+            or f"Runtime did not ensure {expected_kind.value} {expected_id!r}."
+        )
+    if (
+        mutation.disposition
+        in {
+            MutationDisposition.CHANGED,
+            MutationDisposition.REASSERTED,
+        }
+        and not mutation.applied
+    ):
         return (
             f"Runtime reported {mutation.disposition.value} for {expected_id!r} "
             "without confirming application."
@@ -1065,23 +1089,25 @@ def _append_mutation(
     *,
     error: str,
 ) -> None:
-    journal.append(ExecutionJournalEntry(
-        ordinal=len(journal.entries) + 1,
-        action_id=f"ensure-{mutation.target_kind.value}:{mutation.target_id}",
-        operation=OperationSemantics.ENSURE_PRESENT,
-        disposition=(
-            MutationDisposition.UNKNOWN
-            if mutation.disposition is MutationDisposition.UNKNOWN
-            else MutationDisposition.FAILED
-            if error
-            else mutation.disposition
-        ),
-        inverse_action_id=mutation.inverse_action_id,
-        inverse_available=mutation.inverse_available,
-        message=error or mutation.message,
-        started_at=datetime.now(timezone.utc),
-        finished_at=datetime.now(timezone.utc),
-    ))
+    journal.append(
+        ExecutionJournalEntry(
+            ordinal=len(journal.entries) + 1,
+            action_id=f"ensure-{mutation.target_kind.value}:{mutation.target_id}",
+            operation=OperationSemantics.ENSURE_PRESENT,
+            disposition=(
+                MutationDisposition.UNKNOWN
+                if mutation.disposition is MutationDisposition.UNKNOWN
+                else MutationDisposition.FAILED
+                if error
+                else mutation.disposition
+            ),
+            inverse_action_id=mutation.inverse_action_id,
+            inverse_available=mutation.inverse_available,
+            message=error or mutation.message,
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+        )
+    )
 
 
 def _append_observation_failure(
@@ -1090,15 +1116,17 @@ def _append_observation_failure(
     action_id: str,
     message: str,
 ) -> None:
-    journal.append(ExecutionJournalEntry(
-        ordinal=len(journal.entries) + 1,
-        action_id=action_id,
-        operation=OperationSemantics.TRANSITION,
-        disposition=MutationDisposition.FAILED,
-        message=message,
-        started_at=datetime.now(timezone.utc),
-        finished_at=datetime.now(timezone.utc),
-    ))
+    journal.append(
+        ExecutionJournalEntry(
+            ordinal=len(journal.entries) + 1,
+            action_id=action_id,
+            operation=OperationSemantics.TRANSITION,
+            disposition=MutationDisposition.FAILED,
+            message=message,
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
+        )
+    )
 
 
 def _item_from_mutation(
@@ -1129,26 +1157,41 @@ def _workspace_evidence(
     fingerprint: EnvironmentFingerprint,
 ) -> EvidenceRecord:
     completed = observation is not None and observation.observed
-    verified = completed and not error and observation.safe_for_disposable_mutation
+    verified = (
+        observation is not None
+        and completed
+        and not error
+        and observation.safe_for_disposable_mutation
+    )
     return EvidenceRecord(
         id="e4/workspace/pre-mutation",
         subject="physical-workspace",
         claim="workspace inventory is complete and contains no semantic topology",
-        method=(VerificationMethod.STRUCTURED_API if observation else VerificationMethod.NONE),
-        strength=(EvidenceStrength.CLAIM_DIRECT if observation else EvidenceStrength.NONE),
+        method=(
+            VerificationMethod.STRUCTURED_API
+            if observation
+            else VerificationMethod.NONE
+        ),
+        strength=(
+            EvidenceStrength.CLAIM_DIRECT if observation else EvidenceStrength.NONE
+        ),
         source="physical_topology_runtime.observe_workspace",
         freshness=(EvidenceFreshness.FRESH if completed else EvidenceFreshness.UNKNOWN),
         backend=fingerprint.backend,
         backend_version=fingerprint.backend_version,
         environment_fingerprint=fingerprint.semantic_hash,
         observed_value=(observation.compact_summary() if observation else None),
-        support_status=(SupportStatus.SUPPORTED if completed else SupportStatus.UNKNOWN),
+        support_status=(
+            SupportStatus.SUPPORTED if completed else SupportStatus.UNKNOWN
+        ),
         observation_status=(
             ObservationStatus.OBSERVED if completed else ObservationStatus.PROBE_FAILED
         ),
         verification_status=(
-            VerificationStatus.VERIFIED if verified
-            else VerificationStatus.FAILED if completed
+            VerificationStatus.VERIFIED
+            if verified
+            else VerificationStatus.FAILED
+            if completed
             else VerificationStatus.UNVERIFIED
         ),
         limitations=[error] if error else [],
@@ -1172,12 +1215,16 @@ def _device_evidence(
         method=VerificationMethod.STRUCTURED_API,
         strength=EvidenceStrength.CLAIM_DIRECT,
         source="physical_topology_runtime.observe_device",
-        freshness=(EvidenceFreshness.FRESH if runtime_completed else EvidenceFreshness.UNKNOWN),
+        freshness=(
+            EvidenceFreshness.FRESH if runtime_completed else EvidenceFreshness.UNKNOWN
+        ),
         backend=fingerprint.backend,
         backend_version=fingerprint.backend_version,
         environment_fingerprint=fingerprint.semantic_hash,
         observed_value=observed_value,
-        support_status=(SupportStatus.SUPPORTED if runtime_completed else SupportStatus.UNKNOWN),
+        support_status=(
+            SupportStatus.SUPPORTED if runtime_completed else SupportStatus.UNKNOWN
+        ),
         observation_status=(
             ObservationStatus.UNOBSERVABLE
             if unobservable
@@ -1223,10 +1270,16 @@ def _module_capability_evidence(
         id=f"e4/module-capability/{_module_id(module)}",
         subject=_module_id(module),
         claim="backend supports requested module operation and physical-effect observation",
-        method=(VerificationMethod.STRUCTURED_API if capability else VerificationMethod.NONE),
-        strength=(EvidenceStrength.CLAIM_DIRECT if capability else EvidenceStrength.NONE),
+        method=(
+            VerificationMethod.STRUCTURED_API if capability else VerificationMethod.NONE
+        ),
+        strength=(
+            EvidenceStrength.CLAIM_DIRECT if capability else EvidenceStrength.NONE
+        ),
         source="physical_topology_runtime.module_effect_capability",
-        freshness=(EvidenceFreshness.FRESH if capability else EvidenceFreshness.UNKNOWN),
+        freshness=(
+            EvidenceFreshness.FRESH if capability else EvidenceFreshness.UNKNOWN
+        ),
         backend=fingerprint.backend,
         backend_version=fingerprint.backend_version,
         environment_fingerprint=fingerprint.semantic_hash,
@@ -1236,8 +1289,10 @@ def _module_capability_evidence(
             ObservationStatus.OBSERVED if capability else ObservationStatus.PROBE_FAILED
         ),
         verification_status=(
-            VerificationStatus.VERIFIED if verified
-            else VerificationStatus.FAILED if explicitly_negative
+            VerificationStatus.VERIFIED
+            if verified
+            else VerificationStatus.FAILED
+            if explicitly_negative
             else VerificationStatus.UNVERIFIED
         ),
         limitations=[error] if error else [],
@@ -1264,7 +1319,8 @@ def _module_effect_evidence(
     # thing this layer adds is its capability cross-check: an error outranks a
     # self-reported VERIFIED.
     status = (
-        observation.effect_verification_status if observation is not None
+        observation.effect_verification_status
+        if observation is not None
         else VerificationStatus.UNVERIFIED
     )
     if error and status is VerificationStatus.VERIFIED:
@@ -1276,8 +1332,14 @@ def _module_effect_evidence(
             "this transaction caused the requested module's complete port "
             "effect, proven by fresh before/after runtime state"
         ),
-        method=(VerificationMethod.STRUCTURED_API if observation else VerificationMethod.NONE),
-        strength=(EvidenceStrength.CLAIM_DIRECT if observation else EvidenceStrength.NONE),
+        method=(
+            VerificationMethod.STRUCTURED_API
+            if observation
+            else VerificationMethod.NONE
+        ),
+        strength=(
+            EvidenceStrength.CLAIM_DIRECT if observation else EvidenceStrength.NONE
+        ),
         source="physical_topology_runtime.observe_module_effect",
         freshness=freshness,
         backend=fingerprint.backend,
@@ -1305,7 +1367,6 @@ def _module_placement_evidence(
     them.  It says nothing about which slot the card physically occupies, and a
     manifest that stayed silent about that would read as if it did.
     """
-
     placement_status = (
         observation.placement_observation_status
         if observation is not None
@@ -1336,7 +1397,9 @@ def _module_placement_evidence(
                 item.observed_module_number
                 for item in (observation.slot_observations if observation else [])
             ],
-            "module_tree_observed": bool(observation and observation.module_tree_observed),
+            "module_tree_observed": bool(
+                observation and observation.module_tree_observed
+            ),
         },
         support_status=SupportStatus.UNKNOWN,
         observation_status=placement_status,
@@ -1345,7 +1408,9 @@ def _module_placement_evidence(
             "Packet Tracer reports module-tree numbers in a namespace this "
             "repository cannot map to the requested slot; exact physical "
             "placement is not claimed. TD-MODULE-SLOT-001."
-        ] if placement_status is not ObservationStatus.OBSERVED else [],
+        ]
+        if placement_status is not ObservationStatus.OBSERVED
+        else [],
     )
 
 
@@ -1405,7 +1470,8 @@ def _module_identity_evidence(
         ),
         observation_status=identity_status,
         verification_status=(
-            VerificationStatus.VERIFIED if identity_matches
+            VerificationStatus.VERIFIED
+            if identity_matches
             else VerificationStatus.FAILED
             if identity_status is ObservationStatus.OBSERVED
             else VerificationStatus.UNVERIFIED
@@ -1431,12 +1497,16 @@ def _link_evidence(
         method=VerificationMethod.STRUCTURED_API,
         strength=EvidenceStrength.CLAIM_DIRECT,
         source="physical_topology_runtime.observe_link",
-        freshness=(EvidenceFreshness.FRESH if runtime_completed else EvidenceFreshness.UNKNOWN),
+        freshness=(
+            EvidenceFreshness.FRESH if runtime_completed else EvidenceFreshness.UNKNOWN
+        ),
         backend=fingerprint.backend,
         backend_version=fingerprint.backend_version,
         environment_fingerprint=fingerprint.semantic_hash,
         observed_value=observed_value,
-        support_status=(SupportStatus.SUPPORTED if runtime_completed else SupportStatus.UNKNOWN),
+        support_status=(
+            SupportStatus.SUPPORTED if runtime_completed else SupportStatus.UNKNOWN
+        ),
         observation_status=(
             ObservationStatus.UNOBSERVABLE
             if unobservable
@@ -1490,7 +1560,9 @@ def _link_cable_evidence(
 def _ordered_items(
     items: dict[tuple[PhysicalObjectKind, str], PhysicalDeploymentItemResult],
 ) -> list[PhysicalDeploymentItemResult]:
-    return [items[key] for key in sorted(items, key=lambda item: (item[0].value, item[1]))]
+    return [
+        items[key] for key in sorted(items, key=lambda item: (item[0].value, item[1]))
+    ]
 
 
 def _result(
@@ -1505,7 +1577,9 @@ def _result(
     errors: Sequence[str],
 ) -> PhysicalDeploymentResult:
     partial = any(
-        item.applied or item.observed or item.status is PhysicalDeploymentItemStatus.SATISFIED
+        item.applied
+        or item.observed
+        or item.status is PhysicalDeploymentItemStatus.SATISFIED
         for item in item_results.values()
     )
     return PhysicalDeploymentResult(
@@ -1513,7 +1587,11 @@ def _result(
         physical_topology_hash=topology.physical_identity_hash,
         deployment_id=deployment_id,
         environment_fingerprint=environment_fingerprint,
-        status=(PhysicalDeploymentStatus.PARTIAL if partial else PhysicalDeploymentStatus.FAILED),
+        status=(
+            PhysicalDeploymentStatus.PARTIAL
+            if partial
+            else PhysicalDeploymentStatus.FAILED
+        ),
         failure_code=failure_code,
         item_results=_ordered_items(item_results),
         execution_journal=journal,
