@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import select
 import subprocess
 import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from packet_tracer_mcp.application.use_cases.mail_flow import (
     Approval,
@@ -20,6 +23,38 @@ from packet_tracer_mcp.application.use_cases.mail_flow import (
 from packet_tracer_mcp.shared.utils import resolve_within
 
 from .history import MAX_RECORD, MailFlowHistory
+
+
+def _frame(stream: BinaryIO, deadline: float) -> bytes | None:
+    """Read one bounded line from an unbuffered WSL pipe before the deadline."""
+    pending = bytearray()
+    while True:
+        left = deadline - time.monotonic()
+        require(left > 0 and select.select([stream], [], [], left)[0], "worker_timeout")
+        chunk = os.read(stream.fileno(), min(16384, MAX_RECORD + 1 - len(pending)))
+        if not chunk:
+            require(not pending, "truncated_frame")
+            return None
+        pending.extend(chunk)
+        require(len(pending) <= MAX_RECORD, "worker_limit")
+        if b"\n" in chunk:
+            # The worker cannot have started another frame before this ACK.
+            require(chunk.index(b"\n") == len(chunk) - 1, "pipelined_event")
+            return bytes(pending[:-1]).removesuffix(b"\r")
+
+
+def _label(data: dict, key: str) -> str:
+    value = data.get(key)
+    require(
+        (
+            set(data) == {key}
+            or (key == "name" and set(data) == {"name", "calls", "seconds"})
+        )
+        and type(value) is str
+        and re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", value),
+        "invalid_label",
+    )
+    return value
 
 
 @dataclass(frozen=True)
@@ -102,9 +137,13 @@ class MailFlowHost:
             except (OSError, ValueError, Refused):
                 return {"status": "REFUSED", "reason": "reservation_unavailable"}
             self._active = True
-            threading.Thread(
-                target=self._run, daemon=False, name="mail-exchange"
-            ).start()
+            try:
+                threading.Thread(
+                    target=self._run, daemon=False, name="mail-exchange"
+                ).start()
+            except RuntimeError:
+                self._active = False
+                return {"status": "REFUSED", "reason": "worker_unavailable"}
         return {"status": "STARTED", "job": job, "profile": profile}
 
     def status(self, job: str) -> dict:
@@ -115,7 +154,7 @@ class MailFlowHost:
             if self._active:
                 return {"status": "RUNNING", "job": job, "stage": self._progress}
             try:
-                return self._history.read()
+                return self._history.read(self.approval)
             except (ValueError, OSError, KeyError, TypeError, Refused, RecursionError):
                 return {
                     "status": "UNAVAILABLE",
@@ -136,14 +175,16 @@ class MailFlowHost:
     def _launch(self) -> dict:
         grant = self.approval
         seen = set()
-        deadline = time.monotonic() + grant.limit.seconds + 120
-        require(time.time() < grant.expires, "expired")
+        remaining = grant.expires - time.time()
+        require(remaining > 0, "expired")
+        deadline = time.monotonic() + min(remaining, grant.limit.seconds + 120)
         child = subprocess.Popen(
             self.native.command("start", canonical(asdict(grant)).decode("ascii")),
             cwd=self.native.root,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            bufsize=0,
         )
         # Never use a process context manager here. A broken pipe must not terminate
         # a worker or retry an action with an unknown outcome.
@@ -151,47 +192,99 @@ class MailFlowHost:
         outcome = {}
         closure = {}
         error = ""
+        birth = None
+        exited = False
         try:
-            while True:
-                line = child.stdout.readline(MAX_RECORD + 1)
-                if not line:
-                    break
-                require(
-                    time.monotonic() < deadline and len(line) <= MAX_RECORD,
-                    "worker_limit",
-                )
-                frame = json.loads(line)
-                require(
-                    line.rstrip(b"\r\n") == canonical(frame)
-                    and frame["approval"] == grant.identity
-                    and frame["event"] not in ("approved", "result")
-                    and not closure,
-                    "unbound_event",
-                )
-                event, data = frame["event"], frame["data"]
-                require(
-                    type(data) is dict and type(event) is str and len(event) <= 110,
-                    "invalid_event",
-                )
-                if event == "reserve":
-                    require(data["effect"] not in seen, "effect_replay")
-                    seen.add(data["effect"])
-                if event == "stage":
-                    self._progress = data["name"]
-                if event == "failure":
-                    error = data["reason"]
-                if event == "outcome":
-                    require(not outcome, "duplicate_outcome")
-                    outcome = data
-                if event == "release":
-                    closure = data
-                self._history.append(event, data)
-                child.stdin.write(digest(frame).encode("ascii") + b"\n")
-                child.stdin.flush()
+            with child.stdout, child.stdin:
+                while (line := _frame(child.stdout, deadline)) is not None:
+                    frame = json.loads(line)
+                    require(
+                        type(frame) is dict
+                        and set(frame) == {"event", "data", "approval"}
+                        and line == canonical(frame)
+                        and frame["approval"] == grant.identity
+                        and frame["event"] not in ("approved", "result")
+                        and not closure,
+                        "unbound_event",
+                    )
+                    event, data = frame["event"], frame["data"]
+                    require(
+                        type(data) is dict and type(event) is str and len(event) <= 110,
+                        "invalid_event",
+                    )
+                    if event == "reserve":
+                        effect = _label(data, "effect")
+                        require(effect not in seen and not exited, "effect_replay")
+                        require(time.time() < grant.expires, "expired")
+                        seen.add(effect)
+                    if event == "stage":
+                        self._progress = _label(data, "name")
+                    if event == "failure":
+                        reason = _label(data, "reason")
+                        error = error or reason
+                    if event == "birth":
+                        require(
+                            birth is None
+                            and "process-launch" in seen
+                            and set(data) == {"pid", "tid", "creation_ticks"}
+                            and all(type(v) is int and v > 0 for v in data.values()),
+                            "invalid_birth",
+                        )
+                        birth = data
+                    if event == "outcome":
+                        require(
+                            birth and not outcome and data and not exited,
+                            "invalid_outcome",
+                        )
+                        outcome = data
+                    if event == "exit":
+                        require(
+                            birth
+                            and not exited
+                            and set(data) == {"pid", "ticks", "code"}
+                            and all(type(v) is int for v in data.values())
+                            and data["pid"] == birth["pid"]
+                            and data["ticks"] == birth["creation_ticks"]
+                            and data["code"] == 0,
+                            "invalid_exit",
+                        )
+                        exited = True
+                    if event == "release":
+                        require(
+                            type(data.get("normal_exit")) is bool
+                            and all(
+                                data.get(k) is True
+                                for k in (
+                                    "helpers_absent",
+                                    "desktop_absent",
+                                    "claim_released",
+                                )
+                            ),
+                            "invalid_release",
+                        )
+                        closure = data
+                    self._history.append(event, data)
+                    ack = digest(frame).encode("ascii") + b"\n"
+                    left = deadline - time.monotonic()
+                    require(
+                        left > 0 and select.select([], [child.stdin], [], left)[1],
+                        "ack_timeout",
+                    )
+                    require(child.stdin.write(ack) == len(ack), "ack_lost")
+                    child.stdin.flush()
+            code = child.wait(timeout=max(0, min(30, deadline - time.monotonic())))
         finally:
-            child.stdin.close()
-            child.stdout.close()
-        code = child.wait(timeout=30)
+            # Closing the pipes revokes further handoffs. Reap a disconnected
+            # child without delaying the deadline or sending a process signal.
+            if child.poll() is None:
+                threading.Thread(
+                    target=child.wait, daemon=True, name="mail-worker-exit"
+                ).start()
+        if code == 0:
+            require(
+                birth and outcome and exited and closure.get("normal_exit") is True,
+                "incomplete_worker",
+            )
         return _result(grant, seen, code, outcome, closure, error)
 
 
