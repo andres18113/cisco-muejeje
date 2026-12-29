@@ -13,6 +13,12 @@ history is the detailed record.
 
 ### CP-LIVE and runtime
 
+- The [public mail command](docs/reference/server-pt/public-mail.md)
+  `pt-mcp-mail` plans exchanges, runs approved Packet Tracer labs and
+  reopens witnessed results. Five profiles cover paired and multi-user
+  delivery, DHCP, VLANs and routed sites. Distribution checks exercise
+  the installed SDK surface with lab permissions disabled.
+
 - Governed CP-SCALE canonical LIVE targets for the three-site, 279-endpoint
   reference design
   ([cp-scale-qualification](docs/architecture/cp-scale-qualification.md)). Every

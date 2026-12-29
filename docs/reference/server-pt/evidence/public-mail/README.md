@@ -1,9 +1,12 @@
 # Public mail results · 29 December 2026
 
 **Packet Tracer delivered 76 of 76 messages to the intended PCs in five
-completed public jobs.** Each report below is the byte-for-byte result
-of the public MCP status tool. A new read-only SDK session returned the
-same bytes after each job, including the two stopped attempts below.
+completed public jobs.** Each report is the SDK client's canonical
+JSON export of the MCP status result. A fresh read-only SDK session
+produced an identical export after each job, including the two stopped
+attempts. An independent check recomputed all 1,921 event hashes from
+the Windows records, matched every generation against the separate
+SQLite witness on WSL and reconstructed the seven exports byte for byte.
 All seven job identities are spent.
 
 | Status report | PCs | Messages | Per PC | Network | Joint mailbox reads | Bridge seconds |

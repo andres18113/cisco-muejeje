@@ -121,16 +121,18 @@ def test_public_mail_evidence(profile):
         assert m["recipient_pc"] == _pc(count, m["to"])
         assert m["delivery"] == m["client_receipt"] == "VERIFIED"
     if profile == "dhcp3":
-        _leases(out)
+        _leases(out, report["job"])
 
 
-def _leases(out):
+def _leases(out, job):
+    # Derive the expected /29 from the assigned SP-1 run ID independently
+    # of both the implementation and the server and client observations.
+    digest = hashlib.sha256(("exchange-" + job).encode("ascii")).digest()
+    prefix = f"10.{64 + digest[0] % 64}.0."
     assert out["dhcp"] == "VERIFIED" and out["lease_samples"] == 21
     assert len(out["initial_leases"]) == len(out["leases"]) == 3
     assert {row["ipv4"] for row in out["leases"]} == {
-        "10.123.0.3",
-        "10.123.0.4",
-        "10.123.0.5",
+        prefix + str(host) for host in (3, 4, 5)
     }
     for i, (before, after) in enumerate(
         zip(out["initial_leases"], out["leases"], strict=True)
@@ -140,7 +142,7 @@ def _leases(out):
             assert row["client"] == _pc(3, i)
             assert row["mode"] is row["mac_matches"] is True
             assert row["server_lease"] > 0 and re.search("[1-9]", row["client_lease"])
-            assert row["gateway"] == "10.123.0.1"
-            assert row["server_ipv4"] == row["dns_server"] == "10.123.0.2"
+            assert row["gateway"] == prefix + "1"
+            assert row["server_ipv4"] == row["dns_server"] == prefix + "2"
             assert row["pool"] == "serverPool"
             assert row["netmask"] == "255.255.255.248"
