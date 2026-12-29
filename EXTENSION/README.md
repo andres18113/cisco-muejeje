@@ -1,4 +1,11 @@
-# EXTENSION — MCP Control Center (Packet Tracer `.pts`)
+# Packet Tracer extensions
+
+The [first-party agent](agent/README.md) has an independent authoring kit,
+three read-only MCP tools and eight optional typed tools. It is an offline-tested
+candidate for Packet Tracer 9.0.1.0858. Its manual export and qualification
+steps are separate from the legacy build below.
+
+## Legacy MCP Control Center
 
 The Packet Tracer extension that pairs with the MCP server. Packet Tracer loads it
 as a compiled `.pts` script module, and this folder is its source. Cisco-Muejeje

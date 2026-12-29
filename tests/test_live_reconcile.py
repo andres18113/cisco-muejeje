@@ -68,7 +68,7 @@ class TestReconcileWiring:
     @pytest.mark.parametrize("selected", [TransportName.FILE, TransportName.HTTP])
     @pytest.mark.parametrize("gap", ["device", "link", "submission", "none"])
     def test_pt_live_deploy_has_reconcile(self, monkeypatch, selected, gap):
-        """Keep initial submission and targeted reconciliation on one transport."""
+        """Keep one submission and read-only reconciliation on one transport."""
         plan, _ = plan_from_request(TopologyRequest(routers=1, pcs_per_lan=2))
         selections, payloads, reads = [], [], []
         first_link = plan.links[0]
@@ -121,18 +121,13 @@ class TestReconcileWiring:
             if line.strip() and not line.strip().startswith("//")
         ]
         initial = "\n".join(map(fire_and_forget_guard, commands))
-        expected = [
-            fire_and_forget_guard(command)
-            for command in commands
-            if any(f'"{name}"' in command for name in missing)
-        ]
-        assert payloads == [initial, *expected]
+        assert payloads == [initial]
         if gap == "submission":
             assert result.startswith("[ERROR]")
             assert not reads
         else:
             assert result.startswith("[OK]")
-            assert ("Reconciliados:" in result) is bool(missing)
+            assert "Reconciliados:" not in result
             assert len(reads) == len(plan.devices) + len(plan.links) + bool(missing)
 
     def test_lwadddevice_has_global_fallback(self):

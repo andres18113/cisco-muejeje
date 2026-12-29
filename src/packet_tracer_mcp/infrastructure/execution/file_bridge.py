@@ -22,30 +22,11 @@ Protocolo (un archivo por request, escritura atómica tmp+rename):
     Python  ◄─ lee/borra res_<seq>.txt        ─   escribe res, borra req
     Script Engine toca alive.txt cada tick (heartbeat de vida)
 
-Cancelación y timeout:
-Al vencer, Python RETIRA el req en vez de dejarlo. El Script Engine lee y
-evalúa dentro del mismo tick y borra el req sólo al terminar, así que un
-`unlink` con ENOENT prueba que la ejecución ya se completó. Un `unlink`
-exitoso, en cambio, prueba únicamente que NO se había completado: el motor
-pudo haber leído el contenido y estar evaluándolo. Ver `RequestDisposition`.
-
-Límite conocido, y por qué ningún valor afirma cancelación:
-el Script Engine desplegado no publica marca de *claim*, así que "leído y
-evaluando" no se distingue de "nunca leído" por el filesystem. Tampoco existe
-cota superior probada del tiempo que puede tardar una evaluación ya empezada,
-de modo que no observar la respuesta durante una ventana acotada no prueba que
-no vaya a llegar. Por eso el caso se llama WITHDRAWN_NO_EXECUTION_OBSERVED y
-no "cancelado": nombra la observación, no una garantía.
-
-Corrección diferida que vuelve esa clasificación demostrable (requiere
-recompilar el .pts, cuyas dependencias de PTBuilder no se redistribuyen desde
-este repo, por lo que no se aplicó acá): que el Script Engine escriba un
-marcador `run_<name>.txt` ANTES de leer el req, y lo borre al terminar.
-Entonces Python, tras un `unlink` exitoso, sólo tiene que mirar el marcador:
-ausente prueba que la evaluación no había empezado, porque el `getFileContents`
-posterior fallaría sobre un archivo ya retirado. Sólo usa APIs ya confirmadas
-del systemFileManager (`writePlainTextToFile`, `removeFile`); en particular NO
-depende de un `renameFile`, que no está en la superficie medida.
+Timeout and withdrawal:
+The legacy engine may purge an expired request without evaluating it.
+It may also finish after Python has removed a file it already read.
+Only an observed reply supports the late-result classification. Neither
+absence nor successful withdrawal proves the outcome of a mutation.
 """
 
 from __future__ import annotations
@@ -497,27 +478,19 @@ class FileBridge:
         así se tipea en la terminal sin dueño y contamina la ventana de
         cualquier comando posterior.
 
-        El Script Engine borra el `req` sólo DESPUÉS de escribir su respuesta,
-        así que el resultado del `unlink` es informativo por sí mismo.
+        A missing request can be a purge. Preserve that uncertainty
+        unless the engine also published a response.
         """
         try:
             req_path.unlink()
-            claimed = False
+            missing = False
         except FileNotFoundError:
-            # El Script Engine ya lo retiró, y sólo lo hace al terminar.
-            claimed = True
+            missing = True
         except OSError:
             self._discard_reply(res_path)
             return RequestDisposition.IN_FLIGHT_UNKNOWN
 
-        if claimed:
-            self._discard_reply(res_path)
-            return RequestDisposition.EXECUTED_LATE
-
-        # El req todavía estaba en disco. O nunca se leyó, o se leyó y la
-        # evaluación estaba en curso: desde el filesystem son indistinguibles
-        # con el Script Engine desplegado. Se observa acotadamente si aparece
-        # la respuesta, que es lo único que probaría que sí se ejecutó.
+        # In both cases, allow a bounded window for a late reply.
         observed_until = time.time() + self._observation
         while time.time() < observed_until:
             if res_path.exists() or self._claimed(res_path).exists():
@@ -525,6 +498,8 @@ class FileBridge:
                 return RequestDisposition.EXECUTED_LATE
             time.sleep(0.05)
         self._purge_own_stale()
+        if missing:
+            return RequestDisposition.IN_FLIGHT_UNKNOWN
         return RequestDisposition.WITHDRAWN_NO_EXECUTION_OBSERVED
 
     def _discard_reply(self, res_path: Path) -> None:
