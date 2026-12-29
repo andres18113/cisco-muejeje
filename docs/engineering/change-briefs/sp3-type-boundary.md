@@ -89,3 +89,11 @@ the existing availability checks and allow only a real optional read.
 Check the action and verification row types together and admit the two
 documented capability record kinds to the read-only service mapping.
 Compare the admission records, journal and batch order with SP-3.
+
+Checking the service applicator itself surfaced a mixed-family lease
+comparison. An IPv6 exclusion endpoint can raise during a routed IPv4
+admission, or escape the comparison through short-circuit evaluation.
+Parse the full IPv4 policy before comparing any addresses. Reject an
+unreadable policy without binding the client. Keep the concrete expectation
+type across dependency ordering, including its rank callback, and keep
+capability readiness distinct from the per-request observation.
