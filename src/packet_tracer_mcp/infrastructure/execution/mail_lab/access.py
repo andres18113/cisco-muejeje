@@ -124,7 +124,10 @@ def policy(path, host_roles):
         raise ValueError("no dacl")
     rules = []
     for i in range(assigned.GetAceCount()):
-        (kind, flags), access, sid = assigned.GetAce(i)
+        entry = assigned.GetAce(i)
+        if len(entry) != 3:
+            raise ValueError("unsupported ACL entry")
+        (kind, flags), access, sid = entry
         rules.append((kind, flags, access, render(sid)))
     if not eligible(
         render(descriptor.GetSecurityDescriptorOwner()),

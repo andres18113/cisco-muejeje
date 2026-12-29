@@ -32,7 +32,7 @@ class Wire:
         self._native = guard
         self.pending = self.restoring = self.setup = False
         self._uncertain = False
-        self._submissions = set()
+        self._submissions: set[int] = set()
 
     def open(self):
         """Bind one HTTP listener to the persisted local credential."""

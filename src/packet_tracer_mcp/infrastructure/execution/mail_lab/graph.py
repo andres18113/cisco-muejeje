@@ -3,8 +3,13 @@
 import json
 import stat
 from collections import Counter
+from collections.abc import Callable
 
 from packet_tracer_mcp.domain.enterprise.models.execution import MutationDisposition
+from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
+    PhysicalMutationResult,
+    PhysicalWorkspaceObservation,
+)
 from packet_tracer_mcp.infrastructure.execution.bridge_token import _read_existing
 from packet_tracer_mcp.infrastructure.execution.packet_tracer_physical_runtime import (
     PacketTracerPhysicalTopologyRuntime,
@@ -136,22 +141,26 @@ def extends(first, now, *, device=None, link=None):
 class Topology(PacketTracerPhysicalTopologyRuntime):
     """Keep the product checks and bind one extra guard inside its mutation wrapper."""
 
-    _expected = None
+    _expected: tuple[PhysicalWorkspaceObservation, str] | None = None
 
     def _mutation_ack(self, trusted_command):
         expected, self._expected = self._expected, None
-        need(expected is not None)
+        if expected is None:
+            raise ValueError("graph observation")
         state, command = expected
         need(command == trusted_command and state.observed is True)
         return super()._mutation_ack(graph_guard(state) + trusted_command)
 
     def change(self, state, action, item):
         """Consume one intent, one correlated ACK and one complete successor."""
-        generate, apply = {
+        actions: dict[
+            str, tuple[Callable[..., str], Callable[..., PhysicalMutationResult]]
+        ] = {
             "device": (generate_device_command, self.ensure_device),
             "link": (generate_link_command, self.ensure_link),
             "remove": (_remove_device_command, self.remove_device),
-        }[action]
+        }
+        generate, apply = actions[action]
         need(self._expected is None and state.observed is True)
         self._expected = (state, generate(item))
         try:

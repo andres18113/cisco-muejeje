@@ -45,7 +45,7 @@ class Pulse:
         self._bridge = FileBridge(self._folder)
         self._lock = Lock()
         self._started = None
-        self._campaign = None
+        self._campaign: tuple[tuple[int, int], str] | None = None
         self._pulse = None
         self._valid = False
         identity = self._identity()

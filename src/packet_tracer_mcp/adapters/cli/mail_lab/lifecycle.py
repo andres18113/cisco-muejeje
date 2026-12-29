@@ -10,6 +10,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from packet_tracer_mcp.adapters.cli.server_pt_commissioning import (
     _answer_save_prompt_once,
@@ -18,7 +19,7 @@ from packet_tracer_mcp.adapters.cli.server_pt_commissioning import (
 from packet_tracer_mcp.adapters.cli.sp2_registered_authority import (
     launch_reservation_matches,
 )
-from packet_tracer_mcp.application.use_cases.mail_flow import require
+from packet_tracer_mcp.application.use_cases.mail_flow import Refused, require
 from packet_tracer_mcp.application.use_cases.server_pt_process_evidence import (
     BLANK_DOCUMENT_TITLE,
     EXTENSION_LOG_WINDOW_TITLE,
@@ -35,6 +36,7 @@ from packet_tracer_mcp.infrastructure.execution.file_bridge import (
     bridge_dir,
 )
 from packet_tracer_mcp.infrastructure.execution.server_pt_process_control import (
+    OwnedWindow,
     PowerShellOwnedProcessControl,
 )
 from packet_tracer_mcp.infrastructure.execution.service_qualification_lifecycle import (
@@ -206,9 +208,10 @@ def identify(proc, ticks, started, opening, claim, save):
         born = incarnation_ticks(observed.process_incarnation)
         require(not observed.present or born is None or born == ticks, "PID reused")
         windows = CONTROL.windows(pid)
-        doc, issues = select_document_window(
+        selected, issues = select_document_window(
             pid, windows, signature=SIGNATURE, start_ticks=ticks
         )
+        doc = cast(OwnedWindow | None, selected)
         titles = {w.title for w in windows.windows if w.visible}
         try:
             heartbeat = (
@@ -299,7 +302,7 @@ def retire(launch, ticks, claim, opening, cutoff, save, guard):
     require(cutoff - time.monotonic() > 45, "insufficient retirement allowance")
     cohort = process_guard(launch, ticks, claim)
     windows = CONTROL.windows(pid)
-    document, issues = select_document_window(
+    selected, issues = select_document_window(
         pid, windows, signature=SIGNATURE, start_ticks=ticks
     )
     save(
@@ -311,9 +314,11 @@ def retire(launch, ticks, claim, opening, cutoff, save, guard):
             issues=issues,
         ),
     )
+    if not selected:
+        raise Refused("document changed or obstructed")
+    document = cast(OwnedWindow, selected)
     require(
-        document
-        and not issues
+        not issues
         and document.handle == launch["document_handle"]
         and document.identity_digest == launch["document_identity"],
         "document changed or obstructed",
@@ -387,7 +392,7 @@ def retire(launch, ticks, claim, opening, cutoff, save, guard):
                 break
     finally:
         save("owned-save-prompt", dict(observations=observations))
-    readings = []
+    readings: list[dict[str, object]] = []
     count, findings = _await_no_packet_tracer(
         CONTROL,
         launch,
