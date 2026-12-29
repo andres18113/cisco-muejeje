@@ -694,8 +694,10 @@ class PositiveVoiceSliceResult:
             return UNOBSERVABLE
         if outcome.addressed == NO:
             return NO
-        if outcome.registration != REGISTERED:
+        if outcome.registration == NOT_REGISTERED:
             return NO
+        if outcome.registration != REGISTERED:
+            return UNOBSERVABLE
         return YES if outcome.ipv4.strip() in self.voice_binding_ipv4s else NO
 
     @property
@@ -731,7 +733,13 @@ class PositiveVoiceSliceResult:
     def _edge_before_voice_vlan_verdict(self) -> str:
         control = self.control_stp_port_gate
         intervention = self.intervention_stp_port_gate
-        if control is None or intervention is None or len(self.phones) != 2:
+        if (
+            control is None
+            or intervention is None
+            or not control.forwarding_observed
+            or not intervention.forwarding_observed
+            or len(self.phones) != 2
+        ):
             return UNOBSERVABLE
         control_acquired = self._edge_acquired(control)
         intervention_acquired = self._edge_acquired(intervention)
@@ -1024,6 +1032,16 @@ class PositiveVoiceSliceResult:
         return "MIXED"
 
     @property
+    def _window_observed(self) -> bool:
+        """Require an admitted window bracketed by two Realtime observations."""
+        return (
+            self.acquisition_started is True
+            and not self.acquisition_boundary
+            and self.realtime_before is True
+            and self.realtime_after is True
+        )
+
+    @property
     def outcome(self) -> str:
         """The decision matrix, computed from independent facts only.
 
@@ -1031,16 +1049,8 @@ class PositiveVoiceSliceResult:
         the server.  A phone that reports an address while the server shows no
         binding is not a success; it is a disagreement worth seeing.
         """
-        if not self.phones:
-            return UNOBSERVABLE
-        if not self.acquisition_started:
-            # A window that never opened judged nobody: phones that were never
-            # asked to acquire are not phones that failed to, and reading their
-            # idle surfaces as a failure would be exactly the ambiguous
-            # SAME_FAILURE the fail-closed boundaries exist to prevent.
-            return UNOBSERVABLE
-        if not self.realtime_before or not self.realtime_after:
-            # Addressing judged outside Realtime is not judged at all.
+        if not self.phones or not self._window_observed:
+            # Idle phones outside an observed window establish no failure.
             return UNOBSERVABLE
         # The server-side binding table is a dimension like any other: unread
         # is UNOBSERVABLE, and only a table that was actually read can confirm
@@ -1091,14 +1101,14 @@ class PositiveVoiceSliceResult:
         """
         if self.experiment == EXPERIMENT_PHONE_DHCP_LIFECYCLE:
             return "NOT_APPLICABLE_OBSERVATIONAL_DIAGNOSTIC"
-        if self.experiment == EXPERIMENT_EDGE_BEFORE_VOICE_VLAN:
-            return self._edge_before_voice_vlan_verdict()
-        if self.experiment == EXPERIMENT_TRUNK_FORWARDING_BEFORE_VOICE:
-            return self._trunk_before_voice_vlan_verdict()
-        if self.experiment == EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL:
-            return self._bootstrap_before_voice_vlan_verdict()
-        if self.experiment == EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE:
-            return self._access_preparation_before_voice_vlan_verdict()
+        paired_verdict = {
+            EXPERIMENT_EDGE_BEFORE_VOICE_VLAN: self._edge_before_voice_vlan_verdict,
+            EXPERIMENT_TRUNK_FORWARDING_BEFORE_VOICE: self._trunk_before_voice_vlan_verdict,
+            EXPERIMENT_VOICE_BOOTSTRAP_BEFORE_SIGNAL: self._bootstrap_before_voice_vlan_verdict,
+            EXPERIMENT_DATA_ACCESS_PREPARATION_BEFORE_VOICE: self._access_preparation_before_voice_vlan_verdict,
+        }.get(self.experiment)
+        if paired_verdict is not None:
+            return paired_verdict() if self._window_observed else UNOBSERVABLE
         if self.experiment == EXPERIMENT_PHONE_SVI_DHCP_RETRIGGER:
             if (
                 self.acquisition_boundary
@@ -1130,6 +1140,8 @@ class PositiveVoiceSliceResult:
                 or self.phone_svi_dhcp_transition_valid_for_experiment != YES
             ):
                 return "PHONE_SVI_DHCP_TRANSITION_UNPROVEN"
+            if not self._window_observed:
+                return UNOBSERVABLE
             (transition,) = self.phone_svi_dhcp_transitions
             control = [
                 item
@@ -1166,6 +1178,8 @@ class PositiveVoiceSliceResult:
             return "STP_PRECONDITION_NOT_ESTABLISHED"
         if self.dhcp_flag_transition_valid_for_experiment != YES:
             return "FRESH_DHCP_TRIGGER_UNPROVEN"
+        if not self._window_observed:
+            return UNOBSERVABLE
         control = [
             item for item in self.phones if item.access_vlan_expected == DATA_VLAN_ID
         ]

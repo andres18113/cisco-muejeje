@@ -3677,6 +3677,8 @@ def _gated_result(control_addressed, intervention_addressed):
     return PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         stp_gate=StpForwardingGate(status=FORWARDING),
+        realtime_before=True,
+        realtime_after=True,
         acquisition_started=True,
         phones=(
             phone(DATA_VLAN_ID, "10.93.0.10" if control_addressed else ""),
@@ -3752,6 +3754,8 @@ def test_an_unreadable_half_is_divergent_not_a_case():
     unread = PositiveVoiceSliceResult(
         experiment=EXPERIMENT_PAIRED_ACCESS_VLAN_FWD_GATED,
         stp_gate=StpForwardingGate(status=FORWARDING),
+        realtime_before=True,
+        realtime_after=True,
         acquisition_started=True,
         phones=(
             PositiveVoicePhoneOutcome(
@@ -4391,6 +4395,8 @@ def test_phone_svi_retrigger_causal_matrix_keeps_control_and_intervention_apart(
             stp_gate=StpForwardingGate(status=FORWARDING),
             control_stp_gate=StpForwardingGate(status=FORWARDING),
             intervention_stp_gate=StpForwardingGate(status=FORWARDING),
+            realtime_before=True,
+            realtime_after=True,
             acquisition_started=True,
             pre_retrigger_endpoint_states=(
                 PhonePreRetriggerEndpointState(
