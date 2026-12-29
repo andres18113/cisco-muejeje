@@ -579,3 +579,44 @@ def test_disjoint_historical_pc_receipts_remain_readable(lab):
     reopened = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
     assert not reopened.has_unresolved() and lab.status() == previous
     assert reopened.lookup(*keys[:2])[-1].digest == facts.evidence_sha256
+
+
+@pytest.mark.parametrize("damage", ["whitespace", "claim", "duplicate", "truncated"])
+def test_witnessed_invalid_receipt_cannot_reopen_for_retrieval(lab, damage):
+    """A current witness does not authorize noncanonical or misbound historical data."""
+    keys, facts = _another_claim(lab, 11)
+    raw = json.dumps(
+        dict(
+            binding=facts.binding,
+            challenges=facts.challenges,
+            confirmed=True,
+            evidence_sha256="e" * 64,
+            restored=True,
+            returned=True,
+            states=facts.states,
+        ),
+        separators=(",", ":"),
+    )
+    assert lab.store._receipt_text(facts) == raw
+    malformed = {
+        "whitespace": raw + "\n",
+        "claim": raw.replace(facts.binding, "7" * 64),
+        "duplicate": '{"confirmed":true,' + raw[1:],
+        "truncated": raw[:-1],
+    }[damage]
+    with lab.store._transaction() as conn:
+        assert (
+            conn.execute(
+                "UPDATE operations SET receipt=? WHERE retrieval=?",
+                (malformed, facts.binding),
+            ).rowcount
+            == 1
+        )
+    head = lab.witness.current(IDENTITY)
+    reopened = MailReceiptStore.open_guarded(lab.root, IDENTITY, lab.witness)
+    with pytest.raises(OSError, match="Mail reservation history is unavailable"):
+        reopened.lookup(*keys[:2])
+    with pytest.raises(OSError, match="Mail reservation history is unavailable"):
+        reopened.has_unresolved()
+    assert head == lab.witness.current(IDENTITY)
+    assert not reopened.holds_receipt(*keys, facts.binding)
