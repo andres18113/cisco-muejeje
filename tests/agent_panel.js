@@ -52,7 +52,8 @@ assert.equal(calls.at(-1), "direct close");
 
 // Real startup, simulated file manager and WebView. No diagnostic can act as
 // a heartbeat, carry an exception, or prevent shutdown of the owned view.
-function opening(stage, fileFault) {
+function opening(stage, fileFault, rejection) {
+    let attempted = 0, otherManager = 0;
     const disk = new Map(), writes = [], closed = [];
     const fail = () => { throw Error("private failure"); };
     const files = {
@@ -88,18 +89,26 @@ function opening(stage, fileFault) {
     const context = vm.createContext({
         ipc: {
             systemFileManager: () => files,
-            appWindow: () => ({ getUserFolder: () => "C:/Users/Test", getVersion: () => "9.0.1.0858" })
+            appWindow: () => ({
+                getUserFolder: () => "C:/Users/Test", getVersion: () => "9.0.1.0858",
+                getWebViewManager() { otherManager++; fail(); }
+            })
         },
         setTimeout: () => 1, clearTimeout() {}
     });
     if (stage !== "MANAGER") context.webViewManager = {
-        createWebView() {
+        createWebView(...args) {
+            attempted++;
+            assert.equal(this, context.webViewManager);
+            assert.deepEqual(args, ["Muejeje", "about:blank", 880, 590]);
+            if (rejection) throw rejection;
             if (stage === "CREATE") fail();
             return stage === "NO_VIEW" ? null : v;
         },
         getWebView: () => v,
         closeWebView(key) { closed.push(key); }
     };
+    if (stage === "NO_CREATE_METHOD") delete context.webViewManager.createWebView;
     vm.runInContext(fs.readFileSync(process.argv[2],"utf8"), context);
     context.main();
     const dir = context.cmAgent.dir;
@@ -110,6 +119,8 @@ function opening(stage, fileFault) {
     context.cleanUp();
     context.cleanUp();
     assert.equal(engine().state, "stopped");
+    assert.equal(otherManager, 0);
+    assert.equal(attempted, ["MANAGER", "NO_CREATE_METHOD"].includes(stage) ? 0 : 1);
     assert.deepEqual(writes, [dir+"/panel.json"]);
     if (!fileFault) assert.deepEqual(JSON.parse(disk.get(writes[0])), {stage});
     if (["EMPTY_ID", "ZERO_ID", "GET_ID"].includes(stage)) assert.deepEqual(closed, ["direct"]);
@@ -120,3 +131,20 @@ function opening(stage, fileFault) {
 for (const stage of ["MANAGER","CREATE","NO_VIEW","GET_ID","ZERO_ID","EMPTY_ID",
     "SET_HTML","SHOW","SHOW_RETURNED"]) opening(stage);
 for (const fileFault of ["throw","refuse","read"]) opening("SHOW_RETURNED", fileFault);
+
+opening("NO_CREATE_METHOD");
+for (const [stage, rejection] of [
+    ["CREATE_PERMISSION", Error("permission denied: private URL")],
+    ["CREATE_PERMISSION", "Insufficient privileges to createWebView private"],
+    ["CREATE_PERMISSION", {code: "EACCES", get message() { throw Error("private"); }}],
+    ["CREATE_PERMISSION", "Script Module does not have the required privilege: private"],
+    ["CREATE_URL", TypeError("Invalid URL: private")],
+    ["CREATE_URL", "Unsupported URL scheme: private"],
+    ["CREATE_URL", {code: "ERR_INVALID_URL"}],
+    ["CREATE_SIGNATURE", TypeError("No matching overloaded function createWebView private")],
+    ["CREATE_SECURITY", {name: "SecurityError", message: "private"}],
+    ["CREATE", {get message() { throw Error("private"); }}],
+    ["CREATE", Error("private URL in request for permission details")],
+    ["CREATE", Error("x".repeat(256) + " invalid URL")],
+    ["CREATE", {toString() { throw Error("private"); }}]
+]) opening(stage, null, rejection);

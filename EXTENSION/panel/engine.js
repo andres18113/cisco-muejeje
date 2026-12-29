@@ -31,12 +31,48 @@ function cmPanelRecord(agent, request, body, start) {
     if (view.events.length > 12) view.events.pop();
 }
 
+// Cisco documents the signature, but no exception schema. Only report a
+// bounded hint. Never stringify a native exception or emit its contents.
+function cmPanelCreateStage(error) {
+    try {
+        var code = error && error.code;
+        if (code === "EACCES" || code === "EPERM" || code === "PERMISSION_DENIED") {
+            return "CREATE_PERMISSION";
+        }
+        if (code === "ERR_INVALID_URL" || code === "INVALID_URL") return "CREATE_URL";
+        if (error && error.name === "SecurityError") return "CREATE_SECURITY";
+        var text = typeof error === "string" ? error : error && error.message;
+        text = typeof text === "string" ? text.slice(0, 256) : "";
+        if (/\b(access|permission|privilege) denied\b/i.test(text) ||
+            /\b(insufficient|not enough) (permissions?|privileges?)\b/i.test(text) ||
+            /\bdoes not have (the )?(required )?(permissions?|privileges?)\b/i.test(text)) {
+            return "CREATE_PERMISSION";
+        }
+        if (/\b(invalid|unsupported|malformed) (url|uri|scheme)\b/i.test(text)) return "CREATE_URL";
+        if (/\b(no matching overload(ed)?|wrong number of arguments|too few arguments)\b/i.test(text)) {
+            return "CREATE_SIGNATURE";
+        }
+    } catch (unreadable) { /* An opaque rejection has no reliable subtype. */ }
+    return "CREATE";
+}
+
 function cmPanelOpen(agent) {
     var stage = "MANAGER";
     try {
         if (typeof webViewManager === "undefined" || !webViewManager) throw new Error("Panel unavailable");
+        // Script Modules own their manager. Never try the application manager
+        // or another URL after an ambiguous or refused creation.
+        var manager = webViewManager;
+        var view;
         stage = "CREATE";
-        var view = webViewManager.createWebView("Muejeje", "about:blank", 880, 590);
+        try {
+            if (typeof manager.createWebView !== "function") stage = "NO_CREATE_METHOD";
+            else view = manager.createWebView("Muejeje", "about:blank", 880, 590);
+        } catch (rejected) {
+            stage = cmPanelCreateStage(rejected);
+            throw new Error("Panel unavailable");
+        }
+        if (stage === "NO_CREATE_METHOD") throw new Error("Panel unavailable");
         if (!view) {
             stage = "NO_VIEW";
             throw new Error("Panel unavailable");
