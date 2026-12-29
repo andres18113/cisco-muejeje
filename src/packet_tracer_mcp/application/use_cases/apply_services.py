@@ -44,7 +44,7 @@ from ...domain.enterprise.models.execution import (
 from ...domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     ServiceAction,
-    ServiceCapabilityProfile,
+    ServiceCapabilityRecord,
     ServiceEvidenceKind,
     ServicePlan,
     ServiceVerificationExpectation,
@@ -386,7 +386,7 @@ class ServiceApplicator:
         actual_source_topology_hash: str,
         actual_source_configuration_hash: str,
         foundational_statuses: dict[str, ActionExecutionStatus],
-        capabilities: dict[str, ServiceCapabilityProfile] | None = None,
+        capabilities: Mapping[str, ServiceCapabilityRecord] | None = None,
         runtime_context: ConfigurationRuntimeContext | None = None,
         deployment_manifest: DeploymentManifest | None = None,
         operational_readiness: _ReadinessDecision | None = None,

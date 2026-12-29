@@ -80,3 +80,12 @@ lists, canonical URL validation and an actual request before reading a
 mail identity. Recheck the existing host and negative identity matrix,
 both tool surfaces and the installed-wheel workflow. No new server, scope,
 credentials, status or LIVE permission.
+
+Include both qualification coordinators, the runtime facade, the service
+entry point and the configuration, deployment and discovery records. A
+broader probe found two model inference errors and ten service errors.
+Keep optional observation capabilities outside the mandatory port. Preserve
+the existing availability checks and allow only a real optional read.
+Check the action and verification row types together and admit the two
+documented capability record kinds to the read-only service mapping.
+Compare the admission records, journal and batch order with SP-3.

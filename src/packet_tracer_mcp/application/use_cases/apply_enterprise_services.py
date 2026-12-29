@@ -66,6 +66,7 @@ from ...domain.enterprise.models.configuration_runtime import (
     DhcpRelayObservation,
     RuntimeActionMutation,
     RuntimeConfigurationTarget,
+    VerificationResult,
 )
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -180,6 +181,7 @@ from .recover_dhcp_clients import (
 )
 from .service_access_readiness_gate import (
     AccessForwardingObserver,
+    RoutedForwardingObserver,
     ServiceAccessReadinessGate,
     TrunkContinuityObserver,
 )
@@ -327,7 +329,10 @@ class _GatedConfigurationRuntime:
         self, device_name: str, interface: str
     ) -> DhcpRelayObservation:
         """Forward the scoped baseline read through the bound runtime."""
-        return self.inner.observe_dhcp_relay(device_name, interface)
+        read = getattr(self.inner, "observe_dhcp_relay", None)
+        if not callable(read):
+            raise AttributeError("observe_dhcp_relay")
+        return read(device_name, interface)
 
     def wait_for_voice_access_forwarding(
         self, expectations: Sequence[Any]
@@ -356,7 +361,7 @@ class _GatedConfigurationRuntime:
         silent pass. It is never synthesized here. The gate's extension
         allowance is forwarded unchanged.
         """
-        return self.inner.observe_access_forwarding(
+        return cast(AccessForwardingObserver, self.inner).observe_access_forwarding(
             device_name,
             vlan_id,
             interfaces,
@@ -375,7 +380,9 @@ class _GatedConfigurationRuntime:
         Raises `AttributeError` when the composed runtime has no such reader,
         which the readiness gate turns into a named refusal.
         """
-        return self.inner.observe_routed_forwarding(devices, **bounds)
+        return cast(RoutedForwardingObserver, self.inner).observe_routed_forwarding(
+            devices, **bounds
+        )
 
     def observe_trunk_continuity(
         self, switches: Sequence[Any], vlan_id: int, **bounds: Any
@@ -385,7 +392,9 @@ class _GatedConfigurationRuntime:
         Raises `AttributeError` when the composed runtime has no such reader,
         which the readiness gate turns into a named refusal.
         """
-        return self.inner.observe_trunk_continuity(switches, vlan_id, **bounds)
+        return cast(TrunkContinuityObserver, self.inner).observe_trunk_continuity(
+            switches, vlan_id, **bounds
+        )
 
 
 @dataclass
@@ -853,7 +862,7 @@ def _reporting_budget_exceeded(plan: ServicePlan) -> bool:
 
 
 def _access_forwarding_observer(
-    runtime: object,
+    runtime: _GatedConfigurationRuntime,
 ) -> AccessForwardingObserver | None:
     """Return the composed forwarding observer, or nothing when there is none.
 
@@ -868,32 +877,33 @@ def _access_forwarding_observer(
     the reader unconditionally, so asking it instead would report every
     composition as observable and turn a missing reader into a raised call.
     """
-    composed = getattr(runtime, "inner", runtime)
-    reader = getattr(composed, "observe_access_forwarding", None)
-    return runtime if callable(reader) else None  # type: ignore[return-value]
+    reader = getattr(runtime.inner, "observe_access_forwarding", None)
+    return runtime if callable(reader) else None
 
 
-def _trunk_continuity_observer(runtime: object) -> TrunkContinuityObserver | None:
+def _trunk_continuity_observer(
+    runtime: _GatedConfigurationRuntime,
+) -> TrunkContinuityObserver | None:
     """Return the composed continuity observer, or nothing when there is none.
 
     The same structural question as the forwarding observer, asked of the
     runtime inside the mutation-gate wrapper. `None` does not relax anything:
     a continuity group without an observer refuses its dependents.
     """
-    composed = getattr(runtime, "inner", runtime)
-    reader = getattr(composed, "observe_trunk_continuity", None)
-    return runtime if callable(reader) else None  # type: ignore[return-value]
+    reader = getattr(runtime.inner, "observe_trunk_continuity", None)
+    return runtime if callable(reader) else None
 
 
-def _routed_forwarding_observer(runtime: object) -> Any:
+def _routed_forwarding_observer(
+    runtime: _GatedConfigurationRuntime,
+) -> RoutedForwardingObserver | None:
     """Return the composed routed observer, or nothing when there is none.
 
     The same structural question as the other observers, asked of the runtime
     inside the mutation-gate wrapper. `None` relaxes nothing: a routed group
     without an observer refuses its dependents.
     """
-    composed = getattr(runtime, "inner", runtime)
-    reader = getattr(composed, "observe_routed_forwarding", None)
+    reader = getattr(runtime.inner, "observe_routed_forwarding", None)
     return runtime if callable(reader) else None
 
 
@@ -1066,9 +1076,13 @@ def _withheld_by_relays(
     any other case the result is empty and the contradiction stops the run.
     """
     relays = {item.id: item for item in actions if isinstance(item, ConfigureDhcpRelay)}
+    rows: tuple[ActionApplicationResult | VerificationResult, ...] = (
+        *result.action_results,
+        *result.verification_results,
+    )
     failed = {
         row.action_id
-        for row in (*result.action_results, *result.verification_results)
+        for row in rows
         if row.action_id in governed_action_ids
         and row.status is ActionExecutionStatus.FAILED
     }
@@ -1148,15 +1162,15 @@ def _drift_conflicts(
             unreadable.append(f"{action.id}:incoherent_address_pair")
             continue
         native_unassigned = current == "0.0.0.0" and mask == "0.0.0.0"
-        if isinstance(action, SetEndpointDhcp) and current and not native_unassigned:
-            conflicts.append(f"{action.id}:{current}:dhcp_mode_requested")
-        elif current and not native_unassigned and current != action.ipv4:
+        if native_unassigned:
+            continue
+        if isinstance(action, SetEndpointDhcp):
+            if current:
+                conflicts.append(f"{action.id}:{current}:dhcp_mode_requested")
+            continue
+        if current and current != action.ipv4:
             conflicts.append(f"{action.id}:{current}!={action.ipv4}")
-        elif (
-            isinstance(action, SetEndpointStaticAddress)
-            and not native_unassigned
-            and current == action.ipv4
-        ):
+        elif current == action.ipv4:
             confirmed.add(action.id)
     return conflicts, unreadable, confirmed
 

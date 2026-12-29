@@ -400,6 +400,7 @@ def _legacy_status(mutation: RuntimeActionMutation) -> ActionExecutionStatus:
 def _legacy_decision(mutation: RuntimeActionMutation) -> MutationDecision:
     """Row 16: a producer that stated no fact keeps the baseline mapping."""
     status = _legacy_status(mutation)
+    failure_code: ConfigurationFailureCode
     if mutation.failure_code is not ConfigurationFailureCode.NONE:
         failure_code = mutation.failure_code
     elif mutation.applied:
@@ -1095,9 +1096,9 @@ class ConfigurationApplicationResult(BaseModel):
                 action_counts.get(item.status.value, 0) + 1
             )
         verification_counts: dict[str, int] = {}
-        for item in self.verification_results:
-            verification_counts[item.status.value] = (
-                verification_counts.get(item.status.value, 0) + 1
+        for verification in self.verification_results:
+            verification_counts[verification.status.value] = (
+                verification_counts.get(verification.status.value, 0) + 1
             )
         return {
             "config_plan_id": self.config_plan_id,
