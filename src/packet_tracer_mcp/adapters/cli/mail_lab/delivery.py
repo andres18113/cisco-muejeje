@@ -162,9 +162,10 @@ def retrieve(qt, target, devices, recipient, index, batch, boxes, reserve, recor
             and effect == ("open", "save", "receive")[len(effects)],
             "receipt_order",
         )
-        effects.append(effect)
         wire.pending = True
-        return reserve(f"pc-{index}-{effect}")
+        require(reserve(f"pc-{index}-{effect}") is True, "receipt_reservation")
+        effects.append(effect)
+        return True
 
     result = qt.receive(
         target,
