@@ -255,3 +255,22 @@ permission, one-use approval, process exit and delayed fault checks.
 Stop on unexpected UI, foreign inventory, missing observations or uncertain
 effects. Reconcile read-only and discard only the bound disposable lab.
 Keep V5 in place until all replacement gates above are met.
+
+For TD-MODULE-SLOT-001, only the change in exposed ports can qualify
+the expansion. On the measured 2911 Cisco may show only onboard module 0.
+Keep exact module identity and placement unobservable. Require one newly
+owned unconfigured 2911 without links, stock ports, compatible 0/0 type 2,
+explicit HWIC-2T power cycle, confirmed off and restored on. Wait for
+boot through bounded independent reads. Compare fresh observations of
+both inventories and both Serial0/0 ports. Quarantine uncertainty. Never
+infer placement from interface labels. Claude Opus 5.6 High challenged
+the original tree and boot assumptions before implementation.
+
+Measure SP-5 and canonical CP-SCALE with equal results before reporting
+latency. Compare the tracked V5 read contract with the typed adapter over
+the same fixture. Separate simulation, native observations and deployment.
+Use shorter polling only during bounded bursts following completed work.
+Preserve idle duty, full validation, claim and receipt semantics, one
+outstanding request, per-operation admission and independent reads.
+The panel is read-only by reviewed code. Keep network changes and control
+requests out of the view. Test the panel separately from expansion.

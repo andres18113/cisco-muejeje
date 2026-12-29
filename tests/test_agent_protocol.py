@@ -543,3 +543,24 @@ def test_controlled_build_refuses_self_reported_source(peer, tmp_path, fake_pref
     with pytest.raises(AgentError, match="INSTALL_REQUIRED"):
         client.dispatch(CREATE)
     assert all(item["name"] == "hello" for item in peer.requests)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"slot": "0/1"},
+        {"slot": "0/0/0"},
+        {"slot": "0/00"},
+        {"slot": "0/0\n"},
+        {"model": "HWIC-4ESW"},
+        {"power_cycle": False},
+    ],
+)
+def test_only_bounded_nested_slot(bad):
+    """The measured 2911 path never authorizes a different nested card."""
+    from packet_tracer_mcp.infrastructure.agent.protocol import arguments
+
+    args = dict(name="R1", slot="0/0", model="HWIC-2T", power_cycle=True)
+    assert arguments(AgentRequest("module.install", args)) == args
+    with pytest.raises(AgentError, match="INVALID_REQUEST"):
+        arguments(AgentRequest("module.install", {**args, **bad}))

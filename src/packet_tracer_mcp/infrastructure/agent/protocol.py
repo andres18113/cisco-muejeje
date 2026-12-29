@@ -69,6 +69,8 @@ def _valid_argument(key: str, value: object) -> bool:
         return False
     try:
         if key == "slot":
+            if value == "0/0":
+                return True
             return bool(re.fullmatch("0|[1-9][0-9]{0,2}", value)) and int(value) <= 255
         if key == "hostname":
             return bool(
@@ -110,6 +112,12 @@ def arguments(request: AgentRequest) -> dict[str, object]:
     if request.name in {"lab.connect", "lab.disconnect"} and (
         args.get("cable") in (8107, 8109, 8112)
         or args.get("device_a") == args.get("device_b")
+    ):
+        raise AgentError("INVALID_REQUEST")
+    if (
+        request.name == "module.install"
+        and args.get("slot") == "0/0"
+        and args.get("model") != "HWIC-2T"
     ):
         raise AgentError("INVALID_REQUEST")
     if _FIELDS.get(request.name) != args.keys() or not all(
