@@ -30,10 +30,24 @@ For a separate experimental build, pass `--panel` to both build and package
 commands and choose a separate output directory. Import only that build's
 assembled `main.js`. The read-only design displays counts from the last
 topology observation and up to 12 recent operations. It has no control for
-sending commands. The native trial at `c33fed10` recorded `CREATE` in
-`panel.json` with unchanged permissions. This marker precedes the call to
-create a view. Visibility and interaction remain unverified. Qualify this
-build separately, including native shutdown.
+sending commands. On `fe75aed6` and `78c123cf`, the embedded page stopped at
+`CREATE` with unchanged permissions. A ready engine alone does not
+establish a visible panel.
+
+To test Cisco's local Custom Interfaces mechanism, use `--panel-resource`
+for both commands in a separate directory. Import exactly `main.js` in
+Script Engine and `Interface0.htm` in Custom Interfaces, with those IDs.
+Keep all global and file interface settings unchanged. From a separate
+stopped import, export both assets and check them before starting.
+
+```bash
+python -m scripts.build_agent --panel-resource --output dist/agent-resource \
+  --verify-loaded readback/main.js --verify-interface readback/Interface0.htm
+```
+
+This variant is for observation only. Check that the panel shows Ready
+and records both reads, that its own window closes when stopped, and that
+Packet Tracer exits cleanly. A hash match proves only the files inspected.
 
 ## Controller
 

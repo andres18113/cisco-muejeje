@@ -94,10 +94,11 @@ trial used an explicit native type. The integrated agent mapping resolves
 both `3650` and `3650-24PS` to `3650-24PS` type 16. The public alias test
 at `fe75aed6` ran offline. These trials do not qualify a combined build.
 
-The separate experimental panel trial at `c33fed10` recorded `CREATE`
-with unchanged permissions. This stage precedes the call to
-`createWebView`. No subsequent stage confirmed a usable view. Native
-display and interaction remain unverified.
+In separate panel tests on `fe75aed6` and `78c123cf`, the engine reached
+ready and recorded `CREATE` with the existing permissions. The latter
+import of `4d459208` exposed a callable method, but creation failed
+before an ID or HTML assignment was observed. Neither trial showed a
+usable window. Both exited cleanly without processing requests.
 
 ## CP-SCALE prerequisites at fe75aed6
 
