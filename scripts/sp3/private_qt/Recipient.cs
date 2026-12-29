@@ -1,5 +1,6 @@
 // Fixed phases and aggregate observations only. Keep the first failure through release.
 public sealed class WorkerDiagnostic {
+    internal WindowFacts Window { get; set; }
     public string Profile="Empty", Phase="bind", Cause="none";
     public int Rows=-1, Columns=-1, Matched;
     public List<int> Shapes=new List<int>();
@@ -32,8 +33,17 @@ public class RecipientFacts {
     public bool Attempted, Returned, Shown, Confirmed, CloseReturned, Released;
 }
 
-public sealed class ClickResult : RecipientFacts {
+public sealed partial class ClickResult : RecipientFacts {
     public ClickFacts Click = new ClickFacts();
+}
+
+// The public compilation alone exposes this evidence. Never serialize handles,
+// screen coordinates, device names or provider values.
+public sealed class WindowFacts {
+    public int Row=-1, Clipped=-1, WaitMs=-1, Selected=-1;
+    public string Reveal="none";
+    public bool Visible;
+    internal Func<int> Selection { get; set; }
 }
 
 public static class Recipient {
@@ -51,9 +61,36 @@ public static class Recipient {
         return owner == IntPtr.Zero || owner == main || owner == list ? h : IntPtr.Zero;
     }
 
+    internal static IntPtr AwaitWindow(WindowFacts facts,Func<IntPtr> dialog,Func<bool> listOnly,
+                                       Func<bool> allowed,Func<long> elapsed,Action<int> pause) {
+        if(facts.WaitMs!=-1) throw new InvalidOperationException();
+        facts.WaitMs=0;
+        try {
+            // Preserve the proven initial settle. Only native reads may repeat.
+            if(!allowed()) return IntPtr.Zero;
+            pause(650);
+            IntPtr previous=IntPtr.Zero;
+            for(int i=0;i<25 && elapsed()<3000 && allowed();i++) {
+                var current=dialog();
+                if(current==IntPtr.Zero && previous==IntPtr.Zero && !listOnly()) {
+                    // A newly created dialog can straddle the two observations.
+                    current=dialog();
+                    if(current==IntPtr.Zero) return IntPtr.Zero;
+                }
+                if(previous!=IntPtr.Zero)
+                    return previous==current && elapsed()<3000 && allowed() ? current : IntPtr.Zero;
+                previous=current;
+                long left=3000-elapsed();
+                if(left<=0) break;
+                pause((int)Math.Min(100,left));
+            }
+            return IntPtr.Zero;
+        } finally { facts.WaitMs=(int)Math.Min(3000,Math.Max(0,elapsed())); }
+    }
+
     internal static void Visit(RecipientFacts facts, Action invoke, Func<IntPtr> dialog,
                                Func<string> sample, Action<IntPtr,bool> close, Func<bool> restored,
-                               ClickFacts click=null) {
+                               ClickFacts click=null, Func<IntPtr> opening=null) {
         var diagnostic=facts.Diagnostic;
         if (facts.Entered || facts.Attempted) throw new InvalidOperationException();
         facts.Entered=true;
@@ -67,10 +104,10 @@ public static class Recipient {
         facts.Returned = true;
         if (click!=null) {
             if (!click.Down || !click.Up || !click.CaptureFree) diagnostic.Stop("delivery");
-            Thread.Sleep(650);
+            if(opening==null) Thread.Sleep(650);
         }
         diagnostic.Step("dialog");
-        var first = dialog();
+        var first = opening==null ? dialog() : opening();
         facts.Shown = first != IntPtr.Zero;
         diagnostic.Step("observe");
         diagnostic.ObserveAttempted=true;
@@ -88,6 +125,11 @@ public static class Recipient {
         } else {
             diagnostic.Stop("unconfirmed");
             if (state != "absent" || dialog() != IntPtr.Zero) return;
+            var window=diagnostic.Window;
+            if(window!=null && window.Selection!=null) {
+                try { window.Selected=window.Selection(); }
+                catch(Exception) { window.Selected=-1; }
+            }
         }
         diagnostic.Step("dialog_release");
         facts.Released = restored() && restored();
@@ -105,7 +147,8 @@ public static class Recipient {
 
     internal static void Click(int pid, long ticks, long document, long log, WorkspaceScope scope,
                                ClickResult facts) {
-        if (scope.Inspection) throw new InvalidOperationException();
+        if (scope.Inspection || (scope.Batch!=null)!=(facts.Diagnostic.Window!=null))
+            throw new InvalidOperationException();
         scope.RequirePermission();
         var diagnostic=facts.Diagnostic;
         diagnostic.Step("dpi");
@@ -130,6 +173,14 @@ public static class Recipient {
         var diagnostic=facts.Diagnostic;
         facts.List = ListProbe.Observe(pid,ticks,document,log,delegate(Action perform,IntPtr list) {
             Func<IntPtr> check = () => Dialog(pid,ticks,main,logger,list);
+            Func<IntPtr> opening=null;
+            if (diagnostic.Window!=null) opening=delegate {
+                var watch=Stopwatch.StartNew();
+                return AwaitWindow(diagnostic.Window,check,delegate {
+                    var view=OwnedView.Run(pid,ticks,document,log,"list");
+                    return view.Attributed && view.Candidate==list.ToInt64();
+                },scope.CanProceed,()=>watch.ElapsedMilliseconds,Thread.Sleep);
+            };
             Visit(facts, perform, check,
                 delegate {
                     Console.Out.WriteLine("observe");
@@ -157,7 +208,7 @@ public static class Recipient {
                     Thread.Sleep(400);
                     var view = OwnedView.Run(pid,ticks,document,log,"list");
                     return view.Attributed && view.Candidate == list.ToInt64();
-                },click);
+                },click,opening);
         }, click, scope,diagnostic);
     }
 }

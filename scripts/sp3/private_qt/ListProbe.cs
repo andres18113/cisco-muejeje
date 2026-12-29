@@ -111,6 +111,79 @@ public static class ListProbe {
         }
     }
 
+    // The private batch may expose a clipped row once, before any PC action.
+    // An unavailable pattern is different from a failed or uncertain invocation.
+    internal static bool RevealOnce(WindowFacts facts,Func<bool> visible,Func<Action> scroll,
+                                     Func<Action> maximize,Action owner,Action settle) {
+        Require(facts.Clipped==-1 && facts.Reveal=="none");
+        facts.Clipped=visible() ? 0 : 1;
+        if(facts.Clipped==0) return true;
+        Action move=scroll();
+        string method="scroll";
+        if(move==null) { method="maximize";move=maximize(); }
+        if(move==null) return false;
+        owner();
+        facts.Reveal=method;
+        move();
+        for(int i=0;i<6;i++) {
+            settle();
+            owner();
+            if(visible()) return true;
+        }
+        return false;
+    }
+
+    static bool Expose(WindowFacts facts,AutomationElement root,AutomationElement node,GridPattern grid,
+                       int row,IntPtr list,int pid,Action guard,Action owned,WorkspaceScope scope) {
+        Require(scope.Batch!=null && row>=0 && row<32 && facts.Row==-1);
+        facts.Row=row;
+        AutomationElement clipped=null;
+        return RevealOnce(facts,delegate {
+            var name=DeviceTable.Cell(node,grid,row,0,pid,guard,false);
+            var model=DeviceTable.Cell(node,grid,row,1,pid,guard,false);
+            Require(DeviceTable.Label(name,pid,guard)==scope.RecipientName &&
+                    DeviceTable.Label(model,pid,guard)=="PC-PT");
+            clipped=!DirectedName.VisibleInList(name,node,list,pid,guard) ? name :
+                !DirectedName.VisibleInList(model,node,list,pid,guard) ? model : null;
+            return clipped==null;
+        },delegate {
+            object pattern;
+            if(!clipped.TryGetCurrentPattern(ScrollItemPattern.Pattern,out pattern)) return null;
+            return new Action(((ScrollItemPattern)pattern).ScrollIntoView);
+        },delegate {
+            object pattern;
+            if(!root.TryGetCurrentPattern(WindowPattern.Pattern,out pattern)) return null;
+            var window=(WindowPattern)pattern;
+            if(!window.Current.CanMaximize || window.Current.WindowVisualState!=WindowVisualState.Normal)
+                return null;
+            return new Action(()=>window.SetWindowVisualState(WindowVisualState.Maximized));
+        },delegate {
+            owned();
+            if(facts.Reveal=="none") {
+                // Rebind the exact cell before spending the only visibility action.
+                var name=DeviceTable.Cell(node,grid,row,0,pid,guard,false);
+                var model=DeviceTable.Cell(node,grid,row,1,pid,guard,false);
+                Require(DeviceTable.Label(name,pid,guard)==scope.RecipientName &&
+                        DeviceTable.Label(model,pid,guard)=="PC-PT" &&
+                        (Automation.Compare(clipped,name) || Automation.Compare(clipped,model)) &&
+                        !DirectedName.VisibleInList(clipped,node,list,pid,guard));
+            }
+            Require(root.Current.ProcessId==pid && root.Current.NativeWindowHandle==list.ToInt32() &&
+                    DirectedName.ActiveList(list,pid));
+            scope.RequirePermission();
+        },()=>Thread.Sleep(120));
+    }
+
+    static void RecheckTable(AutomationElement root,AutomationElement node,int row,int pid,Action guard,
+                              WorkspaceScope scope) {
+        var fresh=new TableFacts();
+        bool same=false;
+        DeviceTable.Scan(root,pid,0,fresh,guard,scope,delegate(AutomationElement candidate,GridPattern grid,int current) {
+            same=row==current && Automation.Compare(candidate,node);
+        });
+        Require(same && scope.Actionable(fresh));
+    }
+
     static void Visit(ListFacts f, AutomationElement item, Action before, Func<bool> quiet, int pid, long ticks,
                       long document, long log, Action<Action,IntPtr> recipient, ClickFacts click, WorkspaceScope scope, WorkerDiagnostic diagnostic) {
         diagnostic.Step("list");
@@ -121,7 +194,9 @@ public static class ListProbe {
         var clock = new Stopwatch();
         bool closing = false;
         Action guard = delegate {
-            if (clock.ElapsedMilliseconds >= (closing ? 2500 : 5000)) throw new TimeoutException();
+            // Two complete inventory passes, including up to 32 public rows.
+            if (clock.ElapsedMilliseconds >= (closing ? 2500 : scope.Batch==null ? 5000 : 22000))
+                throw new TimeoutException();
             if (!closing && !quiet()) {
                 f.ListStage = "desktop";
                 throw new InvalidOperationException();
@@ -167,18 +242,38 @@ public static class ListProbe {
                 Action activate = null;
                 try {
                     DeviceTable.Scan(root,pid,0,table,guard,scope,delegate(AutomationElement node, GridPattern grid, int row) {
-                        diagnostic.Step("cell");
-                        name = Inspect(node,grid,row,0,pid,guard,scope);
-                        model = Inspect(node,grid,row,1,pid,guard,scope);
-                        diagnostic.Step("grid");
-                        if (!name.Enabled || !name.Invoke) return;
-                        var original = DeviceTable.Cell(node,grid,row,0,pid,guard);
-                        activate = delegate {
+                        var batch=diagnostic.Window;
+                        AutomationElement original=null;
+                        Action inspect=delegate {
+                            diagnostic.Step("cell");
+                            name=Inspect(node,grid,row,0,pid,guard,scope);
+                            model=Inspect(node,grid,row,1,pid,guard,scope);
+                            diagnostic.Step("grid");
+                            if(name.Enabled && name.Invoke) original=DeviceTable.Cell(node,grid,row,0,pid,guard);
+                        };
+                        if(batch==null) {
+                            inspect();
+                            if(original==null) return;
+                        }
+                        Action owned=delegate {
                             guard();
                             var view = OwnedView.Run(pid,ticks,document,log,"list");
                             Require(view.Attributed && view.Candidate == target.ToInt64());
                             guard();
-                            Require(DeviceTable.Match(node,grid,pid,guard,scope,new TableFacts())==row);
+                        };
+                        // Invoke only after the full scan proved one exact table.
+                        activate = delegate {
+                            owned();
+                            if(batch!=null) {
+                                diagnostic.Step("cell");
+                                if(!Expose(batch,root,node,grid,row,target,pid,guard,owned,scope)) {
+                                    diagnostic.Stop("bounds");return;
+                                }
+                                inspect();
+                                if(original==null || !name.Select) { diagnostic.Stop("unavailable");return; }
+                            }
+                            if(batch!=null && batch.Reveal!="none") RecheckTable(root,node,row,pid,guard,scope);
+                            else Require(DeviceTable.Match(node,grid,pid,guard,scope,new TableFacts())==row);
                             var cell = DeviceTable.Cell(node,grid,row,0,pid,guard);
                             Require(Automation.Compare(original,cell) && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);
                             guard();
@@ -192,7 +287,21 @@ public static class ListProbe {
                                 return;
                             }
                             diagnostic.Step("click");
-                            var perform = DirectedName.Prepare(click,cell,target,pid,guard,scope,diagnostic);
+                            Action exact=delegate {
+                                owned();
+                                var a=DeviceTable.Cell(node,grid,row,0,pid,guard);
+                                var b=DeviceTable.Cell(node,grid,row,1,pid,guard);
+                                Require(Automation.Compare(a,cell) && DeviceTable.Label(a,pid,guard)==scope.RecipientName &&
+                                        DeviceTable.Label(b,pid,guard)=="PC-PT");
+                            };
+                            if(batch!=null) batch.Selection=delegate {
+                                scope.RequirePermission();
+                                exact();
+                                object selected=cell.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty,true);
+                                return true.Equals(selected) ? 1 : false.Equals(selected) ? 0 : -1;
+                            };
+                            var perform = DirectedName.Prepare(click,cell,target,pid,guard,scope,diagnostic,
+                                                              batch==null ? null : node,exact);
                             if (perform == null) return;
                             guard();
                             Require(cell.Current.IsEnabled && DeviceTable.Label(cell,pid,guard) == scope.RecipientName);

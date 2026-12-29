@@ -46,10 +46,15 @@ internal sealed partial class WorkspaceScope {
     }
 }
 
+public sealed partial class ClickResult {
+    public WindowFacts Window { get { return Diagnostic.Window; } }
+}
+
 public static class PublicReceipt {
     public static ClickResult Run(int pid,long ticks,long document,long log) {
         var result=new ClickResult();
         var diagnostic=result.Diagnostic;
+        diagnostic.Window=new WindowFacts();
         try {
             diagnostic.Step("profile");
             string path=Environment.GetEnvironmentVariable("SP3_CANCEL_PATH");

@@ -33,13 +33,58 @@ public static class DirectedName {
         return x>0 && y>0 && x<right && y<bottom && x<=32767 && y<=32767;
     }
 
+    internal static bool ActiveList(IntPtr list,int pid) {
+        int owner;
+        uint thread=GetWindowThreadProcessId(list,out owner);
+        var gui=new Gui { Size=Marshal.SizeOf(typeof(Gui)) };
+        return owner==pid && OwnedView.Ready(list,pid) && Free(thread,list) &&
+            GetGUIThreadInfo(thread,ref gui) && gui.Active==list;
+    }
+
+    internal static bool InsideTable(System.Windows.Rect cell,System.Windows.Rect table,System.Windows.Rect client) {
+        if(cell.IsEmpty || cell.Width<6 || cell.Height<6 || table.IsEmpty || client.IsEmpty) return false;
+        double x=Math.Floor(cell.Left+cell.Width/2),y=Math.Floor(cell.Top+cell.Height/2);
+        // Qt may report a clipped item as on screen. Its centre can still be
+        // inside the list window below the data grid. Keep the row clear of edges.
+        return x>table.Left && x<table.Right && x>client.Left && x<client.Right &&
+            cell.Top>=table.Top && cell.Bottom<=table.Bottom &&
+            cell.Top>=client.Top && cell.Bottom<=client.Bottom &&
+            table.Contains(x,y) && client.Contains(x,y);
+    }
+
+    static bool InsideList(System.Windows.Rect cell,AutomationElement grid,IntPtr list,int pid,Action guard) {
+        guard();
+        if(grid.Current.ProcessId!=pid || !grid.Current.IsEnabled ||
+           !false.Equals(grid.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true)))
+            throw new InvalidOperationException();
+        DeviceTable.RequireVisible(grid.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true));
+        var area=grid.Current.BoundingRectangle;
+        guard();
+        Box box;
+        var origin=new Point();
+        if(area.IsEmpty || !GetClientRect(list,out box) || box.Right<=0 || box.Bottom<=0 ||
+            !ClientToScreen(list,ref origin)) throw new InvalidOperationException();
+        return InsideTable(cell,area,new System.Windows.Rect(origin.X,origin.Y,box.Right,box.Bottom));
+    }
+
+    internal static bool VisibleInList(AutomationElement cell,AutomationElement grid,IntPtr list,int pid,Action guard) {
+        guard();
+        object offscreen=cell.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true);
+        if(true.Equals(offscreen)) return false;
+        DeviceTable.RequireVisible(offscreen);
+        var rect=cell.Current.BoundingRectangle;
+        if(rect.IsEmpty || rect.Width<6 || rect.Height<6) throw new DeviceTable.HiddenCell();
+        return InsideList(rect,grid,list,pid,guard);
+    }
+
     static bool SameThread(IntPtr h,int pid,uint thread) {
         int owner;
         return thread != 0 && GetWindowThreadProcessId(h,out owner) == thread && owner == pid && OwnedView.SameProcess(h,pid);
     }
 
     static bool PointOnName(AutomationElement cell, IntPtr h,int pid,Action guard,
-                            WorkspaceScope scope,WorkerDiagnostic diagnostic,out Point screen,out IntPtr packed) {
+                            WorkspaceScope scope,WorkerDiagnostic diagnostic,out Point screen,out IntPtr packed,
+                            AutomationElement grid) {
         packed=IntPtr.Zero;
         screen=new Point();
         guard();
@@ -49,6 +94,7 @@ public static class DirectedName {
         guard();
         var rect=cell.Current.BoundingRectangle;
         if (rect.IsEmpty || rect.Width<6 || rect.Height<6) return diagnostic.Stop("bounds");
+        if(grid!=null && !InsideList(rect,grid,h,pid,guard)) return diagnostic.Stop("bounds");
         screen.X=checked((int)Math.Floor(rect.Left+rect.Width/2));
         screen.Y=checked((int)Math.Floor(rect.Top+rect.Height/2));
         guard();
@@ -74,7 +120,8 @@ public static class DirectedName {
         f.CaptureFree=same() && free();
     }
 
-    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard,WorkspaceScope scope,WorkerDiagnostic diagnostic) {
+    internal static Action Prepare(ClickFacts f,AutomationElement cell,IntPtr list,int pid,Action guard,WorkspaceScope scope,
+                                   WorkerDiagnostic diagnostic,AutomationElement grid=null,Action recheck=null) {
         f.Stage="thread";
         int owner;
         uint thread=GetWindowThreadProcessId(list,out owner);
@@ -82,14 +129,25 @@ public static class DirectedName {
         Point a,b;
         IntPtr first,last;
         f.Stage="point";
-        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out a,out first)) {
+        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out a,out first,grid)) {
             diagnostic.Stop("projection"); return null;
         }
         f.Stage="recheck";
-        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out b,out last) ||
+        if (!PointOnName(cell,list,pid,guard,scope,diagnostic,out b,out last,grid) ||
             a.X!=b.X || a.Y!=b.Y || first!=last) { diagnostic.Stop("projection");return null; }
         return delegate {
             guard();
+            if(diagnostic.Window!=null) {
+                if(grid==null || recheck==null) throw new InvalidOperationException();
+                recheck();
+                Point current;IntPtr point;
+                if(!PointOnName(cell,list,pid,guard,scope,diagnostic,out current,out point,grid) ||
+                   current.X!=a.X || current.Y!=a.Y || point!=first) {
+                    diagnostic.Stop("projection");
+                    throw new InvalidOperationException();
+                }
+                diagnostic.Window.Visible=true;
+            }
             if (!Free(thread,list) || !OwnedView.Ready(list,pid))
                 throw new InvalidOperationException();
             scope.RequirePermission();
