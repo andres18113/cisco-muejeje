@@ -281,7 +281,8 @@ It cannot establish the page installed by Cisco. Refuse operation mode for
 a manifest declaring a separate interface and refuse a registered script
 declaring the resource at the single-script installation check. Preserve
 the existing single-script and embedded modes. Compare both editor exports
-against the trusted local build with exact bytes and inspect the registered
-resource ID separately. A missing, renamed or mismatched resource requires
+against the trusted local build. Retain both raw hashes and allow only
+CRLF to LF conversion in editor exports. Reject lone carriage returns and
+any other difference. Inspect the registered resource ID separately. A missing, renamed or mismatched resource requires
 stopping qualification and checking the selected package. No installation
 claim follows from a successful read-only handshake.

@@ -50,6 +50,7 @@ def _sheet(manifest: dict) -> bytes:
         verification = """Reimport the module in an independent session. Export both inputs
    separately before starting. Check them against the trusted build with
    `python -m scripts.build_agent --panel-resource --output STAGE --verify-loaded EXPORTED_JS --verify-interface EXPORTED_HTM`.
+   Retain both raw hashes. Only CRLF to LF conversion is accepted.
    Stop on any mismatch or missing input. Verify the session and read-only
    inventory, then stop and remove the temporary module."""
     return """# Cisco-Muejeje agent authoring sheet

@@ -159,8 +159,8 @@ def test_interface_change_updates_build_and_cannot_mix_staging_modes(
     [
         "renamed",
         "wrong_id",
-        "crlf_html",
-        "crlf_js",
+        "lone_cr_html",
+        "lone_cr_js",
         "build",
         "input",
         "missing",
@@ -181,9 +181,9 @@ def test_resource_readback_rejects_mixed_inputs(tmp_path, fault):
         page.rename(stage / "Interface1.htm")
     elif fault == "wrong_id":
         manifest["interface"]["file"] = "Interface1.htm"
-    elif fault in {"crlf_html", "crlf_js"}:
-        file = exported if fault == "crlf_html" else script
-        file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))
+    elif fault in {"lone_cr_html", "lone_cr_js"}:
+        file = exported if fault == "lone_cr_html" else script
+        file.write_bytes(file.read_bytes().replace(b"\n", b"\r", 1))
     elif fault == "build":
         manifest["build"] = assemble(tmp_path / "other", panel=True)["build"]
     elif fault == "input":
@@ -210,3 +210,28 @@ def test_resource_readback_rejects_mixed_inputs(tmp_path, fault):
     (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert not verify_loaded(stage, script, interface=exported)
     assert not verify_loaded(stage, script)
+
+
+@pytest.mark.parametrize("windows", ["js", "html", "both"])
+def test_cisco_resource_readback_accepts_only_newline_conversion(tmp_path, windows):
+    """Accept Windows editor lines while preserving every other byte."""
+    stage = tmp_path / "stage"
+    assemble(stage, panel_resource=True)
+    script = tmp_path / "exported.js"
+    page = tmp_path / "exported.htm"
+    for filename, target, kind in (
+        ("main.js", script, "js"),
+        ("Interface0.htm", page, "html"),
+    ):
+        content = (stage / filename).read_bytes()
+        if windows in {kind, "both"}:
+            content = content.replace(b"\n", b"\r\n")
+        target.write_bytes(content)
+    originals = (script.read_bytes(), page.read_bytes())
+    assert verify_loaded(stage, script, interface=page)
+    assert originals == (script.read_bytes(), page.read_bytes())
+    for path, raw in zip((script, page), originals, strict=True):
+        for suffix in (b"\r", b" ", b"\r\n"):
+            path.write_bytes(raw + suffix)
+            assert not verify_loaded(stage, script, interface=page)
+        path.write_bytes(raw)

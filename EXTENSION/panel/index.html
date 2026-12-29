@@ -65,7 +65,7 @@ td:last-child,th:last-child{text-align:right;padding-right:24px}
 <header><div><h1 id="title">Overview</h1><small id="version">Packet Tracer</small></div><span id="state" class="status" role="status">Connecting</span></header>
 <section class="summary" id="summary">
 <h2>Network snapshot</h2>
-<div class="metrics"><div><strong id="devices">—</strong><small>Devices</small></div><div><strong id="links">—</strong><small>Links</small></div><div><strong id="ports">—</strong><small>Ports</small></div></div>
+<div class="metrics"><div><strong id="devices">&mdash;</strong><small>Devices</small></div><div><strong id="links">&mdash;</strong><small>Links</small></div><div><strong id="ports">&mdash;</strong><small>Ports</small></div></div>
 </section>
 <section>
 <div class="line"><h2 id="heading">Recent operations</h2><small id="count">No receipts</small></div>
@@ -103,7 +103,7 @@ function render(snapshot) {
     byId("heading").textContent=["Recent operations","Last 12 operations","Recent module operations"][tab];
     byId("count").textContent=snapshot.count==null ? "" :
         tab===2 && events.length ? rows.length+" of last "+events.length : snapshot.count+" total";
-    for(const field of ["devices","links","ports"])byId(field).textContent=snapshot[field]==null?"—":snapshot[field];
+    for(const field of ["devices","links","ports"])byId(field).textContent=snapshot[field]==null?"\u2014":snapshot[field];
     const body=document.querySelector("tbody");
     body.textContent="";
     byId("history").hidden=!rows.length;

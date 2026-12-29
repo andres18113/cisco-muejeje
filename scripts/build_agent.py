@@ -108,23 +108,31 @@ def assemble(
     return manifest
 
 
+def _editor_matches(export: Path, trusted: bytes) -> bool:
+    """Compare Windows editor output without rewriting the evidence."""
+    data = export.read_bytes().replace(b"\r\n", b"\n")
+    return b"\r" not in data and data == trusted
+
+
 def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) -> bool:
     """Compare independently exported inputs with the trusted local manifest."""
     expected = json.loads(resolve_within(output, "manifest.json").read_bytes())
     main = resolve_within(output, "main.js")
     script = main.read_bytes()
-    if not _digest(loaded.read_bytes()) == expected["source_sha256"] == _digest(script):
+    if expected["source_sha256"] != _digest(script):
         return False
     if _PIN not in script:
         return (
-            "interface" not in expected
+            loaded.read_bytes() == script
+            and "interface" not in expected
             and interface is None
             and not (output / INTERFACE).exists()
         )
     staged = resolve_within(output, INTERFACE)
     if interface is None or not interface.is_file() or not staged.is_file():
         return False
-    digest = _digest(staged.read_bytes())
+    page = staged.read_bytes()
+    digest = _digest(page)
     header, _, body = script.partition(b"\n")
     build = _digest(body)
     inputs = expected.get("inputs")
@@ -139,7 +147,8 @@ def verify_loaded(output: Path, loaded: Path, *, interface: Path | None = None) 
         and _PIN + json.dumps(digest).encode("ascii") + b";" in script
         and not loaded.samefile(main)
         and not interface.samefile(staged)
-        and _digest(interface.read_bytes()) == digest
+        and _editor_matches(loaded, script)
+        and _editor_matches(interface, page)
     )
 
 
