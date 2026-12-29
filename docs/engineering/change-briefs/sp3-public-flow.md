@@ -1,0 +1,49 @@
+# SP-3 · Public DHCP and multi-user mail
+
+Risk L. The owner authorized this public contract on 29 December 2026.
+Base `73f2efa2` on `feature/server-pt-sp3-mail`. The six prior deliveries
+remain evidence for the earlier private retrieval workflow.
+
+## Acceptance
+
+An ordinary official SDK client supplies the approved job through the
+public product surface and reads its result. Muejeje owns orchestration
+and observation from start to finish. No external experimental supervisor,
+private source imports, manual configuration or manual Receive. The owner
+explicitly permits the C# Qt driver. The Windows host keeps sole ownership
+of its isolated Packet Tracer desktop. First show PC01 to PC02 with subject
+`Connectivity Test` and exact body. Preserve existing public tools.
+
+- Use the existing DHCP implementation. Configure the server and pools,
+  enable the clients and wait for complete, matching server and PC leases,
+  gateway and DNS before provisioning accounts. Recheck through the exchange.
+- Plan directed pairs deterministically. For 3 and 6 PCs require 6 and 30
+  messages with all directions, including different VLANs for 6. For 9 PCs
+  cover each PC, all three sites and both directions between sites. Decide
+  the 20 PC LIVE scope from measured performance. Exercise 200 and 1,000
+  offline with bounded memory. Do not send a million LIVE messages.
+- Verify exact sender, recipient, subject and body and count in complete
+  before and after mailboxes. Retain unrelated mail, reject duplicates,
+  losses and unexpected changes. Read the intended client after closing
+  the dialog. Separate status reads from new sends and retrieval. Exercise
+  repeated legitimate sends, distinct identities and interrupted actions.
+
+## Boundaries
+
+Use a public, explicitly authorized product entry point. Keep grants,
+provenance, rollback protection, exclusive custody and pre-effect checks
+inside the workflow. Use a fresh identity per attempt. A client cannot
+select arbitrary native handles, paths, code or credentials. Keep setup,
+delivery, receipt, addressing and cleanup separate. No changes to legacy
+grants or historical evidence. Authentication and encryption qualification,
+release, final acceptance, merge and SP-5 activation remain outside this work.
+
+Reserve before each effect. Refuse ambiguous identity, stale readings,
+missing authority, unbounded work and unverified prerequisites. After a
+possible effect stop that action, preserve a sanitized trace, reconcile
+read-only and never retry an uncertain Send, Save or Receive. Limit
+recovery to proven owned resources. Confirm two restoration samples,
+transport drain, normal process and helper exit and desktop release.
+Review changes and each concrete native run with independent Codex and
+Claude Opus 5.6 High through Agents Muejeje. Check the corrected delivery
+source and publish only to the authorized feature branch.
