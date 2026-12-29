@@ -25,6 +25,9 @@ internal sealed partial class WorkspaceScope {
     internal readonly string RecipientName, Sender, Profile;
     bool allowed;
     internal bool Inspection { get; private set; }
+    // Only the public worker supplies a batch. The original profiles keep
+    // their visibility requirement for every cell, including passive reads.
+    internal string[][] Batch { get; private set; }
     internal static readonly WorkspaceScope Empty = new WorkspaceScope("SP3B",null,null,()=>true,
         new Dictionary<string,string> {{"SP3A","PC-PT"},{"SP3B","PC-PT"}});
 
@@ -103,7 +106,8 @@ public static class DeviceTable {
         if (name == "SP3B") ++f.Second;
     }
 
-    internal static AutomationElement Cell(AutomationElement grid, GridPattern pattern, int row, int col, int pid, Action guard) {
+    internal static AutomationElement Cell(AutomationElement grid, GridPattern pattern, int row, int col, int pid, Action guard,
+                                           bool visible=true) {
         guard();
         var item = pattern.GetItem(row, col);
         Require(item != null && Public(item,pid,guard), "cell");
@@ -114,7 +118,7 @@ public static class DeviceTable {
         guard();
         Require(data.Row == row && data.Column == col && Automation.Compare(data.ContainingGrid, grid), "cell");
         guard();
-        RequireVisible(item.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true));
+        if (visible) RequireVisible(item.GetCurrentPropertyValue(AutomationElement.IsOffscreenProperty,true));
         guard();
         return item;
     }
@@ -129,9 +133,12 @@ public static class DeviceTable {
                               WorkspaceScope scope, TableFacts facts) {
         guard();
         int width=grid.Current.ColumnCount, rows=grid.Current.RowCount;
+        // ListProbe separately requires both recipient cells visible and stable
+        // before preparing any directed input. Passive rows may be clipped.
+        bool visible=scope.Batch==null;
         int target=scope.Match(rows,width,
-            i=>Label(Cell(node,grid,i,0,pid,guard),pid,guard),
-            i=>Label(Cell(node,grid,i,1,pid,guard),pid,guard),facts);
+            i=>Label(Cell(node,grid,i,0,pid,guard,visible),pid,guard),
+            i=>Label(Cell(node,grid,i,1,pid,guard,visible),pid,guard),facts);
         guard();
         Require(grid.Current.RowCount==rows && grid.Current.ColumnCount==width,"cell");
         return target;

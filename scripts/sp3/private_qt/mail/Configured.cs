@@ -84,7 +84,9 @@ public sealed partial class DesktopTab {
         action.Invoke();
         facts.EmailReturned=true;
         diagnostic.Step("mail");
-        facts.Mail=MailProbe.Run(pid,handle,dialog,scope.CanProceed);
+        facts.Mail=scope.Batch==null ?
+            MailProbe.Run(pid,handle,dialog,scope.CanProceed) :
+            MailProbe.Run(pid,handle,dialog,scope.CanProceed,scope.Batch);
         if (facts.Mail.Stage!="complete") diagnostic.Stop("incomplete");
     }
 }
@@ -126,6 +128,11 @@ public static class Configured {
             diagnostic.Stop("precondition");
             throw new InvalidOperationException();
         }
+        BindAndAuthorize(pid,ticks,document,log,scope,diagnostic,inspect);
+        return scope;
+    }
+    internal static void BindAndAuthorize(int pid,long ticks,long document,long log,
+                                           WorkspaceScope scope,WorkerDiagnostic diagnostic,bool inspect) {
         diagnostic.Step("bind");
         OwnedView.Bind(pid,ticks,new IntPtr(document),new IntPtr(log));
         diagnostic.Step("authorize");
@@ -136,7 +143,6 @@ public static class Configured {
             if (reply!="allow") diagnostic.Stop("denied");
             return reply;
         },inspect);
-        return scope;
     }
 
     public static InventoryResult Inspect(int pid,long ticks,long document,long log,string profile) {

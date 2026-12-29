@@ -40,21 +40,28 @@ def _observed(checks: object) -> bool:
 
 def matches(f: dict, checks: dict) -> bool:
     """Require fresh account binding, one new UI row and a full PC mailbox match."""
+    return _observed(checks) and rows_match(f, 1)
+
+
+def rows_match(f: dict, count: int) -> bool:
+    """Require four complete table reads around one selection and IPC capture."""
     return bool(
-        schema(f)
+        type(count) is int
+        and 1 <= count <= 32
+        and schema(f)
         and f["Stage"] == "complete"
         and f["Setup"]
         == dict(Stage="observed", Attempted=True, Returned=True, Released=True)
         and f["ReceiveEnabled"] == 1
         and f["SetupGroups"] == f["SetupButtons"] == f["Save"] == f["SaveEnabled"] == 0
-        and _observed(checks)
         and min(f[k] for k in COUNTS) >= 0
         and f["ReceiveEnabled"] <= f["Enabled"] <= f["Buttons"] <= f["Nodes"]
         and f["Nodes"] <= 380
         and 1 + f["Buttons"] + f["Grids"] + f["Skipped"] <= f["Nodes"]
         and f["Labels"] + f["Receive"] + f["Compose"] + f["Configure"] <= f["Buttons"]
         and all(f[k] for k in FLAGS)
-        and f["Rows"] == f["Grids"] == f["Selections"] == 1
+        and f["Rows"] == count
+        and f["Grids"] == f["Selections"] == 1
         and f["Receive"] == f["Compose"] == f["Configure"] == 1
         and f["Columns"] == 3
         and f["Headers"] in (0, 3)

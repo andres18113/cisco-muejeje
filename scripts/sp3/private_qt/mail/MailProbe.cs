@@ -1,4 +1,4 @@
-// Dedicated A1 receiver. No values, addresses or control identifiers in output.
+// One Save and Receive per recipient. No values, addresses or control identifiers in output.
 public sealed class MailFacts {
     public string Stage="open"; public SetupFacts Setup=new SetupFacts();
     public bool Empty,Clicked,Returned,Sender,Subject,Stable;
@@ -14,6 +14,10 @@ public sealed class MailProbe {
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly string sender=Environment.GetEnvironmentVariable("SP3_SENDER");
     readonly string subject=Environment.GetEnvironmentVariable("SP3_SUBJECT");
+    readonly string[][] batch;
+    string[][] firstRows;
+    AutomationElement[] firstCells;
+    string selectedSubject;
     AutomationElement grid,selected,receive;
     GridPattern pattern;
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
@@ -24,8 +28,8 @@ public sealed class MailProbe {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr button,IntPtr pos,uint flags,uint timeout,out UIntPtr result);
 
-    MailProbe(int p,IntPtr window,Func<IntPtr> check, Func<bool> proceed) {
-        pid=p;h=window;dialog=check;canProceed=proceed;
+    MailProbe(int p,IntPtr window,Func<IntPtr> check, Func<bool> proceed,string[][] messages) {
+        pid=p;h=window;dialog=check;canProceed=proceed;batch=messages;
     }
     static void Need(bool ok) { if(!ok) throw new InvalidOperationException(); }
     void Guard() {
@@ -176,9 +180,49 @@ public sealed class MailProbe {
         string response=Console.In.ReadLine();
         Exact();return response=="allow";
     }
+    // UI order is chosen by Packet Tracer. Match whole pairs with multiplicity,
+    // then require each position and its control identity to remain unchanged.
+    internal static bool Matches(string[][] expected,string[][] rows,string[][] previous) {
+        if(expected==null || rows==null || expected.Length<1 || expected.Length>32 ||
+            rows.Length!=expected.Length || (previous!=null && previous.Length!=rows.Length)) return false;
+        bool[] used=new bool[rows.Length];
+        for(int i=0;i<rows.Length;i++) {
+            if(previous!=null && (previous[i][0]!=rows[i][0] || previous[i][1]!=rows[i][1])) return false;
+            int j=0;
+            while(j<expected.Length && (used[j] || expected[j][0]!=rows[i][0] || expected[j][1]!=rows[i][1])) j++;
+            if(j==expected.Length) return false;
+            used[j]=true;
+        }
+        return true;
+    }
+    bool BatchRows() {
+        int n=batch.Length;
+        if(f.Rows!=n || pattern.Current.ColumnCount!=3) return false;
+        var rows=new string[n][];
+        var cells=new AutomationElement[2*n];
+        for(int i=0;i<n;i++) {
+            var from=cells[2*i]=DeviceTable.Cell(grid,pattern,i,0,pid,Guard,false);
+            var sub=cells[2*i+1]=DeviceTable.Cell(grid,pattern,i,1,pid,Guard,false);
+            Need(!Automation.Compare(from,sub));
+            rows[i]=new string[]{Name(from),Name(sub)};
+            if(firstCells!=null) Need(Automation.Compare(firstCells[2*i],from) &&
+                                     Automation.Compare(firstCells[2*i+1],sub));
+            if(selected==null && Visible(from) && Visible(sub)) {
+                selected=sub;selectedSubject=rows[i][1];
+            }
+        }
+        if(!Matches(batch,rows,firstRows) || selected==null) return false;
+        Exact();
+        Need(pattern.Current.RowCount==n && pattern.Current.ColumnCount==3);
+        firstRows=rows;firstCells=cells;
+        f.Sender=f.Subject=true;f.FromColumn=0;f.SubjectColumn=1;
+        ++f.RowReads;
+        return true;
+    }
     bool Row() {
         Exact(); Need(Public(grid) && Visible(grid));
         f.Rows=pattern.Current.RowCount;
+        if(batch!=null) return BatchRows();
         if(f.Rows!=1 || pattern.Current.ColumnCount!=3) return false;
         var from=DeviceTable.Cell(grid,pattern,0,0,pid,Guard);
         var sub=DeviceTable.Cell(grid,pattern,0,1,pid,Guard);
@@ -193,7 +237,8 @@ public sealed class MailProbe {
         return pattern.Current.RowCount==1;
     }
     IntPtr Center() {
-        Need(Public(selected) && Visible(selected) && Name(selected)==subject && selected.Current.IsEnabled);
+        Need(Public(selected) && Visible(selected) && Name(selected)==(batch==null ? subject : selectedSubject)
+             && selected.Current.IsEnabled);
         var rect=selected.Current.BoundingRectangle;
         var area=grid.Current.BoundingRectangle;
         Need(!rect.IsEmpty && rect.Width>=6 && rect.Height>=6);
@@ -224,7 +269,8 @@ public sealed class MailProbe {
         Need(click.Up && click.Down && click.CaptureFree);
     }
     void Execute() {
-        Need(!String.IsNullOrEmpty(sender) && !String.IsNullOrEmpty(subject));
+        Need(batch!=null ? batch.Length>=1 && batch.Length<=32 :
+             !String.IsNullOrEmpty(sender) && !String.IsNullOrEmpty(subject));
         f.Stage="browser";
         for(int i=0;i<4;++i) { Thread.Sleep(350);Scan();if(Browser()) break; }
         Need(Browser() && f.Rows==0);
@@ -246,7 +292,7 @@ public sealed class MailProbe {
             Guard();
             Need(canProceed());
             f.Rows=pattern.Current.RowCount;
-            if(f.Rows!=0) break;
+            if(batch==null ? f.Rows!=0 : f.Rows>=batch.Length) break;
         }
         f.Stage="row";bool row=Row();
         if(row && f.SaveEnabled==0 && grid.Current.IsEnabled) {
@@ -257,8 +303,8 @@ public sealed class MailProbe {
         if(row) f.Stable=Row() && f.Stable;
         f.Stage="complete";
     }
-    internal static MailFacts Run(int pid,IntPtr h,Func<IntPtr> dialog,Func<bool> canProceed) {
-        var probe=new MailProbe(pid,h,dialog,canProceed);
+    internal static MailFacts Run(int pid,IntPtr h,Func<IntPtr> dialog,Func<bool> canProceed,string[][] batch=null) {
+        var probe=new MailProbe(pid,h,dialog,canProceed,batch);
         try {probe.Execute();} catch(Exception) { /* Only bounded stage facts leave the worker. */ }
         return probe.f;
     }

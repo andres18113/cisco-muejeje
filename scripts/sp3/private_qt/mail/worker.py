@@ -78,11 +78,18 @@ def exchange(
     sample: Callable[[], str],
     expired: Callable[[], bool],
     trace: Trace,
+    *,
+    batch: bool = False,
 ) -> tuple[bytes, str]:
     """Issue each allowance once, after its own check and before its deadline."""
     if (
         type(profile) is not str
-        or profile not in _SENDERS
+        or type(batch) is not bool
+        or (
+            (inspect or not re.fullmatch(r"B[0-9a-f]{64}", profile))
+            if batch
+            else profile not in _SENDERS
+        )
         or type(inspect) is not bool
         or trace != Trace()
     ):
@@ -160,6 +167,15 @@ def _command(target: Target, inspect: bool) -> list[str]:
 
 
 def _environment(target: Target) -> dict[str, str]:
+    return dict(
+        desktop_environment(target.cancel),
+        SP3_SENDER=target.sender,
+        SP3_SUBJECT=target.subject,
+    )
+
+
+def desktop_environment(cancel: Path) -> dict[str, str]:
+    """Limit helper inheritance to the owned desktop and operating system."""
     desktop = os.environ.get("SP3_DESK", "")
     if not re.fullmatch(r"SP3D[0-9a-f]{32}", desktop):
         raise ValueError("desktop")
@@ -179,9 +195,7 @@ def _environment(target: Target) -> dict[str, str]:
     return dict(
         {k: v for k, v in os.environ.items() if k.upper() in allowed},
         SP3_DESK=desktop,
-        SP3_CANCEL_PATH=str(target.cancel),
-        SP3_SENDER=target.sender,
-        SP3_SUBJECT=target.subject,
+        SP3_CANCEL_PATH=str(cancel),
     )
 
 

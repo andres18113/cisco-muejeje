@@ -1,6 +1,7 @@
 """One read-only pass on an independently owned credential-free PT document."""
 
 import json
+import re
 
 from .mail import proof
 from .tab_contract import decode_tab
@@ -192,10 +193,16 @@ _CAUSES = (
 _STATES = ("absent", "unrequested", "recipient", "unfocused", "unknown", "other")
 
 
-def _load(raw: bytes, profile: str) -> dict:
+def _load(raw: bytes, profile: str, devices: int | None = None) -> dict:
     if (
         type(profile) is not str
-        or profile not in _PROFILES
+        or (
+            profile not in _PROFILES
+            if devices is None
+            else type(devices) is not int
+            or not 3 <= devices <= 32
+            or not re.fullmatch(r"B[0-9a-f]{64}", profile)
+        )
         or type(raw) is not bytes
         or len(raw) > (2048 if profile == "Empty" else 8192)
     ):
@@ -237,7 +244,8 @@ def _unique_table(info: dict) -> bool:
     return candidates == [(info["Rows"], info["Columns"])]
 
 
-def _diagnostic(info: object, profile: str) -> dict:
+def _diagnostic(info: object, profile: str, devices: int | None = None) -> dict:
+    count = _PROFILES[profile] if devices is None else devices
     flags = {"ObserveAttempted", "ObserveReturned", "DpiEntered", "DpiRestored"}
     counts = {"Rows", "Columns", "Matched"}
     if not (
@@ -252,14 +260,14 @@ def _diagnostic(info: object, profile: str) -> dict:
         and info["Cause"] in _CAUSES
         and all(type(info[k]) is bool for k in flags)
         and all(type(info[k]) is int and -1 <= info[k] <= 193 for k in counts)
-        and 0 <= info["Matched"] <= _PROFILES[profile]
+        and 0 <= info["Matched"] <= count
         and info["ObserveReturned"] <= info["ObserveAttempted"]
         and info["DpiRestored"] <= info["DpiEntered"]
         and (info["Phase"] == "complete") == (info["Cause"] == "none")
         and (
             info["Cause"] != "none"
             or (
-                info["Rows"] == info["Matched"] == _PROFILES[profile]
+                info["Rows"] == info["Matched"] == count
                 and info["Columns"] in (5, 7)
                 and (profile == "Empty" or _unique_table(info))
             )
@@ -380,14 +388,27 @@ def decode_recipient(raw: bytes, state: str) -> dict:
     return _recipient(raw, state, "Empty")
 
 
-def _recipient(raw: bytes, state: str, profile: str) -> dict:
+def decode_batch(raw: bytes, state: str, *, profile: str, devices: int) -> dict:
+    """Require the public challenge and the exact observed inventory size."""
+    if type(devices) is not int:
+        raise ValueError("batch devices")
+    return _recipient(raw, state, profile, devices)
+
+
+def _recipient(
+    raw: bytes, state: str, profile: str, devices: int | None = None
+) -> dict:
     if type(state) is not str or state not in _STATES:
         raise ValueError("recipient state")
-    f = _load(raw, profile)
+    f = _load(raw, profile, devices)
     if "Failure" in f:
         return dict(_failure(f), Dialog=state, DialogStatus="INCONCLUSIVE")
     configured = profile != "Empty"
-    info = _diagnostic(f.pop("Diagnostic"), profile) if "Diagnostic" in f else None
+    info = (
+        _diagnostic(f.pop("Diagnostic"), profile, devices)
+        if "Diagnostic" in f
+        else None
+    )
     if configured and not info:
         raise ValueError("missing profile")
     stopped = bool(info and info["Cause"] != "none")
