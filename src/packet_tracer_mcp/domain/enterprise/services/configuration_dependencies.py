@@ -1,26 +1,42 @@
-"""Orden topológico determinista compartido por acciones E5 y E6."""
+"""Deterministic topological ordering shared by configuration and control plans."""
 
 from __future__ import annotations
 
 import heapq
+from collections.abc import Sequence
+from enum import Enum
 from typing import Protocol, TypeVar
 
 from ..models.configuration import ConfigurationAction
 
 
 class ConfigurationDependencyError(ValueError):
+    """Identify the actions involved in a missing, repeated or cyclic dependency."""
+
     def __init__(self, message: str, action_ids: list[str]) -> None:
+        """Retain sorted identifiers so callers can report the affected actions."""
         super().__init__(message)
         self.action_ids = action_ids
 
 
 class DependencyAction(Protocol):
-    id: str
-    phase: int
-    depends_on: list[str]
+    """Read the ordering fields without requiring a writable integer phase."""
 
     @property
-    def action_type(self): ...
+    def id(self) -> str:
+        """Return the identifier used by dependent actions."""
+
+    @property
+    def phase(self) -> int:
+        """Return the sort priority of the plan-specific phase."""
+
+    @property
+    def depends_on(self) -> Sequence[str]:
+        """List the identifiers that must precede this action."""
+
+    @property
+    def action_type(self) -> Enum:
+        """Identify the action for deterministic tie breaking."""
 
 
 ActionT = TypeVar("ActionT", bound=DependencyAction)
@@ -32,21 +48,24 @@ def _stable_key(action: DependencyAction) -> tuple[int, str, str, str]:
 
 
 def order_dependency_actions(actions: list[ActionT]) -> list[ActionT]:
-    """Kahn + heap: respeta el DAG y desempata por semántica estable."""
+    """Order the dependency graph with stable tie breaking among ready actions."""
     by_id = {action.id: action for action in actions}
     if len(by_id) != len(actions):
         duplicates = sorted(
-            action_id for action_id in by_id
+            action_id
+            for action_id in by_id
             if sum(action.id == action_id for action in actions) > 1
         )
         raise ConfigurationDependencyError("Duplicate action IDs.", duplicates)
 
-    missing = sorted({
-        dependency
-        for action in actions
-        for dependency in action.depends_on
-        if dependency not in by_id
-    })
+    missing = sorted(
+        {
+            dependency
+            for action in actions
+            for dependency in action.depends_on
+            if dependency not in by_id
+        }
+    )
     if missing:
         raise ConfigurationDependencyError("Missing action dependencies.", missing)
 
@@ -73,7 +92,9 @@ def order_dependency_actions(actions: list[ActionT]) -> list[ActionT]:
                 heapq.heappush(ready, (_stable_key(dependent), dependent_id))
 
     if len(ordered) != len(actions):
-        cycle = sorted(action_id for action_id, degree in indegree.items() if degree > 0)
+        cycle = sorted(
+            action_id for action_id, degree in indegree.items() if degree > 0
+        )
         raise ConfigurationDependencyError("Action dependency cycle detected.", cycle)
     return ordered
 
@@ -81,5 +102,5 @@ def order_dependency_actions(actions: list[ActionT]) -> list[ActionT]:
 def order_configuration_actions(
     actions: list[ConfigurationAction],
 ) -> list[ConfigurationAction]:
-    """Nombre público histórico de E5 sobre el sorter compartido."""
+    """Order configuration actions through the shared dependency graph."""
     return order_dependency_actions(actions)
