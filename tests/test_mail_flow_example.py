@@ -52,6 +52,11 @@ def test_official_stdio_server_exposes_planning_without_any_native_grant():
                 )
                 assert plan["status"] == "PLANNED" and plan["messages"] == messages
                 assert profile in plan["profiles"]
+            for pcs in (4, 9, 20, 54, 100, 200, 1_000):
+                plan = await example._call(client, PLAN, pcs=pcs)
+                assert plan["status"] == "PLANNED"
+                assert plan["all_pairs"] == plan["messages"] == pcs * (pcs - 1)
+                assert plan["profiles"] == []
             for name, fields in [
                 (RUN, {"job": JOB, "profile": "pair"}),
                 (STATUS, {"job": JOB}),
