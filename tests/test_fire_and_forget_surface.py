@@ -283,10 +283,10 @@ def test_the_raw_fire_and_forget_tool_cannot_satisfy_a_typed_mutation_contract()
     es aparecer dentro del camino empresarial, donde el resultado se declara
     con `RuntimeActionMutation` y se verifica releyendo.
     """
-    registry = (PACKAGE / "adapters" / "mcp" / "tool_registry.py").read_text(
+    registry = (PACKAGE / "adapters" / "mcp" / "developer_tools.py").read_text(
         encoding="utf-8",
     )
-    raw_tool = registry.split("def pt_send_raw")[1].split("@mcp.tool()")[0]
+    raw_tool = registry.split("def pt_send_raw")[1]
 
     assert "RuntimeActionMutation" not in raw_tool
     assert "configure_ios" not in raw_tool

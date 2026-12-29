@@ -354,20 +354,25 @@ def test_layout_without_ack_remains_requested_even_if_a_coordinate_is_visible():
 
 def test_tool_registry_wires_exact_link_readback_and_pinned_transports():
     """Check the evidence and transport guards at each tool entry point."""
-    source = Path(
-        "src/packet_tracer_mcp/adapters/mcp/tool_registry.py"
-    ).read_text(encoding="utf-8")
+    from inspect import getsource
 
-    add_link = source[source.index("    def pt_add_link("):]
-    add_link = add_link[:add_link.index("    # RAW JS EXECUTION")]
-    deploy = source[source.index("    def pt_live_deploy("):]
-    deploy = deploy[:deploy.index("    def _stale_client_message")]
-    move = source[source.index("    def pt_move_device("):]
-    move = move[:move.index("    def pt_delete_link(")]
-    bridge_status = source[source.index("    def pt_bridge_status("):]
-    bridge_status = bridge_status[:bridge_status.index("    def pt_verify_connectivity(")]
-    capability_probe = source[source.index("    def pt_probe_capabilities("):]
-    capability_probe = capability_probe[:capability_probe.index("    def pt_capability_report(")]
+    from mcp.server.fastmcp import FastMCP
+
+    from packet_tracer_mcp.adapters.mcp.tool_registry import register_tools
+
+    server = FastMCP("link-layout")
+    register_tools(server)
+
+    def handler(name: str) -> str:
+        registered = server._tool_manager.get_tool(name)
+        assert registered is not None
+        return getsource(registered.fn)
+
+    add_link = handler("pt_add_link")
+    deploy = handler("pt_live_deploy")
+    move = handler("pt_move_device")
+    bridge_status = handler("pt_bridge_status")
+    capability_probe = handler("pt_probe_capabilities")
     assert "verify_exact_link_convergence(" in add_link
     assert "verify_exact_link_convergence(" in deploy
     assert "channel=operation_channel" in add_link

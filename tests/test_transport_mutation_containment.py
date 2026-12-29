@@ -281,6 +281,21 @@ CONTAINED_MUTATION_FAMILIES = {
             "`no access-list N`, so the payload is structurally additive"
         ),
     },
+    "developer_compatibility": {
+        "owner": "adapters/mcp/developer_tools.py",
+        "containment": "Only the exact developer surface registers arbitrary JS submission.",
+        "ceiling": "A compatibility submission provides no typed evidence of execution.",
+    },
+    "simulation_controls": {
+        "owner": "adapters/mcp/simulation_tools.py",
+        "containment": "The adapter uses the shared mode and step commands after preflight.",
+        "ceiling": "A diagnostic step cannot prove that a topology was applied.",
+    },
+    "topology_edits": {
+        "owner": "adapters/mcp/topology_tools.py",
+        "containment": "Link creation and placement pin one responsive command path.",
+        "ceiling": "A missing acknowledgment leaves the requested change uncertain.",
+    },
     "flow_exporters": {
         "owner": "adapters/mcp/flow_tools.py",
         "containment": "NetFlow dispatch uses the same channel as topology validation.",
@@ -306,13 +321,9 @@ CONTAINED_MUTATION_FAMILIES = {
         "containment": "Only explicitly requested options or descriptions invoke setters.",
         "ceiling": "Observed settings cover the active session alone.",
     },
-    "mcp_tool_surface": {
+    "mcp_session": {
         "owner": "adapters/mcp/tool_registry.py",
-        "containment": (
-            "the operator-facing tools, each pinning a transport and requiring "
-            "its own read-back; the raw fire-and-forget tool remains separately "
-            "ledgered as TD-PUBLIC-001"
-        ),
+        "containment": "MCP submissions share one session and honor explicit channels.",
         "ceiling": "a tool result reports what the channel accepted, not what the device did",
     },
     "server_services_qualification": {
@@ -488,9 +499,15 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "bridge_send"
+                and node.func.id in {"bridge_send", "_channel_send", "send_guarded"}
             ):
-                used.add("bridge_send")
+                used.add(node.func.id)
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"simulation_mode_js", "simulation_step_js"}
+            ):
+                used.add(node.func.attr)
             if (
                 isinstance(node, ast.keyword)
                 and node.arg == "bridge_send"
@@ -602,6 +619,11 @@ def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     assert "application/use_cases/apply_interface_tuning.py" in dispatching
     assert "adapters/mcp/acl_tools.py" in dispatching
     assert "adapters/mcp/module_tools.py" in dispatching
+    assert "_channel_send" in dispatching["adapters/mcp/tool_registry.py"]
+    assert "send_guarded" in dispatching["adapters/mcp/developer_tools.py"]
+    assert {"simulation_mode_js", "simulation_step_js"} <= dispatching[
+        "adapters/mcp/simulation_tools.py"
+    ]
     for family in (
         "acl_tools",
         "tuning_tools",
