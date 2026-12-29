@@ -232,3 +232,37 @@ moved in `831f8a50` and `d4c90af5`. The application owns paired
 eligibility at `ea8a2426` and shares the lease decoder at `a950c09d`.
 See the [type check boundary](sp3-type-boundary.md) and the
 [regression selection](sp3d-regressions.md) for checked scope.
+
+### SP-5 implementation of remaining priorities
+
+Risk L. The owner requested closure of the architecture debt alongside
+distribution integration. The original report predates the deployment,
+eligibility, archive, DHCP and transport changes above. Check the actual
+crossings in the integrated source. Remove concrete dependencies at their
+composition sites. Keep the import guard exact, with no new exceptions.
+The goal is preserved behavior at the public entry points.
+
+- Continue the classic MCP family extractions. Supply NAT, VLAN, switch
+  security and hardening rendering at the adapter. Preserve both ordered
+  tool surfaces, schemas, descriptions, previews, generated commands,
+  channel binding and refusal before dispatch on bad readings.
+- Characterize Server-PT client and service outcome aggregation before
+  moving the decisions out of the public coordinator. Check success,
+  partial, contradictory and withheld observations. One coordinator keeps
+  effect ordering, persistence, release and rollback. Keep catalog decisions
+  explicit and avoid hidden dependencies.
+- Complete commissioning ports for cleanup and acceptance sealing. Keep
+  the bound roots, store lifetimes, immutable records, import isolation,
+  manifest validation, failure behavior and resource ownership unchanged.
+- Verify the CP-SCALE and DHCP boundaries already moved, then remove
+  remaining concrete couplings along those paths where the existing
+  contracts permit. Check deferred acquisition, ordering, read limits,
+  historical results and cleanup. Keep transport and evidence independent.
+
+Each increment uses a private checkout with focused characterization
+and negative tests. Integrate through Git. Check the combined change
+against the release brief, compare with the original tree and seek
+independent native and Claude review. No new native operation, grant,
+change to historical evidence or extension distribution. Reject drift
+and revert the affected change before publication if parity cannot be
+established. Future native work needs a fresh inventory and authority.
