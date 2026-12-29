@@ -118,44 +118,12 @@ def register_nat_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
             dry_run=dry_run,
         )
 
-        summary_lines = []
-        mode_label = {
-            "static": "NAT Estático",
-            "dynamic": "NAT Dinámico",
-            "pat": "PAT/Overload",
-        }.get(mode, mode)
-        if result["valid"]:
-            summary_lines.append(f"[OK] {mode_label} válido para router '{router}'.")
-        else:
-            summary_lines.append(
-                f"[ERROR] {mode_label}: {len(result['errors'])} error(es)."
-            )
-
-        if dry_run:
-            summary_lines.append("Modo dry_run — NO se envió al bridge.")
-        elif result["sent"]:
-            summary_lines.append(submission_message(router))
-        elif result["valid"] and not operation.connected:
-            summary_lines.append(
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-        elif result["valid"] and not result["sent"]:
-            summary_lines.append("[ADVERTENCIA] Bridge OK pero envío falló.")
-
-        return json.dumps(
-            {
-                "summary": "\n".join(summary_lines),
-                "mode": mode,
-                "valid": result["valid"],
-                "errors": result["errors"],
-                "warnings": result["warnings"],
-                "cli_lines": result["cli_lines"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
-            indent=2,
-            ensure_ascii=False,
+        return _application_report(
+            result,
+            router=router,
+            mode=mode,
+            connected=operation.connected,
+            dry_run=dry_run,
         )
 
     @mcp.tool()
@@ -201,29 +169,85 @@ def register_nat_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
             dry_run=dry_run,
         )
 
-        summary = []
-        if dry_run:
-            summary.append(
-                f"Modo dry_run — payload generado para eliminar NAT '{mode}' en '{router}'."
-            )
-        elif result["sent"]:
-            summary.append(f"[OK] NAT '{mode}' eliminado en '{router}' vía bridge.")
-        elif not operation.connected:
-            summary.append(
-                "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
-            )
-        else:
-            summary.append("[ADVERTENCIA] Envío falló.")
-
-        return json.dumps(
-            {
-                "summary": "\n".join(summary),
-                "router": result["router"],
-                "mode": result["mode"],
-                "js_payload": result["js_payload"],
-                "sent": result["sent"],
-                "dry_run": result["dry_run"],
-            },
-            indent=2,
-            ensure_ascii=False,
+        return _removal_report(
+            result,
+            router=router,
+            mode=mode,
+            connected=operation.connected,
+            dry_run=dry_run,
         )
+
+
+def _application_report(
+    result: dict, *, router: str, mode: str, connected: bool, dry_run: bool
+) -> str:
+    summary_lines = []
+    mode_label = {
+        "static": "NAT Estático",
+        "dynamic": "NAT Dinámico",
+        "pat": "PAT/Overload",
+    }.get(mode, mode)
+    if result["valid"]:
+        summary_lines.append(f"[OK] {mode_label} válido para router '{router}'.")
+    else:
+        summary_lines.append(
+            f"[ERROR] {mode_label}: {len(result['errors'])} error(es)."
+        )
+
+    if dry_run:
+        summary_lines.append("Modo dry_run — NO se envió al bridge.")
+    elif result["sent"]:
+        summary_lines.append(submission_message(router))
+    elif result["valid"] and not connected:
+        summary_lines.append(
+            "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
+        )
+    elif result["valid"] and not result["sent"]:
+        summary_lines.append("[ADVERTENCIA] Bridge OK pero envío falló.")
+
+    return json.dumps(
+        {
+            "summary": "\n".join(summary_lines),
+            "mode": mode,
+            "valid": result["valid"],
+            "errors": result["errors"],
+            "warnings": result["warnings"],
+            "cli_lines": result["cli_lines"],
+            "js_payload": result["js_payload"],
+            "sent": result["sent"],
+            "dry_run": result["dry_run"],
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+def _removal_report(
+    result: dict, *, router: str, mode: str, connected: bool, dry_run: bool
+) -> str:
+    summary = []
+    if dry_run:
+        summary.append(
+            f"Modo dry_run — payload generado para eliminar NAT '{mode}' en '{router}'."
+        )
+    elif result["sent"]:
+        summary.append(f"[OK] NAT '{mode}' eliminado en '{router}' vía bridge.")
+    elif not connected:
+        summary.append(
+            "[ADVERTENCIA] Bridge no conectado — payload generado pero NO enviado."
+        )
+    else:
+        summary.append("[ADVERTENCIA] Envío falló.")
+
+    return json.dumps(
+        {
+            "summary": "\n".join(summary),
+            "router": result["router"],
+            "mode": result["mode"],
+            "js_payload": result["js_payload"],
+            "sent": result["sent"],
+            "dry_run": result["dry_run"],
+        },
+        indent=2,
+        ensure_ascii=False,
+    )

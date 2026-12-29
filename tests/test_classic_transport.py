@@ -204,6 +204,34 @@ def test_disconnected_invocation_never_uses_a_late_connection(channels, name, pr
         assert json.loads(reply)["sent"] is False
 
 
+@pytest.mark.parametrize("verb", ["apply", "remove"])
+@pytest.mark.parametrize(
+    ("channel", "preview", "accepted", "message"),
+    [
+        ("http", True, True, "dry_run"),
+        ("", False, False, "Bridge no conectado"),
+        ("http", False, False, "falló"),
+        ("file", False, True, "vía bridge"),
+    ],
+)
+def test_nat_report_preserves_the_selected_operation(
+    channels, verb, channel, preview, accepted, message
+):
+    """Distinguish offline, refused, preview and submitted NAT reports."""
+    channels.first = channel
+    channels.accept = accepted
+    result = json.loads(channels.call(f"pt_{verb}_nat", dry_run=preview))
+    assert message in result["summary"]
+    assert result["dry_run"] is preview
+    assert result["sent"] is (accepted and not preview)
+    assert result["mode"] == "static"
+    if verb == "apply":
+        assert result["valid"] and result["cli_lines"]
+        assert "NAT Estático" in result["summary"]
+    else:
+        assert result["router"] == "R1"
+
+
 @pytest.mark.parametrize("name", _MODULES)
 @pytest.mark.parametrize(
     "inventory",
