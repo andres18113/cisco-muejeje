@@ -607,3 +607,8 @@ accepted prefix. Preserve explicit negative replies from other transports.
 Treat a native reply that exceeds the JSON decoder's nesting bound as a
 malformed response. Reproduce these cases with local replacement channels,
 without a network request, a listener or a simulator.
+
+Carry the pre-dispatch distinction through service admission too. A typed
+refusal on an unsent action must stop the service stage without claiming
+that the refused call might have run. No relay may isolate a session-level
+stop. An opaque failure retains its conservative classification.

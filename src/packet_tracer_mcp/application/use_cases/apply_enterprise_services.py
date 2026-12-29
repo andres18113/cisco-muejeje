@@ -75,7 +75,11 @@ from ...domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     resolve_manifest_targets,
 )
-from ...domain.enterprise.models.execution import DirtyState, satisfies_apply_dependency
+from ...domain.enterprise.models.execution import (
+    DirtyState,
+    DispatchFact,
+    satisfies_apply_dependency,
+)
 from ...domain.enterprise.models.intent import EnterpriseIntent
 from ...domain.enterprise.models.service_entry import (
     AdmissionRead,
@@ -1007,12 +1011,10 @@ def _e5_effect_is_uncertain(
 ) -> list[str]:
     """Name the in-scope E5 rows whose effect the result cannot settle (R-RET-02).
 
-    An action decided as unknown, a SESSION_FAILED row and the legacy
-    missing-result row all mean the same thing here: the command may have run.
-    None is evidence of non-execution, so none may be read as a clean run, and
-    each stops this invocation before it dispatches an E6 effect on top of an E5
-    state nobody can describe. Channel acceptance alone can accompany an
-    uncertain effect. Use the original mutation facts when available.
+    A session failure can mask a send unless the runtime explicitly refused
+    it before dispatch. Missing results and unresolved mutations also stop E6.
+    Use the original mutation facts when available, since channel acceptance
+    can accompany an uncertain effect.
     """
     uncertain = sorted(
         item.action_id
@@ -1020,10 +1022,10 @@ def _e5_effect_is_uncertain(
         if item.action_id in scope
         and (
             item.status is ActionExecutionStatus.UNKNOWN
-            or item.failure_code
-            in (
-                ConfigurationFailureCode.OUTCOME_UNKNOWN,
-                ConfigurationFailureCode.SESSION_FAILED,
+            or item.failure_code is ConfigurationFailureCode.OUTCOME_UNKNOWN
+            or (
+                item.failure_code is ConfigurationFailureCode.SESSION_FAILED
+                and item.dispatch is not DispatchFact.NOT_SUBMITTED
             )
             or item.message == _MISSING_RESULT_MESSAGE
             or (
@@ -1087,6 +1089,8 @@ def _withheld_by_relays(
     segments had its DHCP mode written, and another selected client remains. In
     any other case the result is empty and the contradiction stops the run.
     """
+    if result.failure_code is ConfigurationFailureCode.SESSION_FAILED:
+        return {}
     relays = {item.id: item for item in actions if isinstance(item, ConfigureDhcpRelay)}
     rows: tuple[ActionApplicationResult | VerificationResult, ...] = (
         *result.action_results,

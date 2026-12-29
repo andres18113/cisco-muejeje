@@ -14,6 +14,9 @@ from packet_tracer_mcp.adapters.cli.service_qualification import (
     dhcp_product_contract,
     native_dhcp_http_product_contract,
 )
+from packet_tracer_mcp.application.server_service_qualification.operation_budget import (
+    OperationRefused,
+)
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     TransportSelection,
     _dhcp_authorities,
@@ -33,7 +36,10 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     RuntimeActionMutation,
     decide_mutation,
 )
-from packet_tracer_mcp.domain.enterprise.models.execution import DirtyState
+from packet_tracer_mcp.domain.enterprise.models.execution import (
+    DirtyState,
+    DispatchFact,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_entry import (
     ServiceEntryRefusal,
     ServiceRunStatus,
@@ -462,9 +468,7 @@ def test_native_http_product_entry_persists_binding_and_gates_pc1(tmp_path) -> N
     assert stored.service_result is not None
 
 
-@pytest.mark.parametrize("reply", [None, "{", "{}", TimeoutError("lost")])
-def test_unknown_mode_stops_the_product_and_blocks_reuse(tmp_path, reply):
-    """Keep an uncertain E5 handoff out of E6 and the next invocation."""
+def _native_mode_response(tmp_path, reply):
     channel = _Channel(body=reply)
     dispatcher = channel.dispatcher()
 
@@ -482,6 +486,33 @@ def test_unknown_mode_stops_the_product_and_blocks_reuse(tmp_path, reply):
         intent_json=json.dumps(payload),
         capability_catalog=_native_candidate_capabilities,
     )
+    return harness, channel, options
+
+
+def test_refusal_before_native_mode_stops_services_without_inventing_a_send(tmp_path):
+    """Preserve the earlier effects and the exact boundary of a ledger refusal."""
+    harness, _, options = _native_mode_response(
+        tmp_path, OperationRefused("operation_budget_exhausted")
+    )
+    result = harness.run(run_id="denied-mode", **options)
+    config = result.configuration_result
+    assert not config.execution_journal.transport_unknown
+    assert any(
+        row.status is ActionExecutionStatus.FAILED
+        and row.dispatch is DispatchFact.NOT_SUBMITTED
+        for row in config.action_results
+    )
+    assert not result.e5_effect_uncertain
+    assert result.refusal_code is ServiceEntryRefusal.E5_CONTRADICTION
+    assert result.dirty_state == config.dirty_state
+    assert harness.services.applied == harness.services.verified == []
+    assert result.service_result is None
+
+
+@pytest.mark.parametrize("reply", [None, "{", "{}", TimeoutError("lost")])
+def test_unknown_mode_stops_the_product_and_blocks_reuse(tmp_path, reply):
+    """Keep an uncertain E5 handoff out of E6 and the next invocation."""
+    harness, channel, options = _native_mode_response(tmp_path, reply)
     result = harness.run(run_id="uncertain-mode", **options)
     assert [event[0] for event in channel.events].count("native") == 1
     assert result.configuration_result.execution_journal.transport_unknown
