@@ -104,3 +104,14 @@ direct native host before creating its store or witness, and refuse the
 POSIX history reader before a file open. Preserve the Windows worker and
 the Linux safety flags. Verify both refusals, the independent witness,
 and the complete type set with a win32 checker target.
+
+### SP-5 observations
+
+The configured check passed on 198 files, including the configuration
+applicator and all 105 production Python additions since the merge.
+For each of the 163 additional checked files, a temporary mypy shadow
+added an incompatible string assignment to an integer variable. The
+same command reported exactly 163 assignment errors in those 163 files,
+with the expected source paths and line numbers. No shadow was installed.
+The clean set also passed with a Python 3.13 win32 checker target.
+This is a type check. Native installations are checked separately.

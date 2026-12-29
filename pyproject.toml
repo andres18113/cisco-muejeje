@@ -90,6 +90,7 @@ files = [
     "src/packet_tracer_mcp/application/cp_scale_live/session.py",
     "src/packet_tracer_mcp/application/ports",
     "src/packet_tracer_mcp/application/use_cases/apply_acl.py",
+    "src/packet_tracer_mcp/application/use_cases/apply_configuration.py",
     "src/packet_tracer_mcp/application/use_cases/apply_enterprise_services.py",
     "src/packet_tracer_mcp/application/use_cases/apply_interface_tuning.py",
     "src/packet_tracer_mcp/application/use_cases/apply_services.py",
