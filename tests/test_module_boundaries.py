@@ -58,9 +58,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.execution.live_environment_preflight": {
         "application.cp_scale_live.process_identity",
     },
-    "infrastructure.execution.serial_orientation_runtime": {
-        "application.use_cases.observe_serial_orientation",
-    },
     "infrastructure.observation.cp_scale_live": {
         "application.cp_scale_live.contracts",
         "application.use_cases.compose_cp_scale_canonical",

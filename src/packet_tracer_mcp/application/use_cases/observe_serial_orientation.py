@@ -2,112 +2,28 @@
 
 from __future__ import annotations
 
-from enum import Enum
-from typing import Protocol
-
-from pydantic import BaseModel, Field
-
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
     DeploymentManifest,
     SerialEndpointOrientation,
     deployment_manifest_semantic_hash,
 )
+from ...domain.enterprise.models.serial_orientation import (
+    SerialControllerObservation as SerialControllerObservation,
+)
+from ...domain.enterprise.models.serial_orientation import (
+    SerialEndpointOrientationEvidence as SerialEndpointOrientationEvidence,
+)
+from ...domain.enterprise.models.serial_orientation import (
+    SerialOrientationResult as SerialOrientationResult,
+)
+from ...domain.enterprise.models.serial_orientation import (
+    SerialOrientationStatus as SerialOrientationStatus,
+)
 from ...domain.models.plans import LinkPlan, TopologyPlan
-
-
-class SerialControllerObservation(BaseModel):
-    """One exact serial controller observation from the current command window.
-
-    The evidence dimensions stay separate on purpose.  ``complete`` is not
-    ``not truncated``: a read that walked three pager pages and closed on a
-    prompt is complete *and* was paginated, while a read whose bounded
-    continuation ran out is truncated even though its first page survives.
-    Every dimension defaults to the refusing value.
-    """
-
-    device_name: str
-    interface: str
-    orientation: SerialEndpointOrientation = SerialEndpointOrientation.UNRESOLVED
-    clock_rate_bps: int | None = None
-    observed: bool = False
-    executed: bool = False
-    fresh_evidence: bool = False
-    complete: bool = False
-    truncated: bool = False
-    parseable: bool = False
-    interface_identity_match: bool = False
-    pages_captured: int = 0
-    pagination: str = ""
-    evidence_method: str = ""
-    message: str = ""
-
-
-class SerialOrientationRuntime(Protocol):
-    def observe_serial_controller(
-        self,
-        device_name: str,
-        interface: str,
-    ) -> SerialControllerObservation: ...
-
-
-class SerialEndpointOrientationEvidence(BaseModel):
-    semantic_link_id: str
-    semantic_device_id: str
-    device_name: str
-    interface: str
-    orientation: SerialEndpointOrientation
-    clock_rate_bps: int | None = None
-    observed: bool
-    executed: bool = False
-    fresh_evidence: bool
-    complete: bool = False
-    truncated: bool
-    parseable: bool = False
-    interface_identity_match: bool = False
-    pages_captured: int = 0
-    pagination: str = ""
-    evidence_method: str = ""
-    message: str = ""
-
-
-class SerialOrientationStatus(str, Enum):
-    VERIFIED = "verified"
-    FAILED = "failed"
-
-
-class SerialOrientationResult(BaseModel):
-    status: SerialOrientationStatus
-    source_manifest_semantic_hash: str
-    physical_topology_hash: str
-    oriented_manifest: DeploymentManifest | None = None
-    observations: list[SerialEndpointOrientationEvidence] = Field(default_factory=list)
-    errors: list[str] = Field(default_factory=list)
-    reused: bool = False
-    inherited_from_manifest_semantic_hash: str = ""
-
-    @property
-    def verified(self) -> bool:
-        return (
-            self.status is SerialOrientationStatus.VERIFIED
-            and self.oriented_manifest is not None
-        )
-
-    def compact_summary(self) -> dict[str, object]:
-        return {
-            "status": self.status.value,
-            "source_manifest_semantic_hash": self.source_manifest_semantic_hash,
-            "physical_topology_hash": self.physical_topology_hash,
-            "oriented_manifest_semantic_hash": (
-                self.oriented_manifest.semantic_hash if self.oriented_manifest else ""
-            ),
-            "observation_count": len(self.observations),
-            "reused": self.reused,
-            "inherited_from_manifest_semantic_hash": (
-                self.inherited_from_manifest_semantic_hash
-            ),
-            "errors": list(self.errors),
-        }
+from ..ports.serial_orientation import (
+    SerialOrientationRuntime as SerialOrientationRuntime,
+)
 
 
 class SerialOrientationObserver:
@@ -119,6 +35,7 @@ class SerialOrientationObserver:
     """
 
     def __init__(self, runtime: SerialOrientationRuntime) -> None:
+        """Bind a controller reader for this observation."""
         self._runtime = runtime
 
     def observe(
@@ -126,6 +43,7 @@ class SerialOrientationObserver:
         topology: TopologyPlan,
         manifest: DeploymentManifest,
     ) -> SerialOrientationResult:
+        """Read all bound serial endpoints and verify their paired orientations."""
         physical_hash = topology.physical_identity_hash
         errors: list[str] = []
         observations: list[SerialEndpointOrientationEvidence] = []
@@ -143,7 +61,8 @@ class SerialOrientationObserver:
 
         serial_links = sorted(
             (
-                link for link in topology.links
+                link
+                for link in topology.links
                 if (link.cable or "").strip().casefold() == "serial"
             ),
             key=lambda item: _link_id(item),
@@ -253,10 +172,12 @@ class SerialOrientationObserver:
         oriented = manifest.model_copy(deep=True)
         for link_binding in oriented.link_bindings:
             for endpoint in (link_binding.endpoint_a, link_binding.endpoint_b):
-                orientation = resolved.get((
-                    link_binding.semantic_link_id,
-                    endpoint.semantic_device_id,
-                ))
+                orientation = resolved.get(
+                    (
+                        link_binding.semantic_link_id,
+                        endpoint.semantic_device_id,
+                    )
+                )
                 if orientation is not None:
                     endpoint.orientation = orientation
         oriented.semantic_hash = deployment_manifest_semantic_hash(oriented)
@@ -305,7 +226,6 @@ def inherit_verified_serial_orientation(
     consume unrelated terminal history. This path still validates both
     manifests and every exact serial endpoint before copying only orientation.
     """
-
     physical_hash = topology.physical_identity_hash
     errors: list[str] = []
     if not physical_hash or not verified_topology.physical_identity_hash:
@@ -327,9 +247,8 @@ def inherit_verified_serial_orientation(
         errors.append(
             "VERIFIED DeploymentManifest physical topology hash does not match E4."
         )
-    if (
-        verified_manifest.semantic_hash
-        != deployment_manifest_semantic_hash(verified_manifest)
+    if verified_manifest.semantic_hash != deployment_manifest_semantic_hash(
+        verified_manifest
     ):
         errors.append("VERIFIED DeploymentManifest semantic hash is invalid.")
     if errors:
@@ -344,7 +263,8 @@ def inherit_verified_serial_orientation(
     inherited = manifest.model_copy(deep=True)
     for link in sorted(
         (
-            item for item in topology.links
+            item
+            for item in topology.links
             if (item.cable or "").strip().casefold() == "serial"
         ),
         key=_link_id,
@@ -355,8 +275,7 @@ def inherit_verified_serial_orientation(
             verified_binding = verified_manifest.link_binding_for(link_id)
             current_endpoints = _bound_endpoints(link, current_binding)
             verified_link = next(
-                item for item in verified_topology.links
-                if _link_id(item) == link_id
+                item for item in verified_topology.links if _link_id(item) == link_id
             )
             _bound_endpoints(verified_link, verified_binding)
         except (DeploymentIdentityError, StopIteration) as exc:
@@ -365,7 +284,8 @@ def inherit_verified_serial_orientation(
         orientations = {
             endpoint.semantic_device_id: endpoint.orientation
             for endpoint in (
-                verified_binding.endpoint_a, verified_binding.endpoint_b,
+                verified_binding.endpoint_a,
+                verified_binding.endpoint_b,
             )
         }
         values = list(orientations.values())
@@ -380,8 +300,7 @@ def inherit_verified_serial_orientation(
         for semantic_device_id, _ in current_endpoints:
             endpoint = (
                 current_binding.endpoint_a
-                if current_binding.endpoint_a.semantic_device_id
-                == semantic_device_id
+                if current_binding.endpoint_a.semantic_device_id == semantic_device_id
                 else current_binding.endpoint_b
             )
             endpoint.orientation = orientations[semantic_device_id]
@@ -408,23 +327,27 @@ def inherit_verified_serial_orientation(
 def _serial_signature(
     topology: TopologyPlan,
 ) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
-    return tuple(sorted(
-        (
-            _link_id(link),
-            tuple(sorted((
-                (link.device_a_id or link.device_a, link.port_a),
-                (link.device_b_id or link.device_b, link.port_b),
-            ))),
+    return tuple(
+        sorted(
+            (
+                _link_id(link),
+                tuple(
+                    sorted(
+                        (
+                            (link.device_a_id or link.device_a, link.port_a),
+                            (link.device_b_id or link.device_b, link.port_b),
+                        )
+                    )
+                ),
+            )
+            for link in topology.links
+            if (link.cable or "").strip().casefold() == "serial"
         )
-        for link in topology.links
-        if (link.cable or "").strip().casefold() == "serial"
-    ))
+    )
 
 
 def _link_id(link: LinkPlan) -> str:
-    return link.id or (
-        f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}"
-    )
+    return link.id or (f"{link.device_a}:{link.port_a}->{link.device_b}:{link.port_b}")
 
 
 def _bound_endpoints(link: LinkPlan, binding) -> list[tuple[str, str]]:
