@@ -43,6 +43,7 @@ addopts = ["--import-mode=prepend"]
 
 [project.scripts]
 pt-mcp = "packet_tracer_mcp.server:main"
+pt-mcp-mail = "packet_tracer_mcp.adapters.cli.mail_lab.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/packet_tracer_mcp"]

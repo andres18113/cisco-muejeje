@@ -73,6 +73,7 @@ class Approval:
     expires: int
 
     def __post_init__(self) -> None:
+        """Reject malformed operator bindings before the host starts."""
         if not (
             admitted(self.job, self.profile)
             and all(
@@ -111,6 +112,7 @@ class Reservations:
     """Only the first witnessed reservation permits an action. No retry after a lost answer."""
 
     def __init__(self, commit: Callable[[str, dict], None], guard: Callable[[], bool]):
+        """Keep one reservation set per approval."""
         self._commit = commit
         self._guard = guard
         self._spent: set[str] = set()
