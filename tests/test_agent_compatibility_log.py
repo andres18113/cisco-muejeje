@@ -21,6 +21,7 @@ _STATIC = dict(
     dns="192.0.2.2",
 )
 _CAPS = [
+    "device.create",
     "lab.create",
     "lab.observe",
     "topology.observe",
@@ -87,7 +88,9 @@ def archive(tmp_path):
     "change,expected",
     [("none", "OBSERVED"), ("missing", "PARTIAL"), ("different", "CONTRADICTED")],
 )
-def test_creation_requires_paired_readback(archive, change, expected):
+def test_creation_requires_paired_readback(
+    archive, change, expected, monkeypatch, capsys
+):
     """Cross-check the recorded requested change with two independent views."""
     _write(
         archive,
@@ -121,6 +124,20 @@ def test_creation_requires_paired_readback(archive, change, expected):
     assert summary["records"][3]["result"] == expected
     assert summary["records"][3]["devices"] == [dict(device=1, model="PC-PT")]
     assert _NAME not in json.dumps(summary)
+    if change == "none":
+        from scripts.agent_compatibility import main
+
+        monkeypatch.setattr("sys.argv", ["command", str(archive)])
+        main()
+        output = capsys.readouterr().out
+        assert "placement=MISMATCH requested=[100, 70] observed=[80, 70]" in output
+        assert _NAME not in output
+    else:
+        row = summary["records"][3]
+        assert row["placement"] == "UNOBSERVABLE"
+        assert row["position"] == dict(
+            requested=[100, 70], observed=None, exact=None, reason=expected
+        )
 
 
 @pytest.mark.parametrize(
@@ -413,3 +430,100 @@ def test_cli_hides_private_data(archive, monkeypatch, capsys):
         main()
     assert error.value.code == 2
     assert capsys.readouterr().err == "INVALID_ARCHIVE\n"
+
+
+@pytest.mark.parametrize("operation", ["lab.create", "device.create"])
+@pytest.mark.parametrize(
+    "model,kind", [("PC-PT", 8), ("Server-PT", 9), ("2960-24TT", 1), ("2911", 0)]
+)
+@pytest.mark.parametrize("placed", [(160, 120), (137, 105)])
+def test_device_placement_is_distinct_from_creation(
+    archive, operation, model, kind, placed
+):
+    """A matching device can still have coordinates different from the request."""
+    target = dict(name=_NAME, type=kind, model=model, x=160, y=120)
+    observed = dict(target, x=placed[0], y=placed[1])
+    ledger = operation == "lab.create"
+    if ledger:
+        _write(
+            archive,
+            2,
+            "lab.observe",
+            {},
+            dict(state="EMPTY", code="OK", devices=[], links=[]),
+        )
+    _write(archive, 2 + ledger, "topology.observe", {}, dict(devices=[], links=[]))
+    _write(
+        archive,
+        3 + ledger,
+        operation,
+        target,
+        dict(created=True, name=_NAME, model=model, type=kind),
+    )
+    if ledger:
+        _write(
+            archive,
+            5,
+            "lab.observe",
+            {},
+            dict(state="OWNED", code="OK", devices=[observed], links=[]),
+        )
+    _write(
+        archive,
+        6 if ledger else 4,
+        "topology.observe",
+        {},
+        dict(devices=[dict(observed, ports=[])], links=[]),
+    )
+    row = report(archive)["records"][2 + ledger]
+    exact = placed == (160, 120)
+    assert row["placement"] == ("MATCH" if exact else "MISMATCH")
+    assert row["position"] == dict(
+        requested=[160, 120], observed=list(placed), exact=exact
+    )
+    assert row["devices"] == [dict(device=1, model=model)]
+    assert row["result"] == ("OBSERVED" if ledger or exact else "CONTRADICTED")
+    assert _NAME not in json.dumps(row)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["preexisting", "foreign", "model", "coordinate", "missing", "ack", "refused"],
+)
+def test_direct_creation_never_borrows_unbound_coordinates(archive, fault):
+    """Only the single admitted device and its matching adjacent delta can supply coordinates."""
+    actual = dict(_PC, ports=[])
+    before = [actual] if fault == "preexisting" else []
+    _write(archive, 2, "topology.observe", {}, dict(devices=before, links=[]))
+    if fault == "refused":
+        _write(
+            archive,
+            3,
+            "device.create",
+            _PC,
+            None,
+            "REFUSED",
+            "NOT_AUTHORIZED",
+            started=False,
+        )
+    else:
+        _write(
+            archive,
+            3,
+            "device.create",
+            _PC,
+            dict(created=fault != "ack", name=_NAME, type=8, model="PC-PT"),
+        )
+    if fault == "foreign":
+        actual["name"] = "FOREIGN"
+    if fault == "model":
+        actual["model"] = "Server-PT"
+    if fault == "coordinate":
+        actual["y"] = True
+    if fault != "missing":
+        _write(archive, 4, "topology.observe", {}, dict(devices=[actual], links=[]))
+    row = report(archive)["records"][2]
+    assert row["result"] != "OBSERVED"
+    assert row["placement"] == "UNOBSERVABLE"
+    assert row["position"]["observed"] is row["position"]["exact"] is None
+    assert row["position"]["reason"] == row["result"]

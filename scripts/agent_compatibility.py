@@ -4,6 +4,9 @@ Run python -m scripts.agent_compatibility /path/to/out [--json]. Each line
 describes one receipt. OBSERVED means the recorded observations agree at
 the stated boundary. The reader supports lab 1.1.0 on 9.0.1.0858. Closed
 archives require a handshake and contiguous sequence numbers.
+For lab.create, OBSERVED covers the device delta. The placement field
+independently compares the requested and observed coordinates. A direct
+device.create requires an exact position as well.
 Unexercised operations have no compatibility claim. A receipt archive alone
 cannot establish LIVE origin, approval, shutdown, V5 equivalence or current
 device state.
@@ -213,6 +216,50 @@ def _lab(window: list[_Event]) -> str:
     return "OBSERVED" if before.matches(after) else "CONTRADICTED"
 
 
+def _direct_create(window: list[_Event]) -> str:
+    """Bind the new device to an acknowledged delta between consecutive snapshots."""
+    if len(window) != 3:
+        return "PARTIAL"
+    before, change, after = window
+    if any(e.name != "topology.observe" or not e.value for e in (before, after)):
+        return "PARTIAL"
+    target = {k: change.args[k] for k in ("name", "model", "type")}
+    ack = change.value
+    if (
+        ack != dict(target, created=True)
+        or ack["created"] is not True
+        or type(ack["type"]) is not int
+    ):
+        return "CONTRADICTED"
+    prior, links = _inventory(before.value)
+    current, remaining = _inventory(after.value)
+    added = current.pop(target["name"], None)
+    if (
+        prior != current
+        or links != remaining
+        or not added
+        or not target.items() <= added.items()
+    ):
+        return "CONTRADICTED"
+    return "OBSERVED"
+
+
+def _placement(record: dict, args: dict, fresh: dict | None) -> None:
+    requested = [args["x"], args["y"]]
+    if fresh is None:
+        record["placement"] = "UNOBSERVABLE"
+        record["position"] = dict(
+            requested=requested, observed=None, exact=None, reason=record["result"]
+        )
+        return
+    observed = [fresh["x"], fresh["y"]]
+    exact = observed == requested
+    record["position"] = dict(requested=requested, observed=observed, exact=exact)
+    record["placement"] = "MATCH" if exact else "MISMATCH"
+    if not exact and record["operation"] == "device.create":
+        record["result"] = "CONTRADICTED"
+
+
 def _modules(value: dict) -> None:
     _require(type(value["power"]) is bool and type(value["modules"]) is list)
     observed = set()
@@ -309,6 +356,8 @@ def _readback(events: list[_Event], index: int, pt: str) -> str:
         return "RECORDED"
     if event.outcome != "COMPLETED":
         return event.outcome
+    if event.name == "device.create":
+        return _direct_create(events[index - 1 : index + 2])
     if event.name.startswith("lab.") and event.name != "lab.observe":
         return _lab(events[max(0, index - 2) : index + 3])
     if event.name == "lab.observe":
@@ -396,10 +445,15 @@ def _summarize(identity: AgentIdentity, events: list[_Event]) -> dict:
             "code": event.code,
             "result": result,
         }
-        if name == "lab.create" and result == "OBSERVED":
-            device = args["name"]
-            fresh = _inventory(events[index + 2].value)[0][device]
-            owned[aliases[device]] = fresh
+        if name in {"lab.create", "device.create"}:
+            fresh = None
+            if result == "OBSERVED":
+                device = args["name"]
+                offset = 2 if name == "lab.create" else 1
+                fresh = _inventory(events[index + offset].value)[0][device]
+                if name == "lab.create":
+                    owned[aliases[device]] = fresh
+            _placement(record, args, fresh)
         elif name == "lab.delete" and event.outcome != "REFUSED":
             owned.pop(aliases[args["name"]], None)
         if name == "module.install":
@@ -490,6 +544,9 @@ def main() -> None:
     print("SEQ", "OPERATION", "DEVICES", "DISPATCH", "CODE", "RESULT", sep="\t")
     for row in summary["records"]:
         targets = ",".join(f"{d['device']}:{d['model']}" for d in row["devices"])
+        if "position" in row:
+            pos = row["position"]
+            targets += f" placement={row['placement']} requested={pos['requested']} observed={pos['observed']}"
         if "module" in row:
             targets += f" {row['module']} ports={row['port_effect']} identity=UNOBSERVABLE placement=UNOBSERVABLE"
         print(
