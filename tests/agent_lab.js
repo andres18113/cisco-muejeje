@@ -246,27 +246,47 @@ for (const tamper of [
     assert.equal(calls, 0);
 }
 
-// CP-SCALE stock pairs. The 3560 is a multilayer switch, not type 1.
-for (const [type, model] of [[0, "2811"], [16, "3560-24PS"]]) {
+// Test stock creation only. No ports, power or phone capabilities are inferred.
+for (const [type, model] of [[0, "2811"], [16, "3560-24PS"], [16, "3650-24PS"], [12, "7960"]]) {
     const f = mock();
     const spec = {...a, name: "Lab-" + model, type, model};
     let calls = 0;
     f.ipc.hardwareFactory = () => { ++calls; throw Error("unexpected factory"); };
-    for (const other of [0, 1, 8, 9, 16]) {
+    for (let other = 0; other <= 40; ++other) {
         if (other !== type) f.refuse("create", {...spec, type: other}, "MODEL_UNAVAILABLE");
     }
-    for (const other of [model + " ", "3650-24PS", "3560-24ps", "2801"]) {
+    for (const other of [model + " ", "3650-24ps", "3560-24ps", "3650", "ip_phone", "7961", "2801"]) {
         f.refuse("create", {...spec, model: other}, "MODEL_UNAVAILABLE");
     }
     f.app.getVersion = () => "9.0.1";
     f.refuse("create", spec, "MODEL_UNAVAILABLE");
     f.app.getVersion = () => "9.0.1.0858";
+    assert.equal(f.ops["device.create"], f.op("create"));
     assert.deepEqual(f.run("create", spec), {created: true, name: spec.name, type, model});
     assert.deepEqual(f.run("observe").devices, [spec]);
     f.run("delete", {name: spec.name});
     assert.equal(f.run("observe").state, "EMPTY");
     assert.deepEqual(f.trace, ["add", "rename", "remove"]);
     assert.equal(calls, 0);
+}
+
+// A new model may not expose its identity immediately. Never retry an add
+// or remove a device if the post-add identity cannot be established.
+for (const [type, model] of [[16, "3650-24PS"], [12, "7960"]]) {
+    for (const field of ["getObjectUuid", "getSerialNumber"]) {
+        const f = mock();
+        const add = f.logical.addDevice;
+        f.logical.addDevice = (...args) => {
+            const name = add(...args);
+            f.net.getDevice(name)[field] = () => "";
+            return name;
+        };
+        const spec = {...a, type, model};
+        assert.throws(() => f.run("create", spec));
+        assert.deepEqual(f.trace, ["add", "rename"]);
+        f.refuse("create", spec, "LAB_QUARANTINED");
+        f.refuse("delete", {name: spec.name}, "LAB_QUARANTINED");
+    }
 }
 
 // A guard may gather IPC facts before the native call. Recheck the bound

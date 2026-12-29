@@ -197,7 +197,10 @@ def test_wrong_module_type_never_verified(tools):
         ("2960-24TT", "2960-24TT", 1),
         ("3560-24PS", "3560-24PS", 16),
         ("3560", "3560-24PS", 16),
-        ("3650-24PS", "3650-24PS", 1),
+        ("3650-24PS", "3650-24PS", 16),
+        ("3650", "3650-24PS", 16),
+        ("7960", "7960", 12),
+        ("ip_phone", "7960", 12),
     ],
 )
 def test_add_device_maps_catalog_to_explicit_device_type(

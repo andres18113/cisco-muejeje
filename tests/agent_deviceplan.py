@@ -2,10 +2,10 @@
 
 Run python -m tests.agent_deviceplan from the checkout. The report separates
 model admission, link prerequisites, module guards and action requirements.
-The explicit lab types for 3560-24PS and 2811 leave 195/314 devices and
-104/219 links outside model admission. Three additional serial links need
-NM-4A/S. The next model to qualify is 7960, with 59 potential pairs and
-separate PoE and voice requirements. The independent probes do not exercise
+Stock model admission leaves 123/314 devices and 28/219 links outside
+coverage. AccessPoint-PT would clear the model prerequisite for 17 more
+pairs. Three serial links still need NM-4A/S. All 69 phones still require
+independent PoE and voice qualification. These probes do not exercise
 authorization, cumulative limits, transport or native effects.
 """
 
@@ -129,6 +129,7 @@ def coverage() -> dict:
             pt=MEASURED_BACKEND_VERSION,
         )
     )
+    native_types = {row["model"]: row["type"] for row in devices.values()}
     creation: dict[str, Counter] = defaultdict(Counter)
     admitted = set()
     category_admitted = set()
@@ -189,6 +190,7 @@ def coverage() -> dict:
         "creation_blocked": len(devices) - len(admitted),
         "by_model": {
             model: {
+                "native_type": native_types[model],
                 "creation": dict(codes),
                 "requirements": dict(actions[model]),
                 "poe": sum(
