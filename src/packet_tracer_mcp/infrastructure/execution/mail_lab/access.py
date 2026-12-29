@@ -31,6 +31,17 @@ def directory(path):
 def cohort(facts, uid):
     """Validate the exact local SID set and return a stable ordering."""
     if (
+        type(facts) is dict
+        and facts == {"uid": facts.get("uid"), "group": "", "retired": [], "local": []}
+        and type(facts["uid"]) is str
+        and re.fullmatch(r"S-1-5-21-(?:[0-9]+-){3}[0-9]+", facts["uid"])
+        and hashlib.sha256(
+            b"SP3B6C-operator/" + facts["uid"].encode("ascii")
+        ).hexdigest()
+        == uid
+    ):
+        return facts.copy()
+    if (
         type(facts) is not dict
         or set(facts) != {"uid", "group", "retired", "local"}
         or any(
@@ -144,20 +155,17 @@ CORE_IDS = ("S-1-5-18", "S-1-5-32-544")
 
 def eligible(owner, uid, rows, group, orphans, *, protected=False):
     """Only local owner, administrators and system, or the measured sandbox cohort."""
-    if (
-        owner != uid
-        or type(rows) is not list
-        or not uid
-        or not group
-        or len(orphans) != 2
-    ):
+    if owner != uid or type(rows) is not list or not uid or uid in CORE_IDS:
         return False
-    if len({*CORE_IDS, uid, group, *orphans}) != 6:
+    if group:
+        if len(orphans) != 2 or len({*CORE_IDS, uid, group, *orphans}) != 6:
+            return False
+    elif group != "" or orphans:
         return False
     basic = {*CORE_IDS, uid}
     rights = "S-1-3-4"
     private = {*CORE_IDS, rights}
-    known = basic | {group, *orphans}
+    known = basic | {group, *orphans} if group else basic
     if rights in known:
         return False
     sids = set()

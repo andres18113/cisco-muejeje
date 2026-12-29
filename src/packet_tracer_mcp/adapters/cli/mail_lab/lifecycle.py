@@ -414,11 +414,6 @@ def retire(launch, ticks, claim, opening, cutoff, save, guard):
     )
 
 
-def fast_valid(*parts):
-    """Every native check must succeed without coercion."""
-    return len(parts) == 6 and all(part is True for part in parts)
-
-
 def same_frame(b, launch):
     """Reject hidden or renamed document and log after the initial full census."""
     from ctypes import wintypes as w

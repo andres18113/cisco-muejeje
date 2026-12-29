@@ -111,6 +111,8 @@ def fingerprint() -> dict:
             profile,
             os.environ["COMPUTERNAME"],
             access.directory(access.mailbox()),
+            access.policy(access.mailbox(), access.host(profile)),
+            hashlib.sha256(graph.persisted(token_path()).encode("ascii")).hexdigest(),
         ]
     )
     return dict(source=current.sha, tree=current.tree, inventory=inventory)
