@@ -461,3 +461,28 @@ script builder may emit a setter or rely on undeclared guard state.
 Evaluate the complete script in the offline engine at and above the limit.
 Also check how a transport exception after an accepted batch is represented
 before deciding whether that contract needs a separate change.
+
+### Evidence required to publish a causal result
+
+An offline edge test with only separate forwarding samples produced a
+negative DHCP conclusion with zero registration checks. A second test
+lost the Realtime reading at either end of the window yet reported a
+positive causal effect. Require an open acquisition window, both observed
+Realtime readings and the corresponding forwarding gates for all six
+causal comparisons. Keep named stop reasons for unmet preconditions and
+keep independent observations available. Use explicit Realtime evidence
+in the existing positive matrix fixtures and verify both missing readings.
+An ambiguous STP row cannot authorize a window. Reject a foundation read
+that finishes beyond the deadline even if the read itself is positive.
+Exercise the real IOS parser on duplicate and contradictory rows.
+
+### Partial transport interruption
+
+A transport exception after an accepted IOS or endpoint batch erased
+the dispatch record and left a clean journal. Preserve the known prefix,
+the uncertain in-flight batch and the untouched suffix separately. Use a
+typed interruption at the runtime boundary to avoid returning normally
+to a caller that cannot consume partial outcomes. Stop later phases,
+retain uncertain effects in the journal and never replay. Check the
+application, direct callers and cleanup separately. Keep confirmed
+rejection, pre-dispatch failure and native response semantics distinct.
