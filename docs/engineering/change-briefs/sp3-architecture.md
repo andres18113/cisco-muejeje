@@ -377,6 +377,12 @@ Import `read_git_repository_state` from
 `packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend` when
 providing Git evidence.
 
+For report output, import `write_cp_scale_live_artifacts` and
+`write_cp_scale_offline_artifacts` from the same enterprise adapter.
+Their direct use cases now take a `CPScaleArtifactWriter` as the first
+positional argument. The default adapter checks each path before rendering
+the corresponding file.
+
 ### Independent review of the integrated layers
 
 At `8e4ee790` the independent Opus review confirmed the dependency

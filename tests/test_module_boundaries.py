@@ -140,3 +140,11 @@ def test_modules_load_without_an_import_cycle():
         if eager:
             graph.setdefault(importer, set()).add(imported)
     TopologicalSorter(graph).prepare()
+
+
+def test_source_dependencies_including_deferred_and_type_only_imports_are_acyclic():
+    """Moving an import into a function or type guard must not hide a cycle."""
+    graph: dict[str, set[str]] = {}
+    for importer, imported, _ in _edges():
+        graph.setdefault(importer, set()).add(imported)
+    TopologicalSorter(graph).prepare()

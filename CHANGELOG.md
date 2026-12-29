@@ -24,7 +24,8 @@ history is the detailed record.
   Service records under conflicting keys now fail before dispatch.
 - Python callers using the default enterprise catalog should import the
   wired functions from `packet_tracer_mcp.adapters.enterprise`. Direct
-  application use cases require explicit dependencies. See the
+  application use cases require explicit dependencies. The two CP-SCALE
+  report writers also keep their original signatures in this adapter. See the
   [migration notes](docs/engineering/change-briefs/sp3-architecture.md#python-callers).
   The Git state reader moved to
   `packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend`.
