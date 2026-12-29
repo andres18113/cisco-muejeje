@@ -144,3 +144,17 @@ def test_public_tool_review_is_independent_of_server_discovery():
     for wrong in (reduced, [*reduced, "pt_send_raw"], [*names, names[0]]):
         with pytest.raises(RuntimeError, match="enterprise"):
             wheel_smoke._check_enterprise_names(wrong)
+
+
+def test_equal_support_does_not_qualify_a_misplaced_operation(monkeypatch):
+    """A gateway observation cannot prove a name lookup in the installed catalog."""
+    original = wheel_smoke.packet_tracer_service_capabilities
+
+    def misplaced(*args, **kwargs):
+        records = dict(original(*args, **kwargs))
+        records["PC-PT:nslookup"] = records["PC-PT:client_gateway"]
+        return records
+
+    monkeypatch.setattr(wheel_smoke, "packet_tracer_service_capabilities", misplaced)
+    with pytest.raises(RuntimeError, match="PC-PT:nslookup"):
+        wheel_smoke._service_intent()

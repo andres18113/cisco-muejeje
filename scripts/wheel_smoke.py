@@ -12,11 +12,16 @@ from tempfile import TemporaryDirectory
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.types import TextResourceContents
+from pydantic import AnyUrl
 
 import packet_tracer_mcp
 from packet_tracer_mcp.adapters.cli.sp4_fixtures import sp4_fixture
 from packet_tracer_mcp.application.dto.requests import PlanTopologyDTO
 from packet_tracer_mcp.application.use_cases.plan_topology import plan_topology
+from packet_tracer_mcp.domain.enterprise.services.service_capability_resolution import (
+    operation_for,
+)
 from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
     packet_tracer_service_capabilities,
 )
@@ -61,6 +66,17 @@ async def _call(sdk: ClientSession, tool: str, **arguments):
     return json.loads(reply.content[0].text)
 
 
+async def _resource(sdk: ClientSession, uri: str) -> dict:
+    """Require one JSON text object on the installed resource path."""
+    [item] = (await sdk.read_resource(AnyUrl(uri))).contents
+    if not isinstance(item, TextResourceContents):
+        raise RuntimeError(f"expected installed text resource: {uri}")
+    result = json.loads(item.text)
+    if not isinstance(result, dict):
+        raise RuntimeError(f"expected installed JSON object: {uri}")
+    return result
+
+
 def _service_intent() -> str:
     """Exercise the installed compiler and the build and transport limits."""
     keys = (
@@ -75,12 +91,15 @@ def _service_intent() -> str:
             build, named_services=True, mail_configuration_channel="http"
         )
         for key in keys:
-            if records[key].support.value != expected:
+            record = operation_for(records, key)
+            if record is None or record.support.value != expected:
                 raise RuntimeError(f"unexpected service capability: {build} {key}")
-        if records["PC-PT:email_end_to_end"].support.value != "unknown":
+        delivery = operation_for(records, "PC-PT:email_end_to_end")
+        if delivery is None or delivery.support.value != "unknown":
             raise RuntimeError("service setup cannot qualify mail delivery")
     defaults = packet_tracer_service_capabilities(BUILD)
-    if defaults["PC-PT:email_client_state"].support.value != "unknown":
+    setup = operation_for(defaults, "PC-PT:email_client_state")
+    if setup is None or setup.support.value != "unknown":
         raise RuntimeError("mail setup requires an explicit transport")
     fixture = sp4_fixture(1, BUILD, "wheel")
     services = fixture.contract.service_plan.services
@@ -111,8 +130,7 @@ async def _enterprise() -> None:
         tools = (await sdk.list_tools()).tools
         names = sorted(tool.name for tool in tools)
         _check_enterprise_names(names)
-        [resource] = (await sdk.read_resource("pt://capabilities")).contents
-        caps = json.loads(resource.text)
+        caps = await _resource(sdk, "pt://capabilities")
         if (
             caps["version"] != VERSION
             or caps["public_surface"] != "enterprise"
@@ -121,8 +139,8 @@ async def _enterprise() -> None:
             or "pt_send_raw" in names
         ):
             raise RuntimeError("unexpected installed enterprise surface")
-        [catalog] = (await sdk.read_resource("pt://catalog/devices")).contents
-        if json.loads(catalog.text)["Server-PT"]["category"] != "server":
+        catalog = await _resource(sdk, "pt://catalog/devices")
+        if catalog["Server-PT"]["category"] != "server":
             raise RuntimeError("installed Server-PT catalog failed")
         plan = await _call(
             sdk, "pt_plan_topology", routers=2, pcs_per_lan=1, servers=1, dhcp=True
