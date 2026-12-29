@@ -11,6 +11,9 @@ Start in a clean checkout of the intended commit with Python 3.11 or 3.13,
 uv 0.13.15 on the path and a system temporary directory outside the checkout.
 Use a fresh output directory. For a second system, copy the same wheel to
 an empty directory and check it against a clean checkout of the same commit.
+Git attributes keep packaged text and notices in LF format. If an older
+checkout still has CRLF copies, use a fresh clone. Never edit the wheel to
+match a working directory.
 
 ```sh
 git status --porcelain

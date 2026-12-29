@@ -43,3 +43,8 @@ docs/engineering/change-briefs/server-pt-sp3a.md text eol=lf diff
 docs/engineering/change-briefs/server-pt-sp3b.md text eol=lf diff
 docs/engineering/change-briefs/server-pt-sp3b4.md text eol=lf diff
 docs/engineering/change-briefs/server-pt-sp3b5.md text eol=lf diff
+
+# Compare the same wheel against Linux and Windows checkout bytes.
+/src/packet_tracer_mcp/** text=auto eol=lf
+/LICENSE text eol=lf
+/NOTICE.md text eol=lf

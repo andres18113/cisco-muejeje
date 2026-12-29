@@ -63,3 +63,11 @@ A wheel without either runtime requirement passed there and failed to start
 after installation in an empty environment. Check Python support, dependency
 and extra headers, entry points and the two distribution notices before
 installing. Check startup once from a bare environment as well.
+
+### Identical input bytes across checkouts
+
+Independent replay found that Git with automatic CRLF conversion changed
+all 656 compared text files on `f37200b3`. The LF wheel was refused on the
+converted checkout. Require LF in Git for packaged text and both notices,
+with binary detection preserved. Test the actual checkout filter under both
+settings and transfer the wheel unchanged. Keep strict byte comparison.

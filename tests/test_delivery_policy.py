@@ -188,3 +188,34 @@ def test_wheel_check_refuses_an_editable_checkout(tmp_path):
     )
     assert result.returncode != 0
     assert b"expected the installed wheel" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LICENSE",
+        "NOTICE.md",
+        "src/packet_tracer_mcp/__init__.py",
+        "src/packet_tracer_mcp/application/README.md",
+        "src/packet_tracer_mcp/infrastructure/execution/mail_lab/Cohort.ps1",
+    ],
+)
+def test_wheel_sources_survive_platform_checkout_filters(name):
+    """Compare Git's actual output under both checkout policies."""
+
+    def checkout(automatic: str, eol: str) -> bytes:
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                f"core.autocrlf={automatic}",
+                "-c",
+                f"core.eol={eol}",
+                "cat-file",
+                "--filters",
+                f":{name}",
+            ],
+            cwd=ROOT,
+        )
+
+    assert checkout("true", "crlf") == checkout("false", "lf")
