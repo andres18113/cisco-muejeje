@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -17,7 +17,12 @@ if TYPE_CHECKING:
     from .configuration_runtime import RuntimeConfigurationTarget
 
 
-class IdentityMethod(str, Enum):
+class IdentityMethod(StrEnum):
+    """Record the evidence used to identify a deployed device."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
+
     RUNTIME_ID = "runtime_id"
     SEMANTIC_BINDING = "semantic_binding"
     COMPOSITE_FINGERPRINT = "composite_fingerprint"
@@ -25,6 +30,8 @@ class IdentityMethod(str, Enum):
 
 
 class EnvironmentFingerprint(BaseModel):
+    """Identify the backend and runtime environment of a deployment."""
+
     backend: str = "packet_tracer"
     backend_version: str = ""
     bridge_transport: str = ""
@@ -35,10 +42,13 @@ class EnvironmentFingerprint(BaseModel):
 
     @property
     def semantic_hash(self) -> str:
+        """Hash all recorded environment fields in canonical order."""
         return _digest(self.model_dump(mode="json"))
 
 
 class DeploymentBinding(BaseModel):
+    """Associate a semantic device with its observed runtime identity."""
+
     semantic_device_id: str
     deployed_name: str
     model: str
@@ -49,8 +59,11 @@ class DeploymentBinding(BaseModel):
     creation_evidence: str = ""
 
 
-class SerialEndpointOrientation(str, Enum):
+class SerialEndpointOrientation(StrEnum):
     """Que extremo entrega el reloj, resuelto o todavia sin resolver."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
 
     DCE = "dce"
     DTE = "dte"
@@ -81,16 +94,17 @@ class DeploymentLinkBinding(BaseModel):
     runtime_link_identity_observed: bool = False
 
     def endpoint_for(self, semantic_device_id: str) -> DeploymentLinkEndpoint:
+        """Find the endpoint of the requested device or raise an identity error."""
         for endpoint in (self.endpoint_a, self.endpoint_b):
             if endpoint.semantic_device_id == semantic_device_id:
                 return endpoint
         raise DeploymentIdentityError(
-            f"Link {self.semantic_link_id!r} has no endpoint on "
-            f"{semantic_device_id!r}."
+            f"Link {self.semantic_link_id!r} has no endpoint on {semantic_device_id!r}."
         )
 
     @property
     def dce_endpoint(self) -> DeploymentLinkEndpoint | None:
+        """Return the endpoint supplying the clock when known."""
         for endpoint in (self.endpoint_a, self.endpoint_b):
             if endpoint.orientation is SerialEndpointOrientation.DCE:
                 return endpoint
@@ -103,7 +117,6 @@ class DeploymentIdentityError(ValueError):
 
 def requires_deployment_manifest(source_topology_hash_schema: str) -> bool:
     """Only the explicitly declared legacy schema may use name-based lookup."""
-
     return source_topology_hash_schema != "legacy-full-v1"
 
 
@@ -112,7 +125,6 @@ def validate_manifest_environment(
     runtime_environment: EnvironmentFingerprint | None,
 ) -> None:
     """Require independently supplied runtime provenance to match deployment."""
-
     if runtime_environment is None:
         raise DeploymentIdentityError(
             "Runtime EnvironmentFingerprint is required for a DeploymentManifest."
@@ -129,6 +141,8 @@ def validate_manifest_environment(
 
 
 class DeploymentManifest(BaseModel):
+    """Record device and link bindings for one physical topology."""
+
     deployment_id: str
     physical_topology_hash: str
     backend: str = "packet_tracer"
@@ -139,11 +153,13 @@ class DeploymentManifest(BaseModel):
     bindings: list[DeploymentBinding] = Field(default_factory=list)
     link_bindings: list[DeploymentLinkBinding] = Field(default_factory=list)
     semantic_hash: str = ""
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     def binding_for(self, semantic_device_id: str) -> DeploymentBinding:
+        """Require exactly one device binding for this semantic identifier."""
         matches = [
-            item for item in self.bindings
+            item
+            for item in self.bindings
             if item.semantic_device_id == semantic_device_id
         ]
         if len(matches) != 1:
@@ -153,8 +169,10 @@ class DeploymentManifest(BaseModel):
         return matches[0]
 
     def link_binding_for(self, semantic_link_id: str) -> DeploymentLinkBinding:
+        """Require exactly one link binding for this semantic identifier."""
         matches = [
-            item for item in self.link_bindings
+            item
+            for item in self.link_bindings
             if item.semantic_link_id == semantic_link_id
         ]
         if len(matches) != 1:
@@ -196,7 +214,9 @@ class DeploymentManifest(BaseModel):
                 "refusing to swap orientation."
             )
         return self.resolve_link_endpoint_target(
-            semantic_link_id, semantic_device_id, inventory,
+            semantic_link_id,
+            semantic_device_id,
+            inventory,
             observed_interface=observed_interface,
         )
 
@@ -241,6 +261,7 @@ class DeploymentManifest(BaseModel):
         semantic_device_id: str,
         inventory: list[RuntimeConfigurationTarget],
     ) -> RuntimeConfigurationTarget:
+        """Resolve a unique device without downgrading its identity requirements."""
         binding = self.binding_for(semantic_device_id)
         if binding.identity_method is IdentityMethod.RUNTIME_ID:
             if not binding.runtime_identifier:
@@ -249,7 +270,8 @@ class DeploymentManifest(BaseModel):
                     "identity without a runtime identifier."
                 )
             matches = [
-                item for item in inventory
+                item
+                for item in inventory
                 if item.runtime_identifier == binding.runtime_identifier
             ]
             if not matches:
@@ -267,8 +289,7 @@ class DeploymentManifest(BaseModel):
                     "fingerprint identity without a fingerprint."
                 )
             matches = [
-                item for item in inventory
-                if item.device_name == binding.deployed_name
+                item for item in inventory if item.device_name == binding.deployed_name
             ]
         if len(matches) != 1:
             raise DeploymentIdentityError(
@@ -293,9 +314,12 @@ class DeploymentManifest(BaseModel):
         return target
 
     def compact_summary(self) -> dict[str, object]:
+        """Summarize identity, provenance and the number of bindings."""
         methods: dict[str, int] = {}
         for binding in self.bindings:
-            methods[binding.identity_method.value] = methods.get(binding.identity_method.value, 0) + 1
+            methods[binding.identity_method.value] = (
+                methods.get(binding.identity_method.value, 0) + 1
+            )
         return {
             "deployment_id": self.deployment_id,
             "physical_topology_hash": self.physical_topology_hash,
@@ -316,33 +340,34 @@ def deployment_manifest_semantic_hash(manifest: DeploymentManifest) -> str:
     equivalent deployment.  Endpoint orientation cannot: it determines which
     bound interface is allowed to receive a serial clock.
     """
-
-    return _digest({
-        "schema": "deployment-manifest-v1",
-        "physical_topology_hash": manifest.physical_topology_hash,
-        "backend": manifest.backend,
-        "backend_version": manifest.backend_version,
-        "environment_fingerprint": manifest.environment_fingerprint.model_dump(
-            mode="json",
-        ),
-        "bindings": [
-            item.model_dump(
+    return _digest(
+        {
+            "schema": "deployment-manifest-v1",
+            "physical_topology_hash": manifest.physical_topology_hash,
+            "backend": manifest.backend,
+            "backend_version": manifest.backend_version,
+            "environment_fingerprint": manifest.environment_fingerprint.model_dump(
                 mode="json",
-                exclude={"creation_evidence", "runtime_identifier"},
-            )
-            for item in manifest.bindings
-        ],
-        "link_bindings": [
-            item.model_dump(
-                mode="json",
-                exclude={
-                    "runtime_link_identifier",
-                    "runtime_link_identity_observed",
-                },
-            )
-            for item in manifest.link_bindings
-        ],
-    })
+            ),
+            "bindings": [
+                item.model_dump(
+                    mode="json",
+                    exclude={"creation_evidence", "runtime_identifier"},
+                )
+                for item in manifest.bindings
+            ],
+            "link_bindings": [
+                item.model_dump(
+                    mode="json",
+                    exclude={
+                        "runtime_link_identifier",
+                        "runtime_link_identity_observed",
+                    },
+                )
+                for item in manifest.link_bindings
+            ],
+        }
+    )
 
 
 def build_deployment_manifest(
@@ -354,6 +379,7 @@ def build_deployment_manifest(
     link_bindings: list[DeploymentLinkBinding] | None = None,
     created_at: datetime | None = None,
 ) -> DeploymentManifest:
+    """Match the planned topology to the observed inventory and fingerprint."""
     if not topology.physical_identity_hash:
         raise DeploymentIdentityError("Topology has no physical identity hash.")
     by_name: dict[str, list[RuntimeConfigurationTarget]] = {}
@@ -379,18 +405,22 @@ def build_deployment_manifest(
             method = IdentityMethod.COMPOSITE_FINGERPRINT
         else:
             method = IdentityMethod.SEMANTIC_BINDING
-        bindings.append(DeploymentBinding(
-            semantic_device_id=semantic_id,
-            deployed_name=device.name,
-            model=device.model,
-            runtime_identifier=(
-                target.runtime_identifier if target.runtime_identifier_stable else ""
-            ),
-            runtime_fingerprint=target.runtime_fingerprint,
-            ports=sorted(set(target.interfaces)),
-            identity_method=method,
-            creation_evidence="inventory_readback",
-        ))
+        bindings.append(
+            DeploymentBinding(
+                semantic_device_id=semantic_id,
+                deployed_name=device.name,
+                model=device.model,
+                runtime_identifier=(
+                    target.runtime_identifier
+                    if target.runtime_identifier_stable
+                    else ""
+                ),
+                runtime_fingerprint=target.runtime_fingerprint,
+                ports=sorted(set(target.interfaces)),
+                identity_method=method,
+                creation_evidence="inventory_readback",
+            )
+        )
     ordered_link_bindings = sorted(
         link_bindings or [],
         key=lambda item: item.semantic_link_id,
@@ -411,7 +441,8 @@ def build_deployment_manifest(
             )
         device_bindings = {item.semantic_device_id: item for item in bindings}
         planned_by_id = {
-            item.id or f"{item.device_a}:{item.port_a}->{item.device_b}:{item.port_b}": item
+            item.id
+            or f"{item.device_a}:{item.port_a}->{item.device_b}:{item.port_b}": item
             for item in topology.links
         }
         for link_binding in ordered_link_bindings:
@@ -434,28 +465,35 @@ def build_deployment_manifest(
                 (planned.device_b_id or planned.device_b): planned.port_b,
             }
             for endpoint in (link_binding.endpoint_a, link_binding.endpoint_b):
-                if expected_interfaces.get(endpoint.semantic_device_id) != endpoint.interface:
+                if (
+                    expected_interfaces.get(endpoint.semantic_device_id)
+                    != endpoint.interface
+                ):
                     raise DeploymentIdentityError(
                         f"Observed interface {endpoint.interface!r} for link "
                         f"{link_binding.semantic_link_id!r} does not match the planned "
                         f"interface for {endpoint.semantic_device_id!r}."
                     )
                 device_binding = device_bindings.get(endpoint.semantic_device_id)
-                if device_binding is None or endpoint.interface not in device_binding.ports:
+                if (
+                    device_binding is None
+                    or endpoint.interface not in device_binding.ports
+                ):
                     raise DeploymentIdentityError(
                         f"Observed interface {endpoint.interface!r} for link "
                         f"{link_binding.semantic_link_id!r} is absent from the fresh "
                         f"device binding {endpoint.semantic_device_id!r}."
                     )
     manifest = DeploymentManifest(
-        deployment_id=deployment_id or f"deployment/{topology.physical_identity_hash[:16]}",
+        deployment_id=deployment_id
+        or f"deployment/{topology.physical_identity_hash[:16]}",
         physical_topology_hash=topology.physical_identity_hash,
         backend=fingerprint.backend,
         backend_version=fingerprint.backend_version,
         environment_fingerprint=fingerprint,
         bindings=bindings,
         link_bindings=ordered_link_bindings,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
     )
     manifest.semantic_hash = deployment_manifest_semantic_hash(manifest)
     return manifest
@@ -485,22 +523,27 @@ def runtime_target_fingerprint(
     interfaces: list[str],
 ) -> str:
     """Build the backend-neutral composite used by deployment and applicators."""
-
-    return _digest({
-        "schema": "runtime-target-fingerprint-v2",
-        "device_name": device_name,
-        "model": model,
-        # Logical interfaces are configuration state, not physical identity.
-        # E5 can legitimately add subinterfaces/SVIs between the E4 manifest
-        # and E9 revalidation.  Keeping them in the fingerprint made a device
-        # stop matching itself after governed configuration.  Physical port
-        # drift remains covered because only known logical families are
-        # removed here.
-        "interfaces": sorted({
-            item for item in interfaces
-            if not _LOGICAL_RUNTIME_INTERFACE.fullmatch(item)
-        }, key=str.casefold),
-    })
+    return _digest(
+        {
+            "schema": "runtime-target-fingerprint-v2",
+            "device_name": device_name,
+            "model": model,
+            # Logical interfaces are configuration state, not physical identity.
+            # E5 can legitimately add subinterfaces/SVIs between the E4 manifest
+            # and E9 revalidation.  Keeping them in the fingerprint made a device
+            # stop matching itself after governed configuration.  Physical port
+            # drift remains covered because only known logical families are
+            # removed here.
+            "interfaces": sorted(
+                {
+                    item
+                    for item in interfaces
+                    if not _LOGICAL_RUNTIME_INTERFACE.fullmatch(item)
+                },
+                key=str.casefold,
+            ),
+        }
+    )
 
 
 _LOGICAL_RUNTIME_INTERFACE = re.compile(
@@ -512,5 +555,7 @@ _LOGICAL_RUNTIME_INTERFACE = re.compile(
 
 
 def _digest(payload: object) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
