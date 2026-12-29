@@ -10,6 +10,9 @@ from time import perf_counter_ns
 
 from pydantic import BaseModel
 
+from ...domain.catalog.enterprise_topology import (
+    PacketTracerTopologyCatalogAdapter,
+)
 from ...domain.enterprise.models.capabilities import DeviceCapabilities
 from ...domain.enterprise.models.compilation import (
     EnterpriseCompileResult,
@@ -61,9 +64,6 @@ from ...domain.enterprise.services.traffic_attribution import (
     attribute_enterprise_traffic,
 )
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_topology import (
-    PacketTracerTopologyCatalogAdapter,
-)
 from ...measurements.link_mode_capabilities import PT_2911_HWIC2T_SERIAL_CLOCK
 from ...shared.utils import resolve_within, safe_name_component
 from .compile_configuration import compile_enterprise_configuration

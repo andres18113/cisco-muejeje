@@ -23,6 +23,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ...domain.catalog.enterprise_topology import (
+    PacketTracerTopologyCatalogAdapter,
+)
 from ...domain.enterprise.models.capabilities import DeviceCapabilities
 from ...domain.enterprise.models.compilation import EnterpriseCompileSummary
 from ...domain.enterprise.models.configuration import (
@@ -60,9 +63,6 @@ from ...domain.enterprise.services.traffic_attribution import (
     attribute_enterprise_traffic,
 )
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_topology import (
-    PacketTracerTopologyCatalogAdapter,
-)
 from ..ports.enterprise_catalog import (
     CapabilitySnapshotReader,
     EnterpriseHardwareCatalog,

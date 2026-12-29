@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from ...domain.catalog.modules import resolve_module
 from ...domain.enterprise.models.configuration_runtime import (
     RuntimeConfigurationTarget,
 )
@@ -13,10 +14,6 @@ from ...domain.enterprise.models.deployment import (
     EnvironmentFingerprint,
     build_deployment_manifest,
 )
-from ...domain.enterprise.models.execution import (
-    ApplicationExecutionJournal,
-    MutationDisposition,
-)
 from ...domain.enterprise.models.evidence import (
     EvidenceFreshness,
     EvidenceRecord,
@@ -25,6 +22,10 @@ from ...domain.enterprise.models.evidence import (
     SupportStatus,
     VerificationMethod,
     VerificationStatus,
+)
+from ...domain.enterprise.models.execution import (
+    ApplicationExecutionJournal,
+    MutationDisposition,
 )
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalDeploymentFailureCode,
@@ -38,16 +39,20 @@ from ...domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan, TopologyPlan
-from ...infrastructure.catalog.modules import resolve_module
 from .qualify_cp_scale_live import canonical_stage_workspace_error
 
 
 class CanonicalStageObservationRuntime(Protocol):
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
+    """Read physical observations without changing the workspace."""
 
-    def observe_device(self, device: DevicePlan) -> PhysicalDeviceObservation: ...
+    def observe_workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the workspace inventory for the current stage."""
 
-    def observe_link(self, link: LinkPlan) -> PhysicalLinkObservation: ...
+    def observe_device(self, device: DevicePlan) -> PhysicalDeviceObservation:
+        """Read the identified device and installed components."""
+
+    def observe_link(self, link: LinkPlan) -> PhysicalLinkObservation:
+        """Read the physical endpoints of a planned link."""
 
 
 def canonical_delta_deployment_error(
@@ -56,28 +61,33 @@ def canonical_delta_deployment_error(
     result: PhysicalDeploymentResult,
 ) -> str:
     """Require ownership of every new object and NO_OP only for prior anchors."""
-
     if result.status is not PhysicalDeploymentStatus.VERIFIED:
         return f"Physical delta is {result.status.value}, not VERIFIED."
     if result.physical_topology_hash != delta_topology.physical_identity_hash:
         return "Physical delta result hash does not match the typed delta plan."
 
     prior_device_ids = {
-        item.id or item.name for item in (previous_topology.devices if previous_topology else [])
+        item.id or item.name
+        for item in (previous_topology.devices if previous_topology else [])
     }
-    expected = {
-        (PhysicalObjectKind.DEVICE, item.id or item.name)
-        for item in delta_topology.devices
-    } | {
-        (PhysicalObjectKind.MODULE, f"{item.device}:{item.slot}:{item.module}")
-        for item in delta_topology.modules
-    } | {
-        (
-            PhysicalObjectKind.LINK,
-            item.id or f"{item.device_a}:{item.port_a}->{item.device_b}:{item.port_b}",
-        )
-        for item in delta_topology.links
-    }
+    expected = (
+        {
+            (PhysicalObjectKind.DEVICE, item.id or item.name)
+            for item in delta_topology.devices
+        }
+        | {
+            (PhysicalObjectKind.MODULE, f"{item.device}:{item.slot}:{item.module}")
+            for item in delta_topology.modules
+        }
+        | {
+            (
+                PhysicalObjectKind.LINK,
+                item.id
+                or f"{item.device_a}:{item.port_a}->{item.device_b}:{item.port_b}",
+            )
+            for item in delta_topology.links
+        }
+    )
     observed = [(item.target_kind, item.target_id) for item in result.item_results]
     if len(observed) != len(set(observed)) or set(observed) != expected:
         return "Physical delta item inventory did not exactly match the typed delta."
@@ -97,9 +107,7 @@ def canonical_delta_deployment_error(
         )
         if is_anchor:
             if item.disposition is not MutationDisposition.NO_OP or item.applied:
-                return (
-                    f"Prior anchor device {item.target_id!r} was not an exact NO_OP."
-                )
+                return f"Prior anchor device {item.target_id!r} was not an exact NO_OP."
             continue
         if item.disposition is not MutationDisposition.CHANGED or not item.applied:
             return (
@@ -157,7 +165,9 @@ def _verified_core_module_provenance(
         or core_deployment.physical_topology_hash
         != core_topology.physical_identity_hash
     ):
-        errors.append("Original core deployment provenance is not VERIFIED and hash-bound.")
+        errors.append(
+            "Original core deployment provenance is not VERIFIED and hash-bound."
+        )
     if (
         core_deployment.environment_fingerprint.semantic_hash
         != environment_fingerprint.semantic_hash
@@ -196,7 +206,8 @@ def _verified_core_module_provenance(
         specification = resolve_module(module.module)
         catalog_ports = (
             sorted(set(specification.ports_added), key=str.casefold)
-            if specification is not None else []
+            if specification is not None
+            else []
         )
         if (
             record is None
@@ -243,7 +254,6 @@ def reconcile_canonical_stage_deployment(
     core transaction.  Later stages bind that whole provenance ledger and also
     freshly require every retained module port, cumulative device, and link.
     """
-
     journal = ApplicationExecutionJournal(
         plan_id=topology.id or topology.name,
         deployment_id=deployment_id,
@@ -261,7 +271,9 @@ def reconcile_canonical_stage_deployment(
         f"{item.device}:{item.slot}:{item.module}" for item in topology.modules
     }
     if current_module_ids != set(module_items_by_id):
-        errors.append("Cumulative topology module inventory changed from the VERIFIED core.")
+        errors.append(
+            "Cumulative topology module inventory changed from the VERIFIED core."
+        )
     try:
         workspace = runtime.observe_workspace()
     except Exception as exc:
@@ -295,31 +307,37 @@ def reconcile_canonical_stage_deployment(
                         f"Device {device.name!r} cumulative identity was not observed."
                     )
                 continue
-            inventory.append(RuntimeConfigurationTarget(
-                device_name=observed.deployed_name,
-                model=observed.model,
-                interfaces=sorted(set(observed.interfaces)),
-                runtime_identifier=observed.runtime_identifier,
-                runtime_identifier_stable=observed.runtime_identifier_stable,
-                runtime_fingerprint=observed.runtime_fingerprint,
-            ))
+            inventory.append(
+                RuntimeConfigurationTarget(
+                    device_name=observed.deployed_name,
+                    model=observed.model,
+                    interfaces=sorted(set(observed.interfaces)),
+                    runtime_identifier=observed.runtime_identifier,
+                    runtime_identifier_stable=observed.runtime_identifier_stable,
+                    runtime_fingerprint=observed.runtime_fingerprint,
+                )
+            )
             observed_interfaces[device.name] = set(observed.interfaces)
-            device_items.append(PhysicalDeploymentItemResult(
-                target_id=device.id or device.name,
-                target_kind=PhysicalObjectKind.DEVICE,
-                status=PhysicalDeploymentItemStatus.OBSERVED,
-                disposition=MutationDisposition.NO_OP,
-                observed=True,
-                message="Fresh cumulative device identity read-back.",
-            ))
-            fresh_evidence.append(_fresh_evidence(
-                identifier=f"e4/cumulative-device/{device.id or device.name}",
-                subject=device.id or device.name,
-                claim="retained canonical device identity and port inventory match runtime",
-                source="physical_topology_runtime.observe_device",
-                observed_value=observed.model_dump(mode="json"),
-                fingerprint=environment_fingerprint,
-            ))
+            device_items.append(
+                PhysicalDeploymentItemResult(
+                    target_id=device.id or device.name,
+                    target_kind=PhysicalObjectKind.DEVICE,
+                    status=PhysicalDeploymentItemStatus.OBSERVED,
+                    disposition=MutationDisposition.NO_OP,
+                    observed=True,
+                    message="Fresh cumulative device identity read-back.",
+                )
+            )
+            fresh_evidence.append(
+                _fresh_evidence(
+                    identifier=f"e4/cumulative-device/{device.id or device.name}",
+                    subject=device.id or device.name,
+                    claim="retained canonical device identity and port inventory match runtime",
+                    source="physical_topology_runtime.observe_device",
+                    observed_value=observed.model_dump(mode="json"),
+                    fingerprint=environment_fingerprint,
+                )
+            )
 
     modules_by_device = {
         f"{item.device}:{item.slot}:{item.module}": item.device
@@ -338,18 +356,20 @@ def reconcile_canonical_stage_deployment(
                     + ", ".join(missing)
                 )
                 continue
-            fresh_evidence.append(_fresh_evidence(
-                identifier=f"e4/cumulative-module-presence/{module_id}",
-                subject=module_id,
-                claim="all causally verified module-effect ports remain present",
-                source="physical_topology_runtime.observe_device",
-                observed_value={
-                    "device_name": device_name,
-                    "expected_ports": ports,
-                    "observed_ports": sorted(observed_interfaces[device_name]),
-                },
-                fingerprint=environment_fingerprint,
-            ))
+            fresh_evidence.append(
+                _fresh_evidence(
+                    identifier=f"e4/cumulative-module-presence/{module_id}",
+                    subject=module_id,
+                    claim="all causally verified module-effect ports remain present",
+                    source="physical_topology_runtime.observe_device",
+                    observed_value={
+                        "device_name": device_name,
+                        "expected_ports": ports,
+                        "observed_ports": sorted(observed_interfaces[device_name]),
+                    },
+                    fingerprint=environment_fingerprint,
+                )
+            )
 
     link_items: list[PhysicalDeploymentItemResult] = []
     link_bindings: list[DeploymentLinkBinding] = []
@@ -376,44 +396,54 @@ def reconcile_canonical_stage_deployment(
                 (observed.device_b, observed.port_b),
             }
             if observed_endpoints != expected_endpoints:
-                errors.append(f"Link {target_id!r} endpoint read-back contradicted plan.")
+                errors.append(
+                    f"Link {target_id!r} endpoint read-back contradicted plan."
+                )
                 continue
-            link_items.append(PhysicalDeploymentItemResult(
-                target_id=target_id,
-                target_kind=PhysicalObjectKind.LINK,
-                status=PhysicalDeploymentItemStatus.OBSERVED,
-                disposition=MutationDisposition.NO_OP,
-                observed=True,
-                message="Fresh cumulative link endpoint read-back.",
-            ))
-            fresh_evidence.append(_fresh_evidence(
-                identifier=f"e4/cumulative-link/{target_id}",
-                subject=target_id,
-                claim="retained canonical link endpoints and ports match runtime",
-                source="physical_topology_runtime.observe_link",
-                observed_value=observed.model_dump(mode="json"),
-                fingerprint=environment_fingerprint,
-            ))
-            link_bindings.append(DeploymentLinkBinding(
-                semantic_link_id=target_id,
-                endpoint_a=DeploymentLinkEndpoint(
-                    semantic_device_id=link.device_a_id or link.device_a,
-                    interface=link.port_a,
-                ),
-                endpoint_b=DeploymentLinkEndpoint(
-                    semantic_device_id=link.device_b_id or link.device_b,
-                    interface=link.port_b,
-                ),
-                runtime_link_identifier=observed.runtime_link_identifier,
-                runtime_link_identity_observed=(
-                    observed.runtime_link_identity_observed
-                ),
-            ))
+            link_items.append(
+                PhysicalDeploymentItemResult(
+                    target_id=target_id,
+                    target_kind=PhysicalObjectKind.LINK,
+                    status=PhysicalDeploymentItemStatus.OBSERVED,
+                    disposition=MutationDisposition.NO_OP,
+                    observed=True,
+                    message="Fresh cumulative link endpoint read-back.",
+                )
+            )
+            fresh_evidence.append(
+                _fresh_evidence(
+                    identifier=f"e4/cumulative-link/{target_id}",
+                    subject=target_id,
+                    claim="retained canonical link endpoints and ports match runtime",
+                    source="physical_topology_runtime.observe_link",
+                    observed_value=observed.model_dump(mode="json"),
+                    fingerprint=environment_fingerprint,
+                )
+            )
+            link_bindings.append(
+                DeploymentLinkBinding(
+                    semantic_link_id=target_id,
+                    endpoint_a=DeploymentLinkEndpoint(
+                        semantic_device_id=link.device_a_id or link.device_a,
+                        interface=link.port_a,
+                    ),
+                    endpoint_b=DeploymentLinkEndpoint(
+                        semantic_device_id=link.device_b_id or link.device_b,
+                        interface=link.port_b,
+                    ),
+                    runtime_link_identifier=observed.runtime_link_identifier,
+                    runtime_link_identity_observed=(
+                        observed.runtime_link_identity_observed
+                    ),
+                )
+            )
 
     module_items = [
-        module_items_by_id[module_id].model_copy(update={
-            "message": "Original causal module effect retained; ports freshly observed.",
-        })
+        module_items_by_id[module_id].model_copy(
+            update={
+                "message": "Original causal module effect retained; ports freshly observed.",
+            }
+        )
         for module_id in sorted(current_module_ids)
         if module_id in module_items_by_id
     ]

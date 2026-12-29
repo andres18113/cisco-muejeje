@@ -25,17 +25,8 @@ _ORDER = (
 
 #: Use cases that name a concrete backend instead of a port.
 _APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.compose_enterprise_reference": {
-        "infrastructure.catalog.enterprise_topology",
-    },
     "application.use_cases.plan_enterprise_hardware": {
         "infrastructure.catalog.enterprise_capabilities",
-    },
-    "application.use_cases.qualify_cp_scale_offline": {
-        "infrastructure.catalog.enterprise_topology",
-    },
-    "application.use_cases.reconcile_canonical_stage": {
-        "infrastructure.catalog.modules",
     },
 }
 
