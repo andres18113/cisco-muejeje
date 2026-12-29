@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from enum import Enum, StrEnum
 from typing import Protocol
 
+from ..ports.cp_scale_publication import CPScaleEvidencePort
 from ..ports.cp_scale_repository import (
     CPScaleCheckpointRepository,
     CPScaleCheckpointRepositoryPort,
@@ -15,7 +16,6 @@ from ..ports.cp_scale_repository import (
 )
 from ..use_cases.qualify_cp_scale_live import canonical_checkpoint_repository_error
 from .run_contracts import CPScaleRunReport
-from .run_ports import CPScaleEvidencePort
 
 
 class CPScaleCheckpointDecision(StrEnum):
