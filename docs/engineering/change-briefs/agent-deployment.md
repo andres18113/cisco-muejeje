@@ -229,3 +229,29 @@ Keep the product server unchanged. An automated IOS solution needs a
 separate supported way to drive the IPC terminal within the approved
 privilege boundary. A visible prompt alone is insufficient. Defer 1.2.0
 integration and 2.0.0 replacement until the gates above are demonstrated.
+
+## V5 replacement qualification after SP-5
+
+Risk L. Start at 7f2c685c with SP-5 base 6373dac3. Keep the existing
+enterprise default and V5 installation. The owner retains final selection,
+acceptance, release and merge. Inventory both the tracked V5 helper and
+webview surfaces and their MCP callers. Compare typed inputs, outputs,
+side effects and independent observations. Identify dependencies that
+cannot be inventoried from tracked sources. Log compatibility per model
+and operation, separating offline, observed, missing and refused outcomes.
+Never treat a similar tool name or successful dispatch as proof of parity.
+
+Use the existing adapters and explicit first-party route. No evaluating
+source, passing credentials, fallback, or automatic retries. Prove
+hardware expansion on an owned stock device with a vacant compatible
+slot, explicit power-cycle approval and independent module, power and
+port observations. Avoid the previously crashing factory path. Refuse
+other combinations before entry. Exercise wrong identity, unknown slot,
+failed power restoration, partial effects and ambiguous replies.
+Use an optional local status panel with no write authority or external
+resources. Check its import, launch, close and idle behavior. Require
+independent review before native effects. Preserve all prior custody,
+permission, one-use approval, process exit and delayed fault checks.
+Stop on unexpected UI, foreign inventory, missing observations or uncertain
+effects. Reconcile read-only and discard only the bound disposable lab.
+Keep V5 in place until all replacement gates above are met.
