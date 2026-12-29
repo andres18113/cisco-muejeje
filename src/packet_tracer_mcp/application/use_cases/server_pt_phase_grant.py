@@ -7,17 +7,16 @@ import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
-
 from ...domain.enterprise.models.cold_http_acceptance import MARKER_PREFIX
 from ...domain.enterprise.models.service_qualification import (
     DiagnosticLifecycleObservation,
     RepositoryIdentity,
 )
 from ...domain.models.plans import TopologyPlan
-from .prepare_server_pt_commissioning import (
+from ..ports.server_pt_commissioning import (
     SERVER_PT_BUILD,
     ServerPtCommissioningBundle,
+    ServerPtPhaseGrant,
 )
 from .server_pt_campaign import (
     C31_CAMPAIGN,
@@ -47,53 +46,6 @@ CAMPAIGN_ID = C31_CAMPAIGN.campaign_id
 RECOVERY_PREQUALIFICATION_ATTEMPT = "5b09a9c35fd572f00945bdb18040d2fb"
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-
-
-class ServerPtPhaseGrant(BaseModel):
-    """One sealed preliminary, setup or cleanup phase; no implied support."""
-
-    schema_version: int = 1
-    campaign_id: str = CAMPAIGN_ID
-    phase: Literal["prequalification", "setup", "cleanup"]
-    authorization_id: str
-    charter_sha256: str = CHARTER_SHA256
-    operator_extensions: list[str] = Field(
-        default_factory=lambda: [
-            "server_pt_port_qualification",
-            "2950t_24_trunk_qualification",
-        ]
-    )
-    attempt_id: str
-    marker: str
-    deployment_id: str
-    source_sha: str
-    source_tree: str
-    #: The upstream observed with the source. Delivery requires it to equal
-    #: `source_sha`; experimental records it without requiring publication.
-    source_upstream_head: str = ""
-    #: `delivery` carries an exact-SHA CI run; `experimental` carries none
-    #: (`ci_run_id` 0, empty URL) and can never be re-derived as delivery.
-    execution_purpose: Literal["delivery", "experimental"] = "delivery"
-    ci_run_id: int
-    ci_url: str
-    build: str = SERVER_PT_BUILD
-    channel: str = "file"
-    process_id: int
-    process_path: str
-    process_incarnation: str
-    bundle_sha256: str = ""
-    prequalification_sha256: str = ""
-    prequalification_attempt_id: str = ""
-    max_operations: int
-    max_seconds: int
-    reserve_operations: int = 0
-    reserve_seconds: int = 0
-    device_targets: list[str] = Field(default_factory=list)
-    link_targets: list[str] = Field(default_factory=list)
-    configuration_actions: list[str] = Field(default_factory=list)
-    permitted_effects: list[str] = Field(default_factory=list)
-    exclusive_disposable_lab: bool = True
-    local_fence_limitation_accepted: bool = True
 
 
 def derive_server_pt_phase_grant(

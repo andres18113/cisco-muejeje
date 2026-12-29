@@ -15,13 +15,12 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-from ...application.use_cases.prepare_server_pt_commissioning import (
+from ...application.ports.server_pt_commissioning import (
+    C31_CAMPAIGN_ID,
     ServerPtCommissioningBundle,
-)
-from ...application.use_cases.prequalify_server_pt import (
+    ServerPtPhaseGrant,
     ServerPtPrequalificationResult,
 )
-from ...application.use_cases.server_pt_phase_grant import ServerPtPhaseGrant
 from ...domain.enterprise.models.configuration import ConfigurationPlan
 from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationApplicationResult,
@@ -36,7 +35,7 @@ from ...domain.models.plans import TopologyPlan
 from ...shared.utils import resolve_within, safe_name_component
 from .deployment_manifest_store import DeploymentManifestStore
 
-CAMPAIGN_ID = "SERVER-PT-C31-COMMISSION-01"
+CAMPAIGN_ID = C31_CAMPAIGN_ID
 _ATTEMPT = re.compile(r"[0-9a-f]{32}\Z")
 _EXIT_IMPORT_SUFFIXES = frozenset({".json", ".jsonl", ".txt"})
 #: Phases whose exit is a mapping status record. `qualification` is one
@@ -662,6 +661,8 @@ class ServerPtCommissioningStore:
             if len(indexed) != len(entries) or set(indexed) - set(actual):
                 return None
             for name, item in indexed.items():
+                if not isinstance(name, str):
+                    return None
                 data = actual[name].read_bytes()
                 if item["sha256"] != hashlib.sha256(data).hexdigest() or item[
                     "bytes"
@@ -914,7 +915,10 @@ class ServerPtCommissioningStore:
         """
         raw = self.index_bytes()
         predecessor = self.index_predecessor()
-        path = resolve_within(self.root, *PurePosixPath(predecessor["path"]).parts)
+        relative = predecessor["path"]
+        if not isinstance(relative, str):
+            raise ValueError("invalid archive predecessor path")
+        path = resolve_within(self.root, *PurePosixPath(relative).parts)
         _write_once_or_same(path, raw)
         return predecessor
 

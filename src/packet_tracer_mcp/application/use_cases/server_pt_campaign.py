@@ -18,6 +18,7 @@ from enum import Enum, StrEnum
 from typing import Protocol
 
 from ...domain.enterprise.models.service_qualification import RepositoryIdentity
+from ..ports.server_pt_commissioning import C31_CAMPAIGN_ID, C31_CHARTER_SHA256
 from . import sp2_registered_acceptance as registered
 from . import sp4_acceptance as live
 from . import sp4_measurement as sp4
@@ -43,9 +44,17 @@ class ExecutionPurpose(StrEnum):
 class ExactCiEvidenceLike(Protocol):
     """Read-only exact-SHA CI result a delivery phase must be sealed with."""
 
-    run_id: int
-    head_sha: str
-    url: str
+    @property
+    def run_id(self) -> int:
+        """Identify the recorded CI run."""
+
+    @property
+    def head_sha(self) -> str:
+        """Identify the exact source tested by CI."""
+
+    @property
+    def url(self) -> str:
+        """Locate the recorded run."""
 
 
 @dataclass(frozen=True)
@@ -80,8 +89,8 @@ class ServerPtCampaign:
 
 
 C31_CAMPAIGN = ServerPtCampaign(
-    campaign_id="SERVER-PT-C31-COMMISSION-01",
-    charter_sha256="7dbc5bbcd575bb0e9bcdac49fa003be6597e5b89e0742790c54237222fe8a200",
+    campaign_id=C31_CAMPAIGN_ID,
+    charter_sha256=C31_CHARTER_SHA256,
     purpose=ExecutionPurpose.DELIVERY,
     deployment_prefix="server-pt-c31-",
     authorization_prefix="SERVER-PT-C31-",

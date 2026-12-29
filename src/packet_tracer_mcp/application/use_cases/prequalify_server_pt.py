@@ -6,74 +6,20 @@ import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
-from pydantic import BaseModel, Field
-
 from ...domain.enterprise.models.capabilities import CapabilityStatus
-from ...domain.enterprise.models.discovery import (
-    CapabilityProbeResult,
-    CapabilityVerificationMethod,
-    ProbeExecutionStatus,
-)
-from ...domain.enterprise.models.physical_deployment import (
-    PhysicalWorkspaceObservation,
-    physical_workspace_restoration_matches,
-)
-from ...domain.enterprise.models.port_inventory import BackendVerifiedPortInventory
+from ...domain.enterprise.models.port_qualification import PortInventoryTarget
 from ...infrastructure.catalog.enterprise_capabilities import (
     packet_tracer_enterprise_capability_adapter,
 )
+from ..ports.server_pt_commissioning import (
+    SERVER_PT_BUILD,
+    ServerPtPrequalificationResult,
+)
 from .capability_discovery import CapabilityProbeRegistry
 from .deploy_enterprise_topology import disposable_workspace_error
-from .prepare_server_pt_commissioning import SERVER_PT_BUILD
-from .qualify_port_inventories import (
-    PortInventoryQualificationResult,
-    PortInventoryQualifier,
-    PortInventoryTarget,
-)
+from .qualify_port_inventories import PortInventoryQualifier
 
 _TOKEN = re.compile(r"[0-9a-f]{6,32}\Z")
-
-
-class ServerPtPrequalificationResult(BaseModel):
-    """Complete preliminary measurements; no catalog is changed here."""
-
-    port_qualification: PortInventoryQualificationResult | None = None
-    server_port_inventory: BackendVerifiedPortInventory | None = None
-    trunk_probe: CapabilityProbeResult | None = None
-    trunk_baseline: PhysicalWorkspaceObservation | None = None
-    first_restoration: PhysicalWorkspaceObservation | None = None
-    second_restoration: PhysicalWorkspaceObservation | None = None
-    trunk_name: str = ""
-    trunk_cleanup_applied: bool = False
-    errors: list[str] = Field(default_factory=list)
-
-    @property
-    def ready_for_catalog_review(self) -> bool:
-        """Whether both observations and both cleanup reads warrant review."""
-        probe = self.trunk_probe
-        baseline = self.trunk_baseline
-        first = self.first_restoration
-        second = self.second_restoration
-        return bool(
-            not self.errors
-            and self.port_qualification is not None
-            and self.port_qualification.restored is True
-            and self.server_port_inventory is not None
-            and probe is not None
-            and probe.capability == "supports_trunk"
-            and probe.status is CapabilityStatus.SUPPORTED
-            and probe.execution_status is ProbeExecutionStatus.VERIFIED
-            and probe.verified
-            and probe.verification_method
-            is CapabilityVerificationMethod.CLI_PLUS_READBACK
-            and probe.packet_tracer_version == SERVER_PT_BUILD
-            and self.trunk_cleanup_applied
-            and baseline is not None
-            and first is not None
-            and second is not None
-            and physical_workspace_restoration_matches(baseline, first)
-            and physical_workspace_restoration_matches(baseline, second)
-        )
 
 
 def prequalify_server_pt(

@@ -87,9 +87,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.catalog.cp_scale_qualification_policy": {
         "application.cp_scale_live.contracts",
     },
-    "infrastructure.catalog.server_pt_commissioning_evidence": {
-        "application.use_cases.prequalify_server_pt",
-    },
     "infrastructure.diagnostics.cp_scale_live": {
         "application.cp_scale_live.contracts",
     },
@@ -140,11 +137,6 @@ _INFRASTRUCTURE_TO_USE_CASES = {
     "infrastructure.persistence.cp_scale_stage_evidence": {
         "application.cp_scale_live.contracts",
         "application.use_cases.compose_cp_scale_canonical",
-    },
-    "infrastructure.persistence.server_pt_commissioning_store": {
-        "application.use_cases.prepare_server_pt_commissioning",
-        "application.use_cases.prequalify_server_pt",
-        "application.use_cases.server_pt_phase_grant",
     },
     "infrastructure.persistence.sp2_capacity_history": {
         "application.use_cases.server_pt_campaign",
