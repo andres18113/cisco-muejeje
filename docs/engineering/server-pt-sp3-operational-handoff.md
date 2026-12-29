@@ -1,13 +1,23 @@
-# SP-3 operational reference · 28 December 2026
+# SP-3 operational reference · 29 December 2026
 
 The [current decision](server-pt-sp3-mission.md) records the measured
-delivery scope. The [observation index](../reference/server-pt/evidence/sp3c/README.md)
+delivery scope. See [the public SDK workflow](../reference/server-pt/public-mail.md)
+and [all seven job records](../reference/server-pt/evidence/public-mail/README.md)
+for the new product-owned labs. Each completed job verified exact PC
+receipts after Qt closed. The earlier [observation index](../reference/server-pt/evidence/sp3c/README.md)
 separates each result from its setup and any recovery. Historical
 instructions and spent grants never authorize another effect.
 
 ## Resume from the right source
 
-The E9-43 recovery on `9e5932a` released the isolated lab. The mail
+Use the source, tree and inventory in each public report. The five
+completed jobs and two earlier stops released their resources. None
+of their IDs is eligible for another start. The 20-PC ring qualifies
+local traffic. Larger counts are offline exercises. Distribution
+integration checks cover installed planning and denial of unauthorized
+access. SP-5 activation is reserved to the owner.
+
+The E9-43 recovery on `9e5932a` released the isolated lab. The earlier mail
 trials used feature/server-pt-sp3-mail at
 `0c96134b59403d4fcd9b49c88bee80b43e822791`, tree
 `b2e0b61a2f5ab8a93553a9f74ac92f37b5406d78`.
@@ -39,7 +49,8 @@ records. Neither release applies to E9-43.
 | --- | --- |
 | Can the public tool configure N clients? | **VERIFIED** by independent readback of [A1, A2 and A3](../reference/server-pt/evidence/sp3a/README.md). One server, respectively 2 PCs on one VLAN, 6 on two VLANs and 9 across HQ and two branches. The paired `state_only` plan has no message pairs. Run 27 required the public summary to report `status="partial"`. |
 | Can SMTP and server delivery be measured without POP3? | **VERIFIED** with [POP3 disabled](../reference/server-pt/evidence/sp3b4/README.md). [B.5](../reference/server-pt/evidence/sp3b5/README.md) also covered private authorization, persisted results and replay refusal. |
-| Is the public mail host usable? | **SUPPORTED** for the [isolated operator host and measured paired A1 scope](../reference/server-pt/evidence/sp3b6c/README.md). The commissioning host executed one `pt_request_mail` with `dispatch_and_observe`. The default combined path ran against a simulated bridge. The [default status host](change-briefs/server-pt-sp3b6c.md#default-host-recovery) returned identical stored results with PT closed and the witness unchanged. `dispatch_only` remains **BLOCKED**. The general MCP host gets no mail authority. |
+| Can the product own the full lab and client retrieval? | **VERIFIED** for the five [public workflow profiles](../reference/server-pt/evidence/public-mail/README.md). |
+| Is the earlier isolated mail host usable? | **SUPPORTED** for the [isolated operator host and measured paired A1 scope](../reference/server-pt/evidence/sp3b6c/README.md). The commissioning host executed one `pt_request_mail` with `dispatch_and_observe`. The default combined path ran against a simulated bridge. The [default status host](change-briefs/server-pt-sp3b6c.md#default-host-recovery) returned identical stored results with PT closed and the witness unchanged. `dispatch_only` remains **BLOCKED**. The general MCP host gets no mail authority. |
 | Does run 27 qualify public POP3? | **UNKNOWN** as a product capability. Configuration used the registered public tool. The SMTP request used a private diagnostic with the protected runtime. The GUI and mailbox reader were private. No new catalog row was admitted. |
 | Did the client render the exact body? | **UNOBSERVABLE** through the qualified path. [Run 26](../reference/server-pt/evidence/sp3c/discovery-26.json) remains **INCONCLUSIVE** under its original preview criterion. The cause of the preview mismatch is **UNKNOWN**. |
 | Was authentication independently proven? | **UNKNOWN**. The [negative controls](../reference/server-pt/evidence/sp3b/README.md#authentication-and-negative-controls) include errors 11 and 9 despite observed accounts. P06 saw SMTP code 2 with no recipient account. A timeout, an empty mailbox or `mailSent` cannot resolve authentication or delivery. |

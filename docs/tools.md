@@ -4,7 +4,8 @@ The general server exposes the `enterprise` surface by default.
 `PT_MCP_PUBLIC_SURFACE=developer-capability-investigation` also registers
 `pt_send_raw`. The `pt://capabilities` resource reports the active surface
 at runtime. The [isolated mail operator](#isolated-mail-operator) has its
-own server, credentials and tools.
+own server, credentials and tools. For integrated DHCP and PC receipt
+use the [public mail workflow](#public-mail-workflow).
 
 Tools that touch a running Packet Tracer require the
 [live bridge](live-deploy.md) to be connected.
@@ -287,6 +288,23 @@ positive native state establishes usable attributed addressing for that scope. I
 does not establish `dhcpRun` causality, renewal, table-end proof or any other
 capacity. The measured sample and evidence limits are in the
 [E6 architecture](architecture/enterprise-services.md#server-pt-dhcp-under-the-event-fallback).
+
+## Public mail workflow
+
+The dedicated `pt-mcp-mail` stdio server exposes the following three tools.
+The installed wheel supports planning. The operator starts approved LIVE
+jobs from clean, matched WSL and Windows checkouts. The general server
+does not acquire any mail grants.
+
+| Tool | Arguments | Effect |
+| --- | --- | --- |
+| `pt_plan_mail_exchange` | `pcs` (2–1,000), optional `representative` | Return the directed count and eligible profiles offline. |
+| `pt_run_mail_exchange` | `job`, `profile` | Start the operator-approved job once, including addressing, accounts, message exchange, receipt and cleanup. |
+| `pt_mail_exchange_status` | `job` | Read progress or the durable result. A lookup cannot send or retrieve mail. |
+
+See the [operator commands](reference/server-pt/public-mail.md) and
+[observed results](reference/server-pt/evidence/public-mail/README.md).
+The installed host refuses unapproved execution and status calls.
 
 ## Isolated mail operator
 

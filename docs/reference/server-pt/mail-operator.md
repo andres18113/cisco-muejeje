@@ -1,5 +1,9 @@
 # Verify mail delivery and client receipt
 
+For a complete multi-user exchange with public DHCP, C# Qt retrieval
+and cleanup use [the dedicated public mail workflow](public-mail.md).
+This page covers the earlier single-message operator.
+
 From a clean checkout you can check the published mail observations, exercise
 one supervised message in a simulator and check recovery of a stored
 receipt. These checks need no Packet Tracer desktop, mailbox credentials

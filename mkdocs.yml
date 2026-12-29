@@ -85,6 +85,8 @@ nav:
       - SP-3B.4 SMTP with POP3 Disabled: reference/server-pt/evidence/sp3b4/README.md
       - SP-3B.5 Private SMTP Authorization and Replay: reference/server-pt/evidence/sp3b5/README.md
       - SP-3B.6C Public SMTP and Stored Status: reference/server-pt/evidence/sp3b6c/README.md
+      - Public Mail Workflow: reference/server-pt/public-mail.md
+      - Public Mail Results: reference/server-pt/evidence/public-mail/README.md
       - Mail Operator Guide: reference/server-pt/mail-operator.md
       - SP-3C Mail and Client Receipt: reference/server-pt/evidence/sp3c/README.md
       - SP-3D Regression Observations: reference/server-pt/evidence/sp3d/README.md
@@ -121,6 +123,7 @@ nav:
       - SP-3 Operational Handoff: engineering/server-pt-sp3-operational-handoff.md
       - Architecture and Delivery alongside SP-3: engineering/change-briefs/sp3-architecture.md
       - SP-3 LIVE Results and Checks: engineering/server-pt-sp3-mission.md
+      - SP-3 Public DHCP and Mail: engineering/change-briefs/sp3-public-flow.md
       - Server-Service Qualification Architecture Brief: engineering/change-briefs/server-service-qualification-architecture.md
       - Server-PT Historical Inputs: reference/server-pt/README.md
       - Final-Muejeje Reference (FM-REF 1.0.0): reference/final-muejeje/Final-Muejeje.md

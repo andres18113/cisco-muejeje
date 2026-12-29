@@ -88,12 +88,13 @@ What is verified, and how:
   - EIGRP on `1941`
     ([eigrp-runtime-qualification.md](docs/architecture/eigrp-runtime-qualification.md));
   - the CP-SCALE qualification described under [CP-LIVE status](#cp-live-status).
-  - [Server-PT mail configuration](docs/reference/server-pt/evidence/sp3a/README.md)
-    for 2, 6 and 9 PCs. The [isolated operator](docs/reference/server-pt/mail-operator.md)
-    verified six deliveries and the corresponding PC receipts, including
-    a round trip, cross-VLAN and inter-site mail, and a round trip with
-    a DHCP client. A private supervisor retrieved the messages.
-    See the [LIVE results](docs/engineering/server-pt-sp3-mission.md).
+  - [Public Server-PT mail](docs/reference/server-pt/public-mail.md) via
+    `pt-mcp-mail`. The [five Windows jobs](docs/reference/server-pt/evidence/public-mail/README.md)
+    verified 76 messages on their intended PCs, including a round trip,
+    DHCP, all pairs across two VLANs, three sites and a 20-PC ring.
+    The product controls Qt retrieval and cleanup. The earlier
+    [single-message operator](docs/reference/server-pt/mail-operator.md)
+    and its six historical deliveries remain separate.
 - **Inherited from upstream.** The classic topology, inspection, simulation,
   canvas and project tools were verified by the upstream project against Packet
   Tracer `9.0.0.0810` (see [CHANGELOG.md](CHANGELOG.md)). Cisco-Muejeje's governed

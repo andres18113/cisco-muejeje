@@ -1,4 +1,24 @@
-# SP-3 LIVE delivery results · 28 December 2026
+# SP-3 public mail delivery · 29 December 2026
+
+The [public results](../reference/server-pt/evidence/public-mail/README.md)
+show **76 verified messages in five jobs**, with zero missing or duplicate
+copies in those jobs. A single [MCP workflow](../reference/server-pt/public-mail.md)
+owned setup, retrieval and cleanup. The static pair, DHCP on three PCs,
+all 30 directed pairs on two VLANs, 18 representative messages at three
+sites and 20 in a LAN ring all reached `VERIFIED`. The two stopped
+attempts are archived separately. Every lab was released.
+
+The [public contract](change-briefs/sp3-public-flow.md) covers those jobs
+and distribution checks for the installed planning command. The wheel
+itself grants no lab authority. Approval and LIVE execution remain bound
+to the reviewed checkouts. SP-5 activation, acceptance and publication
+of a release remain owner decisions.
+
+Use `tests/test_public_mail_results.py` to verify the published summaries
+and `tests/test_mail_exchange.py` to check offline scaling through 1,000 PCs.
+The original single-message results follow.
+
+## Earlier supervised retrieval · 28 December 2026
 
 **All six messages reached their intended PCs.** Packet Tracer on
 Windows verified server delivery and the final client receipt for each
@@ -21,7 +41,7 @@ static address. Its lease then matched the server in five checks.
 
 ## What is already known
 
-The authorized operator used the official SDK to request one message per
+In the earlier workflow, the operator used the SDK to request one message per
 operation and to look up its stored state. The initial response proved
 server delivery. A separate private observer retrieved the message and
 checked the mailbox on the intended PC twice, including after closing the
