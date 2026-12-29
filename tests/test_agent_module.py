@@ -98,6 +98,68 @@ def test_measured_2911_port_effect(tools, evidence):
     assert result["op"] == evidence[2].key.op
 
 
+@pytest.mark.parametrize("model", [None, "HWIC-2T"])
+def test_optional_nested_row_after_power_cycle(tools, evidence, model):
+    """A visible nested row cannot promote the module identity or slot."""
+    for i in (1, 3):
+        evidence[i].value["slots"] = [{"slot": "0", "type": 18}] + [
+            {"slot": f"0/{n}", "type": 2} for n in range(4)
+        ]
+    evidence[3].value["modules"].append({"slot": "0/0", "type": 2, "model": model})
+    result = _run(*tools, evidence)
+    assert result["verified"] and result["added_ports"] == _SERIAL
+    assert result["identity"] == result["placement"] == "UNOBSERVABLE"
+
+
+@pytest.mark.parametrize("index", [1, 3])
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"slot": "0/0", "type": 1, "model": None},
+        {"slot": "0/0", "type": 2.0, "model": None},
+        {"slot": "0/1", "type": 2, "model": None},
+        {"slot": "1", "type": 2, "model": None},
+        {"slot": "0", "type": 18, "model": None},
+        {"slot": "0/0", "type": 2, "model": "HWIC-4ESW"},
+        {"slot": "0/0", "type": 2},
+        {"slot": "0/0", "type": 2, "model": None, "extra": True},
+    ],
+)
+def test_unexpected_module_rows_never_qualify(tools, evidence, index, row):
+    """Reject duplicate onboard rows, misplaced cards and ambiguous data."""
+    evidence[index].value["modules"].append(row)
+    result = _run(*tools, evidence)
+    assert not result["verified"]
+    assert result["outcome"] == ("NOT_SUBMITTED" if index == 1 else "COMPLETED")
+
+
+@pytest.mark.parametrize(
+    "fault", ["occupied", "duplicate", "power", "ports", "topology"]
+)
+def test_nested_row_cannot_replace_independent_evidence(tools, evidence, fault):
+    """Neither the new card row nor its model proves the port effect."""
+    card = {"slot": "0/0", "type": 2, "model": None}
+    evidence[3].value["modules"].append(card)
+    if fault == "occupied":
+        evidence[1].value["modules"].append(card)
+    elif fault == "duplicate":
+        evidence[3].value["modules"].append(card)
+    elif fault == "power":
+        evidence[3].value["power"] = False
+    elif fault == "ports":
+        evidence[3].value["ports"].pop()
+    else:
+        evidence[4].value["devices"][0]["ports"].pop()
+    result = _run(*tools, evidence)
+    assert not result["verified"]
+    assert result["outcome"] == (
+        "NOT_SUBMITTED" if fault == "occupied" else "COMPLETED"
+    )
+    assert [c.args[0].name for c in tools[0].dispatch.call_args_list].count(
+        _WRITE
+    ) == int(fault != "occupied")
+
+
 @pytest.mark.parametrize(
     "fault",
     [

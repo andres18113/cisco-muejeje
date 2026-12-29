@@ -65,8 +65,21 @@ def _board(value: dict, ports: set[str]) -> tuple[dict, dict]:
     _ensure(value.get("power") is True, "POWER_UNOBSERVABLE")
     _ensure(type(value.get("booting")) is bool)
     _ensure(type(value.get("onboardPorts")) is int and value["onboardPorts"] == 3)
-    _ensure(type(value.get("modules")) is list and len(value["modules"]) == 1)
-    board = value["modules"][0]
+    modules = value.get("modules")
+    if type(modules) is not list or len(modules) not in (1, 2):
+        raise AgentError(_INVALID)
+    if len(modules) == 2:
+        # Only the caller's post-write inventory expects both serial ports.
+        # Cisco may omit the nested row. Its presence never proves the effect.
+        _ensure(ports.issuperset(HWIC_2T.ports_added), "SLOT_OCCUPIED")
+        card = modules[1]
+        _ensure(
+            _slot(card, nested=True) == _SLOT
+            and card["type"] == HWIC_2T.module_type
+            and card.keys() == {"slot", "type", "model"}
+            and card["model"] in (None, HWIC_2T.name)
+        )
+    board = modules[0]
     _ensure(_slot(board) == "0" and board["type"] == 18, "MODULE_TYPE_UNSUPPORTED")
     _ensure("model" in board and (board["model"] is None or _label(board["model"])))
     _ensure(type(value.get("slots")) is list)
