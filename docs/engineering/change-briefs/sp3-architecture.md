@@ -14,14 +14,15 @@ retain their original Packet Tracer revision and coverage.
 The same scanner in `tests/test_module_boundaries.py` examined each source
 tree, including imports inside functions and type guards. Count each
 importing and imported module pair once. A cycle here means a strongly
-connected group of modules. The SP-5 measurement uses `4c54bdf3`.
+connected group of modules. The SP-5 measurement covers 3,279 pairs at
+`5085fc2b`.
 
 | Dependency | Original brief `d16ad679` | Merged SP-3 `9226942b` | SP-5 |
 | --- | ---: | ---: | ---: |
 | Application to infrastructure | 52 | 38 | 0 |
 | Infrastructure to application outside ports | 41 | 37 | 0 |
-| Infrastructure to application ports | 12 | 16 | 41 |
-| Infrastructure to application in total | 53 | 53 | 41 |
+| Infrastructure to application ports | 12 | 16 | 42 |
+| Infrastructure to application in total | 53 | 53 | 42 |
 | Cyclic groups | 3 | 3 | 0 |
 
 The adapters bind concrete implementations. Ports expose the decisions,
@@ -76,6 +77,12 @@ that raises an opaque exception without a partial report still cannot say
 which operation reached a device. The application stops and reports a
 session failure. Third-party runtimes should provide the typed interruption
 when the prefix and in-flight batch are known.
+
+Service and qualification entry points stop on an unconfirmed HTTP or
+ledger queue receipt. A typed admission refusal leaves the refused batch
+unsubmitted. Other callbacks that return only a boolean can still
+interpret `False` as a negative reply. Their implementations need to
+report uncertain handoffs explicitly.
 
 The number of definitions spanning at least 200 lines changed from 73
 functions and 75 classes in merged SP-3 to 60 functions and 77 classes.
@@ -470,6 +477,46 @@ For report output, import `write_cp_scale_live_artifacts` and
 Their direct use cases now take a `CPScaleArtifactWriter` as the first
 positional argument. The default adapter checks each path before rendering
 the corresponding file.
+
+The classic Python calls also take explicit rendering functions. To keep
+the default script and device configurations, supply both renderers.
+
+```python
+from packet_tracer_mcp.application.dto.requests import PlanTopologyDTO
+from packet_tracer_mcp.application.use_cases.full_build import full_build
+from packet_tracer_mcp.infrastructure.generator.cli_config_generator import (
+    generate_all_configs,
+)
+from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
+    generate_full_script,
+)
+
+build = full_build(
+    PlanTopologyDTO(routers=2, dhcp=True),
+    render_script=generate_full_script,
+    render_configs=generate_all_configs,
+)
+assert build.is_valid and build.script and build.configs
+```
+
+For other direct calls, import the following functions from the indicated
+modules under `packet_tracer_mcp.infrastructure.generator`.
+
+| Call | Module | Keyword arguments |
+| --- | --- | --- |
+| `generate_script_uc` | `ptbuilder_generator` | `render_full=generate_full_script`, `render_topology=generate_ptbuilder_script` |
+| `generate_configs_uc` | `cli_config_generator` | `render=generate_all_configs` |
+| `apply_nat_uc`, `remove_nat_uc` | `classic_ios` | `render=render_nat`, `render=render_nat_removal` respectively |
+| `apply_stp_uc`, `apply_port_security_uc` | `classic_ios` | `render=render_stp`, `render=render_port_security` respectively |
+| `apply_hardening_uc` | `classic_ios` | `render=render_hardening` |
+| `apply_vlan_uc` | `classic_ios` | `render_switch=render_switch_vlan`, `render_router=render_router_subinterfaces` |
+| `apply_vlan_uc` | `vlan_cli_generator` | `switch_supports_encap=switch_supports_encap` |
+
+For a classic export, use `export_plan(plan, project_name, output_dir)`
+from `packet_tracer_mcp.adapters.mcp.project_tools`. The unbound
+`export_artifacts_uc` takes an explicit `write` callback. For
+`prequalify_server_pt`, pass `catalog_factory=packet_tracer_enterprise_capability_adapter`
+from `packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities`.
 
 ### Independent review of the integrated layers
 
