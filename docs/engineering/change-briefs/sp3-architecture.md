@@ -324,3 +324,26 @@ digests. Direct link-profile comparison found 26 differences, all
 `EvidenceRecord.timestamp` defaults assigned during model construction.
 Excluding only those timestamps, the link digests matched. Keep model
 timestamps as part of the existing evidence contract.
+
+
+### Evidence defects exposed by the extractions
+
+Treat the following corrections separately from the behavior-preserving
+splits. Require a failing offline example before each correction and keep
+the original data, authorization boundaries and public tool descriptors.
+
+- Resolve the empty control-plane capability fallback before consuming
+  input iterators. A generator must not grant a profile to a compile that
+  began without one. Compare complete plans and issues to the old compiler.
+- At service lookup check the identity of the record as well as its type.
+  Refuse mismatched service, operation and DHCP records before any batch.
+  Preserve legitimate aliases, absence semantics and exact catalog origin.
+- In the voice qualification fixture, keep acquisition evidence tied to
+  the actual window and each edge intervention tied to its own access
+  action. A raised observation must preserve earlier failures and any
+  original simulation mode needed for cleanup. Keep one cleanup owner.
+  Exercise the exact wait deadline and compare successful and interrupted
+  traces. Never rerun a possible effect.
+
+These are offline regression obligations. The archived qualification data
+and its conclusions stay tied to the original revisions.
