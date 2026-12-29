@@ -51,6 +51,13 @@ _MUTATION_PRIMITIVES = {
 #: apoyaba sólo en las primitivas Python y dejó una familia entera sin
 #: clasificar. Buscar el nombre de la API cierra ese hueco.
 _MUTATING_PT_APIS = {
+    "fileSaveAsNoPrompt(",
+    "fileOpen(",
+    "addNote(",
+    "removeCanvasItem(",
+    "setNetworkDescription(",
+    "createNFExporter(",
+    "removeNFExporter(",
     "setPower(",
     "lwAddDevice",
     "lwAddLink",
@@ -136,8 +143,16 @@ CONTAINED_MUTATION_FAMILIES = {
         ),
         "ceiling": "acknowledgement is not effect; an independent read-back decides",
     },
-    "configuration": {
+    "configuration_facade": {
         "owner": "infrastructure/execution/enterprise_configuration_runtime.py",
+        "containment": (
+            "holds the channel and exposes the endpoint builder. "
+            "Typed actions pass through the configuration dispatcher"
+        ),
+        "ceiling": "Only an independent matching observation can prove effect.",
+    },
+    "configuration": {
+        "owner": "infrastructure/execution/configuration_dispatch.py",
         "containment": (
             "the whole batch is rendered and routed before the first device is "
             "touched; a refused batch mutates nothing"
@@ -238,6 +253,17 @@ CONTAINED_MUTATION_FAMILIES = {
         "ceiling": "Object calls are mutations. An uncertain response does not authorize replay.",
     },
     **{
+        f"classic_{family}_tools": {
+            "owner": f"adapters/mcp/{family}_tools.py",
+            "containment": (
+                "The adapter passes the selected channel's submission callback "
+                "to its classic use case. A preview has no send callback."
+            ),
+            "ceiling": "A queued IOS command proves neither application nor safe retry.",
+        }
+        for family in ("nat", "vlan", "switch_security", "hardening", "tuning")
+    },
+    **{
         f"legacy_{family}": {
             "owner": f"application/use_cases/apply_{family}.py",
             "containment": "Classic commands depend on a caller-supplied bridge_send.",
@@ -263,13 +289,54 @@ CONTAINED_MUTATION_FAMILIES = {
             "`no access-list N`, so the payload is structurally additive"
         ),
     },
-    "mcp_tool_surface": {
+    "developer_compatibility": {
+        "owner": "adapters/mcp/developer_tools.py",
+        "containment": "Only the exact developer surface registers arbitrary JS submission.",
+        "ceiling": "A compatibility submission provides no typed evidence of execution.",
+    },
+    "simulation_controls": {
+        "owner": "adapters/mcp/simulation_tools.py",
+        "containment": "The adapter uses the shared mode and step commands after preflight.",
+        "ceiling": "A diagnostic step cannot prove that a topology was applied.",
+    },
+    "topology_edits": {
+        "owner": "adapters/mcp/topology_tools.py",
+        "containment": "Link creation and placement pin one responsive command path.",
+        "ceiling": "A missing acknowledgment leaves the requested change uncertain.",
+    },
+    "flow_exporters": {
+        "owner": "adapters/mcp/flow_tools.py",
+        "containment": "NetFlow dispatch uses the same channel as topology validation.",
+        "ceiling": "A configured exporter does not establish collector delivery.",
+    },
+    "device_ports": {
+        "owner": "adapters/mcp/port_tools.py",
+        "containment": "Check port capabilities and guard the power transition.",
+        "ceiling": "Device power alone cannot establish a completed boot.",
+    },
+    "project_files": {
+        "owner": "adapters/mcp/project_tools.py",
+        "containment": "A guarded command checks the target file when saving or opening.",
+        "ceiling": "A file size or a device count cannot establish project identity.",
+    },
+    "canvas_annotations": {
+        "owner": "adapters/mcp/canvas_tools.py",
+        "containment": "The active session submits a note or a scoped item removal once.",
+        "ceiling": "A timeout leaves annotation changes uncertain.",
+    },
+    "workspace_settings": {
+        "owner": "adapters/mcp/workspace_tools.py",
+        "containment": "Only explicitly requested options or descriptions invoke setters.",
+        "ceiling": "Observed settings cover the active session alone.",
+    },
+    "mcp_live_deploy": {
+        "owner": "adapters/mcp/deployment_tools.py",
+        "containment": "Pin one responsive transport before either deployment path.",
+        "ceiling": "Legacy reconciliation issues no verified deployment manifest.",
+    },
+    "mcp_session": {
         "owner": "adapters/mcp/tool_registry.py",
-        "containment": (
-            "the operator-facing tools, each pinning a transport and requiring "
-            "its own read-back; the raw fire-and-forget tool remains separately "
-            "ledgered as TD-PUBLIC-001"
-        ),
+        "containment": "MCP submissions share one session and honor explicit channels.",
         "ceiling": "a tool result reports what the channel accepted, not what the device did",
     },
     "server_services_qualification": {
@@ -308,6 +375,9 @@ CONTAINED_MUTATION_FAMILIES = {
 #: entrar en la tabla de familias. Nada en este archivo lo detecta solo, y por
 #: eso la lista es corta y cada entrada dice por qué.
 PAYLOAD_BUILDERS_AND_PROSE = {
+    "adapters/mcp/classic_response.py": (
+        "Formats the existing configureIosDevice summary without a bridge callback."
+    ),
     "infrastructure/execution/mail_lab/envelopes.py": (
         "returns census and sendMail scripts as text without any transport; "
         "the guarded mail HTTP wire reserves and dispatches each submission"
@@ -321,6 +391,10 @@ PAYLOAD_BUILDERS_AND_PROSE = {
         "decisions reach no transport or native mutation API"
     ),
     "shared/ios_config.py": "returns the configureIosDevice call as text",
+    "infrastructure/execution/endpoint_payloads.py": (
+        "returns configurePcIp scripts as text without any transport; the "
+        "classified configuration dispatcher owns every send"
+    ),
     "infrastructure/execution/factory_module_runtime.py": (
         "Builds the guarded module script. The physical runtime submits it."
     ),
@@ -425,6 +499,23 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return marked
 
 
+# The dispatcher also passes the builder as a value to map(). Track uses of
+# the builder itself, including imports under a local alias.
+_ENDPOINT_BUILDERS = {"endpoint_call_script", "native_mode_script", "_endpoint_call"}
+
+
+def _endpoint_builders(tree: ast.AST) -> set[str]:
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            names.add(node.attr)
+    return names & _ENDPOINT_BUILDERS
+
+
 def _modules_dispatching_mutations() -> dict[str, set[str]]:
     """Descubre desde el AST qué módulos despachan mutaciones, y con qué."""
     found: dict[str, set[str]] = {}
@@ -438,13 +529,28 @@ def _modules_dispatching_mutations() -> dict[str, set[str]]:
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in _MUTATION_PRIMITIVES
         }
+        used.update(_endpoint_builders(tree))
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func.id == "bridge_send"
+                and node.func.id in {"bridge_send", "_channel_send", "send_guarded"}
             ):
-                used.add("bridge_send")
+                used.add(node.func.id)
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"simulation_mode_js", "simulation_step_js"}
+            ):
+                used.add(node.func.attr)
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "bridge_send"
+                and not (
+                    isinstance(node.value, ast.Constant) and node.value.value is None
+                )
+            ):
+                used.add("bridge_send binding")
             if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
@@ -541,13 +647,36 @@ def test_every_exempted_module_exists_and_says_why(module):
 
 def test_the_sweep_covers_the_whole_package_and_not_one_directory():
     """El agujero literal de la primera versión de este barrido."""
-    dispatching = set(_modules_dispatching_mutations())
+    dispatching = _modules_dispatching_mutations()
 
     assert any(not item.startswith("infrastructure/execution/") for item in dispatching)
+    assert {"endpoint_call_script", "native_mode_script"} <= dispatching[
+        "infrastructure/execution/configuration_dispatch.py"
+    ]
+    assert (
+        "endpoint_call_script"
+        in dispatching["infrastructure/execution/enterprise_configuration_runtime.py"]
+    )
     assert "application/use_cases/apply_acl.py" in dispatching
     assert "application/use_cases/apply_interface_tuning.py" in dispatching
     assert "adapters/mcp/acl_tools.py" in dispatching
     assert "adapters/mcp/module_tools.py" in dispatching
+    assert "_channel_send" in dispatching["adapters/mcp/tool_registry.py"]
+    assert "_channel_send" in dispatching["adapters/mcp/deployment_tools.py"]
+    assert "send_guarded" in dispatching["adapters/mcp/developer_tools.py"]
+    assert {"simulation_mode_js", "simulation_step_js"} <= dispatching[
+        "adapters/mcp/simulation_tools.py"
+    ]
+    for family in (
+        "acl_tools",
+        "tuning_tools",
+        "nat_tools",
+        "vlan_tools",
+        "switch_security_tools",
+        "hardening_tools",
+    ):
+        assert "bridge_send binding" in dispatching[f"adapters/mcp/{family}.py"]
+    assert dispatching["adapters/mcp/classic_response.py"] == {"configureIosDevice"}
 
 
 # ===================== y los orquestadores, que no despachan ==============
@@ -598,6 +727,26 @@ def test_cp_scale_cleanup_is_mediated_application_orchestration_not_dispatch():
     assert module not in _modules_dispatching_mutations()
     assert module not in _owners()
     assert module.startswith(_ORCHESTRATION_LAYER)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from .endpoint_payloads import endpoint_call_script\nsend(endpoint_call_script(action))",
+        "from .endpoint_payloads import native_mode_script as render\nsend(render(action))",
+        "send(payloads.native_mode_script(action))",
+        "send(runtime._endpoint_call(action))",
+        "send(''.join(map(payloads.endpoint_call_script, actions)))",
+    ],
+)
+def test_unclassified_senders_of_generated_endpoint_scripts_fail_the_sweep(
+    tmp_path, monkeypatch, source
+):
+    """Detect generated endpoint traffic even without embedded Packet Tracer calls."""
+    (tmp_path / "unclassified.py").write_text(source, encoding="utf-8")
+    monkeypatch.setattr(f"{__name__}.PACKAGE", tmp_path)
+    with pytest.raises(AssertionError, match=r"unclassified\.py"):
+        test_every_module_that_dispatches_a_mutation_is_a_classified_family()
 
 
 def test_an_orchestrator_outside_the_application_roots_is_rejected(

@@ -16,14 +16,6 @@ from ...domain.rules.vlan_rules import (
     validate_vlan_against_topology,
     validate_vlan_plan,
 )
-from ...infrastructure.generator.vlan_cli_generator import (
-    build_router_subinterface_payload,
-    build_switch_vlan_payload,
-    build_vlan_js_call,
-    generate_router_subinterface_cli,
-    generate_switch_vlan_cli,
-    switch_supports_encap,
-)
 from .classic_topology import check_topology
 
 
@@ -59,6 +51,10 @@ def apply_vlan_uc(
     bridge_send: Callable[[str], bool] | None = None,
     dry_run: bool = False,
     switch_model: str = "",
+    *,
+    switch_supports_encap: Callable[[str], bool],
+    render_switch: Callable[[VLANPlan, bool], tuple[list[str], str]],
+    render_router: Callable[[VLANPlan], tuple[list[str], str]],
 ) -> dict:
     """Valida + (opcionalmente) aplica VLANs/trunks al switch y subinterfaces al router."""
     plan_result = validate_vlan_plan(plan)
@@ -86,20 +82,14 @@ def apply_vlan_uc(
     submissions: list[tuple[str, str]] = []
 
     if plan.switch and (plan.vlans or plan.access_ports or plan.trunks):
-        cli_lines.extend(
-            generate_switch_vlan_cli(
-                plan.vlans, plan.access_ports, plan.trunks, supports_encap
-            )
-        )
-        payload = build_switch_vlan_payload(
-            plan.vlans, plan.access_ports, plan.trunks, supports_encap
-        )
-        submissions.append((plan.switch, build_vlan_js_call(plan.switch, payload)))
+        lines, script = render_switch(plan, supports_encap)
+        cli_lines.extend(lines)
+        submissions.append((plan.switch, script))
 
     if plan.router and plan.subinterfaces:
-        cli_lines.extend(generate_router_subinterface_cli(plan.subinterfaces))
-        payload = build_router_subinterface_payload(plan.subinterfaces)
-        submissions.append((plan.router, build_vlan_js_call(plan.router, payload)))
+        lines, script = render_router(plan)
+        cli_lines.extend(lines)
+        submissions.append((plan.router, script))
 
     queued: list[str] = []
     unknown = {}

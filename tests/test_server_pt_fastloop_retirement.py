@@ -23,9 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-    prepare_server_pt_commissioning,
-)
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 from packet_tracer_mcp.application.use_cases.server_pt_campaign import (
     FASTLOOP_CAMPAIGN,
 )

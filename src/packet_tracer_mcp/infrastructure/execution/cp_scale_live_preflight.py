@@ -11,12 +11,12 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from ...application.cp_scale_live.admission import (
+from ...application.ports.cp_scale_preflight import (
     CPScaleImportIsolationObservation,
     CPScaleProcessObservation,
     CPScaleRepositoryObservation,
 )
-from ...application.cp_scale_live.contracts import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleProcessRecord,
     CPScaleRuntimeEvidence,
 )
@@ -196,15 +196,18 @@ class PowerShellPacketTracerProcessReader:
             # emits both keys, including explicit nulls that fail validation.
             _process_record(rows[0])
             return rows
+        commands: list[str] = []
         for item in rows:
             # A row that is excluded from receiver authority still belongs to
             # the observed process cohort, so its complete identity must be
             # validated rather than silently hidden by helper classification.
             _process_record(item)
             _required_int(item.get("ParentProcessId"), "ParentProcessId")
-            _required_string(item.get("CommandLine"), "CommandLine")
+            commands.append(_required_string(item.get("CommandLine"), "CommandLine"))
         helpers = [
-            item for item in rows if cls._HELPER_ARGUMENT.search(item["CommandLine"])
+            item
+            for item, command in zip(rows, commands, strict=True)
+            if cls._HELPER_ARGUMENT.search(command)
         ]
         primary = [item for item in rows if item not in helpers]
         if not primary:
@@ -222,8 +225,8 @@ class PowerShellPacketTracerProcessReader:
         owner = primary[0]
         helper = helpers[0]
         if helper.get("ParentProcessId") != owner.get("Id") or ntpath.normcase(
-            ntpath.normpath(helper["Path"])
-        ) != ntpath.normcase(ntpath.normpath(owner["Path"])):
+            ntpath.normpath(_required_string(helper["Path"], "Path"))
+        ) != ntpath.normcase(ntpath.normpath(_required_string(owner["Path"], "Path"))):
             raise ValueError(
                 "Packet Tracer process cohort helper is not owned by the primary."
             )

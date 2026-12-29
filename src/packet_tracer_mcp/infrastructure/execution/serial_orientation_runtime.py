@@ -3,16 +3,31 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import NotRequired, TypedDict
 
-from ...application.use_cases.observe_serial_orientation import (
+from ...domain.enterprise.models.deployment import SerialEndpointOrientation
+from ...domain.enterprise.models.serial_orientation import (
     SerialControllerObservation,
 )
-from ...domain.enterprise.models.deployment import SerialEndpointOrientation
 from .ios_terminal import (
     ControlledIosExecutor,
     OperationalQueryId,
     parse_serial_controller,
 )
+
+
+class _ControllerReading(TypedDict):
+    device_name: str
+    interface: str
+    executed: bool
+    fresh_evidence: bool
+    complete: bool
+    truncated: bool
+    pages_captured: int
+    pagination: str
+    evidence_method: str
+    parseable: NotRequired[bool]
+    interface_identity_match: NotRequired[bool]
 
 
 class PacketTracerSerialOrientationRuntime:
@@ -31,10 +46,12 @@ class PacketTracerSerialOrientationRuntime:
         *,
         ios_executor: ControlledIosExecutor | None = None,
     ) -> None:
+        """Bind the registered reader to this channel or an injected executor."""
         self._ios = ios_executor or ControlledIosExecutor(send_and_wait)
 
     @property
     def ios_executor(self) -> ControlledIosExecutor:
+        """Return the executor used by the controller observation."""
         return self._ios
 
     def observe_serial_controller(
@@ -42,6 +59,7 @@ class PacketTracerSerialOrientationRuntime:
         device_name: str,
         interface: str,
     ) -> SerialControllerObservation:
+        """Capture one registered query and retain each independent evidence flag."""
         result = self._ios.execute(
             device_name,
             OperationalQueryId.SHOW_CONTROLLERS_SERIAL,
@@ -53,7 +71,7 @@ class PacketTracerSerialOrientationRuntime:
         # exactamente la interfaz pedida. Colapsarlas en un solo booleano es lo
         # que hace imposible después distinguir "paginado pero completo" de
         # "truncado".
-        base = {
+        base: _ControllerReading = {
             "device_name": device_name,
             "interface": interface,
             "executed": result.executed,
@@ -75,7 +93,8 @@ class PacketTracerSerialOrientationRuntime:
         if not result.executed:
             return SerialControllerObservation(
                 **base,
-                message=result.failure_reason or "Registered controller query was not executed.",
+                message=result.failure_reason
+                or "Registered controller query was not executed.",
             )
         if not result.fresh_output_observed:
             return SerialControllerObservation(
@@ -126,8 +145,9 @@ class PacketTracerSerialOrientationRuntime:
                 **base,
                 message="DTE controller output unexpectedly reported a local clock rate.",
             )
+        base["interface"] = parsed.interface
         return SerialControllerObservation(
-            **{**base, "interface": parsed.interface},
+            **base,
             orientation=orientation,
             clock_rate_bps=parsed.clock_rate_bps,
             observed=True,

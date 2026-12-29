@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 
 from ...domain.enterprise.models.execution import MutationDisposition
@@ -14,10 +15,37 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan, TopologyPlan
-from ...infrastructure.persistence.server_pt_commissioning_store import (
-    ServerPtCommissioningStore,
-)
 from .deploy_enterprise_topology import disposable_workspace_error
+from .prepare_server_pt_commissioning import ServerPtCommissioningBundle
+
+
+class CleanupRecords(Protocol):
+    """Read the verified owner records and reserve each cleanup step once."""
+
+    def precleanup_exists(self, attempt_id: str) -> bool:
+        """Check the pre-removal record, independently of the cleanup grant."""
+
+    def load_bundle(self, attempt_id: str) -> ServerPtCommissioningBundle:
+        """Load the original topology and intent."""
+
+    def load_baseline(self, attempt_id: str) -> PhysicalWorkspaceObservation:
+        """Load the observed workspace before deployment."""
+
+    def load_e4(self, attempt_id: str) -> PhysicalDeploymentResult:
+        """Load the physical deployment whose owned devices may be removed."""
+
+    def save_precleanup(
+        self, attempt_id: str, observation: PhysicalWorkspaceObservation
+    ) -> Path:
+        """Persist the workspace before allowing any removal."""
+
+    def save_cleanup_item(
+        self, attempt_id: str, index: int, result: PhysicalMutationResult
+    ) -> Path:
+        """Record one removal before proceeding to the next."""
+
+    def save_cleanup(self, attempt_id: str, result: ServerPtCleanupResult) -> Path:
+        """Retain the final result, including failures and restoration reads."""
 
 
 class CleanupPhysicalRuntime(Protocol):
@@ -74,7 +102,7 @@ def _workspace_matches_plan(
 def run_server_pt_cleanup(
     attempt_id: str,
     *,
-    store: ServerPtCommissioningStore,
+    store: CleanupRecords,
     physical_runtime: CleanupPhysicalRuntime,
     admission: Callable[[], tuple[str, ...]],
 ) -> ServerPtCleanupResult:
@@ -89,7 +117,7 @@ def run_server_pt_cleanup(
             result.errors.append(f"cleanup_persistence_failed:{type(exc).__name__}")
         return result
 
-    if store.record_path_for(attempt_id, "precleanup").exists():
+    if store.precleanup_exists(attempt_id):
         result.errors.append("cleanup_attempt_already_started")
         return result
     try:

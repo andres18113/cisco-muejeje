@@ -1290,9 +1290,13 @@ class NodeEngine:
 
     def close(self) -> None:
         """Stop the engine process."""
-        if self._process.stdin is not None:
-            self._process.stdin.close()
-        self._process.wait(timeout=10)
+        try:
+            if self._process.stdin is not None:
+                self._process.stdin.close()
+            self._process.wait(timeout=10)
+        finally:
+            if self._process.stdout is not None:
+                self._process.stdout.close()
 
 
 class NodeEngineTransport:

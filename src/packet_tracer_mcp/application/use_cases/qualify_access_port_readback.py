@@ -54,11 +54,11 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan
-from ...infrastructure.execution.access_port_probe import PortObserverDiscovery
-from ...infrastructure.execution.ios_terminal import (
+from ..ports.ios_query import (
     IosCommandResult,
     OperationalQueryId,
 )
+from ..ports.observer_discovery import PortObserverDiscovery
 
 #: Prefijo reservado para esta pasada, con la misma intención que
 #: `__MCP_PROBE_` y `__MCP_PORTQUAL_`: que la limpieza sea auditable y que nadie
@@ -71,28 +71,56 @@ CONTROL_VLAN_ID = 742
 
 
 class QualificationPhysicalRuntime(Protocol):
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
-    def ensure_device(self, device: DevicePlan): ...
-    def observe_device(self, device: DevicePlan): ...
-    def remove_device(self, device: DevicePlan): ...
+    """Workspace operations the access-port pass needs."""
+
+    def observe_workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the current workspace inventory."""
+
+    def ensure_device(self, device: DevicePlan):
+        """Create the planned disposable device."""
+
+    def observe_device(self, device: DevicePlan):
+        """Read back one planned device."""
+
+    def remove_device(self, device: DevicePlan):
+        """Remove one planned disposable device."""
 
 
 class QualificationConfigurationRuntime(Protocol):
-    def inventory(self) -> list: ...
-    def apply_actions(self, actions) -> list: ...
-    def verify(self, expectations) -> list: ...
+    """Typed configuration and readback for the control ports."""
+
+    def inventory(self) -> list:
+        """List the devices visible to this runtime."""
+
+    def apply_actions(self, actions) -> list:
+        """Apply typed configuration actions."""
+
+    def verify(self, expectations) -> list:
+        """Read back the given expectations."""
 
 
 class QualificationQueryRuntime(Protocol):
+    """Registered IOS queries available to the pass."""
+
     def execute(
-        self, device_name: str, query_id: OperationalQueryId, *, interface: str = "",
-    ) -> IosCommandResult: ...
+        self,
+        device_name: str,
+        query_id: OperationalQueryId,
+        *,
+        interface: str = "",
+    ) -> IosCommandResult:
+        """Run one registered read-only query on a device."""
 
 
 class QualificationObserverProbe(Protocol):
+    """Read-only discovery of the observers on one port."""
+
     def discover_port_observers(
-        self, device_name: str, interface: str,
-    ) -> PortObserverDiscovery: ...
+        self,
+        device_name: str,
+        interface: str,
+    ) -> PortObserverDiscovery:
+        """Report which observers the port exposes."""
 
 
 @dataclass(frozen=True)
@@ -129,6 +157,8 @@ class AccessPortCapture:
 
 @dataclass(frozen=True)
 class AccessPortReadbackQualificationResult:
+    """Everything one pass observed, including its cleanup."""
+
     model: str = ""
     device_name: str = ""
     physical_ports: tuple[str, ...] = ()
@@ -141,6 +171,7 @@ class AccessPortReadbackQualificationResult:
 
     @property
     def usable_captures(self) -> tuple[AccessPortCapture, ...]:
+        """Return the captures that can support a pinned parser."""
         return tuple(item for item in self.captures if item.usable)
 
 
@@ -156,6 +187,7 @@ class AccessPortReadbackQualifier:
         *,
         name_token: str = "",
     ) -> None:
+        """Bind the runtimes and the token that names the disposables."""
         self._physical = physical
         self._configuration = configuration
         self._query = query
@@ -163,12 +195,16 @@ class AccessPortReadbackQualifier:
         self._token = name_token or secrets.token_hex(3)
 
     def qualify(
-        self, model: str, *, require_empty_workspace: bool = True,
+        self,
+        model: str,
+        *,
+        require_empty_workspace: bool = True,
     ) -> AccessPortReadbackQualificationResult:
+        """Run the pass, clean up its own devices and report what was observed."""
         errors: list[str] = []
         try:
             baseline = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001 - la pasada reporta, no decide
+        except Exception as exc:  # la pasada reporta, no decide
             return AccessPortReadbackQualificationResult(
                 model=model,
                 errors=(f"Read-only workspace inventory failed: {exc}",),
@@ -205,7 +241,7 @@ class AccessPortReadbackQualifier:
         try:
             ports, captures, step_errors = self._measure(device, created)
             errors.extend(step_errors)
-        except Exception as exc:  # noqa: BLE001 - la limpieza manda
+        except Exception as exc:  # la limpieza manda
             errors.append(f"qualification_raised: {type(exc).__name__}: {exc}")
         finally:
             removed, cleanup_errors, final, restored = self._cleanup(created, baseline)
@@ -228,7 +264,7 @@ class AccessPortReadbackQualifier:
         errors: list[str] = []
         try:
             creation = self._physical.ensure_device(device)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             # Una excepción no prueba que el device NO exista, así que se
             # registra para limpieza igual: borrar lo que no está es barato,
             # dejar puesto lo que sí está no lo es.
@@ -244,23 +280,27 @@ class AccessPortReadbackQualifier:
 
         try:
             observation = self._physical.observe_device(device)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return (), (), [f"observation_raised: {type(exc).__name__}: {exc}"]
         ports = tuple(
-            item for item in observation.interfaces
+            item
+            for item in observation.interfaces
             if "Ethernet" in item and not item.lower().startswith("vlan")
         )
 
-
         if len(ports) < 3:
-            return ports, (), [
-                "Fewer than three Ethernet ports were observed; the trunk "
-                "control cannot be established.",
-            ]
+            return (
+                ports,
+                (),
+                [
+                    "Fewer than three Ethernet ports were observed; the trunk "
+                    "control cannot be established.",
+                ],
+            )
         configured_port, trunk_port, control_port = ports[0], ports[1], ports[2]
         try:
             self._configuration.inventory()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"inventory_raised: {type(exc).__name__}: {exc}")
 
         # El mismo par de acciones tipadas que compila el producto: la VLAN
@@ -314,15 +354,25 @@ class AccessPortReadbackQualifier:
                 (trunk := by_id.get("apqual/trunk-port")) and trunk.applied
             )
             trunk_message = message
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"
             trunk_applied = False
             trunk_message = message
 
         captures = (
-            self._capture(device.name, configured_port, CONTROL_VLAN_ID, applied, message),
-            self._capture(device.name, trunk_port, None, trunk_applied, "trunk control: " + trunk_message),
-            self._capture(device.name, control_port, None, False, "default control: untouched"),
+            self._capture(
+                device.name, configured_port, CONTROL_VLAN_ID, applied, message
+            ),
+            self._capture(
+                device.name,
+                trunk_port,
+                None,
+                trunk_applied,
+                "trunk control: " + trunk_message,
+            ),
+            self._capture(
+                device.name, control_port, None, False, "default control: untouched"
+            ),
         )
         return ports, captures, errors
 
@@ -338,9 +388,10 @@ class AccessPortReadbackQualifier:
         if self._probe is not None:
             try:
                 discovery = self._probe.discover_port_observers(device_name, interface)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 discovery = PortObserverDiscovery(
-                    interface=interface, error=f"{type(exc).__name__}: {exc}",
+                    interface=interface,
+                    error=f"{type(exc).__name__}: {exc}",
                 )
         try:
             show = self._query.execute(
@@ -348,7 +399,7 @@ class AccessPortReadbackQualifier:
                 OperationalQueryId.SHOW_INTERFACES_SWITCHPORT,
                 interface=interface,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return AccessPortCapture(
                 interface=interface,
                 expected_vlan=expected_vlan,
@@ -389,7 +440,7 @@ class AccessPortReadbackQualifier:
         )
         try:
             results = self._configuration.verify([expectation])
-        except Exception:  # noqa: BLE001 - la cualificacion reporta, no decide
+        except Exception:  # la cualificacion reporta, no decide
             return None
         return results[0] if results else None
 
@@ -400,7 +451,7 @@ class AccessPortReadbackQualifier:
         for device in reversed(created):
             try:
                 result = self._physical.remove_device(device)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(f"Cleanup failed for {device.name!r}: {exc}")
                 continue
             if result.applied:
@@ -412,7 +463,7 @@ class AccessPortReadbackQualifier:
 
         try:
             final = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(f"Final workspace inventory failed: {exc}")
             return removed, errors, None, None
         if baseline is None:

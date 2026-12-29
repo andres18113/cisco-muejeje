@@ -97,12 +97,18 @@ Follow PEP 8 and PEP 257. Type public boundaries and define their results
 and errors. Keep JavaScript data separate from code and handle asynchronous
 failures explicitly. Follow the project's Packet Tracer rules in `AGENTS.md`.
 
-Keep the domain deterministic and backend-neutral. Application use cases
-drive injected ports. Infrastructure owns I/O and backend adapters. The MCP
-boundary registers tools. Put directly testable behavior with its owner,
+Keep the domain deterministic and backend-neutral. The versioned tables
+in `measurements` contain recorded backend facts and their projections.
+They can use domain model types. The domain cannot import these tables.
+Readers shared by acquisition and replay decode supplied observations
+deterministically. Keep I/O, clocks, generated commands and environment
+choices outside the tables and readers. Application use cases drive
+injected ports. Infrastructure owns I/O and backend adapters. It may
+import application ports. Ports cannot import workflows or infrastructure.
+The MCP boundary registers tools. Put directly testable behavior with its owner,
 outside registration closures. Preserve public compatibility. Extract a
 responsibility when it reduces coupling or duplicated decisions. Avoid
-size-only changes. Module-boundary exceptions may only shrink.
+size-only changes. Keep the module dependency check free of exceptions.
 
 ## Delivery
 

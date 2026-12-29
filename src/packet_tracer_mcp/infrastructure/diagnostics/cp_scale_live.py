@@ -1,14 +1,18 @@
 """Bounded post-failure Simulation and frame diagnostics; no acceptance authority."""
 
 from __future__ import annotations
+
 import math
 import time
-from ...domain.enterprise.models.configuration import (
-    ConfigurationActionType,
-    ConfigurationPhase,
-    ConfigureAccessPort,
-    VerificationKind,
+
+from ...application.ports.cp_scale_stage import (
+    CPScaleDiagnosticRecord,
+    CPScaleDiagnosticRequest,
 )
+from ...domain.enterprise.models.configuration import (
+    ConfigureAccessPort,
+)
+from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
 from ...infrastructure.execution.frame_observer_probe import (
     CHILD_TAG_FIELDS,
     MAX_FRAME_TARGETS,
@@ -19,38 +23,47 @@ from ...infrastructure.execution.simulation_trace_runtime import (
     TRACE_LIMIT_MAX,
     SimulationTraceRuntime,
 )
-
-
-from ..observation.cp_scale_live import (
-    _simulation_state_dict, _simulation_mode_dict, _simulation_step_dict,
-)
-from ...application.cp_scale_live.contracts import CPScaleDiagnosticRecord, CPScaleDiagnosticRequest
-from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
 from ..execution.live_bridge import PacketTracerHttpTransport
+from ..observation.cp_scale_live import (
+    _simulation_mode_dict,
+    _simulation_state_dict,
+    _simulation_step_dict,
+)
 
 
 class PacketTracerCPScaleDiagnostics:
+    """Collect bounded diagnostics after a recorded CP-SCALE failure."""
+
     def __init__(self, transport: PacketTracerHttpTransport) -> None:
+        """Bind the diagnostic transport to this episode."""
         self.transport = transport
 
     def diagnose(self, request: CPScaleDiagnosticRequest) -> CPScaleDiagnosticRecord:
+        """Record the diagnostic result and whether the original mode was restored."""
         evidence = _post_failure_simulation_diagnostic(
-            self.transport, request.projection, request.voice.result,
+            self.transport,
+            request.projection,
+            request.voice.result,
             realtime_failure_established=request.realtime_failure_established,
         )
         original = evidence.get("original_state", {})
         final = evidence.get("restoration", {}).get("verification", {})
+
         def mode(state: dict[str, object]) -> str:
             if not state.get("observed"):
                 return "unobservable"
             return "simulation" if state.get("simulation_mode") else "realtime"
+
         return CPScaleDiagnosticRecord(
-            stage=request.projection.stage, evidence=evidence,
+            stage=request.projection.stage,
+            evidence=evidence,
             initial_mode=mode(original),
             final_mode=mode(final),
             attempted_mutations=tuple(
-                key for key in ("mode_request", "reset", "progression", "restoration")
-                if key in evidence and (key != "restoration" or evidence[key].get("changed"))
+                key
+                for key in ("mode_request", "reset", "progression", "restoration")
+                if key in evidence
+                and (key != "restoration" or evidence[key].get("changed"))
             ),
             restoration_verified=bool(evidence.get("restoration_verified")),
             error=str(evidence.get("failure_reason") or ""),
@@ -78,15 +91,14 @@ _PHONE_PREREQUISITES = (
 
 
 def _endpoint_attachment(projection, device_name: str) -> dict[str, str] | None:
-    """The one planned device with this name and the one link that attaches it."""
-    devices = [
-        item for item in projection.topology.devices if item.name == device_name
-    ]
+    """Locate the unique planned device and its single attachment link."""
+    devices = [item for item in projection.topology.devices if item.name == device_name]
     if len(devices) != 1:
         return None
     device = devices[0]
     links = [
-        item for item in projection.topology.links
+        item
+        for item in projection.topology.links
         if device.id in (item.device_a_id, item.device_b_id)
     ]
     if len(links) != 1:
@@ -107,7 +119,9 @@ def _endpoint_attachment(projection, device_name: str) -> dict[str, str] | None:
 
 
 def _representative_phone_evidence(
-    projection, voice_result: VoiceApplicationResult | None, device_name: str,
+    projection,
+    voice_result: VoiceApplicationResult | None,
+    device_name: str,
 ) -> dict[str, object]:
     """Re-establish the representative's prerequisites from THIS run.
 
@@ -131,7 +145,8 @@ def _representative_phone_evidence(
         )
         return evidence
     rows = [
-        item for item in (voice_result.registrations if voice_result is not None else ())
+        item
+        for item in (voice_result.registrations if voice_result is not None else ())
         if item.phone_id == attachment["device_id"]
     ]
     if len(rows) != 1:
@@ -142,15 +157,24 @@ def _representative_phone_evidence(
         return evidence
     row = rows[0]
     evidence["registration"] = {
-        field: getattr(row, field) for field in (
-            "phone_id", "extension", "status", "evidence_method", "fresh_evidence",
-            "endpoint_interface", "endpoint_interface_present",
-            "endpoint_address_channel", "endpoint_dhcp_enabled", "endpoint_ipv4",
+        field: getattr(row, field)
+        for field in (
+            "phone_id",
+            "extension",
+            "status",
+            "evidence_method",
+            "fresh_evidence",
+            "endpoint_interface",
+            "endpoint_interface_present",
+            "endpoint_address_channel",
+            "endpoint_dhcp_enabled",
+            "endpoint_ipv4",
         )
     }
     evidence["registration"]["status"] = row.status.value
     unmet = [
-        field for field, expected in _PHONE_PREREQUISITES
+        field
+        for field, expected in _PHONE_PREREQUISITES
         if getattr(row, field) != expected
     ]
     if unmet:
@@ -262,13 +286,15 @@ def _bounded_simulation_progression(
 
     start_sim_time = initial.sim_time
     previous_sim_time = initial.sim_time
-    evidence.update({
-        "simulation_time_start": start_sim_time,
-        "simulation_time_end": start_sim_time,
-        "simulation_time_span": 0,
-        "global_frames_start": initial.frames,
-        "global_frames_end": initial.frames,
-    })
+    evidence.update(
+        {
+            "simulation_time_start": start_sim_time,
+            "simulation_time_end": start_sim_time,
+            "simulation_time_span": 0,
+            "global_frames_start": initial.frames,
+            "global_frames_end": initial.frames,
+        }
+    )
     if initial.frames >= global_event_list_ceiling:
         evidence["termination_reason"] = "EVENT_LIST_CEILING"
         evidence["wall_clock_elapsed_seconds"] = max(0.0, monotonic() - started)
@@ -417,7 +443,13 @@ _STP_DROP_DECISION = "is blocked by stp"
 #: hace que su getter devuelva una VLAN; sirve para no tener que releer 47
 #: nombres a mano en el journal.
 _FRAME_VLAN_CANDIDATE_NEEDLES = (
-    "vlan", "tag", "dot1q", "802", "encapsulation", "header", "ethernet",
+    "vlan",
+    "tag",
+    "dot1q",
+    "802",
+    "encapsulation",
+    "header",
+    "ethernet",
 )
 
 
@@ -494,7 +526,8 @@ def _tag_field_observation(target, frame, getter: str) -> dict[str, object]:
         return observation
     observation["observed_sim_time"] = frame.observed_sim_time
     child = next(
-        (item for item in frame.children if item.getter == getter), None,
+        (item for item in frame.children if item.getter == getter),
+        None,
     )
     if child is None:
         observation["failure_reason"] = (
@@ -516,9 +549,7 @@ def _tag_field_observation(target, frame, getter: str) -> dict[str, object]:
         name: {
             "observed": bool(by_name[name].observed) if name in by_name else False,
             "type_name": by_name[name].type_name if name in by_name else "",
-            "numeric_value": (
-                by_name[name].numeric_value if name in by_name else None
-            ),
+            "numeric_value": (by_name[name].numeric_value if name in by_name else None),
             "error": by_name[name].error if name in by_name else "",
         }
         for name in CHILD_TAG_FIELDS
@@ -680,20 +711,23 @@ def _vlan_control_candidates(switch_hops, switch_name: str, ports, taken):
         if in_name in seen_ports:
             continue
         seen_ports.add(in_name)
-        candidates.append({
-            "index": index,
-            "device": hop.get("device"),
-            "port": in_name,
-            "port_side": "in",
-            "in_port": hop.get("in_port"),
-            "out_port": hop.get("out_port"),
-            "sim_time": hop.get("sim_time"),
-            "traffic_type_raw": hop.get("traffic_type_raw"),
-            "status": hop.get("status"),
-            "expected_vlan": expected,
-            "expected_vlan_source": _CONTROL_VLAN_SOURCE,
-        })
+        candidates.append(
+            {
+                "index": index,
+                "device": hop.get("device"),
+                "port": in_name,
+                "port_side": "in",
+                "in_port": hop.get("in_port"),
+                "out_port": hop.get("out_port"),
+                "sim_time": hop.get("sim_time"),
+                "traffic_type_raw": hop.get("traffic_type_raw"),
+                "status": hop.get("status"),
+                "expected_vlan": expected,
+                "expected_vlan_source": _CONTROL_VLAN_SOURCE,
+            }
+        )
     return candidates, egress_only
+
 
 def _frame_vlan_field_semantics(controls) -> str:
     """Hasta dónde queda cualificado `vlanId`, y nunca más allá."""
@@ -759,24 +793,28 @@ def _frame_observer_discovery(
     targets: list[dict[str, object]] = []
     phone_hop = next(
         (
-            hop for hop in phone_hops
+            hop
+            for hop in phone_hops
             if hop.get("device") == phone_name
             and _decision_match(hop, _DHCP_DISCOVER_DECISION)
         ),
         None,
     )
     if phone_hop is not None:
-        targets.append(_frame_target(
-            phone_hop,
-            _decision_match(phone_hop, _DHCP_DISCOVER_DECISION),
-            "phone_dhcp",
-        ))
+        targets.append(
+            _frame_target(
+                phone_hop,
+                _decision_match(phone_hop, _DHCP_DISCOVER_DECISION),
+                "phone_dhcp",
+            )
+        )
         # El MISMO frame en el switch, probado por el camino y no por el reloj:
         # `previous_device` dice que vino de ESTE telefono. La caida de OTRO
         # telefono en el mismo instante no es este frame.
         switch_hop = next(
             (
-                hop for hop in switch_hops
+                hop
+                for hop in switch_hops
                 if hop.get("device") == switch_name
                 and hop.get("previous_device") == phone_name
                 and hop.get("traffic_type_raw") == phone_hop.get("traffic_type_raw")
@@ -786,17 +824,20 @@ def _frame_observer_discovery(
         )
         if switch_hop is not None:
             drop_decision = _decision_match(switch_hop, _STP_DROP_DECISION)
-            targets.append(_frame_target(
-                switch_hop,
-                drop_decision or "",
-                "switch_dhcp",
-            ))
+            targets.append(
+                _frame_target(
+                    switch_hop,
+                    drop_decision or "",
+                    "switch_dhcp",
+                )
+            )
             # La comparacion mas fuerte es en el MISMO device y el MISMO puerto
             # fisico: la BPDU tiene que salir por donde entro el DHCP.
             edge_port = switch_hop.get("in_port")
             bpdu_hop = next(
                 (
-                    hop for hop in switch_hops
+                    hop
+                    for hop in switch_hops
                     if hop.get("device") == switch_name
                     and hop.get("out_port") == edge_port
                     and _decision_match(hop, _BPDU_DECISION)
@@ -804,11 +845,13 @@ def _frame_observer_discovery(
                 None,
             )
             if bpdu_hop is not None:
-                targets.append(_frame_target(
-                    bpdu_hop,
-                    _decision_match(bpdu_hop, _BPDU_DECISION),
-                    "switch_bpdu",
-                ))
+                targets.append(
+                    _frame_target(
+                        bpdu_hop,
+                        _decision_match(bpdu_hop, _BPDU_DECISION),
+                        "switch_bpdu",
+                    )
+                )
             else:
                 # El switch rota sus BPDU entre puertos y la captura esta
                 # acotada: que esta ventana no traiga una para ESTE puerto no
@@ -820,8 +863,7 @@ def _frame_observer_discovery(
                 )
 
     times = {
-        item.get("sim_time") for item in targets
-        if item.get("sim_time") is not None
+        item.get("sim_time") for item in targets if item.get("sim_time") is not None
     }
     # Misma captura NO es mismo instante. Sin igualdad exacta de `sim_time` no
     # se afirma simultaneidad de ninguna forma.
@@ -829,8 +871,7 @@ def _frame_observer_discovery(
     observation["same_instant"] = bool(targets) and len(times) == 1
     observation["targets"] = targets
     indices = [
-        int(item["index"]) for item in targets
-        if isinstance(item.get("index"), int)
+        int(item["index"]) for item in targets if isinstance(item.get("index"), int)
     ]
     if not indices:
         observation["failure_reason"] = (
@@ -844,7 +885,10 @@ def _frame_observer_discovery(
     # y haría que el par dejara de verse simultáneo por un frame que no es suyo.
     ports = dict(single_vlan_ports or {})
     controls, egress_only = _vlan_control_candidates(
-        switch_hops, switch_name, ports, set(indices),
+        switch_hops,
+        switch_name,
+        ports,
+        set(indices),
     )
     observation["vlan_control_egress_only_hops"] = egress_only
     budget = max(0, min(MAX_VLAN_CONTROL_TARGETS, MAX_FRAME_TARGETS - len(indices)))
@@ -867,8 +911,8 @@ def _frame_observer_discovery(
             + (
                 f"; {egress_only} frame(s) only LEFT one, and an access-port "
                 "egress copy carries no tag to read."
-                if egress_only else
-                "; absence here is a property of the window, not of those ports."
+                if egress_only
+                else "; absence here is a property of the window, not of those ports."
             )
         )
     elif observation["vlan_control_dropped"]:
@@ -931,9 +975,11 @@ def _frame_observer_discovery(
                             }
                             for item in child.observers
                         ],
-                        "candidates": list(child.candidates(
-                            _FRAME_VLAN_CANDIDATE_NEEDLES,
-                        )),
+                        "candidates": list(
+                            child.candidates(
+                                _FRAME_VLAN_CANDIDATE_NEEDLES,
+                            )
+                        ),
                         # Los cuatro campos medidos, con lo que trajo cada uno.
                         "tag": [
                             {
@@ -974,11 +1020,18 @@ def _frame_observer_discovery(
     sides: dict[str, dict[str, object] | None] = {}
     for role, getter in _ROLE_TAG_GETTER.items():
         target = by_role.get(role)
-        sides[role] = None if target is None else _tag_field_observation(
-            target, by_index.get(target.get("index")), getter,
+        sides[role] = (
+            None
+            if target is None
+            else _tag_field_observation(
+                target,
+                by_index.get(target.get("index")),
+                getter,
+            )
         )
     observation["link_tag_comparison"] = _tag_link_comparison(
-        sides["phone_dhcp"], sides["switch_dhcp"],
+        sides["phone_dhcp"],
+        sides["switch_dhcp"],
     )
 
     qualified: list[dict[str, object]] = []
@@ -996,19 +1049,22 @@ def _frame_observer_discovery(
             )
         )
         row = _tag_field_observation(control, frame, _CONTROL_TAG_GETTER)
-        row.update({
-            # Un control se elige por su puerto, no por un texto de decisión.
-            "identifying_decision": "",
-            "port": control.get("port"),
-            "port_side": control.get("port_side"),
-            "status": control.get("status"),
-            "expected_vlan": control.get("expected_vlan"),
-            "expected_vlan_source": control.get("expected_vlan_source"),
-        })
+        row.update(
+            {
+                # Un control se elige por su puerto, no por un texto de decisión.
+                "identifying_decision": "",
+                "port": control.get("port"),
+                "port_side": control.get("port_side"),
+                "status": control.get("status"),
+                "expected_vlan": control.get("expected_vlan"),
+                "expected_vlan_source": control.get("expected_vlan_source"),
+            }
+        )
         observed_vlan = _tag_value(row, "vlanId")
         row["observed_vlan"] = observed_vlan
         row["vlan_match"] = (
-            None if observed_vlan is None
+            None
+            if observed_vlan is None
             else observed_vlan == control.get("expected_vlan")
         )
         qualified.append(row)
@@ -1166,18 +1222,22 @@ def _post_failure_simulation_diagnostic(
                 stall_batch_limit=stall_batch_limit,
             )
             reset_state_dict = _simulation_state_dict(reset_state)
-            progression.update({
-                "termination_reason": "STEP_FAILED",
-                "start_state": reset_state_dict,
-                "end_state": reset_state_dict,
-                "progress": [{
-                    "batch": 0,
-                    "steps_requested": 0,
-                    "cumulative_steps": 0,
-                    "step": _simulation_step_dict(reset),
-                    "state": reset_state_dict,
-                }],
-            })
+            progression.update(
+                {
+                    "termination_reason": "STEP_FAILED",
+                    "start_state": reset_state_dict,
+                    "end_state": reset_state_dict,
+                    "progress": [
+                        {
+                            "batch": 0,
+                            "steps_requested": 0,
+                            "cumulative_steps": 0,
+                            "step": _simulation_step_dict(reset),
+                            "state": reset_state_dict,
+                        }
+                    ],
+                }
+            )
         evidence["progression"] = progression
         evidence["reset_verification"] = progression["start_state"]
         evidence["window_after"] = _simulation_state_dict(
@@ -1187,7 +1247,8 @@ def _post_failure_simulation_diagnostic(
             "phone": runtime.read_trace(limit=TRACE_LIMIT_MAX, device=phone_name),
             "switch": runtime.read_trace(limit=TRACE_LIMIT_MAX, device=switch_name),
             "router": runtime.read_trace(
-                limit=TRACE_LIMIT_MAX, device=_VOICE_GATEWAY_NAME,
+                limit=TRACE_LIMIT_MAX,
+                device=_VOICE_GATEWAY_NAME,
             ),
             "control": runtime.read_trace(limit=TRACE_LIMIT_MAX, device=control_name),
         }

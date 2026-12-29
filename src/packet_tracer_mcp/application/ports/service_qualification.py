@@ -19,18 +19,34 @@ from ...domain.enterprise.services.service_qualification_evidence import (
     ProbeReading,
     QueueReceipt,
 )
+from .enterprise_runtime import PreDispatchRefusal
 
 
 class DispatchOutcome(Protocol):
     """The typed facts one correlated dispatch reports."""
 
-    dispatch: DispatchFact
-    result: ResultFact
-    body: str | None
-    detail: str
+    @property
+    def dispatch(self) -> DispatchFact:
+        """Return the channel's acceptance decision."""
+        ...
+
+    @property
+    def result(self) -> ResultFact:
+        """Return the observation made for this dispatch."""
+        ...
+
+    @property
+    def body(self) -> str | None:
+        """Return the response payload when available."""
+        ...
+
+    @property
+    def detail(self) -> str:
+        """Return the diagnostic text accompanying the observation."""
+        ...
 
 
-class ProbeRefusal(RuntimeError):
+class ProbeRefusal(PreDispatchRefusal):
     """A local admission decision stopped the command before dispatch."""
 
     reason: str

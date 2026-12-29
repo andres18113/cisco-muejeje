@@ -43,14 +43,17 @@ class MailHost(FastMCP):
 
     def __init__(self, *, issuer: str, resource: str, verifier: TokenVerifier) -> None:
         """Require canonical host pins and SDK audience enforcement."""
-        settings = AuthSettings(
-            issuer_url=issuer,
-            resource_server_url=resource,
-            validate_token_resource=True,
+        settings = AuthSettings.model_validate(
+            {
+                "issuer_url": issuer,
+                "resource_server_url": resource,
+                "validate_token_resource": True,
+            }
         )
         if (
             getattr(settings, "validate_token_resource", None) is not True
             or verifier is None
+            or settings.resource_server_url is None
             or issuer != str(settings.issuer_url)
             or resource != str(settings.resource_server_url)
             or not all(

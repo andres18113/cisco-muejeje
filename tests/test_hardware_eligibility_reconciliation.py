@@ -34,9 +34,7 @@ from __future__ import annotations
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-    capability_catalog_for,
-)
+from packet_tracer_mcp.adapters.enterprise import capability_catalog_for
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,
     DeviceCandidateStatus,
@@ -61,19 +59,27 @@ from tests.test_e95_capability_reconciliation import (
 MEASURED_MODEL = "3560-24PS"
 OTHER_MODEL = "3650-24PS"
 LAYER3_ROLE = DeviceRequirement(
-    role=DeviceRole.DISTRIBUTION_SWITCH, min_uplinks=1, requires_layer3=True,
+    role=DeviceRole.DISTRIBUTION_SWITCH,
+    min_uplinks=1,
+    requires_layer3=True,
 )
 
 
 @pytest.fixture
 def measured_store(tmp_path_factory):
     """Sólo `3560-24PS`, y sólo la capacidad que el probe realmente demostró."""
-    return _store_with(tmp_path_factory, "multilayer", [
-        _probe_result(
-            MEASURED_MODEL, "multilayer_intervlan",
-            status=CapabilityStatus.SUPPORTED, verified=True,
-        ),
-    ])
+    return _store_with(
+        tmp_path_factory,
+        "multilayer",
+        [
+            _probe_result(
+                MEASURED_MODEL,
+                "multilayer_intervlan",
+                status=CapabilityStatus.SUPPORTED,
+                verified=True,
+            ),
+        ],
+    )
 
 
 def _catalog(store=None, *, version: str | None = MEASURED_VERSION):
@@ -88,15 +94,20 @@ def _catalog(store=None, *, version: str | None = MEASURED_VERSION):
     )
 
 
-def _select(store=None, *, version: str | None = MEASURED_VERSION, asked=MEASURED_VERSION):
+def _select(
+    store=None, *, version: str | None = MEASURED_VERSION, asked=MEASURED_VERSION
+):
     catalog = _catalog(store, version=version)
-    candidates = [item.capabilities for item in catalog.hardware_candidates("switch", asked)]
+    candidates = [
+        item.capabilities for item in catalog.hardware_candidates("switch", asked)
+    ]
     return DeviceSelector().select(LAYER3_ROLE, candidates)
 
 
 def _needs_verification(selection) -> set[str]:
     return {
-        item.model for item in selection.candidates
+        item.model
+        for item in selection.candidates
         if item.status is DeviceCandidateStatus.NEEDS_VERIFICATION
     }
 
@@ -105,6 +116,7 @@ def _needs_verification(selection) -> set[str]:
 
 
 def test_measured_evidence_makes_a_model_eligible(measured_store):
+    """Use measured evidence to admit a hardware candidate."""
     selection = _select(measured_store)
 
     assert selection.status is DeviceSelectionStatus.SUPPORTED
@@ -112,6 +124,7 @@ def test_measured_evidence_makes_a_model_eligible(measured_store):
 
 
 def test_without_evidence_the_same_role_selects_nothing():
+    """Withhold selection for the same role without evidence."""
     selection = _select(None, version=None)
 
     assert selection.status is DeviceSelectionStatus.PARTIALLY_SUPPORTED
@@ -138,6 +151,7 @@ def test_unknown_stays_unknown_for_every_unmeasured_model(measured_store):
 
 
 def test_the_decision_is_deterministic_across_repeated_compositions(measured_store):
+    """Compare repeated eligibility decisions."""
     first = _select(measured_store)
     second = _select(measured_store)
 
@@ -149,6 +163,7 @@ def test_the_decision_is_deterministic_across_repeated_compositions(measured_sto
 
 
 def test_evidence_is_never_redistributed_to_a_neighbouring_model(measured_store):
+    """Keep neighboring models outside the measured scope."""
     catalog = _catalog(measured_store)
     by_model = {
         item.model: item.capabilities
@@ -161,17 +176,24 @@ def test_evidence_is_never_redistributed_to_a_neighbouring_model(measured_store)
 
 def test_a_measured_negative_is_refused_rather_than_left_to_verify(tmp_path_factory):
     """UNSUPPORTED no es lo mismo que UNKNOWN: uno se rechaza, el otro se verifica."""
-    store = _store_with(tmp_path_factory, "negative", [
-        _probe_result(
-            MEASURED_MODEL, "layer3",
-            status=CapabilityStatus.UNSUPPORTED, verified=True,
-        ),
-    ])
+    store = _store_with(
+        tmp_path_factory,
+        "negative",
+        [
+            _probe_result(
+                MEASURED_MODEL,
+                "layer3",
+                status=CapabilityStatus.UNSUPPORTED,
+                verified=True,
+            ),
+        ],
+    )
 
     selection = _select(store)
 
     rejected = {
-        item.model for item in selection.candidates
+        item.model
+        for item in selection.candidates
         if item.status is DeviceCandidateStatus.INCOMPATIBLE
     }
     assert MEASURED_MODEL in rejected
@@ -185,12 +207,18 @@ def test_the_decision_follows_the_evidence_and_not_the_model_name(tmp_path_facto
     alguna rama privilegiara a `3560-24PS`, este test seguiría eligiéndolo con
     la evidencia puesta en `3650-24PS`.
     """
-    moved = _store_with(tmp_path_factory, "moved", [
-        _probe_result(
-            OTHER_MODEL, "multilayer_intervlan",
-            status=CapabilityStatus.SUPPORTED, verified=True,
-        ),
-    ])
+    moved = _store_with(
+        tmp_path_factory,
+        "moved",
+        [
+            _probe_result(
+                OTHER_MODEL,
+                "multilayer_intervlan",
+                status=CapabilityStatus.SUPPORTED,
+                verified=True,
+            ),
+        ],
+    )
 
     selection = _select(moved)
 
@@ -199,6 +227,7 @@ def test_the_decision_follows_the_evidence_and_not_the_model_name(tmp_path_facto
 
 
 def test_every_unverified_switch_names_the_capability_it_is_missing(measured_store):
+    """Identify the missing capability of each unresolved switch."""
     selection = _select(measured_store)
 
     for candidate in selection.candidates:

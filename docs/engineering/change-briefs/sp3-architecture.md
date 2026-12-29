@@ -1,5 +1,100 @@
 # Architecture and delivery alongside SP-3
 
+## SP-5 architecture result
+
+The dependency checks now pass without a list of exceptions. The default
+MCP tools keep their names, order, descriptions and input schemas. Direct
+Python integrations should read the [migration notes](#python-callers).
+The [distribution check](server-pt-sp5-distribution.md) exercises both
+installed servers. These are offline results. The [mail observations](../../reference/server-pt/evidence/public-mail/README.md)
+retain their original Packet Tracer revision and coverage.
+
+### Comparison with the two baselines
+
+The same scanner in `tests/test_module_boundaries.py` examined each source
+tree, including imports inside functions and type guards. Count each
+importing and imported module pair once. A cycle here means a strongly
+connected group of modules. The SP-5 measurement covers 3,281 pairs at
+`80b37d79`.
+
+| Dependency | Original brief `d16ad679` | Merged SP-3 `9226942b` | SP-5 |
+| --- | ---: | ---: | ---: |
+| Application to infrastructure | 52 | 38 | 0 |
+| Infrastructure to application outside ports | 41 | 37 | 0 |
+| Infrastructure to application ports | 12 | 16 | 42 |
+| Infrastructure to application in total | 53 | 53 | 42 |
+| Cyclic groups | 3 | 3 | 0 |
+
+The adapters bind concrete implementations. Ports expose the decisions,
+records and operations needed on both sides. They import no use cases.
+The three cycles involved CP-SCALE checkpoints, deployment targets and
+discovery safety. The guard checks for cycles even across deferred imports.
+Its scope is Python source. It cannot establish runtime behavior.
+
+The spans below run from the definition line to the last AST node, inclusive.
+The 4,916-line measurement for `register_tools` came between the first two
+columns, after the ACL extraction. A dash indicates an absent definition.
+
+| Definition | Original | SP-3 | SP-5 | Responsibility separated |
+| --- | ---: | ---: | ---: | --- |
+| `PositiveVoiceSliceQualifier` | 2,586 | 2,586 | 611 | Slice planning, STP, acquisition, observations and cleanup |
+| `ControlPlaneCompiler` | 2,163 | 2,163 | 393 | Protocol planners and failure scenarios |
+| `register_tools` | 5,358 | 4,552 | 118 | Families share the original channel and registry |
+| `PacketTracerEnterpriseConfigurationRuntime` | 3,894 | 4,091 | 582 | Dispatch, typed readers and convergence |
+| `register_module_tools` | — | 342 | 11 | Catalog, validation, payloads and handlers |
+| `_Probe` | — | 290 | 198 | Reply decoding and bounded ping samples |
+| `HttpCustody` | — | 241 | 170 | Listener identity and retirement by generation |
+| `MailReceiptStore` | — | 206 | 141 | Receipt coding, history and reservation policy |
+| `apply_enterprise_services` | 877 | 903 | 211 | Admission, capability resolution and outcome projection |
+
+### What the offline comparisons established
+
+- The 64 enterprise and 65 developer tool inventories matched in order.
+  Both produced the same 482 command comparisons per surface. Separate
+  comparisons covered 488 module cases, 218 artifact replies with 86 files,
+  both channels and 28 deployment cases per surface.
+- The control-plane review compared 769 observations, including one-shot
+  iterators. The runtime extraction matched 13 public signatures and 1,832
+  synthetic episodes before the explicit interruption corrections. The
+  CP-SCALE writers retained the bytes of 15 artifacts.
+- All 23 service scenarios matched after admission extraction, with clocks
+  and test nonces controlled. The interruption correction then changed
+  one expected case. A dropped channel still stopped services after one
+  configuration batch. Its diagnostic is now bounded, unsubmitted actions
+  are identified and the session failure is explicit.
+- The synthetic DHCP product sent twice across two invocations after a
+  malformed native reply. After correction the durable result records the
+  uncertain effect and refuses reuse. Each of four missing, malformed or
+  interrupted reply cases produced one submission across both invocations.
+- Voice fault tests covered 109 interruption points, late and contradictory
+  samples and missing Realtime evidence. All six causal comparisons require
+  an observed acquisition window. These changes do not qualify new devices.
+
+### Remaining priorities
+
+Keep the behavior checks with each boundary. A transport implementation
+that raises an opaque exception without a partial report still cannot say
+which operation reached a device. The application stops and reports a
+session failure. Third-party runtimes should provide the typed interruption
+when the prefix and in-flight batch are known.
+
+Service and qualification entry points stop on an unconfirmed HTTP or
+ledger queue receipt. A typed admission refusal leaves the refused batch
+unsubmitted. Other callbacks that return only a boolean can still
+interpret `False` as a negative reply. Their implementations need to
+report uncertain handoffs explicitly.
+
+The number of definitions spanning at least 200 lines changed from 73
+functions and 75 classes in merged SP-3 to 60 functions and 77 classes.
+Five extracted classes cross that size in new paths. They own the slice
+plan, experiment selection, foundation readings and the two forwarding
+observers. Further work should start with the legacy `ServiceCompiler`
+(2,676 lines) and `ConfigurationApplicator` (1,836 lines) when changes to
+service planning or phase handling require it. Preserve dependency order
+and interruption tests when splitting either one.
+
+## Original scope
+
 Base `d16ad679a23b3ef73b425461b8aa975aaab1bf18` on
 `feature/server-pt-sp3-mail`. Risk L. The maintainer checkout has an
 unrelated untracked `typescript`. SP-3C.1 was the first mail task. See the
@@ -232,3 +327,357 @@ moved in `831f8a50` and `d4c90af5`. The application owns paired
 eligibility at `ea8a2426` and shares the lease decoder at `a950c09d`.
 See the [type check boundary](sp3-type-boundary.md) and the
 [regression selection](sp3d-regressions.md) for checked scope.
+
+### SP-5 implementation of remaining priorities
+
+Risk L. The owner requested closure of the architecture debt alongside
+distribution integration. The original report predates the deployment,
+eligibility, archive, DHCP and transport changes above. Check the actual
+crossings in the integrated source. Remove concrete dependencies at their
+composition sites. Keep the import guard exact, with no new exceptions.
+The goal is preserved behavior at the public entry points.
+
+- Continue the classic MCP family extractions. Supply NAT, VLAN, switch
+  security and hardening rendering at the adapter. Preserve both ordered
+  tool surfaces, schemas, descriptions, previews, generated commands,
+  channel binding and refusal before dispatch on bad readings.
+- Characterize Server-PT client and service outcome aggregation before
+  moving the decisions out of the public coordinator. Check success,
+  partial, contradictory and withheld observations. One coordinator keeps
+  effect ordering, persistence, release and rollback. Keep catalog decisions
+  explicit and avoid hidden dependencies.
+- Complete commissioning ports for cleanup and acceptance sealing. Keep
+  the bound roots, store lifetimes, immutable records, import isolation,
+  manifest validation, failure behavior and resource ownership unchanged.
+- Verify the CP-SCALE and DHCP boundaries already moved, then remove
+  remaining concrete couplings along those paths where the existing
+  contracts permit. Check deferred acquisition, ordering, read limits,
+  historical results and cleanup. Keep transport and evidence independent.
+
+Each increment uses a private checkout with focused characterization
+and negative tests. Integrate through Git. Check the combined change
+against the release brief, compare with the original tree and seek
+independent native and Claude review. No new native operation, grant,
+change to historical evidence or extension distribution. Reject drift
+and revert the affected change before publication if parity cannot be
+established. Future native work needs a fresh inventory and authority.
+
+### Expanded SP-5 scope from the owner's inventory
+
+The integrated SP-3 tree has 38 application imports of infrastructure and
+37 reverse module pairs outside application ports. The owner requested
+both directions and the eight named symbols. Preserve the exact import
+guard and measure inclusive AST spans from each definition. Resolve a
+dependency by moving a decision to its owner or injecting a real contract.
+Do not hide crossings in dynamic imports, shared globals or facade modules.
+Retain the existing compatibility surface, fail-closed behavior and original
+evidence. Do not use a line limit as a substitute for a behavior check.
+
+- Split ControlPlaneCompiler by protocol and failure planning. Compare
+  compiled actions, order, diagnostics and capability limits.
+- Extract voice slice preparation, decisions and observations while keeping
+  one owner of effect order, termination and cleanup. Keep the configuration
+  runtime's forwarding and trunk waits, clocks, admission and event evidence
+  intact as their policies move to focused collaborators.
+- In the registry also separate module handlers and registrations. Split
+  the mail routing probe, HTTP custody and receipt persistence by ownership.
+  Preserve canonical strings, process identity, single dispatch, resource
+  lifetime, atomic reservation, replay refusal and read-only status.
+- Complete prequalification, including the commissioning evidence contract.
+  Follow the remaining boundary list through catalog, generation, runtime,
+  observation, replay, checkpoint and persistence consumers. Preserve lazy
+  acquisition, import isolation, immutable records and negative controls.
+  Verify the actual entry paths and prior failure examples after integration.
+
+Use isolated, reviewable commits with focused offline characterization.
+Do not merge a behavior drift or assume static identity from green tests.
+Report remaining debt and any limitation explicitly. Delivery includes
+a fresh review of the combined code and distribution.
+
+### Separating measurements from decisions
+
+The first extraction put versioned tables in the domain. The existing
+backend-neutrality check rejected both the service and port tables. Preserve
+that check. The independent Claude review agreed on a separate, enumerated
+set of static measurements that imports only models and deterministic
+standard-library helpers. The domain cannot depend on these measurements.
+Application and adapter code may project the records. Runtime readers,
+file access, clocks, generation and network calls stay outside. Require
+the import guard to cover every package, including the measurement tables.
+
+Keep the public catalog imports bound to the same objects. Preserve the
+independent mail setup comparison, overrides for port and control-plane
+callers and the existing build-label behavior of control-plane profiles.
+A label alone provides no new capability evidence. Compare catalog digests,
+profile projections, rejection paths and the earlier neutrality failure.
+
+The neutrality test failed for two files before moving the tables and
+passed unchanged afterward. The 383 focused checks included both public
+service and inventory paths. Before and after, the same 16 port records,
+18 service projections and control-plane profiles produced identical
+digests. Direct link-profile comparison found 26 differences, all
+`EvidenceRecord.timestamp` defaults assigned during model construction.
+Excluding only those timestamps, the link digests matched. Keep model
+timestamps as part of the existing evidence contract.
+
+
+### Evidence defects exposed by the extractions
+
+Treat the following corrections separately from the behavior-preserving
+splits. Require a failing offline example before each correction and keep
+the original data, authorization boundaries and public tool descriptors.
+
+- Resolve the empty control-plane capability fallback before consuming
+  input iterators. A generator must not grant a profile to a compile that
+  began without one. Compare complete plans and issues to the old compiler.
+- At service lookup check the identity of the record as well as its type.
+  Refuse mismatched service, operation and DHCP records before any batch.
+  Preserve legitimate aliases, absence semantics and exact catalog origin.
+- In the voice qualification fixture, keep acquisition evidence tied to
+  the actual window and each edge intervention tied to its own access
+  action. A raised observation must preserve earlier failures and any
+  original simulation mode needed for cleanup. Keep completed observations
+  when a later read raises, including the gate and both realtime readings.
+  Publish phone outcomes only as a complete group. Keep one cleanup owner.
+  Exercise the exact wait deadline and compare successful and interrupted
+  traces. Never rerun a possible effect.
+
+These are offline regression obligations. The archived qualification data
+and its conclusions stay tied to the original revisions.
+
+### Python callers
+
+The MCP tools keep their input schemas and names. Python integrations
+that use the standard Packet Tracer catalog should select the adapter at
+the edge of their program. For example, keep the existing call arguments
+and change the import.
+
+```python
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
+```
+
+The same module supplies `plan_enterprise_hardware`,
+`execute_enterprise_reference`, `apply_enterprise_services`,
+`prepare_server_pt_commissioning`, `run_server_pt_setup`,
+`prepare_http_acceptance`, `seal_server_pt_acceptance`,
+`qualify_cp_scale_progressive` and the `capability_catalog_for` factory.
+
+Direct callers of the nine unbound functions in
+`packet_tracer_mcp.application.use_cases` must now supply a catalog
+factory as their first positional argument. Direct progressive qualification
+also requires the `execution_use_case` keyword argument. The adapter binds
+both defaults. This keeps the choice of concrete implementations outside
+the use cases, without a process-wide registry or a second import namespace.
+Import `read_git_repository_state` from
+`packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend` when
+providing Git evidence.
+
+For report output, import `write_cp_scale_live_artifacts` and
+`write_cp_scale_offline_artifacts` from the same enterprise adapter.
+Their direct use cases now take a `CPScaleArtifactWriter` as the first
+positional argument. The default adapter checks each path before rendering
+the corresponding file.
+
+The classic Python calls also take explicit rendering functions. To keep
+the default script and device configurations, supply both renderers.
+
+```python
+from packet_tracer_mcp.application.dto.requests import PlanTopologyDTO
+from packet_tracer_mcp.application.use_cases.full_build import full_build
+from packet_tracer_mcp.infrastructure.generator.cli_config_generator import (
+    generate_all_configs,
+)
+from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
+    generate_full_script,
+)
+
+build = full_build(
+    PlanTopologyDTO(routers=2, dhcp=True),
+    render_script=generate_full_script,
+    render_configs=generate_all_configs,
+)
+assert build.is_valid and build.script and build.configs
+```
+
+For other direct calls, import the following functions from the indicated
+modules under `packet_tracer_mcp.infrastructure.generator`.
+
+| Call | Module | Keyword arguments |
+| --- | --- | --- |
+| `generate_script_uc` | `ptbuilder_generator` | `render_full=generate_full_script`, `render_topology=generate_ptbuilder_script` |
+| `generate_configs_uc` | `cli_config_generator` | `render=generate_all_configs` |
+| `apply_nat_uc`, `remove_nat_uc` | `classic_ios` | `render=render_nat`, `render=render_nat_removal` respectively |
+| `apply_stp_uc`, `apply_port_security_uc` | `classic_ios` | `render=render_stp`, `render=render_port_security` respectively |
+| `apply_hardening_uc` | `classic_ios` | `render=render_hardening` |
+| `apply_vlan_uc` | `classic_ios` | `render_switch=render_switch_vlan`, `render_router=render_router_subinterfaces` |
+| `apply_vlan_uc` | `vlan_cli_generator` | `switch_supports_encap=switch_supports_encap` |
+
+For a classic export, use `export_plan(plan, project_name, output_dir)`
+from `packet_tracer_mcp.adapters.mcp.project_tools`. The unbound
+`export_artifacts_uc` takes an explicit `write` callback. For
+`prequalify_server_pt`, pass `catalog_factory=packet_tracer_enterprise_capability_adapter`
+from `packet_tracer_mcp.infrastructure.catalog.enterprise_capabilities`.
+
+The internal `DispatchOutcome` protocol exposes read-only observations.
+An integration that supplies its own dataclass should define `dispatch`,
+`result`, `body` and `detail` directly, without inheriting the protocol.
+The type checker recognizes the fields structurally. Explicit inheritance
+would install properties without setters on that dataclass.
+
+### Independent review of the integrated layers
+
+At `8e4ee790` the independent Opus review confirmed the dependency
+directions and registration structure. It identified remaining responsibilities
+which an import count misses. Close them as part of the existing L change.
+
+- Keep application ports focused on typed requests, results and reader
+  contracts. Give the reusable observations from the IOS and DHCP readers
+  and the fixed capacity campaign facts explicit owners in `measurements`.
+  Retain one deterministic decoder for acquisition and replay. Check each
+  module's imports and prohibit access to I/O, clocks and environment
+  selection. Preserve immutable authority, identities and fail-closed
+  admission. Keep policy decisions with the corresponding workflow.
+- Move the two CP-SCALE report writers to infrastructure. Separate any
+  formatting that consumes workflow types from disk writes. Preserve the
+  exact filenames, path bounds and output bytes. Remove the source cycles
+  between checkpoint and run ports and between discovery and live safety.
+  Test the whole dependency graph including deferred and type-only edges.
+- The public service use case still executes too much of the admission
+  process inline. Separate bounded decisions from the ordered coordinator
+  without changing command order, lazy reads, refusals, result records,
+  effects or cleanup. Check valid and contradictory evidence, with and
+  without DHCP and mail, and replay representative failure paths.
+
+Keep the original observations and public MCP identities. A failure of
+parity blocks the affected change until it is corrected and reviewed.
+
+The complete Python import graph also showed a third deferred loop
+between deployment and runtime target definitions. Include it in the
+source check. For CP-SCALE, put the target, typed evidence and intrinsic
+invariants in domain models. Correlate that evidence and determine the
+preflight outcome in a pure qualification rule. Ports own reader contracts
+and observations. Keep OS field mapping outside the domain and the
+existing diagnostic strings, process policy and decision order unchanged.
+
+### Faults during voice teardown and STP observation
+
+The native reviewer reproduced three further gaps with offline doubles.
+A missing mode reading was treated as Realtime, an unconfirmed restoration
+was reported as successful, and a single interrupt during device removal
+prevented the remaining owned removals. Require a boolean reading with
+authority before a mode write and an observed matching result before
+claiming restoration. Reject missing or mistyped before and after values
+at the simulation adapter. A command-only mode provider returning no
+observation needs one fresh read to publish a restoration result.
+An interrupted measurement skips that extra read. An explicit negative
+or contradictory observation is final. Treat unsuccessful removals and
+already absent devices separately from acknowledged removals. The final
+inventory decides whether the workspace matches its original state. Never repeat a setter or a removal. Complete
+the already owned cleanup sequence and final inventory on an interrupted
+removal, then propagate the interrupt. Keep phone evidence separate from
+the mode and workspace results.
+
+The same reviewer measured a three-second gate accepting its first FWD at
+four seconds, and a paired gate combining FWD observations from different
+samples. Bound the final sleep and any admitted observation by the actual
+deadline. Preserve the time to first FWD for each port while requiring an
+authoritative joint sample for a claim of simultaneous forwarding. Exercise
+exact deadline, late response, reversion, unreadable samples and timeout
+with the same clocks and no retry of an uncertain operation. Test the
+caller's decision as well as each gate. These are offline corrections.
+No new LIVE permission or reinterpretation of an earlier pass follows.
+
+### Endpoint dispatch coverage
+
+Independent Opus review found that moving endpoint script literals into a
+pure builder hid the sending sites from the containment inventory. Require
+the inventory to detect both builders as values, including qualified and
+aliased uses. Map the owning facade and the dispatcher separately. A
+synthetic sender outside the classified families must fail the sweep.
+
+A direct E5 caller can supply more inactive clients than the compiler
+admits. Use the same domain ceiling at both boundaries. Unsupported
+bindings and oversized guards must produce no submission, and neither
+script builder may emit a setter or rely on undeclared guard state.
+Evaluate the complete script in the offline engine at and above the limit.
+Also check how a transport exception after an accepted batch is represented
+before deciding whether that contract needs a separate change.
+
+### Evidence required to publish a causal result
+
+An offline edge test with only separate forwarding samples produced a
+negative DHCP conclusion with zero registration checks. A second test
+lost the Realtime reading at either end of the window yet reported a
+positive causal effect. Require an open acquisition window, both observed
+Realtime readings and the corresponding forwarding gates for all six
+causal comparisons. Keep named stop reasons for unmet preconditions and
+keep independent observations available. Use explicit Realtime evidence
+in the existing positive matrix fixtures and verify both missing readings.
+An ambiguous STP row cannot authorize a window. Reject a foundation read
+that finishes beyond the deadline even if the read itself is positive.
+Exercise the real IOS parser on duplicate and contradictory rows.
+
+### Partial transport interruption
+
+A transport exception after an accepted IOS or endpoint batch erased
+the dispatch record and left a clean journal. Preserve the known prefix,
+the uncertain in-flight batch and the untouched suffix separately. Use a
+typed interruption at the runtime boundary to avoid returning normally
+to a caller that cannot consume partial outcomes. Stop later phases,
+retain uncertain effects in the journal and never replay. Check the
+application, direct callers and cleanup separately. Keep confirmed
+rejection, pre-dispatch failure and native response semantics distinct.
+
+The IOS parser retains the state column verbatim. A truncated or extended
+forwarding token must not authorize the phone experiment. Test malformed
+prefixes and retain the short and long states in the recorded fixtures.
+
+The Opus recheck passed the builder inventory and requested coverage for
+the retained private builder alias. Include its use in the negative
+control. Exercise all sixteen inactive clients in the engine. Withhold
+the last one, then verify exactly one setter once all sixteen exist.
+
+Follow the interruption into service admission. An accepted but malformed
+native DHCP response carries an uncertain effect even though its individual
+row records channel acceptance. Exercise the product with the real
+configuration dispatcher and a synthetic transport. The active run must
+withhold service effects, retain uncertainty on disk and prevent automatic
+reuse when the same deployment is requested again. Preserve confirmed
+contradictions and all preflight refusals.
+
+### Queue receipts and refusals
+
+Both independent reviews reproduced a local ledger refusal treated as a
+lost command. Preserve the typed refusal and reason, including for direct
+fixture callers. The refused batch and suffix stay unsubmitted. Earlier
+receipts remain in force. Check both IOS and endpoints with zero and one
+admitted send. Include the guarded native mode and fixed channel refusal.
+
+The HTTP queue can also return a missing receipt as false and the
+qualification ledger records a false send as uncertain. At those service
+boundaries, stop after the first unconfirmed handoff and keep the
+accepted prefix. Preserve explicit negative replies from other transports.
+Treat a native reply that exceeds the JSON decoder's nesting bound as a
+malformed response. Reproduce these cases with local replacement channels,
+without a network request, a listener or a simulator.
+
+Carry the pre-dispatch distinction through service admission too. A typed
+refusal on an unsent action must stop the service stage without claiming
+that the refused call might have run. No relay may isolate a session-level
+stop. An opaque failure retains its conservative classification.
+
+Confirm the same reporting at the two other observed boundaries. When
+the service mutation gate closes before the runtime call, retain a clean
+journal and mark every action in that batch unsubmitted. When the web
+fixture loses an endpoint receipt, preserve the ledger's uncertainty
+and the fixture's stop reason. Check Q1, D-WEB and SP4-P with no E6 call.
+
+The independent Muejeje review of `733d2f49` confirmed the pre-dispatch
+correction and identified both reporting gaps. Five regression checks
+failed on `ee81051c`, including a complete product invocation where a
+closed gate produced an uncertain effect despite zero sends. Use the
+same typed refusal for both admission and dispatch. A web fixture retains
+its endpoint diagnostic and never enters the service stage after losing a
+receipt. The full suite also exposed eight relay tests using an incomplete
+result double. Use the actual configuration result model and verify that
+a session stop cannot be confined to one relay.

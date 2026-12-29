@@ -13,11 +13,9 @@ import json
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
+from packet_tracer_mcp.adapters.enterprise import (
     capability_catalog_for,
+    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,

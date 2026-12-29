@@ -19,12 +19,8 @@ if str(GOVERNED_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(GOVERNED_ROOT / "src"))
 
 import packet_tracer_mcp  # noqa: E402
-
 from packet_tracer_mcp.application.use_cases.apply_configuration import (  # noqa: E402
     ConfigurationApplicator,
-)
-from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (  # noqa: E402
-    read_git_repository_state,
 )
 from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import (  # noqa: E402
     DATA_VLAN_ID,
@@ -39,21 +35,24 @@ from packet_tracer_mcp.application.use_cases.qualify_positive_voice_slice import
     PositiveVoiceSliceQualifier,
     StpReadObservation,
 )
+from packet_tracer_mcp.domain.enterprise.models.capabilities import (  # noqa: E402
+    CapabilityStatus,
+    DeviceCapabilities,
+)
 from packet_tracer_mcp.domain.enterprise.models.configuration import (  # noqa: E402
     ConfigurationPlan,
     DeviceConfigurationPlan,
     VerificationExpectation,
     VerificationKind,
 )
-from packet_tracer_mcp.domain.enterprise.models.capabilities import (  # noqa: E402
-    CapabilityStatus,
-    DeviceCapabilities,
-)
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (  # noqa: E402
     RuntimeActionMutation,
 )
 from packet_tracer_mcp.domain.enterprise.models.execution import (  # noqa: E402
     satisfies_apply_dependency,
+)
+from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (  # noqa: E402
+    physical_workspace_restoration_matches,
 )
 from packet_tracer_mcp.domain.enterprise.services.configuration_compiler import (  # noqa: E402
     ConfigurationCompiler,
@@ -62,11 +61,11 @@ from packet_tracer_mcp.domain.enterprise.services.configuration_compiler import 
 from packet_tracer_mcp.domain.enterprise.services.configuration_dependencies import (  # noqa: E402
     order_configuration_actions,
 )
-from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (  # noqa: E402
-    physical_workspace_restoration_matches,
-)
 from packet_tracer_mcp.infrastructure.execution.configuration_runtime import (  # noqa: E402
     PacketTracerConfigurationRuntime,
+)
+from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (  # noqa: E402
+    read_git_repository_state,
 )
 from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (  # noqa: E402
     PacketTracerEnterpriseConfigurationRuntime,
@@ -76,6 +75,9 @@ from packet_tracer_mcp.infrastructure.execution.enterprise_control_plane_runtime
 )
 from packet_tracer_mcp.infrastructure.execution.enterprise_voice_runtime import (  # noqa: E402
     PacketTracerEnterpriseVoiceRuntime,
+)
+from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (  # noqa: E402
+    ImportIsolationPreflight,
 )
 from packet_tracer_mcp.infrastructure.execution.ios_terminal import (  # noqa: E402
     ControlledIosExecutor,
@@ -88,14 +90,11 @@ from packet_tracer_mcp.infrastructure.execution.ios_terminal import (  # noqa: E
     parse_show_ip_interface_brief,
     parse_show_spanning_tree,
 )
-from packet_tracer_mcp.infrastructure.execution.import_isolation_preflight import (  # noqa: E402
-    ImportIsolationPreflight,
+from packet_tracer_mcp.infrastructure.execution.live_bridge import (  # noqa: E402
+    PacketTracerHttpTransport,
 )
 from packet_tracer_mcp.infrastructure.execution.live_environment_preflight import (  # noqa: E402
     packet_tracer_process_error,
-)
-from packet_tracer_mcp.infrastructure.execution.live_bridge import (  # noqa: E402
-    PacketTracerHttpTransport,
 )
 from packet_tracer_mcp.infrastructure.execution.packet_tracer_physical_runtime import (  # noqa: E402
     PacketTracerPhysicalTopologyRuntime,
@@ -164,7 +163,7 @@ class _ReadPort:
 
 
 def _table_readable(show) -> bool:
-    """The three dimensions a registered operational read has to establish.
+    """Check the three required dimensions of an operational reading.
 
     EXECUTED is only the terminal answering.  FRESH is this capture being of
     this moment, and COMPLETE is it being the whole logical read rather than
@@ -182,7 +181,7 @@ def _table_readable(show) -> bool:
 
 
 def _authoritative_stp_readable(show) -> bool:
-    """The RUN10 mutation gate also requires unique source attribution."""
+    """Require unique source attribution at the RUN10 mutation gate."""
     return bool(
         _table_readable(show)
         and getattr(show, "device_identity_provenance", "")
@@ -195,7 +194,9 @@ def _field_text(value) -> str:
 
 
 def _bounded_stp_failure_reason(
-    show, dimensions: tuple[str, ...], query_classification,
+    show,
+    dimensions: tuple[str, ...],
+    query_classification,
 ) -> str:
     """Keep only the metadata that explains why this one read was rejected."""
     details: list[str] = []
@@ -203,13 +204,9 @@ def _bounded_stp_failure_reason(
     if supplied:
         details.append(supplied)
     if STP_FAILURE_EXECUTION in dimensions:
+        details.append("session=" + _field_text(getattr(show, "session_state", "")))
         details.append(
-            "session=" + _field_text(getattr(show, "session_state", ""))
-        )
-        details.append(
-            "dispatch=" + _field_text(
-                getattr(show, "dispatch_classification", "")
-            )
+            "dispatch=" + _field_text(getattr(show, "dispatch_classification", ""))
         )
         attempts = int(getattr(show, "dispatch_attempts", 0) or 0)
         if attempts > 1:
@@ -239,18 +236,17 @@ def _bounded_stp_failure_reason(
             detail += f"; evidence={evidence}"
         details.append(detail)
     if query_classification is not None and (
-        STP_FAILURE_PARSING in dimensions
-        or STP_FAILURE_QUERY_SESSION in dimensions
+        STP_FAILURE_PARSING in dimensions or STP_FAILURE_QUERY_SESSION in dimensions
     ):
-        details.append(
-            "query_classification=" + _field_text(query_classification)
-        )
+        details.append("query_classification=" + _field_text(query_classification))
     return "; ".join(item for item in details if item)[:240]
 
 
 def _field_to_vlan(status_name: str, expected: int):
-    """VERIFIED keeps the expected value; FAILED contradicts; anything else is
-    unread.  The comparison itself already happened inside the runtime."""
+    """Map the existing runtime comparison to the expected or contradicted VLAN.
+
+    Treat any other result as unread.
+    """
     text = str(status_name or "").upper()
     if "VERIFIED" in text:
         return expected
@@ -288,19 +284,14 @@ class _ConfigurationAdapter:
             "voiceab/r": ROUTER_MODEL,
             "voiceab/sw": SWITCH_MODEL,
         }
-        names = {
-            action.device_id: action.device_name for action in actions
-        }
+        names = {action.device_id: action.device_name for action in actions}
         devices = [
             DeviceConfigurationPlan(
                 device_id=device_id,
                 device_name=names[device_id],
                 model=model_by_device[device_id],
                 site_id="voiceab",
-                action_ids=[
-                    item.id for item in actions
-                    if item.device_id == device_id
-                ],
+                action_ids=[item.id for item in actions if item.device_id == device_id],
             )
             for device_id in sorted(names)
         ]
@@ -310,9 +301,7 @@ class _ConfigurationAdapter:
             source_topology_hash=source_hash,
             actions=actions,
             devices=devices,
-            verification_expectations=ConfigurationCompiler._expectations(
-                actions
-            ),
+            verification_expectations=ConfigurationCompiler._expectations(actions),
         )
         plan.semantic_hash = configuration_plan_semantic_hash(plan)
         capabilities = {
@@ -339,17 +328,13 @@ class _ConfigurationAdapter:
         )
         pending = set()
         barrier = self.production_application.voice_signal_barrier
-        if (
-            barrier is not None
-            and barrier.signal_status.value == "intended"
-        ):
+        if barrier is not None and barrier.signal_status.value == "intended":
             pending = set(barrier.deferred_action_ids)
         return [
             RuntimeActionMutation(
                 action_id=item.action_id,
                 applied=(
-                    satisfies_apply_dependency(item.status)
-                    or item.action_id in pending
+                    satisfies_apply_dependency(item.status) or item.action_id in pending
                 ),
                 failure_code=item.failure_code,
                 message=item.message,
@@ -374,39 +359,35 @@ class _ConfigurationAdapter:
             )
         )
         barrier = self.production_application.voice_signal_barrier
-        return bool(
-            barrier is not None
-            and barrier.signal_status.value == "verified"
-        )
+        return bool(barrier is not None and barrier.signal_status.value == "verified")
 
     @property
     def voice_signal_deferred(self) -> bool:
         barrier = (
             self.production_application.voice_signal_barrier
-            if self.production_application is not None else None
+            if self.production_application is not None
+            else None
         )
-        return bool(
-            barrier is not None
-            and barrier.signal_status.value == "intended"
-        )
+        return bool(barrier is not None and barrier.signal_status.value == "intended")
 
     @property
     def voice_signal_completed(self) -> bool:
         barrier = (
             self.production_application.voice_signal_barrier
-            if self.production_application is not None else None
+            if self.production_application is not None
+            else None
         )
-        return bool(
-            barrier is not None
-            and barrier.signal_status.value == "verified"
-        )
+        return bool(barrier is not None and barrier.signal_status.value == "verified")
 
     @property
     def production_pipeline(self) -> bool:
         return self._production_pipeline
 
     def read_access_port(
-        self, device_name: str, interface: str, expected_access_vlan: int,
+        self,
+        device_name: str,
+        interface: str,
+        expected_access_vlan: int,
     ):
         expectation = VerificationExpectation(
             id=f"voiceab/verify/{interface}",
@@ -445,18 +426,18 @@ class _ConfigurationAdapter:
         return observation.instances if observation.authoritative else None
 
     def read_spanning_tree_observation(
-        self, device_name: str,
+        self,
+        device_name: str,
     ) -> StpReadObservation:
         """Parse and retain authority from one SHOW_SPANNING_TREE result."""
         show = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_SPANNING_TREE,
+            device_name,
+            OperationalQueryId.SHOW_SPANNING_TREE,
         )
         executed = bool(getattr(show, "executed", False))
         fresh = bool(getattr(show, "fresh_output_observed", False))
         complete = bool(getattr(show, "output_complete", False))
-        identity = str(
-            getattr(show, "device_identity_provenance", "") or ""
-        )
+        identity = str(getattr(show, "device_identity_provenance", "") or "")
         dimensions: list[str] = []
         if not executed:
             dimensions.append(STP_FAILURE_EXECUTION)
@@ -471,7 +452,8 @@ class _ConfigurationAdapter:
         query_classification = None
         if not dimensions:
             query_classification = classify_show_spanning_tree(
-                show.output, executed=executed,
+                show.output,
+                executed=executed,
             )
             if query_classification in {
                 StpQueryClassification.INVALID_COMMAND,
@@ -492,25 +474,32 @@ class _ConfigurationAdapter:
             complete=complete,
             identity_provenance=identity,
             failure_reason=_bounded_stp_failure_reason(
-                show, failure_dimensions, query_classification,
+                show,
+                failure_dimensions,
+                query_classification,
             ),
             duration_ms=int(getattr(show, "duration_ms", 0) or 0),
             failure_dimensions=failure_dimensions,
         )
 
     def read_dhcp_bindings(self, device_name: str):
-        """Same gate: an incomplete binding table is not zero bindings."""
+        """Require a complete binding table before counting bindings."""
         show = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_IP_DHCP_BINDING,
+            device_name,
+            OperationalQueryId.SHOW_IP_DHCP_BINDING,
         )
         if not _table_readable(show):
             return None
         return parse_show_ip_dhcp_binding(show.output)
 
     def read_dhcp_pool(
-        self, device_name: str, pool_name: str, lease_start: str, lease_end: str,
+        self,
+        device_name: str,
+        pool_name: str,
+        lease_start: str,
+        lease_end: str,
     ):
-        """The measured pool table, judged by the production readback.
+        """Read the measured pool table using the production checks.
 
         If it comes back with nothing established -- an unread, incomplete,
         wrongly attributed or unparsable table -- the exact text that defeated
@@ -519,30 +508,40 @@ class _ConfigurationAdapter:
         another LIVE.
         """
         observed = self._enterprise.read_dhcp_pool(
-            device_name, pool_name, lease_start, lease_end,
+            device_name,
+            pool_name,
+            lease_start,
+            lease_end,
         )
         if getattr(observed, "pool_present", None) is None:
             show = self._ios.execute(
-                device_name, OperationalQueryId.SHOW_IP_DHCP_POOL,
+                device_name,
+                OperationalQueryId.SHOW_IP_DHCP_POOL,
             )
-            self.pool_boundary_captures.append({
-                "device_name": device_name,
-                "requested_pool_name": pool_name,
-                "failure_reason": getattr(observed, "failure_reason", ""),
-                "executed": getattr(show, "executed", False),
-                "fresh_output_observed": getattr(
-                    show, "fresh_output_observed", False,
-                ),
-                "output_complete": getattr(show, "output_complete", False),
-                "device_identity_provenance": getattr(
-                    show, "device_identity_provenance", "",
-                ),
-                "output": getattr(show, "output", ""),
-            })
+            self.pool_boundary_captures.append(
+                {
+                    "device_name": device_name,
+                    "requested_pool_name": pool_name,
+                    "failure_reason": getattr(observed, "failure_reason", ""),
+                    "executed": getattr(show, "executed", False),
+                    "fresh_output_observed": getattr(
+                        show,
+                        "fresh_output_observed",
+                        False,
+                    ),
+                    "output_complete": getattr(show, "output_complete", False),
+                    "device_identity_provenance": getattr(
+                        show,
+                        "device_identity_provenance",
+                        "",
+                    ),
+                    "output": getattr(show, "output", ""),
+                }
+            )
         return observed
 
     def read_trunk(self, device_name: str, interface: str):
-        """The existing typed trunk readback, unchanged.
+        """Read the trunk through the existing typed observer.
 
         It publishes the native VLAN and the allowed, active and forwarding
         sections as four independent answers, plus the freshness and
@@ -562,7 +561,8 @@ class _ConfigurationAdapter:
         table must never be published as a router that lacks one.
         """
         show = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
+            device_name,
+            OperationalQueryId.SHOW_IP_INTERFACE_BRIEF,
         )
         if not _table_readable(show):
             return None
@@ -573,13 +573,14 @@ class _ConfigurationAdapter:
         ):
             return rows
         scoped = self._ios.execute(
-            device_name, OperationalQueryId.SHOW_IP_INTERFACE,
+            device_name,
+            OperationalQueryId.SHOW_IP_INTERFACE,
             interface=ROUTER_VOICE_SUBINTERFACE,
         )
         if not _table_readable(scoped):
             return None
         row = parse_show_ip_interface(scoped.output)
-        return rows + [row] if row is not None else rows
+        return [*rows, row] if row is not None else rows
 
 
 class _ControlPlaneAdapter:
@@ -611,13 +612,15 @@ class _CallControlAdapter:
         if self._configuration.complete_production_voice_signal():
             return mutations
         return [
-            item.model_copy(update={
-                "applied": False,
-                "message": (
-                    "Voice bootstrap applied, but deferred Voice signalling "
-                    "did not verify."
-                ),
-            })
+            item.model_copy(
+                update={
+                    "applied": False,
+                    "message": (
+                        "Voice bootstrap applied, but deferred Voice signalling "
+                        "did not verify."
+                    ),
+                }
+            )
             for item in mutations
         ]
 
@@ -625,7 +628,7 @@ class _CallControlAdapter:
         return self._voice.observe_registrations(expectations)
 
     def inspect_call_control(self, device_name: str):
-        """The one call-control table PT 9.0.1 publishes, read as itself.
+        """Read the call-control table published by PT 9.0.1.
 
         `show telephony-service` does not exist on this build, so this is the
         whole governed CME foundation surface: whether the table answered, and
@@ -658,26 +661,34 @@ class _EndpointAdapter:
         return reader(device_name, interface)
 
     def set_endpoint_dhcp_client_state(
-        self, device_name: str, interface: str, enabled: bool,
+        self,
+        device_name: str,
+        interface: str,
+        enabled: bool,
     ):
         if self._voice is None:
             raise RuntimeError("the typed phone-SVI DHCP runtime is unavailable")
         return self._voice.set_endpoint_dhcp_client_state(
-            device_name, interface, enabled,
+            device_name,
+            interface,
+            enabled,
         )
 
 
 def _serialize(result) -> dict:
     voice_vlan_boundaries = [
-        item for item in result.lifecycle
+        item
+        for item in result.lifecycle
         if item.name == "WHEN_VOICE_VLAN_APPLICATION_BOUNDARY"
     ]
     control_voice_vlan_boundaries = [
-        item for item in result.lifecycle
+        item
+        for item in result.lifecycle
         if item.name == "WHEN_CONTROL_VOICE_VLAN_APPLIED"
     ]
     intervention_voice_vlan_boundaries = [
-        item for item in result.lifecycle
+        item
+        for item in result.lifecycle
         if item.name == "WHEN_INTERVENTION_VOICE_VLAN_APPLIED"
     ]
     return {
@@ -705,109 +716,100 @@ def _serialize(result) -> dict:
         "shared_foundation_ready": result.shared_foundation_ready,
         "shared_foundation_wait": (
             result.shared_foundation_wait.as_evidence()
-            if result.shared_foundation_wait is not None else None
+            if result.shared_foundation_wait is not None
+            else None
         ),
         "pre_control_foundation": (
             result.pre_control_foundation.as_evidence()
-            if result.pre_control_foundation is not None else None
+            if result.pre_control_foundation is not None
+            else None
         ),
-        "pre_control_foundation_status": (
-            result.pre_control_foundation_status
-        ),
+        "pre_control_foundation_status": (result.pre_control_foundation_status),
         "post_control_signal_foundation": (
             result.post_control_signal_foundation.as_evidence()
-            if result.post_control_signal_foundation is not None else None
+            if result.post_control_signal_foundation is not None
+            else None
         ),
         "post_control_signal_foundation_status": (
             result.post_control_signal_foundation_status
         ),
         "pre_intervention_foundation": (
             result.pre_intervention_foundation.as_evidence()
-            if result.pre_intervention_foundation is not None else None
+            if result.pre_intervention_foundation is not None
+            else None
         ),
-        "trunk_order_forwarding_transition": (
-            result.trunk_order_forwarding_transition
-        ),
+        "trunk_order_forwarding_transition": (result.trunk_order_forwarding_transition),
         "trunk_forwarding_controls_voice_acquisition": (
             result.trunk_forwarding_controls_voice_acquisition
         ),
         "trunk_roles_reversed": result.trunk_roles_reversed,
-        "paired_stp_timing_comparability": (
-            result.paired_stp_timing_comparability
-        ),
+        "paired_stp_timing_comparability": (result.paired_stp_timing_comparability),
         "voice_bootstrap_dispatch": result.voice_bootstrap_dispatch,
-        "control_voice_bootstrap_dispatch": (
-            result.control_voice_bootstrap_dispatch
-        ),
+        "control_voice_bootstrap_dispatch": (result.control_voice_bootstrap_dispatch),
         "bootstrap_foundation_ready": result.bootstrap_foundation_ready,
         "bootstrap_foundation_wait": (
             result.bootstrap_foundation_wait.as_evidence()
-            if result.bootstrap_foundation_wait is not None else None
+            if result.bootstrap_foundation_wait is not None
+            else None
         ),
         "bootstrap_roles_reversed": result.bootstrap_roles_reversed,
         "voice_bootstrap_controls_acquisition": (
             result.voice_bootstrap_controls_acquisition
         ),
         "control_access_preparation": result.control_access_preparation,
-        "intervention_access_preparation": (
-            result.intervention_access_preparation
-        ),
+        "intervention_access_preparation": (result.intervention_access_preparation),
         "control_access_preparation_readback": (
             result.control_access_preparation_readback
         ),
         "intervention_access_preparation_readback": (
             result.intervention_access_preparation_readback
         ),
-        "access_preparation_roles_reversed": (
-            result.access_preparation_roles_reversed
-        ),
+        "access_preparation_roles_reversed": (result.access_preparation_roles_reversed),
         "data_access_preparation_controls_acquisition": (
             result.data_access_preparation_controls_acquisition
         ),
-        "trunk_forwarding_convergence": (
-            result.trunk_forwarding_convergence
-        ),
+        "trunk_forwarding_convergence": (result.trunk_forwarding_convergence),
         "control_edge_dispatch": "NOT_APPLIED",
         "intervention_edge_dispatch": result.edge_policy_dispatch,
-        "intervention_edge_runtime_state": (
-            result.edge_policy_runtime_state
-        ),
+        "intervention_edge_runtime_state": (result.edge_policy_runtime_state),
         "voice_vlan_clock_boundary": (
             voice_vlan_boundaries[0].as_evidence()
-            if len(voice_vlan_boundaries) == 1 else None
+            if len(voice_vlan_boundaries) == 1
+            else None
         ),
         "control_voice_vlan_boundary": (
             control_voice_vlan_boundaries[0].as_evidence()
-            if len(control_voice_vlan_boundaries) == 1 else None
+            if len(control_voice_vlan_boundaries) == 1
+            else None
         ),
         "intervention_voice_vlan_boundary": (
             intervention_voice_vlan_boundaries[0].as_evidence()
-            if len(intervention_voice_vlan_boundaries) == 1 else None
+            if len(intervention_voice_vlan_boundaries) == 1
+            else None
         ),
         "edge_policy_dispatch": result.edge_policy_dispatch,
         "edge_policy_runtime_state": result.edge_policy_runtime_state,
         "edge_stp_effect_observed": result.edge_stp_effect_observed,
         "control_stp_port_gate": (
             result.control_stp_port_gate.as_evidence()
-            if result.control_stp_port_gate is not None else None
+            if result.control_stp_port_gate is not None
+            else None
         ),
         "intervention_stp_port_gate": (
             result.intervention_stp_port_gate.as_evidence()
-            if result.intervention_stp_port_gate is not None else None
+            if result.intervention_stp_port_gate is not None
+            else None
         ),
         "edge_voice_svi_lifecycle": [
             item.as_evidence() for item in result.edge_voice_svi_lifecycle
         ],
         "control_matching_binding": result.control_matching_binding,
-        "intervention_matching_binding": (
-            result.intervention_matching_binding
-        ),
+        "intervention_matching_binding": (result.intervention_matching_binding),
         "phone_dhcp_lifecycle": [
             item.as_evidence() for item in result.phone_dhcp_lifecycle
         ],
         "pre_retrigger_endpoint_states": [
-            item.as_evidence()
-            for item in result.pre_retrigger_endpoint_states
+            item.as_evidence() for item in result.pre_retrigger_endpoint_states
         ],
         "pre_retrigger_address_baseline_valid": (
             result.pre_retrigger_address_baseline_valid
@@ -825,9 +827,7 @@ def _serialize(result) -> dict:
             result.first_observed_device_dhcp_enabled_milestone
         ),
         "svi_dhcp_enabled_before_fwd": result.svi_dhcp_enabled_before_fwd,
-        "device_dhcp_enabled_before_fwd": (
-            result.device_dhcp_enabled_before_fwd
-        ),
+        "device_dhcp_enabled_before_fwd": (result.device_dhcp_enabled_before_fwd),
         "first_observed_svi_dhcp_enabled_milestone_by_phone": (
             result.first_observed_svi_dhcp_enabled_milestone_by_phone
         ),
@@ -852,11 +852,13 @@ def _serialize(result) -> dict:
         ),
         "control_stp_gate": (
             result.control_stp_gate.as_evidence()
-            if result.control_stp_gate is not None else None
+            if result.control_stp_gate is not None
+            else None
         ),
         "intervention_stp_gate": (
             result.intervention_stp_gate.as_evidence()
-            if result.intervention_stp_gate is not None else None
+            if result.intervention_stp_gate is not None
+            else None
         ),
         "both_phone_ports_authoritative_fwd": (
             result.both_phone_ports_authoritative_fwd
@@ -865,12 +867,11 @@ def _serialize(result) -> dict:
         "voice_binding_count": result.voice_binding_count,
         "voice_binding_ipv4s": (
             list(result.voice_binding_ipv4s)
-            if result.voice_binding_ipv4s is not None else None
+            if result.voice_binding_ipv4s is not None
+            else None
         ),
         "voice_bindings_observed": result.voice_bindings_observed,
-        "matching_intervention_binding": (
-            result.matching_intervention_binding
-        ),
+        "matching_intervention_binding": (result.matching_intervention_binding),
         "stp_phone_row_after": result.stp_phone_row_after,
         "portfast_readback": result.portfast_readback,
         "foundation": result.foundation.as_evidence(),
@@ -915,11 +916,13 @@ def _serialize(result) -> dict:
         ],
         "baseline": (
             result.baseline_inventory.compact_summary()
-            if result.baseline_inventory is not None else None
+            if result.baseline_inventory is not None
+            else None
         ),
         "final": (
             result.final_inventory.compact_summary()
-            if result.final_inventory is not None else None
+            if result.final_inventory is not None
+            else None
         ),
         "workspace_restored": result.workspace_restored,
         "realtime_restored": result.realtime_restored,
@@ -955,11 +958,13 @@ def run(
     access_preparation_before_voice_vlan: bool = False,
     access_preparation_roles_reversed: bool = False,
 ) -> int:
+    """Run the guarded positive voice slice with the selected treatment."""
     preflight: dict[str, object] = {
         "python_executable": sys.executable,
         "package_file": packet_tracer_mcp.__file__,
         "loaded_namespaces": [
-            name for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
+            name
+            for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
             if name in sys.modules
         ],
     }
@@ -1011,11 +1016,13 @@ def run(
         processes = _packet_tracer_processes()
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         return _hard_stop(
-            f"Packet Tracer process preflight failed: {exc}", preflight,
+            f"Packet Tracer process preflight failed: {exc}",
+            preflight,
         )
     preflight["packet_tracer_processes"] = processes
     process_error = packet_tracer_process_error(
-        processes, packet_tracer_version,
+        processes,
+        packet_tracer_version,
     )
     if process_error:
         return _hard_stop(process_error, preflight)
@@ -1071,24 +1078,30 @@ def run(
         configuration = PacketTracerConfigurationRuntime(transport.send)
         # Built only for the intervention.  The baseline half of the A/B never
         # receives a control-plane runtime, so it cannot apply one by accident.
-        control_plane = _ControlPlaneAdapter(
-            PacketTracerEnterpriseControlPlaneRuntime(
-                lambda: _inventory(physical),
-                transport.send,
-                transport.send_and_wait,
+        control_plane = (
+            _ControlPlaneAdapter(
+                PacketTracerEnterpriseControlPlaneRuntime(
+                    lambda: _inventory(physical),
+                    transport.send,
+                    transport.send_and_wait,
+                )
             )
-        ) if (edge_portfast or edge_before_voice_vlan) else None
-        experiment_mode = any((
-            edge_portfast,
-            paired_access_vlan,
-            paired_access_vlan_fwd_gated,
-            phone_dhcp_lifecycle,
-            phone_svi_dhcp_retrigger,
-            edge_before_voice_vlan,
-            trunk_before_voice_vlan,
-            bootstrap_before_voice_vlan,
-            access_preparation_before_voice_vlan,
-        ))
+            if (edge_portfast or edge_before_voice_vlan)
+            else None
+        )
+        experiment_mode = any(
+            (
+                edge_portfast,
+                paired_access_vlan,
+                paired_access_vlan_fwd_gated,
+                phone_dhcp_lifecycle,
+                phone_svi_dhcp_retrigger,
+                edge_before_voice_vlan,
+                trunk_before_voice_vlan,
+                bootstrap_before_voice_vlan,
+                access_preparation_before_voice_vlan,
+            )
+        )
         configuration_adapter = _ConfigurationAdapter(
             enterprise,
             ios,
@@ -1160,28 +1173,22 @@ def run(
             # first time, while P2 receives the same batch after prior data-only
             # access preparation.  No timing difference exists at the signal.
             access_preparation_before_voice_vlan=access_preparation_before_voice_vlan,
-            access_preparation_roles_reversed=(
-                access_preparation_roles_reversed
-            ),
+            access_preparation_roles_reversed=(access_preparation_roles_reversed),
         ).qualify(ROUTER_MODEL, SWITCH_MODEL, PHONE_MODEL)
         try:
             independent_final = physical.observe_workspace()
-            independent_workspace_restored = (
-                physical_workspace_restoration_matches(
-                    baseline, independent_final,
-                )
+            independent_workspace_restored = physical_workspace_restoration_matches(
+                baseline,
+                independent_final,
             )
-        except Exception as exc:  # noqa: BLE001
-            independent_final_error = (
-                f"independent_final_inventory_failed: {exc}"
-            )
+        except Exception as exc:
+            independent_final_error = f"independent_final_inventory_failed: {exc}"
         try:
             independent_mode = mode_runtime.read_simulation_state()
             independent_realtime_restored = bool(
-                independent_mode.observed
-                and not independent_mode.simulation_mode
+                independent_mode.observed and not independent_mode.simulation_mode
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             independent_mode_error = f"independent_mode_read_failed: {exc}"
     finally:
         transport.stop()
@@ -1190,18 +1197,16 @@ def run(
     evidence["production_pipeline"] = not experiment_mode
     evidence["production_configuration_application"] = (
         configuration_adapter.production_application.model_dump(mode="json")
-        if configuration_adapter.production_application is not None else None
+        if configuration_adapter.production_application is not None
+        else None
     )
     evidence["packet_tracer_version"] = packet_tracer_version
     evidence["live_source_head"] = repository.head
     evidence["live_preflight"] = preflight
     evidence["independent_final"] = (
-        independent_final.compact_summary()
-        if independent_final is not None else None
+        independent_final.compact_summary() if independent_final is not None else None
     )
-    evidence["independent_workspace_restored"] = (
-        independent_workspace_restored
-    )
+    evidence["independent_workspace_restored"] = independent_workspace_restored
     evidence["independent_final_error"] = independent_final_error
     evidence["independent_realtime"] = (
         {
@@ -1209,11 +1214,10 @@ def run(
             "simulation_mode": independent_mode.simulation_mode,
             "message": independent_mode.message,
         }
-        if independent_mode is not None else None
+        if independent_mode is not None
+        else None
     )
-    evidence["independent_realtime_restored"] = (
-        independent_realtime_restored
-    )
+    evidence["independent_realtime_restored"] = independent_realtime_restored
     evidence["independent_mode_error"] = independent_mode_error
     # Empty whenever the pool table was read and understood, which is the
     # point: a non-empty list IS the unresolved observability boundary.
@@ -1226,149 +1230,151 @@ def run(
         encoding="utf-8",
         newline="\n",
     )
-    print(json.dumps({
-        "event": "POSITIVE_VOICE_AB_COMPLETE",
-        "live_source_head": evidence["live_source_head"],
-        "live_preflight": evidence["live_preflight"],
-        "outcome": evidence["outcome"],
-        "experiment": evidence["experiment"],
-        "production_pipeline": evidence["production_pipeline"],
-        "production_configuration_application": (
-            evidence["production_configuration_application"]
-        ),
-        "causal_experiment_result": evidence["causal_experiment_result"],
-        "acquisition_started": evidence["acquisition_started"],
-        "acquisition_boundary": evidence["acquisition_boundary"],
-        "shared_foundation_ready": evidence["shared_foundation_ready"],
-        "shared_foundation_wait": evidence["shared_foundation_wait"],
-        "pre_control_foundation_status": evidence[
-            "pre_control_foundation_status"
-        ],
-        "post_control_signal_foundation_status": evidence[
-            "post_control_signal_foundation_status"
-        ],
-        "trunk_order_forwarding_transition": evidence[
-            "trunk_order_forwarding_transition"
-        ],
-        "trunk_forwarding_controls_voice_acquisition": evidence[
-            "trunk_forwarding_controls_voice_acquisition"
-        ],
-        "trunk_roles_reversed": evidence["trunk_roles_reversed"],
-        "voice_bootstrap_dispatch": evidence["voice_bootstrap_dispatch"],
-        "control_voice_bootstrap_dispatch": evidence[
-            "control_voice_bootstrap_dispatch"
-        ],
-        "bootstrap_foundation_ready": evidence[
-            "bootstrap_foundation_ready"
-        ],
-        "bootstrap_foundation_wait": evidence["bootstrap_foundation_wait"],
-        "bootstrap_roles_reversed": evidence["bootstrap_roles_reversed"],
-        "voice_bootstrap_controls_acquisition": evidence[
-            "voice_bootstrap_controls_acquisition"
-        ],
-        "control_access_preparation": evidence[
-            "control_access_preparation"
-        ],
-        "intervention_access_preparation": evidence[
-            "intervention_access_preparation"
-        ],
-        "control_access_preparation_readback": evidence[
-            "control_access_preparation_readback"
-        ],
-        "intervention_access_preparation_readback": evidence[
-            "intervention_access_preparation_readback"
-        ],
-        "access_preparation_roles_reversed": evidence[
-            "access_preparation_roles_reversed"
-        ],
-        "data_access_preparation_controls_acquisition": evidence[
-            "data_access_preparation_controls_acquisition"
-        ],
-        "trunk_forwarding_convergence": evidence[
-            "trunk_forwarding_convergence"
-        ],
-        "pre_retrigger_endpoint_states": evidence[
-            "pre_retrigger_endpoint_states"
-        ],
-        "pre_retrigger_address_baseline_valid": evidence[
-            "pre_retrigger_address_baseline_valid"
-        ],
-        "phone_svi_dhcp_transitions": evidence[
-            "phone_svi_dhcp_transitions"
-        ],
-        "phone_svi_dhcp_transition_valid_for_experiment": evidence[
-            "phone_svi_dhcp_transition_valid_for_experiment"
-        ],
-        "stp_gate": evidence["stp_gate"],
-        "control_stp_gate": evidence["control_stp_gate"],
-        "intervention_stp_gate": evidence["intervention_stp_gate"],
-        "both_phone_ports_authoritative_fwd": evidence[
-            "both_phone_ports_authoritative_fwd"
-        ],
-        "first_observed_svi_dhcp_enabled_milestone": evidence[
-            "first_observed_svi_dhcp_enabled_milestone"
-        ],
-        "first_observed_device_dhcp_enabled_milestone": evidence[
-            "first_observed_device_dhcp_enabled_milestone"
-        ],
-        "svi_dhcp_enabled_before_fwd": evidence[
-            "svi_dhcp_enabled_before_fwd"
-        ],
-        "device_dhcp_enabled_before_fwd": evidence[
-            "device_dhcp_enabled_before_fwd"
-        ],
-        "first_observed_svi_dhcp_enabled_milestone_by_phone": evidence[
-            "first_observed_svi_dhcp_enabled_milestone_by_phone"
-        ],
-        "first_observed_device_dhcp_enabled_milestone_by_phone": evidence[
-            "first_observed_device_dhcp_enabled_milestone_by_phone"
-        ],
-        "svi_dhcp_enabled_before_fwd_by_phone": evidence[
-            "svi_dhcp_enabled_before_fwd_by_phone"
-        ],
-        "device_dhcp_enabled_before_fwd_by_phone": evidence[
-            "device_dhcp_enabled_before_fwd_by_phone"
-        ],
-        "portfast": evidence["portfast"],
-        "portfast_readback": evidence["portfast_readback"],
-        "voice_bindings": evidence["voice_bindings_observed"],
-        "voice_binding_ipv4s": evidence["voice_binding_ipv4s"],
-        "matching_intervention_binding": evidence[
-            "matching_intervention_binding"
-        ],
-        "stp_phone_row_after": evidence["stp_phone_row_after"],
-        "foundation": evidence["foundation"],
-        "foundation_ladder": evidence["foundation_ladder"],
-        "dhcp_pool_boundary_captures": len(
-            evidence["dhcp_pool_boundary_captures"]
-        ),
-        "first_boundary_stage": evidence["first_boundary_stage"],
-        "first_boundary_status": evidence["first_boundary_status"],
-        "phones": [
+    print(
+        json.dumps(
             {
-                key: item[key]
-                for key in (
-                    "extension", "access_vlan_expected", "voice_vlan_readback",
-                    "dhcp_enabled", "addressed", "registration",
-                    "stp_row_after", "portfast_readback", "stp_link_types",
-                )
+                "event": "POSITIVE_VOICE_AB_COMPLETE",
+                "live_source_head": evidence["live_source_head"],
+                "live_preflight": evidence["live_preflight"],
+                "outcome": evidence["outcome"],
+                "experiment": evidence["experiment"],
+                "production_pipeline": evidence["production_pipeline"],
+                "production_configuration_application": (
+                    evidence["production_configuration_application"]
+                ),
+                "causal_experiment_result": evidence["causal_experiment_result"],
+                "acquisition_started": evidence["acquisition_started"],
+                "acquisition_boundary": evidence["acquisition_boundary"],
+                "shared_foundation_ready": evidence["shared_foundation_ready"],
+                "shared_foundation_wait": evidence["shared_foundation_wait"],
+                "pre_control_foundation_status": evidence[
+                    "pre_control_foundation_status"
+                ],
+                "post_control_signal_foundation_status": evidence[
+                    "post_control_signal_foundation_status"
+                ],
+                "trunk_order_forwarding_transition": evidence[
+                    "trunk_order_forwarding_transition"
+                ],
+                "trunk_forwarding_controls_voice_acquisition": evidence[
+                    "trunk_forwarding_controls_voice_acquisition"
+                ],
+                "trunk_roles_reversed": evidence["trunk_roles_reversed"],
+                "voice_bootstrap_dispatch": evidence["voice_bootstrap_dispatch"],
+                "control_voice_bootstrap_dispatch": evidence[
+                    "control_voice_bootstrap_dispatch"
+                ],
+                "bootstrap_foundation_ready": evidence["bootstrap_foundation_ready"],
+                "bootstrap_foundation_wait": evidence["bootstrap_foundation_wait"],
+                "bootstrap_roles_reversed": evidence["bootstrap_roles_reversed"],
+                "voice_bootstrap_controls_acquisition": evidence[
+                    "voice_bootstrap_controls_acquisition"
+                ],
+                "control_access_preparation": evidence["control_access_preparation"],
+                "intervention_access_preparation": evidence[
+                    "intervention_access_preparation"
+                ],
+                "control_access_preparation_readback": evidence[
+                    "control_access_preparation_readback"
+                ],
+                "intervention_access_preparation_readback": evidence[
+                    "intervention_access_preparation_readback"
+                ],
+                "access_preparation_roles_reversed": evidence[
+                    "access_preparation_roles_reversed"
+                ],
+                "data_access_preparation_controls_acquisition": evidence[
+                    "data_access_preparation_controls_acquisition"
+                ],
+                "trunk_forwarding_convergence": evidence[
+                    "trunk_forwarding_convergence"
+                ],
+                "pre_retrigger_endpoint_states": evidence[
+                    "pre_retrigger_endpoint_states"
+                ],
+                "pre_retrigger_address_baseline_valid": evidence[
+                    "pre_retrigger_address_baseline_valid"
+                ],
+                "phone_svi_dhcp_transitions": evidence["phone_svi_dhcp_transitions"],
+                "phone_svi_dhcp_transition_valid_for_experiment": evidence[
+                    "phone_svi_dhcp_transition_valid_for_experiment"
+                ],
+                "stp_gate": evidence["stp_gate"],
+                "control_stp_gate": evidence["control_stp_gate"],
+                "intervention_stp_gate": evidence["intervention_stp_gate"],
+                "both_phone_ports_authoritative_fwd": evidence[
+                    "both_phone_ports_authoritative_fwd"
+                ],
+                "first_observed_svi_dhcp_enabled_milestone": evidence[
+                    "first_observed_svi_dhcp_enabled_milestone"
+                ],
+                "first_observed_device_dhcp_enabled_milestone": evidence[
+                    "first_observed_device_dhcp_enabled_milestone"
+                ],
+                "svi_dhcp_enabled_before_fwd": evidence["svi_dhcp_enabled_before_fwd"],
+                "device_dhcp_enabled_before_fwd": evidence[
+                    "device_dhcp_enabled_before_fwd"
+                ],
+                "first_observed_svi_dhcp_enabled_milestone_by_phone": evidence[
+                    "first_observed_svi_dhcp_enabled_milestone_by_phone"
+                ],
+                "first_observed_device_dhcp_enabled_milestone_by_phone": evidence[
+                    "first_observed_device_dhcp_enabled_milestone_by_phone"
+                ],
+                "svi_dhcp_enabled_before_fwd_by_phone": evidence[
+                    "svi_dhcp_enabled_before_fwd_by_phone"
+                ],
+                "device_dhcp_enabled_before_fwd_by_phone": evidence[
+                    "device_dhcp_enabled_before_fwd_by_phone"
+                ],
+                "portfast": evidence["portfast"],
+                "portfast_readback": evidence["portfast_readback"],
+                "voice_bindings": evidence["voice_bindings_observed"],
+                "voice_binding_ipv4s": evidence["voice_binding_ipv4s"],
+                "matching_intervention_binding": evidence[
+                    "matching_intervention_binding"
+                ],
+                "stp_phone_row_after": evidence["stp_phone_row_after"],
+                "foundation": evidence["foundation"],
+                "foundation_ladder": evidence["foundation_ladder"],
+                "dhcp_pool_boundary_captures": len(
+                    evidence["dhcp_pool_boundary_captures"]
+                ),
+                "first_boundary_stage": evidence["first_boundary_stage"],
+                "first_boundary_status": evidence["first_boundary_status"],
+                "phones": [
+                    {
+                        key: item[key]
+                        for key in (
+                            "extension",
+                            "access_vlan_expected",
+                            "voice_vlan_readback",
+                            "dhcp_enabled",
+                            "addressed",
+                            "registration",
+                            "stp_row_after",
+                            "portfast_readback",
+                            "stp_link_types",
+                        )
+                    }
+                    for item in evidence["phones"]
+                ],
+                "workspace_restored": evidence["workspace_restored"],
+                "independent_final": evidence["independent_final"],
+                "independent_workspace_restored": evidence[
+                    "independent_workspace_restored"
+                ],
+                "independent_final_error": evidence["independent_final_error"],
+                "independent_realtime": evidence["independent_realtime"],
+                "independent_realtime_restored": evidence[
+                    "independent_realtime_restored"
+                ],
+                "independent_mode_error": evidence["independent_mode_error"],
+                "realtime_restored": evidence["realtime_restored"],
+                "errors": evidence["errors"][:5],
             }
-            for item in evidence["phones"]
-        ],
-        "workspace_restored": evidence["workspace_restored"],
-        "independent_final": evidence["independent_final"],
-        "independent_workspace_restored": evidence[
-            "independent_workspace_restored"
-        ],
-        "independent_final_error": evidence["independent_final_error"],
-        "independent_realtime": evidence["independent_realtime"],
-        "independent_realtime_restored": evidence[
-            "independent_realtime_restored"
-        ],
-        "independent_mode_error": evidence["independent_mode_error"],
-        "realtime_restored": evidence["realtime_restored"],
-        "errors": evidence["errors"][:5],
-    }))
+        )
+    )
     return (
         0
         if (
@@ -1381,10 +1387,12 @@ def run(
 
 
 def main() -> int:
+    """Parse the requested voice slice treatment and run its guarded checks."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packet-tracer-version", required=True)
     parser.add_argument(
-        "--edge-portfast", action="store_true",
+        "--edge-portfast",
+        action="store_true",
         help=(
             "apply phone-facing edge PortFast (BPDU Guard stays off).  This is "
             "the ONE variable the causal A/B changes; without it the run is "
@@ -1392,7 +1400,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--paired-access-vlan", action="store_true",
+        "--paired-access-vlan",
+        action="store_true",
         help=(
             "run the same-run two-phone access-VLAN causal control: the "
             "control phone keeps access 931 / voice 930 and the intervention "
@@ -1401,7 +1410,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--paired-access-vlan-fwd-gated", action="store_true",
+        "--paired-access-vlan-fwd-gated",
+        action="store_true",
         help=(
             "run the paired access-VLAN control with the run-10 FWD gate: "
             "DHCP is armed only after the intervention port is independently "
@@ -1411,7 +1421,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--phone-dhcp-lifecycle", action="store_true",
+        "--phone-dhcp-lifecycle",
+        action="store_true",
         help=(
             "run the read-only phone DHCP lifecycle diagnostic on the paired "
             "topology and authoritative FWD gate.  It samples only the "
@@ -1419,7 +1430,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--phone-svi-dhcp-retrigger", action="store_true",
+        "--phone-svi-dhcp-retrigger",
+        action="store_true",
         help=(
             "run the paired, authoritative-FWD-gated phone-SVI DHCP client "
             "retrigger experiment.  Both phones must first read DHCP enabled; "
@@ -1428,7 +1440,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--edge-before-voice-vlan", action="store_true",
+        "--edge-before-voice-vlan",
+        action="store_true",
         help=(
             "run 15: verify the shared foundation while no phone has been "
             "signalled a voice VLAN, dispatch one typed edge policy to the "
@@ -1439,7 +1452,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--trunk-before-voice-vlan", action="store_true",
+        "--trunk-before-voice-vlan",
+        action="store_true",
         help=(
             "signal the control phone while all readable shared foundation "
             "dimensions except trunk forwarding are ready, wait for that same "
@@ -1449,7 +1463,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--reverse-trunk-roles", action="store_true",
+        "--reverse-trunk-roles",
+        action="store_true",
         help=(
             "counterbalance the trunk-order experiment: P2 is signalled before "
             "trunk forwarding and P1 after it. Requires "
@@ -1457,7 +1472,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--bootstrap-before-voice-vlan", action="store_true",
+        "--bootstrap-before-voice-vlan",
+        action="store_true",
         help=(
             "signal the control phone after the L2/L3/DHCP network is ready "
             "but before Option150/CME/ephone/cnf dispatch, apply that bootstrap "
@@ -1466,7 +1482,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--reverse-bootstrap-roles", action="store_true",
+        "--reverse-bootstrap-roles",
+        action="store_true",
         help=(
             "counterbalance the bootstrap-order experiment: P2 is the "
             "pre-bootstrap control and P1 the post-bootstrap intervention. "
@@ -1474,7 +1491,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--access-preparation-before-voice-vlan", action="store_true",
+        "--access-preparation-before-voice-vlan",
+        action="store_true",
         help=(
             "hold one phone port unconfigured while the other receives its "
             "data-only access policy, verify the full shared foundation, then "
@@ -1483,7 +1501,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--reverse-access-preparation-roles", action="store_true",
+        "--reverse-access-preparation-roles",
+        action="store_true",
         help=(
             "counterbalance the access-preparation experiment: P2 is the "
             "unprepared control and P1 the prepared intervention. Requires "
@@ -1492,7 +1511,8 @@ def main() -> int:
     )
     args = parser.parse_args()
     modes = [
-        name for name, enabled in (
+        name
+        for name, enabled in (
             ("--edge-portfast", args.edge_portfast),
             ("--paired-access-vlan", args.paired_access_vlan),
             ("--paired-access-vlan-fwd-gated", args.paired_access_vlan_fwd_gated),
@@ -1508,25 +1528,19 @@ def main() -> int:
                 "--access-preparation-before-voice-vlan",
                 args.access_preparation_before_voice_vlan,
             ),
-        ) if enabled
+        )
+        if enabled
     ]
     if len(modes) > 1:
         parser.error(
-            "one causal variable per run: " + " and ".join(modes)
+            "one causal variable per run: "
+            + " and ".join(modes)
             + " cannot be combined"
         )
     if args.reverse_trunk_roles and not args.trunk_before_voice_vlan:
-        parser.error(
-            "--reverse-trunk-roles requires --trunk-before-voice-vlan"
-        )
-    if (
-        args.reverse_bootstrap_roles
-        and not args.bootstrap_before_voice_vlan
-    ):
-        parser.error(
-            "--reverse-bootstrap-roles requires "
-            "--bootstrap-before-voice-vlan"
-        )
+        parser.error("--reverse-trunk-roles requires --trunk-before-voice-vlan")
+    if args.reverse_bootstrap_roles and not args.bootstrap_before_voice_vlan:
+        parser.error("--reverse-bootstrap-roles requires --bootstrap-before-voice-vlan")
     if (
         args.reverse_access_preparation_roles
         and not args.access_preparation_before_voice_vlan
@@ -1550,9 +1564,7 @@ def main() -> int:
         access_preparation_before_voice_vlan=(
             args.access_preparation_before_voice_vlan
         ),
-        access_preparation_roles_reversed=(
-            args.reverse_access_preparation_roles
-        ),
+        access_preparation_roles_reversed=(args.reverse_access_preparation_roles),
     )
 
 

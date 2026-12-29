@@ -4,11 +4,14 @@ Cisco-Muejeje follows a clean, hexagonal layout under `src/packet_tracer_mcp/`,
 keeping domain logic independent of the MCP and Packet Tracer details.
 
 ```text
-adapters/        MCP boundary
-  mcp/           tool_registry.py · resource_registry.py
+adapters/         MCP, CLI and Python composition
+  mcp/           ordered tool families, sessions and resources
+  enterprise.py  default catalog and wired use cases
 application/      use cases + DTOs
+  ports/         typed requests, reader contracts and published results
   use_cases/     plan_topology, validate_plan, fix_plan, full_build,
                  generate_configs, apply_acl, apply_nat, export_artifacts, …
+measurements/     build-specific records and deterministic projections
 domain/           pure business logic (no I/O)
   catalog/       devices, aliases, cables, templates (static facts)
   models/        TopologyPlan, ACLPlan, NAT, errors …
@@ -16,16 +19,24 @@ domain/           pure business logic (no I/O)
   services/      orchestrator, validator, auto_fixer, ip_planner, explainer, estimator,
                  topology_diff, security_audit, port_inspect, packet_trace
 infrastructure/   adapters to the outside world
-  catalog/       modules, measured capability profiles
+  catalog/       backend catalogs and capability providers
   generator/     ptbuilder_generator, cli_config_generator, acl/nat generators
   execution/     live_bridge, file_bridge, bridge_token, deploy_executor, manual_executor
   persistence/   project_repository (save/load projects)
 ```
 
-Imports point inward: adapters → infrastructure → application → domain → shared.
-`tests/test_module_boundaries.py` enforces this and lists the known exceptions.
-The [module dependency review](engineering/change-briefs/module-dependency-boundaries.md)
-describes each package and what remains.
+Adapters supply the runtime, persistence and catalog implementations
+to application use cases. Infrastructure may import application ports.
+It cannot import the use cases that drive it. Application code cannot
+import infrastructure. Both can use the recorded observations in
+`measurements`. The domain consumes explicit inputs and imports neither
+the measurement tables nor a backend. Shared code has no dependencies
+on any of those layers.
+
+`tests/test_module_boundaries.py` checks the edges, including local imports
+and type guards, without an exception list. See the [original review](engineering/change-briefs/module-dependency-boundaries.md),
+the [SP-5 comparison](engineering/change-briefs/sp3-architecture.md#sp-5-architecture-result)
+and the [Python migration](engineering/change-briefs/sp3-architecture.md#python-callers).
 
 ## Enterprise E4 path
 
@@ -45,24 +56,24 @@ and hierarchical layout. Configuration remains a separate E5 concern. See
 ## Request flow
 
 ```text
-LLM tool call
+MCP client
    │
-adapters/mcp/tool_registry.py        ← validates args, orchestrates
+adapters/mcp/                       selects the session and tool handler
    │
-application/use_cases/*              ← pipeline steps
-   │
-domain/services/*  +  domain/rules/* ← planning, validation, IP assignment
-   │
-infrastructure/generator/*          ← Script Engine JavaScript + IOS CLI
-   │
-infrastructure/execution/{live_bridge,file_bridge} ← HTTP (:54321) or file mailbox
-   │
+application/use_cases/              orders planning and execution
+   ├── domain/                      makes decisions on the supplied inputs
+   └── injected ports               request rendering, execution or storage
+         │
+infrastructure/                     implements the selected operations
+         │  HTTP (:54321) or file mailbox
 MCP Control Center extension → PT Script Engine → Cisco Packet Tracer
 ```
 
 ## The live bridge
 
-Two channels reach the extension; `_pick_channel()` selects one per command.
+Two channels reach the extension. Classic configuration calls select one
+channel at entry and keep it through inventory and submission. Governed
+workflows use their assigned transport.
 
 **HTTP** — `PTCommandBridge` (`live_bridge.py`) runs a small HTTP server on
 `127.0.0.1:54321`, used while the extension window is open:

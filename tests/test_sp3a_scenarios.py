@@ -14,10 +14,10 @@ from service_entry_fixture import (
 from test_service_mail_script_harness import SERVER, _client, _MailEngine, _needs_node
 
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
+from packet_tracer_mcp.adapters.enterprise import apply_enterprise_services
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     SetEndpointStaticAddress,

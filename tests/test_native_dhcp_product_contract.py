@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from test_apply_enterprise_services import _harness
+from test_configuration_dispatch import _Channel
 from test_service_dhcp_integration import _ModeConfigurationRuntime
 
 from packet_tracer_mcp.adapters.cli.service_qualification import (
@@ -13,11 +14,16 @@ from packet_tracer_mcp.adapters.cli.service_qualification import (
     dhcp_product_contract,
     native_dhcp_http_product_contract,
 )
+from packet_tracer_mcp.application.server_service_qualification.operation_budget import (
+    OperationRefused,
+)
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     TransportSelection,
     _dhcp_authorities,
     _drift_conflicts,
     _e5_closure,
+    _e5_effect_is_uncertain,
+    _MutationGate,
 )
 from packet_tracer_mcp.application.use_cases.apply_services import ServiceApplicator
 from packet_tracer_mcp.application.use_cases.service_access_readiness_gate import (
@@ -31,7 +37,14 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     RuntimeActionMutation,
     decide_mutation,
 )
-from packet_tracer_mcp.domain.enterprise.models.service_entry import ServiceEntryRefusal
+from packet_tracer_mcp.domain.enterprise.models.execution import (
+    DirtyState,
+    DispatchFact,
+)
+from packet_tracer_mcp.domain.enterprise.models.service_entry import (
+    ServiceEntryRefusal,
+    ServiceRunStatus,
+)
 from packet_tracer_mcp.domain.enterprise.models.service_plan import (
     AcquireDhcpLease,
     ConfigureServerDhcpPool,
@@ -454,6 +467,102 @@ def test_native_http_product_entry_persists_binding_and_gates_pc1(tmp_path) -> N
         for identifier in batch
     )
     assert stored.service_result is not None
+
+
+def _native_mode_response(tmp_path, reply):
+    channel = _Channel(body=reply)
+    dispatcher = channel.dispatcher()
+
+    class Runtime(_ModeConfigurationRuntime):
+        def apply_actions(self, actions):
+            self.applied.append([item.id for item in actions])
+            self.rendered.extend(actions)
+            return dispatcher.apply(actions)
+
+    payload = _native_dhcp_http_intent().model_dump(mode="json")
+    harness = _harness(tmp_path, payload)
+    harness.configuration = Runtime(targets=harness.configuration.targets)
+    harness.transport = TransportSelection(channel="file")
+    options = dict(
+        intent_json=json.dumps(payload),
+        capability_catalog=_native_candidate_capabilities,
+    )
+    return harness, channel, options
+
+
+def test_closed_service_gate_is_not_a_lost_configuration_send(tmp_path, monkeypatch):
+    """A gate closed at the call boundary denies the whole E5 batch."""
+    harness, channel, options = _native_mode_response(tmp_path, None)
+    check = _MutationGate.ensure_open
+
+    def close_before_submission(gate):
+        gate.close("closed-at-boundary")
+        check(gate)
+
+    monkeypatch.setattr(_MutationGate, "ensure_open", close_before_submission)
+    result = harness.run(run_id="closed-before-mode", **options)
+    assert not channel.events
+    assert not result.e5_effect_uncertain
+    assert result.refusal_code is ServiceEntryRefusal.E5_CONTRADICTION
+    assert not result.configuration_result.execution_journal.transport_unknown
+    assert harness.services.applied == harness.services.verified == []
+    assert result.service_result is None
+
+
+def test_refusal_before_native_mode_stops_services_without_inventing_a_send(tmp_path):
+    """Preserve the earlier effects and the exact boundary of a ledger refusal."""
+    harness, _, options = _native_mode_response(
+        tmp_path, OperationRefused("operation_budget_exhausted")
+    )
+    result = harness.run(run_id="denied-mode", **options)
+    config = result.configuration_result
+    assert not config.execution_journal.transport_unknown
+    assert any(
+        row.status is ActionExecutionStatus.FAILED
+        and row.dispatch is DispatchFact.NOT_SUBMITTED
+        for row in config.action_results
+    )
+    assert not result.e5_effect_uncertain
+    assert result.refusal_code is ServiceEntryRefusal.E5_CONTRADICTION
+    assert result.dirty_state == config.dirty_state
+    assert harness.services.applied == harness.services.verified == []
+    assert result.service_result is None
+
+
+@pytest.mark.parametrize("reply", [None, "{", "{}", TimeoutError("lost")])
+def test_unknown_mode_stops_the_product_and_blocks_reuse(tmp_path, reply):
+    """Keep an uncertain E5 handoff out of E6 and the next invocation."""
+    harness, channel, options = _native_mode_response(tmp_path, reply)
+    result = harness.run(run_id="uncertain-mode", **options)
+    assert [event[0] for event in channel.events].count("native") == 1
+    assert result.configuration_result.execution_journal.transport_unknown
+    assert harness.services.applied == []
+    assert harness.services.verified == []
+    assert result.service_result is None
+    assert result.e5_effect_uncertain
+    native_row = next(
+        row
+        for row in result.configuration_result.action_results
+        if row.received_mutation is not None
+    )
+    assert f"e5_effect_uncertain:{native_row.action_id}" in result.limitations
+    assert result.refusal_code is ServiceEntryRefusal.E5_EFFECT_UNCERTAIN
+    assert result.status is ServiceRunStatus.UNKNOWN
+    assert result.dirty_state is DirtyState.UNKNOWN
+    record = ServiceRunRecordStore(tmp_path).load(result.deployment_id, result.run_id)
+    assert (
+        record.e5_effect_uncertain
+        and record.configuration_result.execution_journal.transport_unknown
+    )
+    unattributed = record.configuration_result.model_copy(update={"action_results": []})
+    assert _e5_effect_is_uncertain(
+        unattributed, set(unattributed.mutation_action_ids)
+    ) == ["configuration_transport"]
+    before = list(channel.events)
+    blocked = harness.run(run_id="second-mode", **options)
+    assert blocked.refusal_code is ServiceEntryRefusal.RETAINED_RESULT_INVALID
+    assert channel.events == before
+    assert harness.services.applied == []
 
 
 def test_native_http_product_withholds_client_request_on_unknown_lease(

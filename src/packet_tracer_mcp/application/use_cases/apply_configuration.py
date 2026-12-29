@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
 from time import monotonic
-from typing import Protocol
 
 from ...domain.enterprise.models.capabilities import (
     CapabilityStatus,
@@ -40,7 +40,9 @@ from ...domain.enterprise.models.configuration_runtime import (
     RuntimeVerification,
     VerificationResult,
     VoiceSignalBarrierResult,
+    decide_mutation,
     mutation_execution_status,
+    sanitized_mutation_snapshot,
 )
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -51,6 +53,7 @@ from ...domain.enterprise.models.deployment import (
 )
 from ...domain.enterprise.models.evidence import evidence_from_legacy_result
 from ...domain.enterprise.models.execution import (
+    DispatchFact,
     journal_from_action_results,
     satisfies_apply_dependency,
 )
@@ -66,31 +69,100 @@ from ...domain.enterprise.services.dhcp_relay_effects import (
     DhcpRelayEffectBinding,
     admits_unknown_relay,
 )
+from ..ports.enterprise_runtime import (
+    ConfigurationDispatchInterrupted,
+    ConfigurationRuntime,
+    PreDispatchRefusal,
+)
 
 
-class ConfigurationRuntime(Protocol):
-    """The port an E5 configuration runtime must implement."""
+@dataclass
+class _DispatchState:
+    """One application only. A cut is terminal even for independent phases."""
 
-    def inventory(self) -> list[RuntimeConfigurationTarget]:
-        """Return the devices the runtime can see."""
+    stopped: bool = False
+    transport_unknown: bool = False
 
-    def apply_actions(
+    def interrupt(
         self,
         actions: Sequence[ConfigurationAction],
-    ) -> list[RuntimeActionMutation]:
-        """Apply one batch and report what was observed per action."""
+        cut: ConfigurationDispatchInterrupted | PreDispatchRefusal,
+    ) -> dict[str, RuntimeActionMutation]:
+        """Preserve the dispatch report, or record a whole-batch gate refusal."""
+        self.stopped = True
+        if cut.mutations or not isinstance(cut, PreDispatchRefusal):
+            return {item.action_id: item for item in cut.mutations}
+        return {
+            action.id: RuntimeActionMutation.refused_before_submission(
+                action.id, action.operation
+            )
+            for action in actions
+        }
 
-    def verify(
-        self,
-        expectations: Sequence[VerificationExpectation],
-    ) -> list[RuntimeVerification]:
-        """Observe one batch of expectations."""
+    def project(
+        self, action: ConfigurationAction, mutation: RuntimeActionMutation
+    ) -> ActionApplicationResult:
+        """Keep channel acceptance separate from an unobserved transition."""
+        decision = decide_mutation(mutation)
+        snapshot = None
+        failure = mutation.failure_code
+        if decision.sticky:
+            self.stopped = True
+            self.transport_unknown = True
+            failure = decision.failure_code
+            # A vendor diagnostic may contain arbitrary transport details.
+            safe = mutation.model_copy(update={"call_error": ""})
+            snapshot = sanitized_mutation_snapshot(safe)
+        elif (
+            mutation.dispatch is DispatchFact.NOT_SUBMITTED
+            and failure is ConfigurationFailureCode.DEPENDENCY_BLOCKED
+        ):
+            return self.blocked(action)
+        elif mutation.applied:
+            failure = ConfigurationFailureCode.NONE
+        elif failure is ConfigurationFailureCode.NONE:
+            failure = ConfigurationFailureCode.APPLICATION_FAILED
+        return ActionApplicationResult(
+            action_id=action.id,
+            status=decision.status,
+            failure_code=failure,
+            message=mutation.message,
+            batch_id=mutation.batch_id,
+            operation=action.operation,
+            disposition=decision.disposition
+            if decision.sticky
+            else mutation.disposition,
+            dispatch=mutation.dispatch,
+            result=mutation.result,
+            postcondition=mutation.postcondition,
+            transition=mutation.transition,
+            footprint=mutation.footprint,
+            attempted=mutation.attempted,
+            cause=decision.cause if decision.sticky else "",
+            received_mutation=snapshot,
+        )
 
-    def wait_for_voice_access_forwarding(
-        self,
-        expectations: Sequence[VerificationExpectation],
-    ) -> list[RuntimeVerification]:
-        """Wait until the Voice access ports forward, or report why not."""
+    @staticmethod
+    def blocked(action: ConfigurationAction) -> ActionApplicationResult:
+        """Do not classify an unsent action as a failed or uncertain send."""
+        return ActionApplicationResult(
+            action_id=action.id,
+            operation=action.operation,
+            status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+            failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+            dispatch=DispatchFact.NOT_SUBMITTED,
+            message="Skipped after an interrupted configuration batch.",
+        )
+
+    @staticmethod
+    def unverified(item: VerificationExpectation) -> VerificationResult:
+        """Preserve a missing observation without calling the runtime again."""
+        return VerificationResult(
+            expectation_id=item.id,
+            action_id=item.action_id,
+            status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+            message="Verification stopped after an interrupted configuration batch.",
+        )
 
 
 class ConfigurationApplicator:
@@ -225,8 +297,11 @@ class ConfigurationApplicator:
             if (
                 identifier in mutation_ids
                 or identifier not in retained_results
-                or not isinstance(actions_by_id.get(identifier), ConfigureAccessPort)
-                or actions_by_id[identifier].voice_vlan_id is None
+                or not isinstance(
+                    (retained_action := actions_by_id.get(identifier)),
+                    ConfigureAccessPort,
+                )
+                or retained_action.voice_vlan_id is None
             )
         )
         if retained_deferred_voice_ids and not defer_voice_signal_until_bootstrap:
@@ -490,6 +565,7 @@ class ConfigurationApplicator:
         relay_statuses: dict[str, ActionExecutionStatus] = {}
         readiness_verdicts: dict[str, bool] = {}
 
+        dispatch = _DispatchState()
         for phase in sorted({action.phase for action in plan.actions}):
             if phase is ConfigurationPhase.ENDPOINT_ADDRESSING:
                 dhcp_actions = [
@@ -512,7 +588,7 @@ class ConfigurationApplicator:
             for action in (item for item in plan.actions if item.phase == phase):
                 if action.id in results:
                     continue
-                blocked = [
+                blocked_dependencies = [
                     dependency
                     for dependency in action.depends_on
                     if dependency not in results
@@ -523,20 +599,21 @@ class ConfigurationApplicator:
                         dependency in needed_relays for dependency in action.depends_on
                     )
                     if requires_readiness and not readiness_verdicts.get(action.id):
-                        blocked.append("pre_dhcp_readiness_not_admitted")
-                    blocked.extend(
+                        blocked_dependencies.append("pre_dhcp_readiness_not_admitted")
+                    blocked_dependencies.extend(
                         dependency
                         for dependency in action.depends_on
                         if dependency in needed_relays
                         and relay_statuses.get(dependency)
                         is not ActionExecutionStatus.VERIFIED
                     )
-                if blocked:
+                if blocked_dependencies:
                     results[action.id] = ActionApplicationResult(
                         action_id=action.id,
                         status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
                         failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                        message="Blocked by: " + ", ".join(sorted(blocked)),
+                        message="Blocked by: "
+                        + ", ".join(sorted(blocked_dependencies)),
                     )
                     continue
                 ready.append(action)
@@ -545,9 +622,15 @@ class ConfigurationApplicator:
                     self._apply_ready_actions(
                         ready,
                         deployed_names,
+                        dispatch=dispatch,
                         data_only_action_ids=deferred_voice_ids,
                     )
                 )
+                if dispatch.stopped:
+                    for pending in plan.actions:
+                        if pending.id not in results:
+                            results[pending.id] = dispatch.blocked(pending)
+                    break
                 if phase_observer is not None:
                     phase_observer(
                         int(phase),
@@ -599,12 +682,14 @@ class ConfigurationApplicator:
             defer_voice_signal_until_bootstrap=(defer_voice_signal_until_bootstrap),
             excluded_action_ids=excluded_ids,
             preverified=relay_readbacks,
+            dispatch=dispatch,
         )
         status, failure_code = self._overall_status(
-            action_results, verification_results
+            action_results, verification_results, dispatch
         )
         if (
-            voice_signal_barrier is not None
+            not dispatch.stopped
+            and voice_signal_barrier is not None
             and voice_signal_barrier.signal_status
             is ActionExecutionStatus.DEPENDENCY_BLOCKED
         ):
@@ -621,6 +706,8 @@ class ConfigurationApplicator:
             actions=list(plan.actions),
             results=[item for item in action_results if item.action_id in mutation_ids],
         )
+        if dispatch.transport_unknown:
+            journal.mark_transport_unknown()
         expectations_by_id = {item.id: item for item in plan.verification_expectations}
         evidence_records = [
             evidence_from_legacy_result(
@@ -757,7 +844,7 @@ class ConfigurationApplicator:
                     "forwarding verification; no access mutation is authorized."
                 ),
             )
-            deferred_ids = frozenset()
+            deferred_ids: frozenset[str] = frozenset()
         else:
             if (
                 application.config_plan_id != plan.id
@@ -825,12 +912,14 @@ class ConfigurationApplicator:
             )
 
         action_by_id = {item.action_id: item for item in application.action_results}
+        dispatch = _DispatchState()
         signal_by_id = (
             {identifier: action_by_id[identifier] for identifier in voice_action_ids}
             if retained_state_only
             else self._apply_ready_actions(
                 deferred_actions,
                 deployed_names,
+                dispatch=dispatch,
             )
         )
         action_by_id.update(signal_by_id)
@@ -850,6 +939,7 @@ class ConfigurationApplicator:
                 }
             )
             for item in expectations
+            if not dispatch.stopped
         ]
         direct_by_id = {
             item.expectation_id: item
@@ -870,11 +960,16 @@ class ConfigurationApplicator:
         ):
             lifecycle_observer("VOICE_SIGNAL_VERIFIED")
         try:
-            wait_for_forwarding = self._runtime.wait_for_voice_access_forwarding
-            forwarding_raw = {
-                item.expectation_id: item
-                for item in wait_for_forwarding(runtime_expectations)
-            }
+            forwarding_raw = (
+                {}
+                if dispatch.stopped
+                else {
+                    item.expectation_id: item
+                    for item in self._runtime.wait_for_voice_access_forwarding(
+                        runtime_expectations
+                    )
+                }
+            )
         except Exception as exc:
             forwarding_raw = {
                 item.id: RuntimeVerification(
@@ -885,7 +980,11 @@ class ConfigurationApplicator:
                 for item in runtime_expectations
             }
         forwarding_results: list[VerificationResult] = []
-        verified_by_id: dict[str, VerificationResult] = {}
+        verified_by_id = {
+            item.id: dispatch.unverified(item)
+            for item in expectations
+            if dispatch.stopped
+        }
         for expectation in runtime_expectations:
             observed = forwarding_raw.get(expectation.id)
             if observed is None:
@@ -930,10 +1029,14 @@ class ConfigurationApplicator:
         verification_results = [
             verification_by_id[item.id] for item in plan.verification_expectations
         ]
-        signal_status = self._voice_signal_status(
-            list(signal_by_id.values()),
-            list(verified_by_id.values()),
-            barrier.foundation_status,
+        signal_status = (
+            ActionExecutionStatus.FAILED
+            if dispatch.stopped
+            else self._voice_signal_status(
+                list(signal_by_id.values()),
+                list(verified_by_id.values()),
+                barrier.foundation_status,
+            )
         )
         completed_barrier = barrier.model_copy(
             update={
@@ -957,6 +1060,7 @@ class ConfigurationApplicator:
         status, failure_code = self._overall_status(
             action_results,
             verification_results,
+            dispatch,
         )
         deployment_id = application.deployment_id
         journal = journal_from_action_results(
@@ -969,6 +1073,8 @@ class ConfigurationApplicator:
                 if item.action_id in set(application.mutation_action_ids)
             ],
         )
+        if dispatch.transport_unknown:
+            journal.mark_transport_unknown()
         expectations_by_id = {item.id: item for item in plan.verification_expectations}
         evidence_records = [
             evidence_from_legacy_result(
@@ -1098,6 +1204,7 @@ class ConfigurationApplicator:
         deployed_names: dict[str, str],
         *,
         defer_voice_signal_until_bootstrap: bool,
+        dispatch: _DispatchState,
         excluded_action_ids: frozenset[str] = frozenset(),
         preverified: dict[str, VerificationResult] | None = None,
     ) -> tuple[
@@ -1134,6 +1241,9 @@ class ConfigurationApplicator:
                             "authorized to apply."
                         ),
                     )
+                    continue
+                if dispatch.stopped:
+                    settled[item.id] = dispatch.unverified(item)
                     continue
                 prerequisites = (
                     item.verification_prerequisites
@@ -1215,6 +1325,8 @@ class ConfigurationApplicator:
             list(pre_signal_results.values()),
         )
 
+        if dispatch.stopped:
+            foundation_status = ActionExecutionStatus.FAILED
         signal_deferred = bool(
             defer_voice_signal_until_bootstrap
             and foundation_status is ActionExecutionStatus.VERIFIED
@@ -1235,6 +1347,7 @@ class ConfigurationApplicator:
             signal_results = self._apply_ready_actions(
                 list(deferred_voice_actions.values()),
                 deployed_names,
+                dispatch=dispatch,
             )
         else:
             preparation_by_id = {item.action_id: item for item in preparation_results}
@@ -1288,7 +1401,9 @@ class ConfigurationApplicator:
             observed[item.id] for item in plan.verification_expectations
         ]
         signal_status = (
-            ActionExecutionStatus.INTENDED
+            ActionExecutionStatus.FAILED
+            if dispatch.stopped
+            else ActionExecutionStatus.INTENDED
             if signal_deferred
             else self._voice_signal_status(
                 list(signal_results.values()),
@@ -1399,6 +1514,7 @@ class ConfigurationApplicator:
         actions: Sequence[ConfigurationAction],
         deployed_names: dict[str, str],
         *,
+        dispatch: _DispatchState,
         data_only_action_ids: frozenset[str] = frozenset(),
     ) -> dict[str, ActionApplicationResult]:
         runtime_actions = []
@@ -1417,13 +1533,16 @@ class ConfigurationApplicator:
                 item.action_id: item
                 for item in self._runtime.apply_actions(runtime_actions)
             }
-        except Exception as exc:
+        except (ConfigurationDispatchInterrupted, PreDispatchRefusal) as cut:
+            mutations = dispatch.interrupt(actions, cut)
+        except Exception:
+            dispatch.stopped = True
             mutations = {
                 action.id: RuntimeActionMutation(
                     action_id=action.id,
                     applied=False,
                     failure_code=ConfigurationFailureCode.SESSION_FAILED,
-                    message=str(exc),
+                    message="Configuration runtime failed.",
                 )
                 for action in actions
             }
@@ -1439,21 +1558,7 @@ class ConfigurationApplicator:
                     message="Runtime returned no mutation result.",
                 )
                 continue
-            results[action.id] = ActionApplicationResult(
-                action_id=action.id,
-                status=self._mutation_status(mutation),
-                failure_code=(
-                    ConfigurationFailureCode.NONE
-                    if mutation.applied
-                    else mutation.failure_code
-                    if mutation.failure_code is not ConfigurationFailureCode.NONE
-                    else ConfigurationFailureCode.APPLICATION_FAILED
-                ),
-                message=mutation.message,
-                batch_id=mutation.batch_id,
-                operation=action.operation,
-                disposition=mutation.disposition,
-            )
+            results[action.id] = dispatch.project(action, mutation)
         return results
 
     @staticmethod
@@ -1818,7 +1923,15 @@ class ConfigurationApplicator:
     def _overall_status(
         actions: list[ActionApplicationResult],
         verification: list[VerificationResult],
+        dispatch: _DispatchState,
     ) -> tuple[ConfigurationApplicationStatus, ConfigurationFailureCode]:
+        if dispatch.stopped:
+            return (
+                ConfigurationApplicationStatus.FAILED,
+                ConfigurationFailureCode.OUTCOME_UNKNOWN
+                if dispatch.transport_unknown
+                else ConfigurationFailureCode.SESSION_FAILED,
+            )
         if any(item.status is ActionExecutionStatus.FAILED for item in actions):
             return (
                 ConfigurationApplicationStatus.FAILED,

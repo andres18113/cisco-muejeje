@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from enum import Enum, StrEnum
 from heapq import heappop, heappush
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
 
@@ -44,11 +44,14 @@ class VerificationExpectationLike(Protocol):
     verification_prerequisites: list[VerificationPrerequisite]
 
 
+_Expectation = TypeVar("_Expectation", bound=VerificationExpectationLike)
+
+
 def order_verification_expectations(
-    expectations: Sequence[VerificationExpectationLike],
+    expectations: Sequence[_Expectation],
     *,
-    rank: Callable[[VerificationExpectationLike], int] | None = None,
-) -> list[VerificationExpectationLike]:
+    rank: Callable[[_Expectation], int] | None = None,
+) -> list[_Expectation]:
     """Order expectations topologically, ties broken by rank, then by id.
 
     Without `rank` every expectation ranks equally, which is the historical
@@ -93,7 +96,7 @@ def order_verification_expectations(
     for identifier, degree in indegree.items():
         if degree == 0:
             heappush(frontier, (rank_of(by_id[identifier]), identifier))
-    ordered: list[VerificationExpectationLike] = []
+    ordered: list[_Expectation] = []
     while frontier:
         _, identifier = heappop(frontier)
         ordered.append(by_id[identifier])

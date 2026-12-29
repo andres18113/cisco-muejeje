@@ -43,6 +43,7 @@ from ...domain.enterprise.services.dhcp_native_default_lifecycle import (
     AdmittedNativeDefaultTransition,
 )
 from ...domain.models.plans import DevicePlan, LinkPlan, TopologyPlan
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.service_qualification import (
     BuildReader,
     OpenedTransport,
@@ -169,6 +170,7 @@ class QualificationBoundaries:
     now: Callable[[], datetime]
     new_run_id: Callable[[datetime], str]
     new_nonce: Callable[[], str]
+    catalog_factory: EnterpriseCatalogFactory = field(kw_only=True)
     q3_product_contract: Callable[[str, str], Q3ProductContract] | None = None
     q3_required_build: str = ""
     settle_seconds: float = 2.0

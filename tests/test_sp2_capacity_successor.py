@@ -47,6 +47,7 @@ from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store 
 from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_history import (
     PUBLIC_HISTORY,
 )
+from packet_tracer_mcp.measurements import sp2_capacity_campaign as contract
 
 _NOW = datetime(2026, 12, 12, 15, tzinfo=UTC)
 _ATTEMPT = "915df2672db5ab218bc1a621cd34b13f"
@@ -511,7 +512,7 @@ def test_commissioning_refuses_open_and_launch_before_contact(
     tmp_path, capsys, monkeypatch
 ):
     """Refuse the disabled campaign at the real commissioning entry point."""
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
+    monkeypatch.setattr(contract, "PARENT_MANIFEST_SHA256", None)
     env = {"PT_MCP_GOVERNED_ROOT": str(tmp_path)}
     for mode in ("--open-episode", "--record-launch"):
         assert (
@@ -536,7 +537,7 @@ def test_qualification_refuses_before_building_boundaries(
     tmp_path, capsys, monkeypatch
 ):
     """Withhold even boundary construction while E12 has no reviewed seal."""
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", None)
+    monkeypatch.setattr(contract, "PARENT_MANIFEST_SHA256", None)
 
     def no_contact(_root):
         pytest.fail("qualification composed boundaries without the parent")

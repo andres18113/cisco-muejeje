@@ -54,8 +54,7 @@ from ..models.service_plan import (
     SendMailMessage,
     ServerDhcpPoolRequirement,
     ServiceAction,
-    ServiceCapabilityProfile,
-    ServiceCapabilityRecords,
+    ServiceCapabilityRecord,
     ServiceCompileResult,
     ServiceCompileSummary,
     ServiceDefinition,
@@ -80,7 +79,11 @@ from .native_dhcp_policy import (
     native_policy_within_scope,
 )
 from .server_name_binding import server_name_issues
-from .service_capability_resolution import resolve_action_capability
+from .service_capability_resolution import (
+    operation_for,
+    profile_for,
+    resolve_action_capability,
+)
 
 _HOSTNAME_RE = re.compile(
     r"(?=^.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
@@ -168,10 +171,10 @@ MAX_HOST_DHCP_LEASE_ROWS = 1024
 MAX_NAMED_POOL_LEASES = 255
 
 
-def _recorded_binding(record: object) -> bool:
+def _recorded_binding(record: ClientOperationCapability | None) -> bool:
     """Accept only an exact-build, file-channel recorded binding."""
     return (
-        isinstance(record, ClientOperationCapability)
+        record is not None
         and record.support is CapabilityStatus.SUPPORTED
         and record.provenance is CapabilityProvenance.RECORDED_RUN
         and bool(record.build)
@@ -301,7 +304,7 @@ class ServiceCompiler:
         topology: TopologyPlan,
         configuration: ConfigurationPlan,
         *,
-        capabilities: dict[str, ServiceCapabilityProfile] | None = None,
+        capabilities: Mapping[str, ServiceCapabilityRecord] | None = None,
     ) -> ServiceCompileResult:
         """Compile services for one enterprise, topology and configuration."""
         issues: list[ConfigurationIssue] = []
@@ -592,7 +595,19 @@ class ServiceCompiler:
                             dhcp_mode_action_ids=dhcp_mode_action_ids,
                         )
 
-            profile = capabilities.get(f"{host.model}:{service_type.value}")
+            profile = profile_for(
+                capabilities, model=host.model, service_type=service_type
+            )
+            profile_key = f"{host.model}:{service_type.value}"
+            if profile is None and profile_key in capabilities:
+                issues.append(
+                    _error(
+                        ConfigurationIssueCode.CAPABILITY_UNVERIFIED,
+                        f"Expected a service capability profile at {profile_key}.",
+                        service_id,
+                    )
+                )
+                continue
             if profile and profile.compile_support is CapabilityStatus.UNSUPPORTED:
                 issues.append(
                     _warning(
@@ -1425,7 +1440,7 @@ class ServiceCompiler:
         configuration: ConfigurationPlan,
         topology: TopologyPlan,
         devices: dict[str, DevicePlan],
-        capabilities: ServiceCapabilityRecords,
+        capabilities: Mapping[str, ServiceCapabilityRecord],
         issues: list[ConfigurationIssue],
     ) -> list[ServiceAction]:
         """Compile one validated same-segment Server-PT DHCP service."""
@@ -1475,7 +1490,9 @@ class ServiceCompiler:
         # Placement selects the physical strategy: a segment holding the server
         # is served by the native serverPool, a relayed one by its named pool.
         placed_remote = host_foundation.segment_id != client_segment
-        native_record = capabilities.get("Server-PT:dhcp_native_default_binding")
+        native_record = operation_for(
+            capabilities, "Server-PT:dhcp_native_default_binding"
+        )
         native_binding = (
             requirement.verification_mode == "state_only"
             and not placed_remote
@@ -1485,7 +1502,9 @@ class ServiceCompiler:
         relay_binding = (
             requirement.verification_mode == "state_only"
             and placed_remote
-            and _recorded_binding(capabilities.get(RELAY_NAMED_POOL_BINDING_KEY))
+            and _recorded_binding(
+                operation_for(capabilities, RELAY_NAMED_POOL_BINDING_KEY)
+            )
         )
         if requirement.verification_mode == "state_only" and placed_remote:
             if not relay_binding:
@@ -1724,7 +1743,7 @@ class ServiceCompiler:
             )
             return []
         if native_binding and not native_policy_within_scope(
-            native_record.native_policy_scope,
+            native_record.native_policy_scope if native_record is not None else None,
             network=str(network.network_address),
             netmask=first.netmask,
             server_address=str(server_address),

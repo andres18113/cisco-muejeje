@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from ipaddress import IPv4Address, ip_address
+from ipaddress import IPv4Address
 from time import monotonic
 from typing import Protocol
 
@@ -44,7 +44,7 @@ from ...domain.enterprise.models.execution import (
 from ...domain.enterprise.models.service_plan import (
     ConfigureServerDhcpPool,
     ServiceAction,
-    ServiceCapabilityProfile,
+    ServiceCapabilityRecord,
     ServiceEvidenceKind,
     ServicePlan,
     ServiceVerificationExpectation,
@@ -154,25 +154,21 @@ def bind_routed_lease_result(
             }
         )
     try:
-        lease_address = ip_address(address)
-        first = ip_address(str(expectation.expected["lease_start"]))
-        last = ip_address(str(expectation.expected["lease_end"]))
+        lease_address = IPv4Address(address)
+        first = IPv4Address(str(expectation.expected["lease_start"]))
+        last = IPv4Address(str(expectation.expected["lease_end"]))
         raw_exclusions = json.loads(
             str(expectation.expected.get("excluded_ranges_json", "[]"))
         )
         if not isinstance(raw_exclusions, list):
             raise ValueError("excluded ranges are not a list")
         exclusions = [
-            (ip_address(item["start"]), ip_address(item["end"]))
+            (IPv4Address(item["start"]), IPv4Address(item["end"]))
             for item in raw_exclusions
             if isinstance(item, dict)
         ]
         if len(exclusions) != len(raw_exclusions):
             raise ValueError("excluded range is not an object")
-        if not all(
-            isinstance(item, IPv4Address) for item in (lease_address, first, last)
-        ):
-            raise ValueError("lease policy is not IPv4")
     except (ValueError, KeyError, TypeError):
         return result.model_copy(
             update={
@@ -386,7 +382,7 @@ class ServiceApplicator:
         actual_source_topology_hash: str,
         actual_source_configuration_hash: str,
         foundational_statuses: dict[str, ActionExecutionStatus],
-        capabilities: dict[str, ServiceCapabilityProfile] | None = None,
+        capabilities: Mapping[str, ServiceCapabilityRecord] | None = None,
         runtime_context: ConfigurationRuntimeContext | None = None,
         deployment_manifest: DeploymentManifest | None = None,
         operational_readiness: _ReadinessDecision | None = None,
@@ -1303,12 +1299,12 @@ class ServiceApplicator:
                 capabilities, expectation, service
             )
             support = resolution.support
-            readiness = resolution.readiness
+            capability_readiness = resolution.readiness
             if (
-                readiness is not None
-                and readiness.verify is ReadinessStatus.UNOBSERVABLE
+                capability_readiness is not None
+                and capability_readiness.verify is ReadinessStatus.UNOBSERVABLE
             ):
-                reasons = readiness.reasons.get("verify", [])
+                reasons = capability_readiness.reasons.get("verify", [])
                 results[expectation.id] = ServiceVerificationResult(
                     expectation_id=expectation.id,
                     service_id=expectation.service_id,

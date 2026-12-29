@@ -21,6 +21,7 @@ import json
 from collections.abc import Sequence
 from typing import Protocol
 
+from ...application.ports.enterprise_runtime import PreDispatchRefusal
 from ...domain.enterprise.models.deployment import EnvironmentFingerprint
 from .service_environment import SERVICE_ENVIRONMENT_JS, parse_service_environment
 from .transport_outcome import BridgeDispatchOutcome
@@ -77,7 +78,7 @@ def parse_inventory_devices(raw: str | None) -> list[dict]:
         return []
 
 
-class ChannelSubstitutionRefused(RuntimeError):
+class ChannelSubstitutionRefused(PreDispatchRefusal):
     """A product call named a channel other than the one bound for the run."""
 
 

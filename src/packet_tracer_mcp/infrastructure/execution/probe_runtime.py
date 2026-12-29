@@ -9,7 +9,7 @@ import re
 import time
 from collections.abc import Callable
 
-from ...application.use_cases.capability_discovery import PacketTracerProbeRuntime
+from ...application.ports.probe_runtime import PacketTracerProbeRuntime
 from ...domain.enterprise.models.capabilities import CapabilityStatus, EvidenceSource
 from ...domain.enterprise.models.discovery import (
     CapabilityBackend,

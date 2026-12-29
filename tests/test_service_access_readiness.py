@@ -33,10 +33,10 @@ from service_entry_fixture import (
     intent_payload,
 )
 
+from packet_tracer_mcp.adapters.enterprise import apply_enterprise_services
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
 )
 from packet_tracer_mcp.application.use_cases.apply_services import ServiceApplicator
 from packet_tracer_mcp.application.use_cases.service_access_readiness_gate import (
@@ -1227,9 +1227,7 @@ def test_declaring_nothing_blocks_every_client_request(tmp_path: Path):
 
 def _compiled_service_plan(manifest):
     """Compile the fixture intent to an E6 plan and its capability records."""
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-        compose_enterprise_reference,
-    )
+    from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
     from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
     from packet_tracer_mcp.infrastructure.catalog.service_capabilities import (
         packet_tracer_service_capabilities,

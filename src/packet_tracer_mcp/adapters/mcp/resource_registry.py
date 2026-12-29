@@ -5,12 +5,14 @@ Define recursos estáticos que el LLM puede consultar.
 """
 
 from __future__ import annotations
+
 import json
+
 from mcp.server.fastmcp import FastMCP
 
-from ...infrastructure.catalog.devices import ALL_MODELS
-from ...infrastructure.catalog.cables import CABLE_TYPES
 from ...infrastructure.catalog.aliases import MODEL_ALIASES
+from ...infrastructure.catalog.cables import CABLE_TYPES
+from ...infrastructure.catalog.devices import ALL_MODELS
 from ...infrastructure.catalog.templates import list_templates
 from ...shared.constants import CAPABILITIES, DEVELOPER_CLI_CAPABILITIES
 
@@ -46,14 +48,16 @@ def register_resources(mcp: FastMCP) -> None:
         templates = list_templates()
         data = []
         for t in templates:
-            data.append({
-                "name": t.name,
-                "key": t.key.value,
-                "description": t.description,
-                "routers": f"{t.min_routers}-{t.max_routers}",
-                "default_routing": t.default_routing.value,
-                "tags": list(t.tags),
-            })
+            data.append(
+                {
+                    "name": t.name,
+                    "key": t.key.value,
+                    "description": t.description,
+                    "routers": f"{t.min_routers}-{t.max_routers}",
+                    "default_routing": t.default_routing.value,
+                    "tags": list(t.tags),
+                }
+            )
         return json.dumps(data, indent=2, ensure_ascii=False)
 
     @mcp.resource("pt://capabilities")
@@ -67,7 +71,11 @@ def register_resources(mcp: FastMCP) -> None:
         cualquier razón, cae a los valores estáticos de CAPABILITIES.
         """
         caps = dict(CAPABILITIES)
-        caps["features"] = list(caps["features"])
+        base_features = caps["features"]
+        if not isinstance(base_features, list):
+            raise TypeError("Expected a list of public features")
+        features = base_features.copy()
+        caps["features"] = features
         caps["public_surface"] = "enterprise"
         caps["supported_via_cli"] = []
         try:
@@ -77,12 +85,10 @@ def register_resources(mcp: FastMCP) -> None:
             caps["tools_count"] = len(names)
             caps["tools"] = names
             caps["public_surface"] = (
-                "developer-capability-investigation"
-                if raw_js_enabled
-                else "enterprise"
+                "developer-capability-investigation" if raw_js_enabled else "enterprise"
             )
             if raw_js_enabled:
-                caps["features"].append("raw_js")
+                features.append("raw_js")
                 caps["supported_via_cli"] = list(DEVELOPER_CLI_CAPABILITIES)
             # Feature → soporte derivado de la presencia real del tool (sin drift posible)
             caps["supported_live"] = {

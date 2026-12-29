@@ -5,18 +5,16 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Callable, Collection, Sequence
 from time import monotonic, time_ns
-from typing import Protocol
 from uuid import uuid4
 
 from ...domain.enterprise.models.configuration_runtime import (
-    mutation_execution_status,
     ActionApplicationResult,
     ActionExecutionStatus,
     ConfigurationFailureCode,
     ConfigurationRuntimeContext,
     FieldVerificationStatus,
     RuntimeActionMutation,
-    RuntimeConfigurationTarget,
+    mutation_execution_status,
 )
 from ...domain.enterprise.models.deployment import (
     DeploymentIdentityError,
@@ -25,17 +23,15 @@ from ...domain.enterprise.models.deployment import (
     resolve_manifest_targets,
     validate_manifest_environment,
 )
+from ...domain.enterprise.models.evidence import evidence_from_legacy_result
 from ...domain.enterprise.models.execution import (
     MutationDisposition,
     journal_from_action_results,
     satisfies_apply_dependency,
 )
-from ...domain.enterprise.models.evidence import evidence_from_legacy_result
 from ...domain.enterprise.models.voice_plan import (
     BindPhoneToExtension,
-    CallExpectation,
     CallExpectationResult,
-    VoiceAction,
     VoiceCapabilityDimension,
     VoiceCapabilityProfile,
     VoiceCapabilityStatus,
@@ -55,7 +51,9 @@ from ...domain.enterprise.services.configuration_dependencies import (
     ConfigurationDependencyError,
     order_dependency_actions,
 )
-
+from ..ports.enterprise_runtime import (
+    VoiceRuntime,
+)
 
 #: What evidence each foundation kind may rest on.
 #:
@@ -73,9 +71,12 @@ from ...domain.enterprise.services.configuration_dependencies import (
 #: other endpoint that leased from it and read its address back.
 _VERIFIED_ONLY = frozenset({ActionExecutionStatus.VERIFIED})
 _ADMISSIBLE_FOUNDATION_STATUSES: dict[str, frozenset[ActionExecutionStatus]] = {
-    "voice_dhcp_pool": frozenset({
-        ActionExecutionStatus.VERIFIED, ActionExecutionStatus.UNOBSERVABLE,
-    }),
+    "voice_dhcp_pool": frozenset(
+        {
+            ActionExecutionStatus.VERIFIED,
+            ActionExecutionStatus.UNOBSERVABLE,
+        }
+    ),
 }
 
 
@@ -85,14 +86,15 @@ def _in_network(address: str, network: str, prefix: int) -> bool:
         subnet = ipaddress.ip_network(f"{network}/{prefix}", strict=True)
     except ValueError:
         return False
-    return (
-        host in subnet
-        and host not in {subnet.network_address, subnet.broadcast_address}
-    )
+    return host in subnet and host not in {
+        subnet.network_address,
+        subnet.broadcast_address,
+    }
 
 
 def _addressing_claim(
-    assignment, observed: RuntimePhoneRegistration,
+    assignment,
+    observed: RuntimePhoneRegistration,
 ) -> tuple[ActionExecutionStatus, str]:
     """E7's claim about the address of a phone whose acquisition it owns.
 
@@ -144,8 +146,8 @@ def _addressing_claim(
             f"{observed.endpoint_interface} was readable and held none"
             + (
                 " with DHCP enabled."
-                if observed.endpoint_dhcp_enabled else
-                "; whether it was asked to acquire was not readable."
+                if observed.endpoint_dhcp_enabled
+                else "; whether it was asked to acquire was not readable."
             ),
         )
     if control and endpoint and control != endpoint:
@@ -184,24 +186,11 @@ def call_observation_matches_expected_result(
     return False
 
 
-class VoiceRuntime(Protocol):
-    def inventory(self) -> list[RuntimeConfigurationTarget]: ...
-
-    def apply_actions(self, actions: Sequence[VoiceAction]) -> list[RuntimeActionMutation]: ...
-
-    def observe_registration(self, expectation) -> RuntimePhoneRegistration: ...
-
-    def verify_call(
-        self, expectation: CallExpectation, call_attempt_id: str, started_ns: int,
-    ) -> RuntimeCallObservation: ...
-
-    def bind_call_plan(self, plan: VoicePlan) -> None: ...
-
-
 class VoiceApplicator:
     """Ejecuta sólo VoicePlan; nunca recompila E4, E5 ni E6."""
 
     def __init__(self, runtime: VoiceRuntime) -> None:
+        """Bind the applicator to the selected voice runtime."""
         self._runtime = runtime
 
     def apply(
@@ -222,13 +211,17 @@ class VoiceApplicator:
         ) = None,
         lifecycle_observer: Callable[[str], None] | None = None,
     ) -> VoiceApplicationResult:
+        """Apply the compiled voice plan in the current deployment."""
         started = monotonic()
         context = runtime_context or ConfigurationRuntimeContext()
         deployment_id = deployment_manifest.deployment_id if deployment_manifest else ""
         if actual_source_topology_hash != plan.source_topology_hash:
             return self._failure(
-                plan, ConfigurationFailureCode.SOURCE_TOPOLOGY_MISMATCH,
-                "VoicePlan source hash does not match deployed E4.", context, started,
+                plan,
+                ConfigurationFailureCode.SOURCE_TOPOLOGY_MISMATCH,
+                "VoicePlan source hash does not match deployed E4.",
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         if (
@@ -236,19 +229,24 @@ class VoiceApplicator:
             and deployment_manifest.physical_topology_hash != plan.source_topology_hash
         ):
             return self._failure(
-                plan, ConfigurationFailureCode.TARGET_IDENTITY_MISMATCH,
+                plan,
+                ConfigurationFailureCode.TARGET_IDENTITY_MISMATCH,
                 "DeploymentManifest physical topology hash does not match VoicePlan.",
-                context, started, deployment_id=deployment_id,
+                context,
+                started,
+                deployment_id=deployment_id,
             )
-        if (
-            deployment_manifest is None
-            and requires_deployment_manifest(plan.source_topology_hash_schema)
+        if deployment_manifest is None and requires_deployment_manifest(
+            plan.source_topology_hash_schema
         ):
             return self._failure(
-                plan, ConfigurationFailureCode.DEPLOYMENT_MANIFEST_REQUIRED,
+                plan,
+                ConfigurationFailureCode.DEPLOYMENT_MANIFEST_REQUIRED,
                 "VoicePlan uses physical-topology-v2 identity and requires a "
                 "DeploymentManifest; name-only runtime fallback is legacy-only.",
-                context, started, deployment_id=deployment_id,
+                context,
+                started,
+                deployment_id=deployment_id,
             )
         if deployment_manifest is not None:
             try:
@@ -258,32 +256,52 @@ class VoiceApplicator:
                 )
             except DeploymentIdentityError as exc:
                 return self._failure(
-                    plan, ConfigurationFailureCode.ENVIRONMENT_FINGERPRINT_MISMATCH,
-                    str(exc), context, started, deployment_id=deployment_id,
+                    plan,
+                    ConfigurationFailureCode.ENVIRONMENT_FINGERPRINT_MISMATCH,
+                    str(exc),
+                    context,
+                    started,
+                    deployment_id=deployment_id,
                 )
         if actual_source_configuration_hash != plan.source_configuration_hash:
             return self._failure(
-                plan, ConfigurationFailureCode.SOURCE_CONFIGURATION_MISMATCH,
-                "VoicePlan source hash does not match applied E5.", context, started,
+                plan,
+                ConfigurationFailureCode.SOURCE_CONFIGURATION_MISMATCH,
+                "VoicePlan source hash does not match applied E5.",
+                context,
+                started,
                 deployment_id=deployment_id,
             )
-        if plan.source_service_hash and actual_source_service_hash != plan.source_service_hash:
+        if (
+            plan.source_service_hash
+            and actual_source_service_hash != plan.source_service_hash
+        ):
             return self._failure(
-                plan, ConfigurationFailureCode.SOURCE_CONFIGURATION_MISMATCH,
-                "VoicePlan service hash does not match applied E6.", context, started,
+                plan,
+                ConfigurationFailureCode.SOURCE_CONFIGURATION_MISMATCH,
+                "VoicePlan service hash does not match applied E6.",
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         try:
             ordered = order_dependency_actions(plan.actions)
         except ConfigurationDependencyError as exc:
             return self._failure(
-                plan, ConfigurationFailureCode.DEPENDENCY_BLOCKED, str(exc), context, started,
+                plan,
+                ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                str(exc),
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         if [item.id for item in ordered] != [item.id for item in plan.actions]:
             return self._failure(
-                plan, ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                "VoicePlan actions are not in deterministic dependency order.", context, started,
+                plan,
+                ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                "VoicePlan actions are not in deterministic dependency order.",
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         (
@@ -311,25 +329,29 @@ class VoiceApplicator:
         )
         if missing:
             return self._failure(
-                plan, ConfigurationFailureCode.FOUNDATIONAL_CONFIGURATION_MISSING,
-                "Voice foundations are not VERIFIED: " + ", ".join(missing), context, started,
+                plan,
+                ConfigurationFailureCode.FOUNDATIONAL_CONFIGURATION_MISSING,
+                "Voice foundations are not VERIFIED: " + ", ".join(missing),
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         try:
             runtime_inventory = self._runtime.inventory()
         except Exception as exc:
             return self._failure(
-                plan, ConfigurationFailureCode.SESSION_FAILED,
-                f"Voice runtime inventory failed: {exc}", context, started,
+                plan,
+                ConfigurationFailureCode.SESSION_FAILED,
+                f"Voice runtime inventory failed: {exc}",
+                context,
+                started,
                 deployment_id=deployment_id,
             )
         deployed_names: dict[str, str] = {}
         if deployment_manifest is not None:
             semantic_device_ids = [
                 item.host_device_id for item in plan.call_controls
-            ] + [
-                item.phone_id for item in plan.phone_assignments
-            ]
+            ] + [item.phone_id for item in plan.phone_assignments]
             try:
                 semantic_targets = resolve_manifest_targets(
                     deployment_manifest,
@@ -339,8 +361,12 @@ class VoiceApplicator:
                 )
             except DeploymentIdentityError as exc:
                 return self._failure(
-                    plan, ConfigurationFailureCode.TARGET_IDENTITY_MISMATCH,
-                    str(exc), context, started, deployment_id=deployment_id,
+                    plan,
+                    ConfigurationFailureCode.TARGET_IDENTITY_MISMATCH,
+                    str(exc),
+                    context,
+                    started,
+                    deployment_id=deployment_id,
                 )
             deployed_names = {
                 identifier: target.device_name
@@ -353,25 +379,31 @@ class VoiceApplicator:
                 item.host_device_id: item.host_device_name
                 for item in plan.call_controls
             }
-            deployed_names.update({
-                item.phone_id: item.physical_device_name
-                for item in plan.phone_assignments
-            })
+            deployed_names.update(
+                {
+                    item.phone_id: item.physical_device_name
+                    for item in plan.phone_assignments
+                }
+            )
             targets = {
                 item.host_device_id: inventory_by_name[item.host_device_name]
                 for item in plan.call_controls
                 if item.host_device_name in inventory_by_name
             }
-            targets.update({
-                item.phone_id: inventory_by_name[item.physical_device_name]
-                for item in plan.phone_assignments
-                if item.physical_device_name in inventory_by_name
-            })
+            targets.update(
+                {
+                    item.phone_id: inventory_by_name[item.physical_device_name]
+                    for item in plan.phone_assignments
+                    if item.physical_device_name in inventory_by_name
+                }
+            )
         target_errors = []
         for control in plan.call_controls:
             target = targets.get(control.host_device_id)
             if target is None:
-                target_errors.append(f"Target {control.host_device_name} was not found.")
+                target_errors.append(
+                    f"Target {control.host_device_name} was not found."
+                )
             elif target.model.casefold() != control.host_model.casefold():
                 target_errors.append(
                     f"Target {control.host_device_name} model {target.model} does not match "
@@ -380,7 +412,9 @@ class VoiceApplicator:
         for phone in plan.phone_assignments:
             target = targets.get(phone.phone_id)
             if target is None:
-                target_errors.append(f"Target {phone.physical_device_name} was not found.")
+                target_errors.append(
+                    f"Target {phone.physical_device_name} was not found."
+                )
             elif target.model.casefold() != phone.model.casefold():
                 target_errors.append(
                     f"Target {phone.physical_device_name} model {target.model} does not match "
@@ -388,8 +422,11 @@ class VoiceApplicator:
                 )
         if target_errors:
             return self._failure(
-                plan, ConfigurationFailureCode.TARGET_NOT_FOUND,
-                " ".join(sorted(target_errors)), context, started,
+                plan,
+                ConfigurationFailureCode.TARGET_NOT_FOUND,
+                " ".join(sorted(target_errors)),
+                context,
+                started,
                 deployment_id=deployment_id,
             )
 
@@ -410,7 +447,8 @@ class VoiceApplicator:
         ):
             lifecycle_observer(
                 "VOICE_BOOTSTRAP_APPLIED"
-                if mutation_ids else "VOICE_BOOTSTRAP_RETAINED"
+                if mutation_ids
+                else "VOICE_BOOTSTRAP_RETAINED"
             )
         if complete_voice_signal is not None:
             if application_status is not ActionExecutionStatus.APPLIED:
@@ -471,10 +509,7 @@ class VoiceApplicator:
             plan_id=plan.id,
             deployment_id=deployment_id,
             actions=list(plan.actions),
-            results=[
-                item for item in action_results
-                if item.action_id in mutation_ids
-            ],
+            results=[item for item in action_results if item.action_id in mutation_ids],
         )
         evidence_records = [
             evidence_from_legacy_result(
@@ -527,20 +562,27 @@ class VoiceApplicator:
             for item in calls
         ]
         return VoiceApplicationResult(
-            voice_plan_id=plan.id, voice_semantic_hash=plan.semantic_hash,
+            voice_plan_id=plan.id,
+            voice_semantic_hash=plan.semantic_hash,
             source_topology_hash=plan.source_topology_hash,
             source_configuration_hash=plan.source_configuration_hash,
             source_service_hash=plan.source_service_hash,
-            runtime_context=context, status=status, application_status=application_status,
-            failure_code=failure_code, action_results=action_results,
+            runtime_context=context,
+            status=status,
+            application_status=application_status,
+            failure_code=failure_code,
+            action_results=action_results,
             mutation_action_ids=[
                 item.id for item in plan.actions if item.id in mutation_ids
             ],
             retained_action_ids=[
                 item.id for item in plan.actions if item.id not in mutation_ids
             ],
-            registrations=registrations, calls=calls, phones=phones,
-            deployment_id=deployment_id, execution_journal=journal,
+            registrations=registrations,
+            calls=calls,
+            phones=phones,
+            deployment_id=deployment_id,
+            execution_journal=journal,
             dirty_state=journal.dirty_state,
             evidence_records=evidence_records,
             duration_ms=int((monotonic() - started) * 1000),
@@ -560,11 +602,16 @@ class VoiceApplicator:
             if action.id not in mutation_ids:
                 continue
             profile = capabilities.get(action.host_model)
-            support = profile.status(action.required_capability) if profile else VoiceCapabilityStatus.UNKNOWN
+            support = (
+                profile.status(action.required_capability)
+                if profile
+                else VoiceCapabilityStatus.UNKNOWN
+            )
             if support is VoiceCapabilityStatus.SUPPORTED:
                 continue
             results[action.id] = ActionApplicationResult(
-                action_id=action.id, status=ActionExecutionStatus.SKIPPED,
+                action_id=action.id,
+                status=ActionExecutionStatus.SKIPPED,
                 failure_code=(
                     ConfigurationFailureCode.CAPABILITY_UNSUPPORTED
                     if support is VoiceCapabilityStatus.UNSUPPORTED
@@ -577,20 +624,23 @@ class VoiceApplicator:
             progress = False
             for action in list(pending):
                 blocked = [
-                    dependency for dependency in action.depends_on
+                    dependency
+                    for dependency in action.depends_on
                     if dependency in results
                     and not satisfies_apply_dependency(results[dependency].status)
                 ]
                 if blocked:
                     results[action.id] = ActionApplicationResult(
-                        action_id=action.id, status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                        action_id=action.id,
+                        status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
                         failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
                         message="Blocked by: " + ", ".join(sorted(blocked)),
                     )
                     pending.remove(action)
                     progress = True
             ready = [
-                item for item in pending
+                item
+                for item in pending
                 if all(
                     dependency in results
                     and satisfies_apply_dependency(results[dependency].status)
@@ -600,8 +650,10 @@ class VoiceApplicator:
             if ready:
                 first = ready[0]
                 batch = [
-                    item for item in ready
-                    if item.phase == first.phase and item.call_control_id == first.call_control_id
+                    item
+                    for item in ready
+                    if item.phase == first.phase
+                    and item.call_control_id == first.call_control_id
                 ]
                 try:
                     runtime_batch = []
@@ -610,7 +662,9 @@ class VoiceApplicator:
                             "host_device_name": deployed_names[item.host_device_id],
                         }
                         if isinstance(item, BindPhoneToExtension):
-                            updates["physical_device_name"] = deployed_names[item.phone_id]
+                            updates["physical_device_name"] = deployed_names[
+                                item.phone_id
+                            ]
                         runtime_batch.append(item.model_copy(update=updates))
                     mutations = {
                         item.action_id: item
@@ -619,10 +673,12 @@ class VoiceApplicator:
                 except Exception as exc:
                     mutations = {
                         item.id: RuntimeActionMutation(
-                            action_id=item.id, applied=False,
+                            action_id=item.id,
+                            applied=False,
                             failure_code=ConfigurationFailureCode.SESSION_FAILED,
                             message=str(exc),
-                        ) for item in batch
+                        )
+                        for item in batch
                     }
                 batch_failures: list[str] = []
                 for item in batch:
@@ -632,29 +688,32 @@ class VoiceApplicator:
                         action_id=item.id,
                         status=(
                             self._mutation_status(mutation)
-                            if mutation else ActionExecutionStatus.FAILED
+                            if mutation
+                            else ActionExecutionStatus.FAILED
                         ),
                         failure_code=(
                             mutation.failure_code
                             if mutation
                             and mutation.failure_code
                             is not ConfigurationFailureCode.NONE
-                            else ConfigurationFailureCode.NONE if applied
-                            else
-                            ConfigurationFailureCode.CALL_CONTROL_APPLICATION_FAILED
+                            else ConfigurationFailureCode.NONE
+                            if applied
+                            else ConfigurationFailureCode.CALL_CONTROL_APPLICATION_FAILED
                         ),
-                        message=mutation.message if mutation else "Runtime returned no mutation.",
+                        message=mutation.message
+                        if mutation
+                        else "Runtime returned no mutation.",
                         batch_id=mutation.batch_id if mutation else "",
                         operation=item.operation,
                         disposition=(
-                            mutation.disposition if mutation
+                            mutation.disposition
+                            if mutation
                             else MutationDisposition.FAILED
                         ),
                     )
                     results[item.id] = result
                     if (
-                        result.failure_code
-                        is not ConfigurationFailureCode.NONE
+                        result.failure_code is not ConfigurationFailureCode.NONE
                         or not satisfies_apply_dependency(result.status)
                     ):
                         batch_failures.append(item.id)
@@ -666,9 +725,7 @@ class VoiceApplicator:
                         results[item.id] = ActionApplicationResult(
                             action_id=item.id,
                             status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                            failure_code=(
-                                ConfigurationFailureCode.DEPENDENCY_BLOCKED
-                            ),
+                            failure_code=(ConfigurationFailureCode.DEPENDENCY_BLOCKED),
                             message=(
                                 "Voice dispatch stopped after runtime failure "
                                 f"for {blocker}."
@@ -678,7 +735,8 @@ class VoiceApplicator:
             if not progress:
                 for item in pending:
                     results[item.id] = ActionApplicationResult(
-                        action_id=item.id, status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                        action_id=item.id,
+                        status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
                         failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
                     )
                 break
@@ -715,15 +773,14 @@ class VoiceApplicator:
                     "registration expectation(s).",
                 )
             return observed
-        return [
-            self._runtime.observe_registration(item) for item in expectations
-        ]
+        return [self._runtime.observe_registration(item) for item in expectations]
 
     def _registrations(self, plan, actions, capabilities):
         action_results = {item.action_id: item for item in actions}
         controls = {item.id: item for item in plan.call_controls}
         expectations = [
-            item for item in plan.verification_expectations
+            item
+            for item in plan.verification_expectations
             if item.kind is VoiceVerificationKind.PHONE_REGISTRATION
         ]
         # Two passes on purpose: everything that can be settled without touching
@@ -735,7 +792,8 @@ class VoiceApplicator:
             action = action_results[expectation.action_id]
             if not satisfies_apply_dependency(action.status):
                 settled[index] = PhoneRegistrationResult(
-                    expectation_id=expectation.id, phone_id=expectation.phone_id,
+                    expectation_id=expectation.id,
+                    phone_id=expectation.phone_id,
                     extension=expectation.extension,
                     status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
                     failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
@@ -746,12 +804,15 @@ class VoiceApplicator:
             profile = capabilities.get(control.host_model)
             support = (
                 profile.status(VoiceCapabilityDimension.PHONE_REGISTRATION)
-                if profile else VoiceCapabilityStatus.UNKNOWN
+                if profile
+                else VoiceCapabilityStatus.UNKNOWN
             )
             if support is VoiceCapabilityStatus.UNOBSERVABLE:
                 settled[index] = PhoneRegistrationResult(
-                    expectation_id=expectation.id, phone_id=expectation.phone_id,
-                    extension=expectation.extension, status=ActionExecutionStatus.UNOBSERVABLE,
+                    expectation_id=expectation.id,
+                    phone_id=expectation.phone_id,
+                    extension=expectation.extension,
+                    status=ActionExecutionStatus.UNOBSERVABLE,
                     direct_readback=FieldVerificationStatus.UNOBSERVABLE,
                     failure_code=ConfigurationFailureCode.PHONE_REGISTRATION_UNOBSERVABLE,
                     evidence_method="runtime_capability_matrix",
@@ -760,13 +821,16 @@ class VoiceApplicator:
                 continue
             if support is not VoiceCapabilityStatus.SUPPORTED:
                 settled[index] = PhoneRegistrationResult(
-                    expectation_id=expectation.id, phone_id=expectation.phone_id,
-                    extension=expectation.extension, status=ActionExecutionStatus.SKIPPED,
+                    expectation_id=expectation.id,
+                    phone_id=expectation.phone_id,
+                    extension=expectation.extension,
+                    status=ActionExecutionStatus.SKIPPED,
                     failure_code=(
                         ConfigurationFailureCode.CAPABILITY_UNSUPPORTED
                         if support is VoiceCapabilityStatus.UNSUPPORTED
                         else ConfigurationFailureCode.CAPABILITY_UNKNOWN
-                    ), message=f"Phone registration is {support.value}.",
+                    ),
+                    message=f"Phone registration is {support.value}.",
                 )
                 continue
             observable.append((index, expectation))
@@ -782,24 +846,29 @@ class VoiceApplicator:
                 observations = None
                 for index, expectation in observable:
                     settled[index] = PhoneRegistrationResult(
-                        expectation_id=expectation.id, phone_id=expectation.phone_id,
+                        expectation_id=expectation.id,
+                        phone_id=expectation.phone_id,
                         extension=expectation.extension,
                         status=ActionExecutionStatus.FAILED,
                         failure_code=ConfigurationFailureCode.SESSION_FAILED,
                         message=str(exc),
                     )
             if observations is not None:
-                for (index, expectation), observed in zip(observable, observations):
+                for (index, expectation), observed in zip(
+                    observable, observations, strict=True
+                ):
                     failure = (
                         ConfigurationFailureCode.NONE
                         if observed.status is ActionExecutionStatus.VERIFIED
                         else ConfigurationFailureCode.PHONE_REGISTRATION_TIMEOUT
                     )
                     addressing, addressing_message = _addressing_claim(
-                        plan.assignment_for_phone(expectation.phone_id), observed,
+                        plan.assignment_for_phone(expectation.phone_id),
+                        observed,
                     )
                     settled[index] = PhoneRegistrationResult(
-                        **observed.model_dump(), failure_code=failure,
+                        **observed.model_dump(),
+                        failure_code=failure,
                         addressing_status=addressing,
                         addressing_message=addressing_message,
                     )
@@ -811,18 +880,21 @@ class VoiceApplicator:
             try:
                 binder(plan)
             except Exception as exc:
-                return [CallVerificationResult(
-                    call_expectation_id=expectation.id,
-                    call_attempt_id="",
-                    source_phone_id=expectation.source_phone_id,
-                    destination_phone_id=expectation.expected_target_phone_id,
-                    dialed_extension=expectation.dialed_extension,
-                    expected_result=expectation.expected_result,
-                    expected_target_phone_id=expectation.expected_target_phone_id,
-                    status=ActionExecutionStatus.FAILED,
-                    failure_code=ConfigurationFailureCode.SESSION_FAILED,
-                    message=f"PhoneControl plan binding failed: {exc}",
-                ) for expectation in plan.call_expectations]
+                return [
+                    CallVerificationResult(
+                        call_expectation_id=expectation.id,
+                        call_attempt_id="",
+                        source_phone_id=expectation.source_phone_id,
+                        destination_phone_id=expectation.expected_target_phone_id,
+                        dialed_extension=expectation.dialed_extension,
+                        expected_result=expectation.expected_result,
+                        expected_target_phone_id=expectation.expected_target_phone_id,
+                        status=ActionExecutionStatus.FAILED,
+                        failure_code=ConfigurationFailureCode.SESSION_FAILED,
+                        message=f"PhoneControl plan binding failed: {exc}",
+                    )
+                    for expectation in plan.call_expectations
+                ]
         registration_by_phone = {item.phone_id: item for item in registrations}
         registration_by_expectation = {
             item.expectation_id: item for item in registrations
@@ -841,52 +913,66 @@ class VoiceApplicator:
                 for identifier in prerequisite_ids
             ]
             source_registration = registration_by_phone.get(expectation.source_phone_id)
-            target_registration = registration_by_phone.get(expectation.expected_target_phone_id)
+            target_registration = registration_by_phone.get(
+                expectation.expected_target_phone_id
+            )
             hard_block = (
                 any(item is None for item in prerequisite_results)
                 or any(
-                    item is not None and item.status in {
+                    item is not None
+                    and item.status
+                    in {
                         ActionExecutionStatus.FAILED,
                         ActionExecutionStatus.DEPENDENCY_BLOCKED,
                         ActionExecutionStatus.SKIPPED,
                     }
                     for item in prerequisite_results
                 )
-                or
-                source_registration is None
-                or source_registration.status in {
-                    ActionExecutionStatus.FAILED, ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                or source_registration is None
+                or source_registration.status
+                in {
+                    ActionExecutionStatus.FAILED,
+                    ActionExecutionStatus.DEPENDENCY_BLOCKED,
                 }
-                or expectation.expected_target_phone_id
-                and (
-                    target_registration is None
-                    or target_registration.status in {
-                        ActionExecutionStatus.FAILED, ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                    }
+                or (
+                    expectation.expected_target_phone_id
+                    and (
+                        target_registration is None
+                        or target_registration.status
+                        in {
+                            ActionExecutionStatus.FAILED,
+                            ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                        }
+                    )
                 )
             )
             if hard_block:
-                results.append(CallVerificationResult(
-                    call_expectation_id=expectation.id, call_attempt_id="",
-                    source_phone_id=expectation.source_phone_id,
-                    dialed_extension=expectation.dialed_extension,
-                    expected_result=expectation.expected_result,
-                    expected_target_phone_id=expectation.expected_target_phone_id,
-                    status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
-                    failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
-                    message="A required phone did not reach a usable registration state.",
-                ))
+                results.append(
+                    CallVerificationResult(
+                        call_expectation_id=expectation.id,
+                        call_attempt_id="",
+                        source_phone_id=expectation.source_phone_id,
+                        dialed_extension=expectation.dialed_extension,
+                        expected_result=expectation.expected_result,
+                        expected_target_phone_id=expectation.expected_target_phone_id,
+                        status=ActionExecutionStatus.DEPENDENCY_BLOCKED,
+                        failure_code=ConfigurationFailureCode.DEPENDENCY_BLOCKED,
+                        message="A required phone did not reach a usable registration state.",
+                    )
+                )
                 continue
             assignment = assignments[expectation.source_phone_id]
             control = controls[assignment.call_control_id]
             profile = capabilities.get(control.host_model)
             initiation = (
                 profile.status(VoiceCapabilityDimension.CALL_INITIATION)
-                if profile else VoiceCapabilityStatus.UNKNOWN
+                if profile
+                else VoiceCapabilityStatus.UNKNOWN
             )
             readback = (
                 profile.status(VoiceCapabilityDimension.CALL_STATE_READBACK)
-                if profile else VoiceCapabilityStatus.UNKNOWN
+                if profile
+                else VoiceCapabilityStatus.UNKNOWN
             )
             qualified_phone_models = set(
                 profile.call_observability_phone_models if profile else ()
@@ -894,49 +980,63 @@ class VoiceApplicator:
             source_model = assignments[expectation.source_phone_id].model
             target_model = (
                 assignments[expectation.expected_target_phone_id].model
-                if expectation.expected_target_phone_id else ""
+                if expectation.expected_target_phone_id
+                else ""
             )
             models_covered = bool(
                 source_model in qualified_phone_models
-                and (
-                    not target_model
-                    or target_model in qualified_phone_models
-                )
+                and (not target_model or target_model in qualified_phone_models)
             )
-            if initiation is not VoiceCapabilityStatus.SUPPORTED or readback not in {
-                VoiceCapabilityStatus.SUPPORTED, VoiceCapabilityStatus.UNOBSERVABLE,
-            } or not models_covered:
-                results.append(CallVerificationResult(
-                    call_expectation_id=expectation.id, call_attempt_id="",
-                    source_phone_id=expectation.source_phone_id,
-                    dialed_extension=expectation.dialed_extension,
-                    expected_result=expectation.expected_result,
-                    expected_target_phone_id=expectation.expected_target_phone_id,
-                    status=ActionExecutionStatus.SKIPPED,
-                    failure_code=ConfigurationFailureCode.CAPABILITY_UNKNOWN,
-                    message=(
-                        f"Call initiation/readback is {initiation.value}/{readback.value}; "
-                        f"qualified phone models are {sorted(qualified_phone_models)}."
-                    ),
-                ))
+            if (
+                initiation is not VoiceCapabilityStatus.SUPPORTED
+                or readback
+                not in {
+                    VoiceCapabilityStatus.SUPPORTED,
+                    VoiceCapabilityStatus.UNOBSERVABLE,
+                }
+                or not models_covered
+            ):
+                results.append(
+                    CallVerificationResult(
+                        call_expectation_id=expectation.id,
+                        call_attempt_id="",
+                        source_phone_id=expectation.source_phone_id,
+                        dialed_extension=expectation.dialed_extension,
+                        expected_result=expectation.expected_result,
+                        expected_target_phone_id=expectation.expected_target_phone_id,
+                        status=ActionExecutionStatus.SKIPPED,
+                        failure_code=ConfigurationFailureCode.CAPABILITY_UNKNOWN,
+                        message=(
+                            f"Call initiation/readback is {initiation.value}/{readback.value}; "
+                            f"qualified phone models are {sorted(qualified_phone_models)}."
+                        ),
+                    )
+                )
                 continue
             attempt_id = f"call-{uuid4().hex}"
             started_ns = time_ns()
             try:
-                observed = self._runtime.verify_call(expectation, attempt_id, started_ns)
+                observed = self._runtime.verify_call(
+                    expectation, attempt_id, started_ns
+                )
             except Exception as exc:
-                results.append(CallVerificationResult(
-                    call_expectation_id=expectation.id, call_attempt_id=attempt_id,
-                    source_phone_id=expectation.source_phone_id,
-                    dialed_extension=expectation.dialed_extension,
-                    expected_result=expectation.expected_result,
-                    expected_target_phone_id=expectation.expected_target_phone_id,
-                    status=ActionExecutionStatus.FAILED,
-                    failure_code=ConfigurationFailureCode.SESSION_FAILED, message=str(exc),
-                ))
+                results.append(
+                    CallVerificationResult(
+                        call_expectation_id=expectation.id,
+                        call_attempt_id=attempt_id,
+                        source_phone_id=expectation.source_phone_id,
+                        dialed_extension=expectation.dialed_extension,
+                        expected_result=expectation.expected_result,
+                        expected_target_phone_id=expectation.expected_target_phone_id,
+                        status=ActionExecutionStatus.FAILED,
+                        failure_code=ConfigurationFailureCode.SESSION_FAILED,
+                        message=str(exc),
+                    )
+                )
                 continue
             fresh = bool(
-                observed.fresh_evidence and observed.call_attempt_id == attempt_id
+                observed.fresh_evidence
+                and observed.call_attempt_id == attempt_id
                 and observed.observed_after_ns >= started_ns
                 and observed.call_expectation_id == expectation.id
                 and observed.source_phone_id == expectation.source_phone_id
@@ -960,13 +1060,16 @@ class VoiceApplicator:
             else:
                 status = ActionExecutionStatus.VERIFIED
                 failure = ConfigurationFailureCode.NONE
-            results.append(CallVerificationResult(
-                **observed.model_dump(exclude={"status", "fresh_evidence"}),
-                fresh_evidence=fresh, status=status,
-                expected_result=expectation.expected_result,
-                expected_target_phone_id=expectation.expected_target_phone_id,
-                failure_code=failure,
-            ))
+            results.append(
+                CallVerificationResult(
+                    **observed.model_dump(exclude={"status", "fresh_evidence"}),
+                    fresh_evidence=fresh,
+                    status=status,
+                    expected_result=expectation.expected_result,
+                    expected_target_phone_id=expectation.expected_target_phone_id,
+                    failure_code=failure,
+                )
+            )
         return results
 
     @staticmethod
@@ -977,37 +1080,56 @@ class VoiceApplicator:
         for assignment in plan.phone_assignments:
             registration = registration_by_phone.get(assignment.phone_id)
             relevant = [
-                item for item in calls
+                item
+                for item in calls
                 if item.expected_result is CallExpectationResult.ESTABLISHED
-                and (item.source_phone_id == assignment.phone_id
-                     or item.expected_target_phone_id == assignment.phone_id)
+                and (
+                    item.source_phone_id == assignment.phone_id
+                    or item.expected_target_phone_id == assignment.phone_id
+                )
             ]
             call_status = (
                 ActionExecutionStatus.VERIFIED
-                if any(item.status is ActionExecutionStatus.VERIFIED for item in relevant)
+                if any(
+                    item.status is ActionExecutionStatus.VERIFIED for item in relevant
+                )
                 else ActionExecutionStatus.FAILED
                 if any(item.status is ActionExecutionStatus.FAILED for item in relevant)
                 else ActionExecutionStatus.UNKNOWN
             )
             usability = (
                 ActionExecutionStatus.VERIFIED
-                if (registration and registration.status is ActionExecutionStatus.VERIFIED)
+                if (
+                    registration
+                    and registration.status is ActionExecutionStatus.VERIFIED
+                )
                 or call_status is ActionExecutionStatus.VERIFIED
                 else ActionExecutionStatus.UNKNOWN
             )
-            outcomes.append(PhoneVoiceOutcome(
-                phone_id=assignment.phone_id, extension=assignment.extension,
-                application_status=action_results[assignment.binding_action_id].status,
-                registration_status=registration.status if registration else ActionExecutionStatus.UNKNOWN,
-                direct_registration_readback=(
-                    registration.direct_readback if registration else FieldVerificationStatus.UNKNOWN
-                ),
-                call_behavior_status=call_status, usability_status=usability,
-                addressing_status=(
-                    registration.addressing_status if registration
-                    else ActionExecutionStatus.UNKNOWN
-                ),
-            ))
+            outcomes.append(
+                PhoneVoiceOutcome(
+                    phone_id=assignment.phone_id,
+                    extension=assignment.extension,
+                    application_status=action_results[
+                        assignment.binding_action_id
+                    ].status,
+                    registration_status=registration.status
+                    if registration
+                    else ActionExecutionStatus.UNKNOWN,
+                    direct_registration_readback=(
+                        registration.direct_readback
+                        if registration
+                        else FieldVerificationStatus.UNKNOWN
+                    ),
+                    call_behavior_status=call_status,
+                    usability_status=usability,
+                    addressing_status=(
+                        registration.addressing_status
+                        if registration
+                        else ActionExecutionStatus.UNKNOWN
+                    ),
+                )
+            )
         return outcomes
 
     @staticmethod
@@ -1023,13 +1145,13 @@ class VoiceApplicator:
             if not (
                 statuses.get(item.source_id)
                 in _ADMISSIBLE_FOUNDATION_STATUSES.get(
-                    item.kind, _VERIFIED_ONLY,
+                    item.kind,
+                    _VERIFIED_ONLY,
                 )
                 or (
                     allow_pending_voice_signal
                     and item.kind == "voice_vlan"
-                    and statuses.get(item.source_id)
-                    is ActionExecutionStatus.PARTIAL
+                    and statuses.get(item.source_id) is ActionExecutionStatus.PARTIAL
                 )
             )
         )
@@ -1046,7 +1168,6 @@ class VoiceApplicator:
         list[str],
     ]:
         """Validate an explicit Voice mutation delta and its retained facts."""
-
         plan_ids = {item.id for item in plan.actions}
         if mutation_action_ids is None:
             if retained_action_results:
@@ -1137,10 +1258,7 @@ class VoiceApplicator:
             plan_id=plan.id,
             deployment_id=deployment_id,
             actions=list(plan.actions),
-            results=[
-                item for item in action_results
-                if item.action_id in mutation_ids
-            ],
+            results=[item for item in action_results if item.action_id in mutation_ids],
         )
         return VoiceApplicationResult(
             voice_plan_id=plan.id,
@@ -1184,30 +1302,47 @@ class VoiceApplicator:
     @staticmethod
     def _overall(application, phones, calls):
         if application is ActionExecutionStatus.FAILED:
-            return ActionExecutionStatus.FAILED, ConfigurationFailureCode.CALL_CONTROL_APPLICATION_FAILED
-        if calls and all(item.status is ActionExecutionStatus.VERIFIED for item in calls) and all(
-            item.usability_status is ActionExecutionStatus.VERIFIED for item in phones
+            return (
+                ActionExecutionStatus.FAILED,
+                ConfigurationFailureCode.CALL_CONTROL_APPLICATION_FAILED,
+            )
+        if (
+            calls
+            and all(item.status is ActionExecutionStatus.VERIFIED for item in calls)
+            and all(
+                item.usability_status is ActionExecutionStatus.VERIFIED
+                for item in phones
+            )
         ):
             return ActionExecutionStatus.VERIFIED, ConfigurationFailureCode.NONE
         if any(item.status is ActionExecutionStatus.FAILED for item in calls):
-            return ActionExecutionStatus.FAILED, ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED
+            return (
+                ActionExecutionStatus.FAILED,
+                ConfigurationFailureCode.BEHAVIORAL_VERIFICATION_FAILED,
+            )
         return ActionExecutionStatus.PARTIAL, ConfigurationFailureCode.NONE
 
     @staticmethod
     def _failure(plan, code, message, context, started, deployment_id=""):
         journal = journal_from_action_results(
-            plan_id=plan.id, deployment_id=deployment_id,
-            actions=list(plan.actions), results=[],
+            plan_id=plan.id,
+            deployment_id=deployment_id,
+            actions=list(plan.actions),
+            results=[],
         )
         journal.mark_preflight_failure(message)
         return VoiceApplicationResult(
-            voice_plan_id=plan.id, voice_semantic_hash=plan.semantic_hash,
+            voice_plan_id=plan.id,
+            voice_semantic_hash=plan.semantic_hash,
             source_topology_hash=plan.source_topology_hash,
             source_configuration_hash=plan.source_configuration_hash,
             source_service_hash=plan.source_service_hash,
-            runtime_context=context, status=ActionExecutionStatus.FAILED,
-            failure_code=code, preflight_errors=[message],
-            deployment_id=deployment_id, execution_journal=journal,
+            runtime_context=context,
+            status=ActionExecutionStatus.FAILED,
+            failure_code=code,
+            preflight_errors=[message],
+            deployment_id=deployment_id,
+            execution_journal=journal,
             dirty_state=journal.dirty_state,
             duration_ms=int((monotonic() - started) * 1000),
         )

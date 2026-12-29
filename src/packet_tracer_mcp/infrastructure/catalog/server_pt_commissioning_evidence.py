@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ...application.use_cases.prequalify_server_pt import (
+from ...application.ports.server_pt_commissioning import (
+    SERVER_PT_BUILD,
     ServerPtPrequalificationResult,
 )
 from ...domain.enterprise.models.capabilities import CapabilityStatus
@@ -17,7 +18,7 @@ from ..catalog.enterprise_capabilities import EnterpriseCapabilityAdapter
 from ..catalog.measured_capabilities import measured_capability_evidence
 from ..catalog.measured_port_inventories import backend_verified_port_inventory
 
-BUILD = "9.0.1.0858"
+BUILD = SERVER_PT_BUILD
 
 
 def scoped_setup_evidence(

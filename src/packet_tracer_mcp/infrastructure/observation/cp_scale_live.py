@@ -11,34 +11,33 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TypeVar
 
-from ...application.cp_scale_live.contracts import (
+from ...application.ports.cp_scale_stage import (
     CPScaleCoreForwardingObservation,
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
-    CPScaleRealtimeState,
     CPScaleSelectedSiteForwardingObservation,
     CPScaleSiteForwardingObservation,
     CPScaleUserForwardingObservation,
 )
-from ...application.use_cases.compose_cp_scale_canonical import (
-    CPScaleCanonicalStageProjection,
-    CPScaleSelectedSiteForwardingCheck,
-    CPScaleSiteForwardingCheck,
-    CPScaleUserCommunicationCheck,
-)
-from ...application.use_cases.observe_serial_orientation import (
-    SerialOrientationObserver,
-    SerialOrientationResult,
-    inherit_verified_serial_orientation,
-)
+from ...application.ports.serial_orientation import SerialOrientationObserver
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
     ConfigureAccessPort,
     VerificationKind,
 )
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
+    CPScaleSelectedSiteForwardingCheck,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
+)
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation
+from ...domain.enterprise.models.serial_orientation import SerialOrientationResult
 from ...domain.enterprise.services.cp_scale_observation import (
     core_forwarding_verified,
     site_forwarding_verified,
@@ -46,6 +45,9 @@ from ...domain.enterprise.services.cp_scale_observation import (
 )
 from ...domain.enterprise.services.forwarding_target import (
     resolve_forwarding_runtime_endpoint,
+)
+from ...domain.enterprise.services.serial_orientation import (
+    inherit_verified_serial_orientation,
 )
 from ...domain.models.plans import TopologyPlan
 from ...infrastructure.execution.command_dispatch import (

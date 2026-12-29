@@ -26,7 +26,10 @@ from ...domain.enterprise.models.physical_deployment import (
 )
 from ...domain.models.plans import TopologyPlan
 from ...shared.utils import safe_name_component
-from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
+from ..ports.enterprise_catalog import (
+    EnterpriseCatalogFactory,
+    EnterpriseHardwareCatalog,
+)
 from ..ports.service_run_record import (
     DeploymentManifestWriter,
     ManifestPersistenceError,
@@ -137,6 +140,8 @@ def _structural_findings(
 
 
 def run_server_pt_setup(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     attempt_id: str,
     *,
     deployment_id: str,
@@ -176,6 +181,7 @@ def run_server_pt_setup(
         bundle = store.load_bundle(attempt_id)
         topology = TopologyPlan.model_validate_json(bundle.topology_json)
         expected = prepare_server_pt_commissioning(
+            catalog_factory,
             bundle.client_count,
             bundle.marker,
             sites=bundle.site_count,
@@ -245,6 +251,7 @@ def run_server_pt_setup(
     manifest_path_text = str(manifest_path)
     intent = EnterpriseIntent.model_validate_json(bundle.intent_json)
     composed = compose_enterprise_reference(
+        catalog_factory,
         intent,
         packet_tracer_version=bundle.build,
         deployment_manifest=reloaded,

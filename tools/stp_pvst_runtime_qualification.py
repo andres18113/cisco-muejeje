@@ -15,14 +15,10 @@ import json
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import packet_tracer_mcp
-
-from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
-    read_git_repository_state,
-)
 from packet_tracer_mcp.application.use_cases.qualify_typed_runtime import (
     qualification_evidence_value,
     typed_runtime_batch_errors,
@@ -53,6 +49,9 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from packet_tracer_mcp.domain.models.plans import DevicePlan, LinkPlan, TopologyPlan
+from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (
+    read_git_repository_state,
+)
 from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
     PacketTracerEnterpriseConfigurationRuntime,
 )
@@ -80,13 +79,11 @@ from packet_tracer_mcp.infrastructure.execution.simulation_trace_runtime import 
 )
 from packet_tracer_mcp.shared.utils import same_interface_name
 
-
 GOVERNED_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_BRANCH = "feature/runtime-ripv2"
 EXPECTED_UPSTREAM = "personal/feature/runtime-ripv2"
 EVIDENCE_DIR = (
-    GOVERNED_ROOT / "docs" / "reference" / "cp-scale"
-    / "canonical-live-evidence"
+    GOVERNED_ROOT / "docs" / "reference" / "cp-scale" / "canonical-live-evidence"
 )
 PROBE_PREFIX = "MCP-PROBE-PVST"
 VLAN_ID = 20
@@ -110,6 +107,7 @@ _ROOT_PORTS = {
 
 
 def qualification_topology() -> TopologyPlan:
+    """Build the disposable topology for the exact switch models."""
     devices = [
         DevicePlan(
             id="pvst-primary",
@@ -175,6 +173,7 @@ def qualification_topology() -> TopologyPlan:
 
 
 def foundation_actions(topology: TopologyPlan) -> list:
+    """Build the VLAN and trunk configuration for the qualification topology."""
     primary, secondary, tertiary = topology.devices
     hostname_actions = [
         ConfigureHostname(
@@ -203,19 +202,31 @@ def foundation_actions(topology: TopologyPlan) -> list:
     ]
     trunk_specs = (
         (
-            primary, TRUNK_INTERFACE, secondary, "secondary",
+            primary,
+            TRUNK_INTERFACE,
+            secondary,
+            "secondary",
             "pvst-trunk-secondary",
         ),
         (
-            secondary, TRUNK_INTERFACE, primary, "primary",
+            secondary,
+            TRUNK_INTERFACE,
+            primary,
+            "primary",
             "pvst-trunk-secondary",
         ),
         (
-            primary, "GigabitEthernet0/2", tertiary, "tertiary",
+            primary,
+            "GigabitEthernet0/2",
+            tertiary,
+            "tertiary",
             "pvst-trunk-tertiary",
         ),
         (
-            tertiary, TERTIARY_TRUNK_INTERFACE, primary, "primary",
+            tertiary,
+            TERTIARY_TRUNK_INTERFACE,
+            primary,
+            "primary",
             "pvst-trunk-tertiary",
         ),
     )
@@ -253,11 +264,15 @@ def foundation_actions(topology: TopologyPlan) -> list:
         )
     ]
     return [
-        *hostname_actions, *vlan_actions, *trunk_actions, *edge_actions,
+        *hostname_actions,
+        *vlan_actions,
+        *trunk_actions,
+        *edge_actions,
     ]
 
 
 def stp_actions(topology: TopologyPlan) -> list:
+    """Build the spanning tree actions for the qualification topology."""
     primary, secondary, tertiary = topology.devices
     global_actions = [
         ConfigureSpanningTree(
@@ -324,6 +339,7 @@ def stp_actions(topology: TopologyPlan) -> list:
 
 
 def stp_expectations(topology: TopologyPlan) -> list:
+    """Describe the expected spanning tree state for each participating model."""
     primary, secondary, tertiary = topology.devices
     state = [
         ControlPlaneVerificationExpectation(
@@ -370,12 +386,14 @@ def stp_expectations(topology: TopologyPlan) -> list:
 
 
 def stp_convergence_errors(instances_by_model: dict[str, list]) -> list[str]:
+    """Identify missing or contradictory spanning tree convergence evidence."""
     errors: list[str] = []
     selected = {}
     for model in QUALIFIED_MODELS:
         instance = next(
             (
-                item for item in instances_by_model.get(model, [])
+                item
+                for item in instances_by_model.get(model, [])
                 if item.vlan_id == VLAN_ID
             ),
             None,
@@ -389,8 +407,7 @@ def stp_convergence_errors(instances_by_model: dict[str, list]) -> list[str]:
 
     primary = selected.get(PRIMARY_MODEL)
     secondaries = {
-        model: selected.get(model)
-        for model in (SECONDARY_MODEL, TERTIARY_MODEL)
+        model: selected.get(model) for model in (SECONDARY_MODEL, TERTIARY_MODEL)
     }
     if primary is not None:
         if primary.bridge_base_priority != 24576:
@@ -418,18 +435,14 @@ def stp_convergence_errors(instances_by_model: dict[str, list]) -> list[str]:
         if primary is not None and (
             primary.bridge_address.casefold() != secondary.root_address.casefold()
         ):
-            errors.append(
-                f"{model}: root address does not match the primary bridge"
-            )
+            errors.append(f"{model}: root address does not match the primary bridge")
     return errors
 
 
 def _inventory(physical: PacketTracerPhysicalTopologyRuntime) -> list[dict]:
     observation = physical.observe_workspace()
     if not observation.observed:
-        raise RuntimeError(
-            "Live inventory became unobservable: " + observation.message
-        )
+        raise RuntimeError("Live inventory became unobservable: " + observation.message)
     return [
         {"name": item.name, "model": item.model, "ports": list(item.ports)}
         for item in observation.semantic_devices
@@ -472,9 +485,7 @@ def _repository_errors(expected_head: str) -> list[str]:
             f"observed {repository.upstream!r}."
         )
     if repository.head != expected_head:
-        errors.append(
-            f"Expected HEAD {expected_head!r}; observed {repository.head!r}."
-        )
+        errors.append(f"Expected HEAD {expected_head!r}; observed {repository.head!r}.")
     if repository.error:
         errors.append(repository.error)
     status = subprocess.run(
@@ -523,14 +534,16 @@ def _trunks_ready(
         ready = True
         for device in topology.devices:
             result = ios.execute(
-                device.name, OperationalQueryId.SHOW_INTERFACES_TRUNK,
+                device.name,
+                OperationalQueryId.SHOW_INTERFACES_TRUNK,
             )
             rows = parse_show_interfaces_trunk(result.output)
             expected_interfaces = _TRUNK_INTERFACES[device.model]
             selected_rows = [
                 next(
                     (
-                        item for item in rows
+                        item
+                        for item in rows
                         if same_interface_name(item.interface, interface)
                     ),
                     None,
@@ -591,7 +604,8 @@ def _observe_stp_until_converged(
         sample: dict[str, object] = {"devices": {}}
         for device in topology.devices:
             result = ios.execute(
-                device.name, OperationalQueryId.SHOW_SPANNING_TREE,
+                device.name,
+                OperationalQueryId.SHOW_SPANNING_TREE,
             )
             attributed = bool(
                 result.executed
@@ -636,7 +650,8 @@ def run(
     *,
     expected_head: str,
 ) -> tuple[dict[str, object], int]:
-    started_at = datetime.now(timezone.utc)
+    """Check the approved source before qualifying the switch models."""
+    started_at = datetime.now(UTC)
     run_identity = (
         "stp-pvst-capability-"
         f"{started_at.strftime('%Y%m%dT%H%M%S%fZ')}-{expected_head[:12]}"
@@ -649,7 +664,8 @@ def run(
         "python_executable": sys.executable,
         "package_file": packet_tracer_mcp.__file__,
         "loaded_namespaces": [
-            name for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
+            name
+            for name in ("packet_tracer_mcp", "src.packet_tracer_mcp")
             if name in sys.modules
         ],
     }
@@ -672,7 +688,8 @@ def run(
     processes = _packet_tracer_processes()
     evidence["packet_tracer_processes"] = processes
     process_error = packet_tracer_process_error(
-        processes, packet_tracer_version,
+        processes,
+        packet_tracer_version,
     )
     if process_error:
         evidence["hard_stop"] = process_error
@@ -708,13 +725,9 @@ def run(
     expectations = stp_expectations(topology)
     evidence["plan"] = {
         "topology": topology.model_dump(mode="json"),
-        "foundation_actions": [
-            item.model_dump(mode="json") for item in foundations
-        ],
+        "foundation_actions": [item.model_dump(mode="json") for item in foundations],
         "stp_actions": [item.model_dump(mode="json") for item in actions],
-        "expectations": [
-            item.model_dump(mode="json") for item in expectations
-        ],
+        "expectations": [item.model_dump(mode="json") for item in expectations],
     }
 
     created: list[DevicePlan] = []
@@ -739,9 +752,7 @@ def run(
                 or observed.deployed_name != device.name
                 or observed.model.casefold() != device.model.casefold()
             ):
-                raise RuntimeError(
-                    f"Exact model read-back failed for {device.name}."
-                )
+                raise RuntimeError(f"Exact model read-back failed for {device.name}.")
         for link in topology.links:
             mutation = physical.ensure_link(link)
             physical_results.append(mutation.model_dump(mode="json"))
@@ -765,9 +776,8 @@ def run(
         evidence["foundation_application"] = [
             item.model_dump(mode="json") for item in foundation_results
         ]
-        if (
-            len(foundation_results) != len(foundations)
-            or not all(item.applied for item in foundation_results)
+        if len(foundation_results) != len(foundations) or not all(
+            item.applied for item in foundation_results
         ):
             raise RuntimeError(
                 "The typed VLAN/trunk/access foundation was not fully accepted."
@@ -787,7 +797,8 @@ def run(
         baseline_stp = {}
         for device in topology.devices:
             result = ios.execute(
-                device.name, OperationalQueryId.SHOW_SPANNING_TREE,
+                device.name,
+                OperationalQueryId.SHOW_SPANNING_TREE,
             )
             baseline_stp[device.model] = {
                 "executed": result.executed,
@@ -819,7 +830,8 @@ def run(
             )
 
         convergence_errors, convergence_attempts = _observe_stp_until_converged(
-            ios, topology,
+            ios,
+            topology,
         )
         evidence["stp_convergence"] = {
             "verified": not convergence_errors,
@@ -868,8 +880,7 @@ def run(
                 "portfast": True,
                 "bpduguard": True,
                 "mutation_status": next(
-                    item for item in mutations
-                    if item.action_id == action_id
+                    item for item in mutations if item.action_id == action_id
                 ).applied,
             }
             for model, interface, action_id in (
@@ -886,13 +897,11 @@ def run(
             )
         }
         evidence["verified"] = not batch_errors and all(
-            item.status is ActionExecutionStatus.VERIFIED
-            for item in observations
+            item.status is ActionExecutionStatus.VERIFIED for item in observations
         )
         if not evidence["verified"]:
             raise RuntimeError(
-                "Typed PVST qualification was not VERIFIED: "
-                + "; ".join(batch_errors)
+                "Typed PVST qualification was not VERIFIED: " + "; ".join(batch_errors)
             )
         exit_code = 0
     except Exception as exc:
@@ -901,36 +910,32 @@ def run(
     finally:
         cleanup = []
         for device in reversed(created):
-            cleanup.append(
-                physical.remove_device(device).model_dump(mode="json")
-            )
+            cleanup.append(physical.remove_device(device).model_dump(mode="json"))
         bridge.collect_completed()
         final_first = physical.observe_workspace()
         final_second = physical.observe_workspace()
         after_realtime = _realtime_state(bridge)
-        cleanup_verified = (
-            physical_workspace_restoration_matches(baseline, final_first)
-            and physical_workspace_restoration_matches(baseline, final_second)
-        )
+        cleanup_verified = physical_workspace_restoration_matches(
+            baseline, final_first
+        ) and physical_workspace_restoration_matches(baseline, final_second)
         evidence["cleanup"] = {
             "mutations": cleanup,
             "first": final_first.compact_summary(),
             "second": final_second.compact_summary(),
             "workspace_verified": cleanup_verified,
             "realtime": after_realtime,
-            "verified": (
-                cleanup_verified and after_realtime["verified_realtime"]
-            ),
+            "verified": (cleanup_verified and after_realtime["verified_realtime"]),
         }
         if not evidence["cleanup"]["verified"]:
             exit_code = 1
     if qualification_error:
         evidence["qualification_error"] = qualification_error
-    evidence["completed_at"] = datetime.now(timezone.utc).isoformat()
+    evidence["completed_at"] = datetime.now(UTC).isoformat()
     return evidence, exit_code
 
 
 def main() -> int:
+    """Parse the exact-model qualification request and enforce its execution gate."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--execute",
@@ -941,9 +946,13 @@ def main() -> int:
     parser.add_argument("--expected-head", required=True)
     args = parser.parse_args()
     if not args.execute:
-        print(json.dumps({
-            "hard_stop": "--execute is required; no Packet Tracer mutation occurred.",
-        }))
+        print(
+            json.dumps(
+                {
+                    "hard_stop": "--execute is required; no Packet Tracer mutation occurred.",
+                }
+            )
+        )
         return 2
 
     evidence, exit_code = run(
@@ -955,17 +964,22 @@ def main() -> int:
     payload = json.dumps(evidence, ensure_ascii=False, indent=2) + "\n"
     output.write_text(payload, encoding="utf-8", newline="\n")
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
-    print(json.dumps({
-        "evidence_path": str(output),
-        "sha256": digest,
-        "verified": evidence.get("verified", False),
-        "hard_stop": evidence.get("hard_stop", ""),
-        "qualification_error": evidence.get("qualification_error", ""),
-        "cleanup_verified": (
-            evidence.get("cleanup", {}).get("verified", False)
-            if isinstance(evidence.get("cleanup"), dict) else False
-        ),
-    }))
+    print(
+        json.dumps(
+            {
+                "evidence_path": str(output),
+                "sha256": digest,
+                "verified": evidence.get("verified", False),
+                "hard_stop": evidence.get("hard_stop", ""),
+                "qualification_error": evidence.get("qualification_error", ""),
+                "cleanup_verified": (
+                    evidence.get("cleanup", {}).get("verified", False)
+                    if isinstance(evidence.get("cleanup"), dict)
+                    else False
+                ),
+            }
+        )
+    )
     return exit_code
 
 

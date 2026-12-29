@@ -1,5 +1,6 @@
 """Exercise registered classic calls against two synthetic bridge channels."""
 
+import asyncio
 import inspect
 import json
 from itertools import permutations
@@ -9,6 +10,8 @@ import pytest
 from mcp.server.fastmcp import FastMCP
 
 from packet_tracer_mcp.adapters.mcp import tool_registry
+from packet_tracer_mcp.adapters.mcp.classic_transport import ClassicBridge
+from packet_tracer_mcp.adapters.mcp.module_tools import register_module_tools
 
 _ROUTER = {"name": "R1", "model": "2911"}
 _SWITCH = {"name": "SW1", "model": "2960-24TT"}
@@ -62,6 +65,33 @@ _INPUTS = {
         router="R1", interface="GigabitEthernet0/0", bandwidth=512
     ),
 }
+
+
+def test_module_catalog_and_previews_through_fastmcp():
+    """Expose only the three public handlers and keep previews disconnected."""
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A catalog read or preview touched the transport")
+
+    mcp = FastMCP("modules")
+    bridge = ClassicBridge(unexpected, unexpected, unexpected, unexpected)
+    register_module_tools(mcp, bridge, unavailable=unexpected)
+
+    async def check():
+        tools = await mcp.list_tools()
+        assert [tool.name for tool in tools] == ["pt_list_modules", *_MODULES]
+        filters = {"router_model": "2911", "category": "router_hwic"}
+        _, result = await mcp.call_tool("pt_list_modules", filters)
+        catalog = json.loads(result["result"])
+        assert catalog["filter"] == filters
+        assert "HWIC-2T" in {row["name"] for row in catalog["modules"]}
+        for name, inputs in _MODULES.items():
+            _, result = await mcp.call_tool(name, {**inputs, "dry_run": True})
+            preview = json.loads(result["result"])
+            assert preview["dry_run"] is True and preview["sent"] is False
+            assert "addModule(" in preview["js_payload"]
+
+    asyncio.run(check())
 
 
 def _replace_cell(monkeypatch, handler, name, replacement):
@@ -172,6 +202,34 @@ def test_disconnected_invocation_never_uses_a_late_connection(channels, name, pr
     assert not channels.calls
     if preview:
         assert json.loads(reply)["sent"] is False
+
+
+@pytest.mark.parametrize("verb", ["apply", "remove"])
+@pytest.mark.parametrize(
+    ("channel", "preview", "accepted", "message"),
+    [
+        ("http", True, True, "dry_run"),
+        ("", False, False, "Bridge no conectado"),
+        ("http", False, False, "falló"),
+        ("file", False, True, "vía bridge"),
+    ],
+)
+def test_nat_report_preserves_the_selected_operation(
+    channels, verb, channel, preview, accepted, message
+):
+    """Distinguish offline, refused, preview and submitted NAT reports."""
+    channels.first = channel
+    channels.accept = accepted
+    result = json.loads(channels.call(f"pt_{verb}_nat", dry_run=preview))
+    assert message in result["summary"]
+    assert result["dry_run"] is preview
+    assert result["sent"] is (accepted and not preview)
+    assert result["mode"] == "static"
+    if verb == "apply":
+        assert result["valid"] and result["cli_lines"]
+        assert "NAT Estático" in result["summary"]
+    else:
+        assert result["router"] == "R1"
 
 
 @pytest.mark.parametrize("name", _MODULES)

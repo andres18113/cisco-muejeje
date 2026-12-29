@@ -18,6 +18,7 @@ from packet_tracer_mcp.shared.utils import normalize_ip
     ],
 )
 def test_normalize_ip_accepts_and_canonicalizes_ip_addresses(raw: str, expected: str):
+    """Return the canonical text of a valid address."""
     assert normalize_ip(raw) == expected
 
 
@@ -32,6 +33,7 @@ def test_normalize_ip_accepts_and_canonicalizes_ip_addresses(raw: str, expected:
     ],
 )
 def test_normalize_ip_rejects_non_ip_input(raw: str):
+    """Refuse text that names no address."""
     with pytest.raises(ValueError):
         normalize_ip(raw)
 
@@ -76,6 +78,7 @@ def test_connectivity_tool_passes_the_validated_ip_as_json_data():
     ],
 )
 def test_same_interface_name_reconciles_both_ios_spellings(observed, expected):
+    """Match the short and long spelling of one port."""
     from packet_tracer_mcp.shared.utils import same_interface_name
 
     assert same_interface_name(observed, expected)
@@ -95,17 +98,40 @@ def test_same_interface_name_reconciles_both_ios_spellings(observed, expected):
     ],
 )
 def test_same_interface_name_never_conflates_distinct_ports(observed, expected):
+    """Keep similar names of different ports apart."""
     from packet_tracer_mcp.shared.utils import same_interface_name
 
     assert not same_interface_name(observed, expected)
 
 
-def test_the_configuration_runtime_reuses_the_shared_interface_reconciler():
+#: Every collaborator of the configuration runtime that compares interfaces.
+_INTERFACE_RECONCILERS = (
+    "access_port_decision.py",
+    "dhcp_relay_readback.py",
+    "forwarding_evidence.py",
+    "ios_table_verification.py",
+    "registered_table_readback.py",
+    "trunk_convergence.py",
+)
+
+
+@pytest.mark.parametrize("module", _INTERFACE_RECONCILERS)
+def test_the_configuration_runtime_reuses_the_shared_interface_reconciler(module):
     """One alias table, not two. A second copy is a second set of bugs."""
+    execution = Path("src/packet_tracer_mcp/infrastructure/execution")
+    source = (execution / module).read_text(encoding="utf-8")
+
+    assert "same_interface_name(" in source
+    assert "import same_interface_name" in source
+    assert '("fastethernet", "fa")' not in source
+
+
+def test_the_configuration_runtime_keeps_no_alias_table_of_its_own():
+    """Leave interface comparison to the collaborators named above."""
     runtime = Path(
         "src/packet_tracer_mcp/infrastructure/execution/"
         "enterprise_configuration_runtime.py"
     ).read_text(encoding="utf-8")
 
-    assert "same_interface_name" in runtime
     assert '("fastethernet", "fa")' not in runtime
+    assert "def _same_interface" not in runtime

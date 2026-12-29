@@ -240,7 +240,7 @@ def test_default_instructions_do_not_teach_the_hidden_raw_tool():
 
 def test_normal_qos_tool_does_not_recommend_the_hidden_raw_tool():
     """An ordinary tool never recommends the hidden raw tool as a workaround."""
-    registry = (PACKAGE / "adapters" / "mcp" / "tool_registry.py").read_text(
+    registry = (PACKAGE / "adapters" / "mcp" / "flow_tools.py").read_text(
         encoding="utf-8",
     )
     qos_tool = registry.split("def pt_read_qos")[1]
@@ -283,10 +283,10 @@ def test_the_raw_fire_and_forget_tool_cannot_satisfy_a_typed_mutation_contract()
     es aparecer dentro del camino empresarial, donde el resultado se declara
     con `RuntimeActionMutation` y se verifica releyendo.
     """
-    registry = (PACKAGE / "adapters" / "mcp" / "tool_registry.py").read_text(
+    registry = (PACKAGE / "adapters" / "mcp" / "developer_tools.py").read_text(
         encoding="utf-8",
     )
-    raw_tool = registry.split("def pt_send_raw")[1].split("@mcp.tool()")[0]
+    raw_tool = registry.split("def pt_send_raw")[1]
 
     assert "RuntimeActionMutation" not in raw_tool
     assert "configure_ios" not in raw_tool
@@ -513,6 +513,9 @@ def test_the_legacy_rip_generator_is_not_wired_into_the_typed_mutation_runtime()
     `RuntimeActionMutation`, asi que tampoco puede producir un APPLIED.
     """
     for name in (
+        "configuration_dispatch",
+        "endpoint_payloads",
+        "native_mode_decision",
         "enterprise_configuration_runtime",
         "enterprise_control_plane_runtime",
         "enterprise_security_runtime",

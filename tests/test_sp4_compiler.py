@@ -14,9 +14,7 @@ from service_entry_fixture import (
     intent_payload,
 )
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
 from packet_tracer_mcp.domain.enterprise.models.requirements import ServiceRequirement
 from packet_tracer_mcp.domain.enterprise.services.service_compiler import (

@@ -59,9 +59,7 @@ from ...application.use_cases.compile_configuration import (
 from ...application.use_cases.compile_services import compile_enterprise_services
 from ...application.use_cases.compose_enterprise_reference import (
     EnterpriseReferenceComposition,
-    compose_enterprise_reference,
 )
-from ...application.use_cases.plan_enterprise_hardware import capability_catalog_for
 from ...application.use_cases.qualify_server_services import (
     CampaignQualificationAuthority,
     IsolationObservation,
@@ -232,11 +230,13 @@ from ...infrastructure.persistence.sp2_capacity_parent import capacity_parent_re
 from ...infrastructure.persistence.sp2_capacity_stopped_parent import (
     capacity_predecessor_refusal,
 )
+from ..enterprise import capability_catalog_for, compose_enterprise_reference
 from ..mcp import service_tools
 from ..service_session import (
     SessionControls,
     compose_service_session,
     observe_source_tree,
+    require_queue_receipt,
 )
 from .server_pt_campaign_archive import archive_or_stop, ledger_admit, ledger_result
 from .sp1_routed_qualification import sp1_routed_product_contract
@@ -1137,7 +1137,8 @@ def _configuration_runtime(
         _no_inventory
         if inventory_rows is None
         else lambda: [item.model_dump(mode="json") for item in inventory_rows],
-        bound.send,
+        # The ledger classifies a false queue receipt as acceptance unknown.
+        lambda script: require_queue_receipt(bound.send(script)),
         bound.send_and_wait,
         # The neutral access-forwarding observer is the only path that reads
         # these; every other waiter keeps the lifecycle helper it had. The
@@ -1324,7 +1325,9 @@ def _registered_sp2_session(
     return compose_service_session(
         send_and_wait=fixed.send_and_wait,
         dispatch_and_wait=fixed.dispatch_and_wait,
-        send_payload=fixed.send_payload,
+        send_payload=lambda script, channel: require_queue_receipt(
+            fixed.send_payload(script, channel)
+        ),
         query_inventory=fixed.query_inventory,
         observe_environment=fixed.observe_environment,
         select_transport=lambda: TransportSelection("file", datetime.now(UTC), True),
@@ -1738,6 +1741,7 @@ def _forwarding_probe(bound: LedgeredTransport) -> _SerializedForwardingProbe:
 def production_boundaries(governed_root: Path) -> QualificationBoundaries:
     """Compose the LIVE boundaries; constructing them performs no I/O."""
     return QualificationBoundaries(
+        catalog_factory=capability_catalog_for,
         execution_mode=ExecutionMode.LIVE,
         isolation=lambda: _isolation(governed_root),
         runtime_identity=runtime_identity,

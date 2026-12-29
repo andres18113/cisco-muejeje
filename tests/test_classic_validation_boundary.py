@@ -1,6 +1,7 @@
 """Classic topology checks must fail before a bridge effect."""
 
 import json
+from functools import partial
 
 import pytest
 
@@ -17,7 +18,16 @@ from packet_tracer_mcp.domain.models.requests import TopologyRequest
 from packet_tracer_mcp.domain.services.orchestrator import plan_from_request
 from packet_tracer_mcp.infrastructure.generator.classic_ios import (
     render_acl,
+    render_hardening,
+    render_nat,
+    render_port_security,
+    render_router_subinterfaces,
+    render_stp,
+    render_switch_vlan,
     render_tuning,
+)
+from packet_tracer_mcp.infrastructure.generator.vlan_cli_generator import (
+    switch_supports_encap,
 )
 from packet_tracer_mcp.shared.enums import TopologyTemplate
 
@@ -91,7 +101,8 @@ def test_star_clamp_preserves_request():
 
 
 @pytest.mark.parametrize("family", ["nat", "hardening", "stp", "port_security", "vlan"])
-def test_other_classic_actions_refuse_a_lost_topology_query(family):
+@pytest.mark.parametrize("fault", ["lost", "malformed"])
+def test_other_classic_actions_refuse_a_lost_topology_query(family, fault):
     """A formerly optional check becomes mandatory once supplied."""
     from packet_tracer_mcp.application.use_cases.apply_hardening import (
         apply_hardening_uc,
@@ -116,7 +127,7 @@ def test_other_classic_actions_refuse_a_lost_topology_query(family):
 
     action, cfg = {
         "nat": (
-            apply_nat_uc,
+            partial(apply_nat_uc, render=render_nat),
             build_nat_config(
                 "R1",
                 "static",
@@ -128,16 +139,24 @@ def test_other_classic_actions_refuse_a_lost_topology_query(family):
             ),
         ),
         "hardening": (
-            apply_hardening_uc,
+            partial(apply_hardening_uc, render=render_hardening),
             build_hardening_config(device="R1", hostname="R1"),
         ),
-        "stp": (apply_stp_uc, STPConfig(switch="SW1", root_primary_vlans=[10])),
+        "stp": (
+            partial(apply_stp_uc, render=render_stp),
+            STPConfig(switch="SW1", root_primary_vlans=[10]),
+        ),
         "port_security": (
-            apply_port_security_uc,
+            partial(apply_port_security_uc, render=render_port_security),
             PortSecurityConfig(switch="SW1", port="FastEthernet0/1", max_mac=2),
         ),
         "vlan": (
-            apply_vlan_uc,
+            partial(
+                apply_vlan_uc,
+                switch_supports_encap=switch_supports_encap,
+                render_switch=render_switch_vlan,
+                render_router=render_router_subinterfaces,
+            ),
             build_vlan_plan(switch="SW1", vlans=[{"vlan_id": 10, "name": "V10"}]),
         ),
     }[family]
@@ -145,6 +164,8 @@ def test_other_classic_actions_refuse_a_lost_topology_query(family):
     sent = []
 
     def unavailable():
+        if fault == "malformed":
+            return [None]
         raise TimeoutError("private-bridge-detail")
 
     result = action(

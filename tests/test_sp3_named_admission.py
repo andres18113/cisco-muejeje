@@ -20,17 +20,17 @@ from test_sp3_named_plan import BUILD, NAME, SCOPE, _payload
 from test_sp3a_scenarios import _StaticLab
 
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
+from packet_tracer_mcp.adapters.enterprise import (
+    apply_enterprise_services,
+    compose_enterprise_reference,
+)
 from packet_tracer_mcp.adapters.mcp import service_tools
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
 )
 from packet_tracer_mcp.application.use_cases.apply_services import ServiceApplicator
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
 )

@@ -34,6 +34,7 @@ from ...domain.enterprise.services.service_qualification_evidence import (
     ProbeReading,
     assess_port_readiness,
 )
+from ..ports.enterprise_runtime import ConfigurationDispatchInterrupted
 from .contracts import bounded
 from .execution import NOT_SELECTED, Execution
 from .operation_budget import LedgerPhase, OperationRefused
@@ -187,6 +188,11 @@ def configure_web_fixture(execution: Execution) -> bool:
             ).apply_actions(endpoints)
     except OperationRefused as exc:
         execution.stop(f"operation_refused:{exc.reason}")
+        return False
+    except ConfigurationDispatchInterrupted:
+        execution.e5_accepted = False
+        execution.record.limitations.append("e5_endpoint_dispatch:unknown")
+        execution.stop("outcome_unknown:e5_endpoints")
         return False
     # E5 is classified before the E6 batch is built. The enables used to be
     # dispatched first and the flag read afterwards, so a refusal could not

@@ -11,6 +11,35 @@ This covers the work since the divergence from upstream at `b075961`
 (2026-07-31), starting with `aadbb94` (2026-08-02). It is a summary; the Git
 history is the detailed record.
 
+### Server-PT integration
+
+- Verified public mail delivery at the recipient PC in five Packet Tracer
+  profiles, including DHCP and inter-VLAN traffic. See the
+  [observations](docs/reference/server-pt/evidence/public-mail/README.md)
+  for exact revisions, representative coverage and separate stops.
+- Added [distribution checks](docs/reference/server-pt/distribution.md)
+  for both installed MCP servers on Windows and Linux. No version change.
+- Kept public MCP names and inputs stable while separating registration,
+  mail evidence, routing, voice and configuration responsibilities.
+  Service records under conflicting keys now fail before dispatch.
+- Service and qualification workflows now stop after an unconfirmed HTTP
+  or ledger queue receipt, preserve earlier batch results and block
+  automatic reuse of uncertain DHCP effects. A pre-dispatch refusal
+  retains its original cause.
+- Voice qualification now rejects ambiguous STP evidence and withholds
+  causal claims outside an observed acquisition window.
+- Python callers using the default enterprise catalog should import the
+  wired functions from `packet_tracer_mcp.adapters.enterprise`. Direct
+  application use cases require explicit dependencies. The two CP-SCALE
+  report writers also keep their original signatures in this adapter.
+  Classic Python callers must supply renderers for `full_build`, script
+  generation and device configuration. Custom dataclasses implementing
+  the internal `DispatchOutcome` port should use structural typing.
+  See the
+  [migration notes](docs/engineering/change-briefs/sp3-architecture.md#python-callers).
+  The Git state reader moved to
+  `packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend`.
+
 ### CP-LIVE and runtime
 
 - The [public mail command](docs/reference/server-pt/public-mail.md)

@@ -7,22 +7,26 @@ from ...domain.enterprise.models.configuration import (
     ConfigurationCompileResult,
     ConfigurationPolicy,
 )
-from ...domain.enterprise.models.enterprise_plan import EnterprisePlan
 from ...domain.enterprise.models.deployment import DeploymentManifest
+from ...domain.enterprise.models.enterprise_plan import EnterprisePlan
 from ...domain.enterprise.models.link_performance import TrafficContribution
 from ...domain.enterprise.services.configuration_compiler import ConfigurationCompiler
-from ...domain.enterprise.services.link_performance_planner import LinkPerformancePlanner
+from ...domain.enterprise.services.link_performance_planner import (
+    LinkPerformancePlanner,
+)
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.link_mode_capabilities import (
+from ...measurements.link_mode_capabilities import (
     PT_2911_HWIC2T_SERIAL_CLOCK,
     link_mode_capability_for,
 )
+
+_DEFAULT_POLICY = ConfigurationPolicy()
 
 
 def compile_enterprise_configuration(
     enterprise: EnterprisePlan,
     topology: TopologyPlan,
-    policy: ConfigurationPolicy = ConfigurationPolicy(),
+    policy: ConfigurationPolicy = _DEFAULT_POLICY,
     capabilities: dict[str, DeviceCapabilities] | None = None,
     *,
     deployment_manifest: DeploymentManifest | None = None,
@@ -60,9 +64,7 @@ def compile_enterprise_configuration(
 
     planner = (
         LinkPerformancePlanner(
-            supported_serial_rates_bps=(
-                PT_2911_HWIC2T_SERIAL_CLOCK.verified_rates_bps
-            ),
+            supported_serial_rates_bps=(PT_2911_HWIC2T_SERIAL_CLOCK.verified_rates_bps),
         )
         if packet_tracer_version
         else None

@@ -15,19 +15,17 @@ Lo que estos tests fijan es la contencion, no la utilidad:
 
 from __future__ import annotations
 
-import pytest
+from test_stage3a4_offline_adversarial_matrix import (
+    _FailingConfigurationRuntime,
+    _ForbiddenControlPlaneRuntime,
+    _GenericPhysicalRuntime,
+    _run,
+)
 
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseDiagnosticContext,
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
-)
-
-from test_stage3a4_offline_adversarial_matrix import (
-    _ForbiddenControlPlaneRuntime,
-    _FailingConfigurationRuntime,
-    _GenericPhysicalRuntime,
-    _run,
 )
 
 
@@ -66,7 +64,10 @@ def _failing_run(diagnostic, journal):
 
 
 class TestItRunsBeforeCleanupExactlyOnce:
+    """Check the timing and frequency of the observation."""
+
     def test_the_observer_sees_the_scene_that_cleanup_is_about_to_destroy(self):
+        """Capture the deployment before cleanup removes it."""
         journal: list[str] = []
         spy = _Spy(journal)
 
@@ -78,6 +79,7 @@ class TestItRunsBeforeCleanupExactlyOnce:
         assert result.cleanup_results, "cleanup still ran after the diagnostic"
 
     def test_the_context_carries_the_run_that_actually_executed(self):
+        """Bind the diagnostic context to the executed run."""
         journal: list[str] = []
         spy = _Spy(journal)
 
@@ -91,6 +93,7 @@ class TestItRunsBeforeCleanupExactlyOnce:
         assert context.topology is not None
 
     def test_without_an_observer_nothing_changes(self):
+        """Check execution with the optional observer omitted."""
         journal: list[str] = []
 
         result = _failing_run(None, journal)
@@ -100,7 +103,10 @@ class TestItRunsBeforeCleanupExactlyOnce:
 
 
 class TestItCannotChangeTheRun:
+    """Keep diagnostics separate from acceptance evidence."""
+
     def test_a_broken_observer_is_recorded_and_never_becomes_a_run_error(self):
+        """Record observer exceptions as diagnostic findings."""
         journal: list[str] = []
         spy = _Spy(journal, boom=True)
 
@@ -113,6 +119,7 @@ class TestItCannotChangeTheRun:
         assert result.cleanup_results
 
     def test_its_output_lands_only_in_diagnostics(self):
+        """Store returned findings in the diagnostic collection."""
         journal: list[str] = []
         spy = _Spy(journal, lines=("dropped at SW1", "reason: ..."))
 
@@ -122,6 +129,7 @@ class TestItCannotChangeTheRun:
         assert result.errors and "dropped at SW1" not in " ".join(result.errors)
 
     def test_a_clean_observer_does_not_rescue_a_failed_run(self):
+        """Preserve the failed result after a successful observation."""
         journal: list[str] = []
 
         result = _failing_run(_Spy(journal, lines=("everything is fine",)), journal)
@@ -130,6 +138,7 @@ class TestItCannotChangeTheRun:
         assert result.stopped_at is EnterpriseExecutionStage.CONFIGURATION_APPLY
 
     def test_diagnostics_never_touch_configuration_or_foundation_evidence(self):
+        """Protect configuration and foundation evidence from diagnostic writes."""
         journal: list[str] = []
         spy = _Spy(journal, lines=("ACCESS_PORT VERIFIED",))
 
@@ -142,6 +151,7 @@ class TestItCannotChangeTheRun:
         assert "ACCESS_PORT VERIFIED" not in str(result.configuration_result)
 
     def test_the_summary_exposes_diagnostics_apart_from_errors(self):
+        """Report findings separately from execution errors."""
         journal: list[str] = []
 
         result = _failing_run(_Spy(journal, lines=("line",)), journal)
@@ -155,27 +165,31 @@ class TestBlockedRunsNeverDiagnose:
     """BLOCKED significa que no se toco Packet Tracer: no hay escena que mirar."""
 
     def test_a_blocked_run_does_not_call_the_observer(self):
-        from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
-            EnterpriseRuntimes,
-            execute_enterprise_reference,
-        )
+        """Skip observation when admission blocks the run."""
+        from test_enterprise_reference_execution import _isolated_preflight
         from test_stage3a4_offline_adversarial_matrix import (
-            FINGERPRINT,
-            _GenericOrientationRuntime,
             _QUALIFIED,
+            FINGERPRINT,
             _bounded_intent,
             _control_plane_intent,
+            _GenericOrientationRuntime,
         )
-        from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+
+        from packet_tracer_mcp.adapters.enterprise import (
             compose_enterprise_reference,
+            execute_enterprise_reference,
         )
-        from test_enterprise_reference_execution import _isolated_preflight
+        from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
+            EnterpriseRuntimes,
+        )
 
         journal: list[str] = []
         physical = _GenericPhysicalRuntime(preexisting=["Someone Elses Router"])
         intent = _bounded_intent()
         topology = compose_enterprise_reference(
-            intent, policy=_QUALIFIED, packet_tracer_version="9.0.1.0858",
+            intent,
+            policy=_QUALIFIED,
+            packet_tracer_version="9.0.1.0858",
         ).topology
         physical.bind(topology)
 

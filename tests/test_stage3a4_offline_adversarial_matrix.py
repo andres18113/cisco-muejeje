@@ -33,14 +33,21 @@ from __future__ import annotations
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
+    execute_enterprise_reference,
+)
+from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
+    EnterprisePhysicalTopologyDeployer,
 )
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
+)
+from packet_tracer_mcp.application.use_cases.observe_serial_orientation import (
+    SerialControllerObservation,
+    SerialOrientationObserver,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
@@ -70,6 +77,7 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     EvidenceFreshness,
     MutationDisposition,
     ObservationStatus,
+    PhysicalDeploymentFailureCode,
     PhysicalDeviceObservation,
     PhysicalLinkObservation,
     PhysicalModuleEffectCapability,
@@ -80,18 +88,15 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
     SupportStatus,
 )
+from packet_tracer_mcp.domain.enterprise.models.port_inventory import (
+    PortInventoryEvidenceTier,
+    PortInventoryResolution,
+)
 from packet_tracer_mcp.domain.enterprise.models.requirements import (
     EndpointRequirement,
     WanLinkRequirement,
 )
 from packet_tracer_mcp.domain.enterprise.models.roles import DeviceRole
-from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
-    PhysicalDeploymentFailureCode,
-)
-from packet_tracer_mcp.domain.enterprise.models.port_inventory import (
-    PortInventoryEvidenceTier,
-    PortInventoryResolution,
-)
 from packet_tracer_mcp.domain.enterprise.services.hardware_planner import (
     HardwarePlanningPolicy,
 )
@@ -102,13 +107,6 @@ from packet_tracer_mcp.domain.models.plans import (
     DevicePlan,
     LinkPlan,
     TopologyPlan,
-)
-from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
-    EnterprisePhysicalTopologyDeployer,
-)
-from packet_tracer_mcp.application.use_cases.observe_serial_orientation import (
-    SerialControllerObservation,
-    SerialOrientationObserver,
 )
 from tests.test_enterprise_reference_execution import _isolated_preflight
 
@@ -130,20 +128,28 @@ def _bounded_intent() -> EnterpriseIntent:
         internet_required=True,
         sites=[
             SiteIntent(
-                name="A", type=SiteType.HQ,
+                name="A",
+                type=SiteType.HQ,
                 endpoints=[EndpointRequirement(role=DeviceRole.USER_PC, count=2)],
-                uplinks=[WanLinkRequirement(target_site_id="b", media=LinkMedia.SERIAL)],
+                uplinks=[
+                    WanLinkRequirement(target_site_id="b", media=LinkMedia.SERIAL)
+                ],
             ),
             SiteIntent(
-                name="B", type=SiteType.BRANCH,
+                name="B",
+                type=SiteType.BRANCH,
                 endpoints=[EndpointRequirement(role=DeviceRole.USER_PC, count=2)],
-                uplinks=[WanLinkRequirement(target_site_id="a", media=LinkMedia.SERIAL)],
+                uplinks=[
+                    WanLinkRequirement(target_site_id="a", media=LinkMedia.SERIAL)
+                ],
             ),
         ],
         traffic_flows=[
             TrafficFlowIntent(
-                id="flow/a-to-b", source_site_id="a",
-                destination_site_id="b", per_unit_bps=64_000,
+                id="flow/a-to-b",
+                source_site_id="a",
+                destination_site_id="b",
+                per_unit_bps=64_000,
             ),
         ],
     )
@@ -192,7 +198,9 @@ class _GenericPhysicalRuntime:
                 ),
                 *(
                     PhysicalWorkspaceDeviceObservation(
-                        name=name, model="2911", backend_managed=False,
+                        name=name,
+                        model="2911",
+                        backend_managed=False,
                     )
                     for name in self._preexisting
                 ),
@@ -238,7 +246,9 @@ class _GenericPhysicalRuntime:
         )
 
     # -- modulos -------------------------------------------------------
-    def module_effect_capability(self, module, device) -> PhysicalModuleEffectCapability:
+    def module_effect_capability(
+        self, module, device
+    ) -> PhysicalModuleEffectCapability:
         return PhysicalModuleEffectCapability(
             target_id=f"{module.device}:{module.slot}:{module.module}",
             operation_support=SupportStatus.SUPPORTED,
@@ -292,8 +302,10 @@ class _GenericPhysicalRuntime:
     def observe_link(self, link) -> PhysicalLinkObservation:
         return PhysicalLinkObservation(
             target_id=link.id,
-            device_a=link.device_a, port_a=link.port_a,
-            device_b=link.device_b, port_b=link.port_b,
+            device_a=link.device_a,
+            port_a=link.port_a,
+            device_b=link.device_b,
+            port_b=link.port_b,
             cable=link.cable,
             cable_observed=True,
             runtime_link_identifier=f"runtime-{link.id}",
@@ -301,7 +313,12 @@ class _GenericPhysicalRuntime:
         )
 
     def _interfaces_for(self, name: str) -> set[str]:
-        found = {"GigabitEthernet0/0", "GigabitEthernet0/1", "Serial0/0/0", "Serial0/0/1"}
+        found = {
+            "GigabitEthernet0/0",
+            "GigabitEthernet0/1",
+            "Serial0/0/0",
+            "Serial0/0/1",
+        }
         for link in getattr(self, "_topology_links", []):
             if link.device_a == name:
                 found.add(link.port_a)
@@ -309,7 +326,7 @@ class _GenericPhysicalRuntime:
                 found.add(link.port_b)
         return found
 
-    def bind(self, topology) -> "_GenericPhysicalRuntime":
+    def bind(self, topology) -> _GenericPhysicalRuntime:
         self._topology_links = list(topology.links)
         return self
 
@@ -322,11 +339,14 @@ class _GenericOrientationRuntime:
         self._seen: set[str] = set()
 
     def observe_serial_controller(
-        self, device_name: str, interface: str,
+        self,
+        device_name: str,
+        interface: str,
     ) -> SerialControllerObservation:
         self.calls.append((device_name, interface))
         role = (
-            SerialEndpointOrientation.DTE if self._seen
+            SerialEndpointOrientation.DTE
+            if self._seen
             else SerialEndpointOrientation.DCE
         )
         self._seen.add(device_name)
@@ -379,6 +399,7 @@ class _ForbiddenControlPlaneRuntime:
             raise AssertionError(
                 f"control_plane.{name} must not be reached after a failed E5",
             )
+
         return _forbidden
 
 
@@ -391,9 +412,17 @@ class _ForbiddenControlPlaneRuntime:
 _QUALIFIED = HardwarePlanningPolicy(preferred_router_model="2911")
 
 
-def _run(*, physical, configuration, control_plane, intent=None, policy=_QUALIFIED,
-         pre_cleanup_diagnostic=None, capability_store=None,
-         packet_tracer_version="9.0.1.0858"):
+def _run(
+    *,
+    physical,
+    configuration,
+    control_plane,
+    intent=None,
+    policy=_QUALIFIED,
+    pre_cleanup_diagnostic=None,
+    capability_store=None,
+    packet_tracer_version="9.0.1.0858",
+):
     intent = intent or _bounded_intent()
     # El fake sintetiza puertos desde el plan, asi que necesita conocerlo. La
     # composicion es determinista PARA LAS MISMAS ENTRADAS, y desde el contrato
@@ -401,7 +430,9 @@ def _run(*, physical, configuration, control_plane, intent=None, policy=_QUALIFI
     # los nombres salen de lo observado. Por eso aqui se compone con la misma
     # version y la misma politica que usara el caso de uso.
     topology = compose_enterprise_reference(
-        intent, policy=policy, packet_tracer_version=packet_tracer_version,
+        intent,
+        policy=policy,
+        packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
     ).topology
     physical.bind(topology)
@@ -414,9 +445,11 @@ def _run(*, physical, configuration, control_plane, intent=None, policy=_QUALIFI
             control_plane=control_plane,
         ),
         _control_plane_intent(topology),
-        environment_fingerprint=FINGERPRINT.model_copy(update={
-            "backend_version": packet_tracer_version,
-        }),
+        environment_fingerprint=FINGERPRINT.model_copy(
+            update={
+                "backend_version": packet_tracer_version,
+            }
+        ),
         import_preflight=_isolated_preflight(),
         packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
@@ -426,9 +459,13 @@ def _run(*, physical, configuration, control_plane, intent=None, policy=_QUALIFI
 
 
 class TestRow8AFailedE5NeverMutatesE9:
+    """Stop routing mutations after a failed configuration."""
+
     def test_a_failed_configuration_stops_exactly_at_configuration_apply(self):
-        """Llega de verdad hasta E5: despliegue con manifiesto y orientacion
-        verificada. Si se detuviera antes, esta fila no probaria su enunciado."""
+        """Check failure after deployment and verified serial orientation.
+
+        An earlier refusal would leave the E5 failure path untested.
+        """
         physical = _GenericPhysicalRuntime()
 
         result = _run(
@@ -471,6 +508,8 @@ class TestRow8AFailedE5NeverMutatesE9:
 
 
 class TestRow12CleanupRunsAfterEveryFailure:
+    """Check cleanup on each failure path."""
+
     @pytest.mark.parametrize("preexisting", [[], ["Foreign-R1"]])
     def test_cleanup_runs_and_is_verified_by_re_observation(self, preexisting):
         """Vale para el camino bloqueado y para el fallido: nunca se asume."""
@@ -493,6 +532,7 @@ class TestRow12CleanupRunsAfterEveryFailure:
             assert physical.calls.count("observe_workspace") >= 2
 
     def test_e4_identity_survives_every_failure_path(self):
+        """Compare physical identity across failure paths."""
         physical = _GenericPhysicalRuntime()
 
         result = _run(
@@ -505,6 +545,8 @@ class TestRow12CleanupRunsAfterEveryFailure:
 
 
 class TestRow14ForeignObjectsAreNeverDeleted:
+    """Protect devices outside the deployment."""
+
     def test_a_preexisting_semantic_device_hard_stops_before_any_removal(self):
         """La unica respuesta correcta ante topologia ajena es no tocar nada."""
         physical = _GenericPhysicalRuntime(preexisting=["StudentLab-R1"])
@@ -530,7 +572,9 @@ class TestRow14ForeignObjectsAreNeverDeleted:
             control_plane=_ForbiddenControlPlaneRuntime(),
         )
 
-        assert result.composition is not None and result.composition.topology is not None
+        assert (
+            result.composition is not None and result.composition.topology is not None
+        )
         planned = {item.name for item in result.composition.topology.devices}
 
         assert set(physical.removed) <= planned
@@ -555,6 +599,7 @@ class TestTheDefaultSelectionIsRecordedNotAssumed:
     """
 
     def test_the_unsteered_selection_is_the_measured_819(self):
+        """Record the measured default selection without model steering."""
         physical = _GenericPhysicalRuntime()
 
         result = _run(
@@ -564,7 +609,8 @@ class TestTheDefaultSelectionIsRecordedNotAssumed:
             policy=None,
         )
         routers = {
-            item.model for item in result.composition.topology.devices
+            item.model
+            for item in result.composition.topology.devices
             if item.category == "router"
         }
 
@@ -599,23 +645,36 @@ class TestSelectionMustCarryPortEvidenceBeforeItCanBind:
         assert "2901" not in {item.model for item in MEASURED_PORT_INVENTORIES}
 
     def test_an_unmeasured_model_is_refused_before_any_mutation(self):
+        """Require hardware evidence before the first mutation."""
         physical = _GenericPhysicalRuntime()
         topology = TopologyPlan(
             id="e4/unmeasured-port-gate",
             devices=[
                 DevicePlan(
-                    id="r1", name="R1", model="2901", category="router",
+                    id="r1",
+                    name="R1",
+                    model="2901",
+                    category="router",
                 ),
                 DevicePlan(
-                    id="sw1", name="SW1", model="2960-24TT", category="switch",
+                    id="sw1",
+                    name="SW1",
+                    model="2960-24TT",
+                    category="switch",
                 ),
             ],
-            links=[LinkPlan(
-                id="link/r1-sw1",
-                device_a_id="r1", device_a="R1", port_a="GigabitEthernet0/0",
-                device_b_id="sw1", device_b="SW1", port_b="GigabitEthernet0/1",
-                cable="straight",
-            )],
+            links=[
+                LinkPlan(
+                    id="link/r1-sw1",
+                    device_a_id="r1",
+                    device_a="R1",
+                    port_a="GigabitEthernet0/0",
+                    device_b_id="sw1",
+                    device_b="SW1",
+                    port_b="GigabitEthernet0/1",
+                    cable="straight",
+                )
+            ],
         )
         stamp_topology_hashes(topology)
 
@@ -649,6 +708,8 @@ class TestSelectionMustCarryPortEvidenceBeforeItCanBind:
 
 
 class TestTheGateGrantsNoLivePermission:
+    """Limit the matrix to offline checks."""
+
     def test_no_real_runtime_participates_in_this_matrix(self):
         """Recordatorio ejecutable: aqui no se toca Packet Tracer.
 
@@ -660,7 +721,9 @@ class TestTheGateGrantsNoLivePermission:
         control_plane = _ForbiddenControlPlaneRuntime()
 
         _run(
-            physical=physical, configuration=configuration, control_plane=control_plane,
+            physical=physical,
+            configuration=configuration,
+            control_plane=control_plane,
         )
 
         for double in (physical, configuration, control_plane):
@@ -682,13 +745,16 @@ def _double_port_inventory(topology):
         by_model.setdefault(device.model, set())
     for link in topology.links:
         for name, port in (
-            (link.device_a, link.port_a), (link.device_b, link.port_b),
+            (link.device_a, link.port_a),
+            (link.device_b, link.port_b),
         ):
             model = model_of.get(name)
             if model:
                 by_model.setdefault(model, set()).add(port)
 
-    def _resolve(model, *, backend="packet_tracer", backend_version="", installed_modules=None):
+    def _resolve(
+        model, *, backend="packet_tracer", backend_version="", installed_modules=None
+    ):
         return PortInventoryResolution(
             model=model,
             backend=backend,
@@ -711,7 +777,8 @@ def _oriented_manifest_for(topology):
     """
     runtime = _GenericPhysicalRuntime().bind(topology)
     deployment = EnterprisePhysicalTopologyDeployer(
-        runtime, port_inventory=_double_port_inventory(topology),
+        runtime,
+        port_inventory=_double_port_inventory(topology),
     ).deploy(
         topology,
         environment_fingerprint=FINGERPRINT,
@@ -719,7 +786,8 @@ def _oriented_manifest_for(topology):
     )
     assert deployment.manifest is not None, deployment.errors
     result = SerialOrientationObserver(_GenericOrientationRuntime()).observe(
-        topology, deployment.manifest,
+        topology,
+        deployment.manifest,
     )
     assert result.oriented_manifest is not None, result.errors
     return result.oriented_manifest

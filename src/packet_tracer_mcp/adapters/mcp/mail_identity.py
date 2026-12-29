@@ -52,7 +52,10 @@ def current_mail_identity(
 
         # SDK request and authentication contexts are shared across instances.
         # Bind the verified request to this exact FastMCP session manager.
-        scope = mcp.get_context().request_context.request.scope
+        request = mcp.get_context().request_context.request
+        if request is None:
+            return None
+        scope = request.scope
         route = scope.get("endpoint")
         user = scope.get("user")
         token = get_access_token()

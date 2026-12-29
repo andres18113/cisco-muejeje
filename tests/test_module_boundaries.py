@@ -1,9 +1,4 @@
-"""Imports between the package layers point inward.
-
-The two lists name the imports that crossed a boundary when this control was
-added. A new crossing fails, and so does an entry that no longer exists, so the
-lists can only shrink.
-"""
+"""Check every package dependency, including imports inside functions and type guards."""
 
 from __future__ import annotations
 
@@ -14,180 +9,14 @@ from pathlib import Path
 
 _PACKAGE = "packet_tracer_mcp"
 _ROOT = Path(__file__).resolve().parents[1] / "src" / _PACKAGE
-_ORDER = ("shared", "domain", "application", "infrastructure", "adapters")
-
-#: Use cases that name a concrete backend instead of a port.
-_APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.apply_control_plane": {
-        "infrastructure.catalog.control_plane_capabilities",
-    },
-    "application.use_cases.apply_enterprise_services": {
-        "infrastructure.catalog.service_capabilities",
-    },
-    "application.use_cases.apply_hardening": {
-        "infrastructure.generator.hardening_cli_generator",
-    },
-    "application.use_cases.apply_nat": {
-        "infrastructure.generator.nat_cli_generator",
-    },
-    "application.use_cases.apply_switch_security": {
-        "infrastructure.generator.switch_security_cli_generator",
-    },
-    "application.use_cases.apply_vlan": {
-        "infrastructure.generator.vlan_cli_generator",
-    },
-    "application.use_cases.cleanup_server_pt_commissioning": {
-        "infrastructure.persistence.server_pt_commissioning_store",
-    },
-    "application.use_cases.compile_configuration": {
-        "infrastructure.catalog.link_mode_capabilities",
-    },
-    "application.use_cases.compose_enterprise_reference": {
-        "infrastructure.catalog.enterprise_topology",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
-    "application.use_cases.deploy_enterprise_topology": {
-        "infrastructure.catalog.measured_port_inventories",
-    },
-    "application.use_cases.execute_enterprise_reference": {
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.execution.import_isolation_preflight",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
-    "application.use_cases.export_artifacts": {
-        "infrastructure.execution.manual_executor",
-    },
-    "application.use_cases.full_build": {
-        "infrastructure.generator.cli_config_generator",
-        "infrastructure.generator.ptbuilder_generator",
-    },
-    "application.use_cases.generate_configs": {
-        "infrastructure.generator.cli_config_generator",
-    },
-    "application.use_cases.generate_script": {
-        "infrastructure.generator.ptbuilder_generator",
-    },
-    "application.use_cases.plan_enterprise_hardware": {
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
-    "application.use_cases.prequalify_server_pt": {
-        "infrastructure.catalog.enterprise_capabilities",
-    },
-    "application.use_cases.qualify_access_port_readback": {
-        "infrastructure.execution.access_port_probe",
-        "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.qualify_cp_scale_live": {
-        "infrastructure.execution.import_isolation_preflight",
-        "infrastructure.execution.simulation_time_convergence",
-        "infrastructure.persistence.capability_snapshot_store",
-    },
-    "application.use_cases.qualify_cp_scale_offline": {
-        "infrastructure.catalog.enterprise_topology",
-        "infrastructure.catalog.link_mode_capabilities",
-    },
-    "application.use_cases.qualify_dhcp_pool_command": {
-        "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.qualify_port_inventories": {
-        "infrastructure.catalog.measured_port_inventories",
-    },
-    "application.use_cases.qualify_security_replay": {
-        "infrastructure.execution.ios_terminal",
-        "infrastructure.execution.security_ios",
-    },
-    "application.use_cases.qualify_voice_replay": {
-        "infrastructure.execution.access_port_probe",
-        "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.reconcile_canonical_stage": {
-        "infrastructure.catalog.modules",
-    },
-    "application.use_cases.seal_server_pt_acceptance": {
-        "infrastructure.persistence.deployment_manifest_store",
-        "infrastructure.persistence.server_pt_commissioning_store",
-    },
-}
-
-#: Backends that depend on application code other than its ports.
-_INFRASTRUCTURE_TO_USE_CASES = {
-    "infrastructure.catalog.cp_scale_qualification_policy": {
-        "application.cp_scale_live.contracts",
-    },
-    "infrastructure.catalog.server_pt_commissioning_evidence": {
-        "application.use_cases.prequalify_server_pt",
-    },
-    "infrastructure.diagnostics.cp_scale_live": {
-        "application.cp_scale_live.contracts",
-    },
-    "infrastructure.execution.call_observability_provider": {
-        "application.cp_scale_live.contracts",
-        "application.cp_scale_live.errors",
-    },
-    "infrastructure.execution.cp_scale_live_backend": {
-        "application.cp_scale_live.checkpoint",
-        "application.cp_scale_live.errors",
-        "application.use_cases.qualify_cp_scale_live",
-    },
-    "infrastructure.execution.cp_scale_live_preflight": {
-        "application.cp_scale_live.admission",
-        "application.cp_scale_live.contracts",
-    },
-    "infrastructure.execution.cp_scale_live_session": {
-        "application.cp_scale_live.run_contracts",
-        "application.cp_scale_live.session",
-        "application.use_cases.deploy_enterprise_topology",
-    },
-    "infrastructure.execution.live_environment_preflight": {
-        "application.cp_scale_live.process_identity",
-    },
-    "infrastructure.execution.probe_runtime": {
-        "application.use_cases.capability_discovery",
-    },
-    "infrastructure.execution.serial_orientation_runtime": {
-        "application.use_cases.observe_serial_orientation",
-    },
-    "infrastructure.observation.cp_scale_live": {
-        "application.cp_scale_live.contracts",
-        "application.use_cases.compose_cp_scale_canonical",
-        "application.use_cases.observe_serial_orientation",
-    },
-    "infrastructure.observation.cp_scale_live_run": {
-        "application.cp_scale_live.contracts",
-        "application.cp_scale_live.run_contracts",
-        "application.cp_scale_live.voice_stage",
-        "application.use_cases.compose_cp_scale_canonical",
-    },
-    "infrastructure.persistence.cp_scale_live": {
-        "application.cp_scale_live.run_contracts",
-    },
-    "infrastructure.persistence.cp_scale_run_evidence": {
-        "application.cp_scale_live",
-        "application.cp_scale_live.run_contracts",
-    },
-    "infrastructure.persistence.cp_scale_stage_evidence": {
-        "application.cp_scale_live.contracts",
-        "application.use_cases.compose_cp_scale_canonical",
-    },
-    "infrastructure.persistence.server_pt_commissioning_store": {
-        "application.use_cases.prepare_server_pt_commissioning",
-        "application.use_cases.prequalify_server_pt",
-        "application.use_cases.server_pt_phase_grant",
-    },
-    "infrastructure.persistence.sp2_capacity_history": {
-        "application.use_cases.server_pt_campaign",
-    },
-    "infrastructure.persistence.sp2_capacity_parent": {
-        "application.use_cases.server_pt_campaign",
-        "application.use_cases.server_pt_campaign_ledger",
-        "application.use_cases.server_pt_process_evidence",
-        "application.use_cases.sp2_capacity_successor",
-    },
-    "infrastructure.persistence.sp2_capacity_stopped_parent": {
-        "application.use_cases.sp2_capacity_successor",
-    },
-}
+_ORDER = (
+    "shared",
+    "domain",
+    "measurements",
+    "application",
+    "infrastructure",
+    "adapters",
+)
 
 
 def _module_names() -> dict[str, Path]:
@@ -228,6 +57,14 @@ def _edges() -> frozenset[tuple[str, str, bool]]:
             for inner in ast.walk(outer)
         }
         for node in ast.walk(tree):
+            # A runtime lookup would bypass the static graph, even inside a function.
+            if _layer(module) in _ORDER:
+                if isinstance(node, ast.ImportFrom) and node.module == "importlib":
+                    assert all(a.name != "import_module" for a in node.names), module
+                elif isinstance(node, ast.Attribute):
+                    assert node.attr != "import_module", module
+                elif isinstance(node, ast.Name):
+                    assert node.id != "__import__", module
             for target in _targets(node, module, path.name == "__init__.py"):
                 if not target.startswith(_PACKAGE + "."):
                     continue
@@ -243,46 +80,57 @@ def _layer(module: str) -> str:
     return module.split(".")[0]
 
 
-def _crossings(source: str, target: str, *, ports: bool = True) -> dict:
-    found: dict[str, set[str]] = {}
-    for importer, imported, _eager in _edges():
-        if _layer(importer) != source or _layer(imported) != target:
-            continue
-        if ports or not imported.startswith("application.ports"):
-            found.setdefault(importer, set()).add(imported)
-    return found
+def _port(module: str) -> bool:
+    return module == "application.ports" or module.startswith("application.ports.")
+
+
+def _forbidden(importer: str, imported: str) -> bool:
+    source, target = _layer(importer), _layer(imported)
+    if source not in _ORDER:
+        return False  # Root entry points wire the outermost components.
+    if target not in _ORDER or _ORDER.index(source) < _ORDER.index(target):
+        return True
+    if target == "application" and (source == "infrastructure" or _port(importer)):
+        return not _port(imported)
+    return False
 
 
 def test_the_scan_sees_the_package():
     """An empty scan would satisfy every other test here."""
     assert ("domain.rules.cable_rules", "domain.catalog.cables", True) in _edges()
     assert {_layer(importer) for importer, _name, _eager in _edges()} >= set(_ORDER)
+    folders = {
+        path.parts[0]
+        for source in _ROOT.rglob("*.py")
+        if len((path := source.relative_to(_ROOT)).parts) > 1
+    }
+    assert folders == set(_ORDER)
 
 
 def test_inner_layers_never_import_outward():
-    """The domain and shared code know no backend, use case or MCP boundary."""
-    outward = {
+    """Allow infrastructure to consume explicit ports without importing workflows."""
+    violations = {
         (importer, imported)
         for importer, imported, _eager in _edges()
-        if _layer(importer) in _ORDER
-        and _layer(imported) in _ORDER
-        and _ORDER.index(_layer(imported)) > _ORDER.index(_layer(importer))
+        if _forbidden(importer, imported)
     }
-    known = {
-        (importer, imported)
-        for importer, targets in _APPLICATION_TO_INFRASTRUCTURE.items()
-        for imported in targets
-    }
-    assert outward - known == set()
+    assert not violations
 
 
-def test_the_known_exceptions_only_shrink():
-    """A new crossing needs a port; a removed one leaves its list."""
-    assert _crossings("application", "infrastructure") == _APPLICATION_TO_INFRASTRUCTURE
-    assert (
-        _crossings("infrastructure", "application", ports=False)
-        == _INFRASTRUCTURE_TO_USE_CASES
-    )
+def test_ports_cannot_reexport_workflows_or_hide_a_backend():
+    """Reject outward imports, protocol lookalikes and indirect use-case dependencies."""
+    adapter = "infrastructure.persistence.archive"
+    port = "application.ports.archive"
+    workflow = "application.use_cases.publish"
+    assert not _forbidden(adapter, port)
+    assert not _forbidden(workflow, port)
+    assert not _forbidden(port, "domain.models.receipt")
+    assert _forbidden(workflow, adapter)
+    assert _forbidden(adapter, workflow)
+    assert _forbidden(adapter, "application.ports_extra")
+    assert _forbidden(port, workflow)
+    assert _forbidden(port, adapter)
+    assert _forbidden(port, "server")
 
 
 def test_modules_load_without_an_import_cycle():
@@ -291,4 +139,12 @@ def test_modules_load_without_an_import_cycle():
     for importer, imported, eager in _edges():
         if eager:
             graph.setdefault(importer, set()).add(imported)
+    TopologicalSorter(graph).prepare()
+
+
+def test_source_dependencies_including_deferred_and_type_only_imports_are_acyclic():
+    """Moving an import into a function or type guard must not hide a cycle."""
+    graph: dict[str, set[str]] = {}
+    for importer, imported, _ in _edges():
+        graph.setdefault(importer, set()).add(imported)
     TopologicalSorter(graph).prepare()

@@ -29,18 +29,36 @@ required set is read from the typed plan.
 from __future__ import annotations
 
 import pytest
+from test_e95_e5_capability_evidence import (
+    BOUNDED_REQUIREMENTS,
+    MEASURED_VERSION,
+    _probe,
+    _store,
+)
+from test_enterprise_reference_execution import _isolated_preflight
+from test_stage3a4_offline_adversarial_matrix import (
+    _QUALIFIED,
+    FINGERPRINT,
+    _bounded_intent,
+    _control_plane_intent,
+    _GenericOrientationRuntime,
+    _GenericPhysicalRuntime,
+)
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
+    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.execute_enterprise_reference import (
     EnterpriseExecutionStage,
     EnterpriseExecutionStatus,
     EnterpriseRuntimes,
-    execute_enterprise_reference,
 )
 from packet_tracer_mcp.application.use_cases.foundational_evidence import (
     derive_foundational_statuses,
+)
+from packet_tracer_mcp.domain.enterprise.models.configuration import (
+    VerificationKind,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     ActionExecutionStatus,
@@ -51,29 +69,10 @@ from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     RuntimeConfigurationTarget,
     RuntimeVerification,
 )
-from packet_tracer_mcp.domain.enterprise.models.configuration import (
-    VerificationKind,
-)
 from packet_tracer_mcp.domain.enterprise.models.control_plane import (
     ControlPlanePlan,
 )
 from packet_tracer_mcp.domain.enterprise.models.voice_plan import VoiceIntent
-
-from test_e95_e5_capability_evidence import (
-    BOUNDED_REQUIREMENTS,
-    MEASURED_VERSION,
-    _probe,
-    _store,
-)
-from test_enterprise_reference_execution import _isolated_preflight
-from test_stage3a4_offline_adversarial_matrix import (
-    FINGERPRINT,
-    _bounded_intent,
-    _control_plane_intent,
-    _GenericOrientationRuntime,
-    _GenericPhysicalRuntime,
-    _QUALIFIED,
-)
 
 #: La forma de verificacion medida en MEG-4 run 5, por tipo de expectativa.
 RUN5_SHAPE = {
@@ -139,13 +138,15 @@ class _ShapedConfigurationRuntime:
                 ActionExecutionStatus.VERIFIED: FieldVerificationStatus.VERIFIED,
                 ActionExecutionStatus.FAILED: FieldVerificationStatus.FAILED,
             }.get(status, FieldVerificationStatus.UNOBSERVABLE)
-            results.append(RuntimeVerification(
-                expectation_id=item.id,
-                status=status,
-                evidence_method="shaped_fake",
-                fresh_evidence=status is ActionExecutionStatus.VERIFIED,
-                fields={name: field for name in item.expected},
-            ))
+            results.append(
+                RuntimeVerification(
+                    expectation_id=item.id,
+                    status=status,
+                    evidence_method="shaped_fake",
+                    fresh_evidence=status is ActionExecutionStatus.VERIFIED,
+                    fields={name: field for name in item.expected},
+                )
+            )
         return results
 
 
@@ -164,6 +165,7 @@ class _RecordingControlPlaneRuntime:
         def _record(*_args, **_kwargs):
             self.mutations += 1
             raise AssertionError(f"control_plane.{name} was reached")
+
         return _record
 
 
@@ -186,15 +188,20 @@ class _EmptyVoiceRuntime:
 
 @pytest.fixture
 def measured_store(tmp_path):
-    return _store(tmp_path, "measured", [
-        _probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS
-    ])
+    """Provide the measured snapshot for foundation selection."""
+    return _store(
+        tmp_path,
+        "measured",
+        [_probe(model, capability) for model, capability in BOUNDED_REQUIREMENTS],
+    )
 
 
 def _compose(store):
     intent = _bounded_intent()
     topology = compose_enterprise_reference(
-        intent, policy=_QUALIFIED, packet_tracer_version=MEASURED_VERSION,
+        intent,
+        policy=_QUALIFIED,
+        packet_tracer_version=MEASURED_VERSION,
         capability_store=store,
     ).topology
     return intent, topology, _control_plane_intent(topology)
@@ -225,10 +232,12 @@ def _run(store, *, shape=None, preexisting=None):
 
 
 def _required_kinds(result):
-    return sorted({
-        requirement.kind
-        for requirement in result.composition.control_plane.foundational_requirements
-    })
+    return sorted(
+        {
+            requirement.kind
+            for requirement in result.composition.control_plane.foundational_requirements
+        }
+    )
 
 
 # --------------------------------------------------------------------------
@@ -267,7 +276,9 @@ def test_every_required_foundation_resolves_to_an_executed_status(measured_store
 # --------------------------------------------------------------------------
 
 
-def test_a_not_fully_verified_configuration_still_reaches_the_control_plane(measured_store):
+def test_a_not_fully_verified_configuration_still_reaches_the_control_plane(
+    measured_store,
+):
     """El caso exacto de run 5, que el gate agregado detenia."""
     result, _physical, _configuration, control_plane = _run(measured_store)
 
@@ -283,6 +294,7 @@ def test_a_not_fully_verified_configuration_still_reaches_the_control_plane(meas
 def test_bounded_voice_observation_runs_before_control_plane_without_promotion(
     measured_store,
 ):
+    """Observe voice before E9 and retain the original verification status."""
     intent, topology, control_plane_intent = _compose(measured_store)
     physical = _GenericPhysicalRuntime().bind(topology)
     configuration = _ShapedConfigurationRuntime(physical, topology)
@@ -328,24 +340,29 @@ def test_the_aggregate_configuration_status_is_never_rewritten(measured_store):
 
 
 def test_access_port_stays_unobservable_and_does_not_block(measured_store):
+    """Allow unobserved access ports outside the required foundation."""
     result, _physical, _configuration, control_plane = _run(measured_store)
     access = [
-        item for item in result.configuration_result.verification_results
+        item
+        for item in result.configuration_result.verification_results
         if item.status is ActionExecutionStatus.UNOBSERVABLE
     ]
 
     assert access
     assert all(
         value is FieldVerificationStatus.UNOBSERVABLE
-        for item in access for value in item.fields.values()
+        for item in access
+        for value in item.fields.values()
     )
     assert control_plane.inventory_calls == 1
 
 
 def test_endpoint_addressing_stays_partial_and_does_not_block(measured_store):
+    """Keep endpoint addressing partial when E9 can still proceed."""
     result, _physical, _configuration, control_plane = _run(measured_store)
     endpoints = [
-        item for item in result.configuration_result.verification_results
+        item
+        for item in result.configuration_result.verification_results
         if item.status is ActionExecutionStatus.PARTIAL
     ]
 
@@ -358,12 +375,16 @@ def test_endpoint_addressing_stays_partial_and_does_not_block(measured_store):
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [
-    ActionExecutionStatus.UNOBSERVABLE,
-    ActionExecutionStatus.PARTIAL,
-    ActionExecutionStatus.FAILED,
-])
+@pytest.mark.parametrize(
+    "status",
+    [
+        ActionExecutionStatus.UNOBSERVABLE,
+        ActionExecutionStatus.PARTIAL,
+        ActionExecutionStatus.FAILED,
+    ],
+)
 def test_a_required_l3_foundation_short_of_verified_blocks_e9(measured_store, status):
+    """Block routing unless its required layer-three evidence is verified."""
     shape = {**RUN5_SHAPE, VerificationKind.L3_INTERFACE: status}
 
     result, _physical, _configuration, control_plane = _run(measured_store, shape=shape)
@@ -373,7 +394,9 @@ def test_a_required_l3_foundation_short_of_verified_blocks_e9(measured_store, st
     assert control_plane.mutations == 0
 
 
-def test_a_verified_but_unrelated_action_cannot_substitute_for_a_foundation(measured_store):
+def test_a_verified_but_unrelated_action_cannot_substitute_for_a_foundation(
+    measured_store,
+):
     """VLAN y reloj serial siguen VERIFIED; no cubren la fundacion faltante."""
     shape = {
         **RUN5_SHAPE,
@@ -382,7 +405,8 @@ def test_a_verified_but_unrelated_action_cannot_substitute_for_a_foundation(meas
 
     result, _physical, _configuration, control_plane = _run(measured_store, shape=shape)
     verified = [
-        item for item in result.configuration_result.verification_results
+        item
+        for item in result.configuration_result.verification_results
         if item.status is ActionExecutionStatus.VERIFIED
     ]
 
@@ -416,8 +440,10 @@ def test_a_required_link_foundation_that_was_not_observed_blocks_e9(measured_sto
     result = execute_enterprise_reference(
         intent,
         EnterpriseRuntimes(
-            physical=physical, serial_orientation=_GenericOrientationRuntime(),
-            configuration=configuration, control_plane=control_plane,
+            physical=physical,
+            serial_orientation=_GenericOrientationRuntime(),
+            configuration=configuration,
+            control_plane=control_plane,
         ),
         control_plane_intent,
         environment_fingerprint=FINGERPRINT,
@@ -439,7 +465,9 @@ def test_no_foundational_status_is_ever_supplied_rather_than_derived():
     signature = inspect.signature(derive_foundational_statuses)
 
     assert set(signature.parameters) == {
-        "plan", "configuration_result", "physical_result",
+        "plan",
+        "configuration_result",
+        "physical_result",
     }
     assert derive_foundational_statuses(_empty_control_plane_plan()) == {}
 
@@ -469,6 +497,7 @@ def test_a_failed_configuration_verification_still_stops_before_the_control_plan
 
 
 def test_a_foundation_refusal_preserves_the_e4_identity_and_cleans_up(measured_store):
+    """Check identity and cleanup after a foundation fails."""
     shape = {**RUN5_SHAPE, VerificationKind.L3_INTERFACE: ActionExecutionStatus.FAILED}
 
     result, physical, _configuration, _control_plane = _run(measured_store, shape=shape)
@@ -480,6 +509,7 @@ def test_a_foundation_refusal_preserves_the_e4_identity_and_cleans_up(measured_s
 
 
 def test_a_foundation_refusal_never_removes_foreign_objects(measured_store):
+    """Protect unrelated devices when a required foundation fails."""
     shape = {**RUN5_SHAPE, VerificationKind.L3_INTERFACE: ActionExecutionStatus.FAILED}
 
     result, physical, _configuration, _control_plane = _run(measured_store, shape=shape)
@@ -497,7 +527,10 @@ def test_a_refused_control_plane_is_never_reported_as_a_completed_run(measured_s
     COMPLETED igual, porque nadie miraba el resultado de E9. No se veia mientras
     el gate de E5 impedia llegar hasta aca con fundaciones malas.
     """
-    shape = {**RUN5_SHAPE, VerificationKind.L3_INTERFACE: ActionExecutionStatus.UNOBSERVABLE}
+    shape = {
+        **RUN5_SHAPE,
+        VerificationKind.L3_INTERFACE: ActionExecutionStatus.UNOBSERVABLE,
+    }
 
     result, _physical, _configuration, control_plane = _run(measured_store, shape=shape)
 
@@ -512,7 +545,9 @@ def test_a_refused_control_plane_is_never_reported_as_a_completed_run(measured_s
     assert control_plane.inventory_calls == 0
 
 
-def test_forwarding_evidence_can_never_substitute_for_a_missing_foundation(measured_store):
+def test_forwarding_evidence_can_never_substitute_for_a_missing_foundation(
+    measured_store,
+):
     """E9 no llega a mirar comportamiento si una fundacion no esta VERIFIED.
 
     El runtime de plano de control revienta ante cualquier metodo que no sea
@@ -520,12 +555,14 @@ def test_forwarding_evidence_can_never_substitute_for_a_missing_foundation(measu
     antes, y sin haber pedido inventario siquiera.
     """
     for status in (
-        ActionExecutionStatus.FAILED, ActionExecutionStatus.UNOBSERVABLE,
+        ActionExecutionStatus.FAILED,
+        ActionExecutionStatus.UNOBSERVABLE,
     ):
         shape = {**RUN5_SHAPE, VerificationKind.L3_INTERFACE: status}
 
         result, _physical, _configuration, control_plane = _run(
-            measured_store, shape=shape,
+            measured_store,
+            shape=shape,
         )
 
         assert control_plane.inventory_calls == 0

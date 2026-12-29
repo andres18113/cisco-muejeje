@@ -47,9 +47,6 @@ from ...application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     TransportSelection,
 )
-from ...application.use_cases.prepare_http_acceptance import (
-    prepare_http_acceptance,
-)
 from ...domain.enterprise.models.cold_http_acceptance import (
     ACCEPTANCE_CHANNEL,
     MARKER_PREFIX,
@@ -83,6 +80,7 @@ from ...infrastructure.persistence.deployment_manifest_store import (
 from ...infrastructure.persistence.service_run_record_store import (
     ServiceRunRecordStore,
 )
+from ..enterprise import capability_catalog_for, prepare_http_acceptance
 from ..service_session import SessionControls, compose_service_session
 from ..service_session import observe_source_tree as observe_checkout
 from .service_qualification import repository_identity, runtime_identity
@@ -163,6 +161,7 @@ def production_boundaries(governed_root: Path) -> AcceptanceBoundaries:
     """Compose the LIVE boundaries; constructing them performs no I/O."""
     lifecycle = PacketTracerDiagnosticLifecycleReader().read
     return AcceptanceBoundaries(
+        catalog_factory=capability_catalog_for,
         import_preflight=ImportIsolationPreflight(governed_root),
         runtime_identity=runtime_identity,
         repository=lambda: repository_identity(governed_root),

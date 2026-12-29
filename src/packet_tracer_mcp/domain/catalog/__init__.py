@@ -1,1 +1,1 @@
-"""Static device, cable and template facts that the planning rules consume."""
+"""Static device, cable, template and service facts used by the domain."""

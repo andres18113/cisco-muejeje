@@ -13,30 +13,93 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
 
-from ...domain.enterprise.models.physical_deployment import PhysicalDeploymentStatus
+from ...domain.enterprise.models.configuration import ConfigurationPlan
+from ...domain.enterprise.models.configuration_runtime import (
+    ConfigurationApplicationResult,
+)
+from ...domain.enterprise.models.physical_deployment import (
+    PhysicalDeploymentResult,
+    PhysicalDeploymentStatus,
+)
 from ...domain.enterprise.models.scalable_http_acceptance import parse_scalable_grant
 from ...domain.enterprise.models.service_qualification import (
     DiagnosticLifecycleObservation,
     RepositoryIdentity,
 )
 from ...domain.enterprise.models.service_run_record import SourceTreeIdentity
-from ...infrastructure.persistence.deployment_manifest_store import (
-    DeploymentManifestStore,
-)
-from ...infrastructure.persistence.server_pt_commissioning_store import (
-    ServerPtCommissioningStore,
-)
-from ...shared.utils import resolve_within, safe_name_component
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
+from ..ports.service_run_record import DeploymentManifestPort
 from .prepare_http_acceptance import prepare_http_acceptance
-from .prepare_server_pt_commissioning import SERVER_PT_BUILD
+from .prepare_server_pt_commissioning import (
+    SERVER_PT_BUILD,
+    ServerPtCommissioningBundle,
+)
 from .server_pt_campaign import (
     C31_CAMPAIGN,
     ExactCiEvidenceLike,
     ServerPtCampaign,
     source_authority_findings,
 )
+from .server_pt_phase_grant import ServerPtPhaseGrant
+
+
+class AcceptanceRecords(Protocol):
+    """Access the retained setup and publish the proposal, grant and seal in order."""
+
+    def load_bundle(self, attempt_id: str) -> ServerPtCommissioningBundle:
+        """Load the exact setup bundle."""
+
+    def require_archived_phase(
+        self, attempt_id: str, phase: str, expected_outcome: str
+    ) -> None:
+        """Require the immutable phase and its indexed outcome to agree."""
+
+    def cleanup_started(self, attempt_id: str) -> bool:
+        """Check for any owned cleanup reservation or effect."""
+
+    def load_phase_status(self, attempt_id: str, phase: str) -> dict[str, object]:
+        """Load the retained phase outcome."""
+
+    def load_phase_grant(self, attempt_id: str, phase: str) -> ServerPtPhaseGrant:
+        """Load the grant that authorized the setup."""
+
+    def require_bundle_sha256(self, attempt_id: str, expected: str) -> None:
+        """Reject missing or changed setup bytes."""
+
+    def load_e4(self, attempt_id: str) -> PhysicalDeploymentResult:
+        """Load the deployment and its original manifest."""
+
+    def load_configuration_plan(self, attempt_id: str) -> ConfigurationPlan:
+        """Load the exact compiled configuration plan."""
+
+    def load_e5(self, attempt_id: str) -> ConfigurationApplicationResult:
+        """Load the retained configuration result."""
+
+    def acceptance_manifests(self, deployment_id: str) -> DeploymentManifestPort:
+        """Reject nonempty or unreadable service history before opening the reader."""
+
+    def save_acceptance_prepare(
+        self, attempt_id: str, document: Mapping[str, object]
+    ) -> Path:
+        """Persist the proposal before deriving the grant."""
+
+    def save_acceptance_grant(
+        self, attempt_id: str, document: Mapping[str, object]
+    ) -> Path:
+        """Persist the validated grant once."""
+
+    def record_sha256(self, attempt_id: str, name: str) -> str:
+        """Hash the bytes actually retained under the governed record name."""
+
+    def save_acceptance_seal(
+        self, attempt_id: str, document: Mapping[str, object]
+    ) -> Path:
+        """Persist the binding of the proposal, grant, process and source."""
 
 
 @dataclass(frozen=True)
@@ -50,9 +113,11 @@ class ServerPtAcceptanceSeal:
 
 
 def seal_server_pt_acceptance(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     attempt_id: str,
     *,
-    store: ServerPtCommissioningStore,
+    store: AcceptanceRecords,
     source: RepositoryIdentity,
     process: DiagnosticLifecycleObservation,
     ci: ExactCiEvidenceLike | None,
@@ -107,22 +172,12 @@ def seal_server_pt_acceptance(
     ):
         raise ValueError("source or receiver differs from retained setup")
     deployment = physical.deployment_id
-    history = resolve_within(
-        store.root,
-        "data",
-        "services",
-        safe_name_component(deployment, "deployment"),
-    )
-    try:
-        if history.exists() and any(history.iterdir()):
-            raise ValueError("deployment already has service history")
-    except OSError as exc:
-        raise ValueError("service history is unreadable") from exc
-    manifest_store = DeploymentManifestStore(store.root / "data" / "deployments")
+    manifest_store = store.acceptance_manifests(deployment)
     reloaded = manifest_store.latest_by_deployment_id(deployment)
     if reloaded != physical.manifest:
         raise ValueError("setup manifest reload differs from E4")
     prepared = prepare_http_acceptance(
+        catalog_factory,
         bundle.intent_json,
         deployment_id=deployment,
         build=bundle.build,
@@ -197,7 +252,6 @@ def seal_server_pt_acceptance(
     if parsed is None or findings:
         raise ValueError("derived acceptance grant is malformed")
     grant_path = store.save_acceptance_grant(attempt_id, grant)
-    setup_path = store.record_path_for(attempt_id, "setup-grant")
     seal = {
         "campaign_id": campaign.campaign_id,
         "charter_sha256": campaign.charter_sha256,
@@ -212,9 +266,9 @@ def seal_server_pt_acceptance(
         "process_incarnation": process.process_incarnation,
         "attempt_id": attempt_id,
         "deployment_id": deployment,
-        "setup_grant_sha256": hashlib.sha256(setup_path.read_bytes()).hexdigest(),
-        "prepare_sha256": hashlib.sha256(prepare_path.read_bytes()).hexdigest(),
-        "grant_sha256": hashlib.sha256(grant_path.read_bytes()).hexdigest(),
+        "setup_grant_sha256": store.record_sha256(attempt_id, "setup-grant"),
+        "prepare_sha256": store.record_sha256(attempt_id, "acceptance-prepare"),
+        "grant_sha256": store.record_sha256(attempt_id, "acceptance-grant"),
     }
     seal_path = store.save_acceptance_seal(attempt_id, seal)
     return ServerPtAcceptanceSeal(

@@ -1,10 +1,8 @@
 """Versioned planning preserves exact deployed shapes and admits new trunks."""
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
+from packet_tracer_mcp.adapters.enterprise import (
     capability_catalog_for,
+    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.intent import EnterpriseIntent
@@ -45,9 +43,7 @@ def test_new_single_segment_hierarchy_selects_trunk_evidenced_hardware():
 
 def _frozen_bundle_manifest():
     """Reconstruct the reviewed bundle without depending on ignored archives."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-        prepare_server_pt_commissioning,
-    )
+    from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
     from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
         RuntimeConfigurationTarget,
     )

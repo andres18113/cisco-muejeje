@@ -13,11 +13,11 @@ from datetime import UTC, datetime
 
 from service_entry_fixture import IsolationPreflight, RecordingConfigurationRuntime
 
+from packet_tracer_mcp.adapters.enterprise import apply_enterprise_services
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceStageResult,
     ServiceStageRuntimes,
     TransportSelection,
-    apply_enterprise_services,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     SetEndpointDhcp,

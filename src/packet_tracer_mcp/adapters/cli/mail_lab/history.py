@@ -7,12 +7,14 @@ import json
 import os
 import re
 import stat
+import sys
 from dataclasses import asdict, replace
 from itertools import islice
 from pathlib import Path
 
 from packet_tracer_mcp.application.use_cases.mail_flow import (
     Approval,
+    Refused,
     canonical,
     digest,
     require,
@@ -50,6 +52,8 @@ def _record(event: object, data: object) -> None:
 
 def _read_record(path: Path) -> bytes:
     # The WSL host must never follow a newly substituted link or block on a FIFO.
+    if sys.platform != "linux":
+        raise Refused("linux_host_required")
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(path, flags), "rb") as stream:
         info = os.fstat(stream.fileno())

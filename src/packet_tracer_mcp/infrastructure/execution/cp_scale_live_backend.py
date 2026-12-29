@@ -5,11 +5,10 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from ...application.cp_scale_live.checkpoint import CPScaleCheckpointRepository
-from ...application.cp_scale_live.errors import CanonicalLiveFailure
-from ...application.use_cases.qualify_cp_scale_live import (
+from ...application.ports.cp_scale_failure import CanonicalLiveFailure
+from ...application.ports.cp_scale_repository import (
+    CPScaleCheckpointRepository,
     CPScaleRepositoryState,
-    read_git_repository_state,
 )
 
 GOVERNED_SOURCE_PATHS = (
@@ -30,7 +29,13 @@ class CPScaleCheckpointRepositoryReader:
 
     def read(self) -> CPScaleRepositoryState:
         """Read the current repository identity."""
-        return read_git_repository_state(self.root)
+        try:
+            branch = self._git("branch", "--show-current")
+            upstream = self._git("rev-parse", "--abbrev-ref", "@{upstream}")
+            head = self._git("rev-parse", "HEAD")
+            return CPScaleRepositoryState(branch=branch, upstream=upstream, head=head)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            return CPScaleRepositoryState(error=str(exc))
 
     def _git(self, *arguments: str) -> str:
         return subprocess.run(
@@ -65,3 +70,8 @@ class CPScaleCheckpointRepositoryReader:
         return CPScaleCheckpointRepository(
             repository, upstream_head, dirty, diff.returncode == 1
         )
+
+
+def read_git_repository_state(root: Path) -> CPScaleRepositoryState:
+    """Read the exact branch/upstream/HEAD without mutating repository state."""
+    return CPScaleCheckpointRepositoryReader(root).read()

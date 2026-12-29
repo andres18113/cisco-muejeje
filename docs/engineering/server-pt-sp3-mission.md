@@ -12,8 +12,14 @@ qualification and its two Qt stops remain separate. All labs were released.
 The [public contract](change-briefs/sp3-public-flow.md) covers those jobs
 and distribution checks for the installed planning command. The wheel
 itself grants no lab authority. Approval and LIVE execution remain bound
-to the reviewed checkouts. SP-5 activation, acceptance and publication
-of a release remain owner decisions.
+to the reviewed checkouts.
+
+On 29 December the owner authorized the SP-3 merge and SP-5 integration.
+[PR 3](https://github.com/andres18113/cisco-muejeje/pull/3) merged at
+`9226942b` with the reviewed tree. [Main CI](https://github.com/andres18113/cisco-muejeje/actions/runs/52531674698)
+passed. The [SP-5 distribution work](change-briefs/server-pt-sp5-distribution.md)
+checks the installed servers separately. Final acceptance, the SP-5 merge
+and publication of a release remain owner decisions.
 
 Use `tests/test_public_mail_results.py` to verify the published summaries
 and `tests/test_mail_exchange.py` to check offline scaling through 1,000 PCs.
@@ -91,5 +97,4 @@ in the archive.
   helper and desktop absence and supervised release.
 - The [broader matrix](server-pt-sp3-operational-handoff.md#qualification-matrix-and-delivery-criteria)
   remains separate from this demonstration. Preserve [architecture work](change-briefs/sp3-architecture.md)
-  alongside future delivery. The owner retains acceptance, merge, tags,
-  releases and SP-5.
+  alongside distribution integration. Historical grants stay spent.

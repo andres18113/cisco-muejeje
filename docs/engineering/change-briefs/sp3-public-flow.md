@@ -104,7 +104,8 @@ inside the workflow. Use a fresh identity per attempt. A client cannot
 select arbitrary native handles, paths, code or credentials. Keep setup,
 delivery, receipt, addressing and cleanup separate. No changes to legacy
 grants or historical evidence. Authentication and encryption qualification,
-release, final acceptance, merge and SP-5 activation remain outside this work.
+release and final acceptance remain outside this work. After SP-3 the owner
+authorized its merge and the separate [SP-5 integration](server-pt-sp5-distribution.md).
 
 Reserve before each effect. Refuse ambiguous identity, stale readings,
 missing authority, unbounded work and unverified prerequisites. After a

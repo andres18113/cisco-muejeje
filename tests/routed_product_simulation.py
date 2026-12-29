@@ -20,7 +20,7 @@ import ipaddress
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -431,7 +431,6 @@ def run_public_routed(
     capabilities named as unverified candidates.
     """
     import asyncio
-    import importlib
 
     from mcp.server.fastmcp import FastMCP
     from service_entry_fixture import DEPLOYMENT_ID, IsolationPreflight
@@ -447,9 +446,6 @@ def run_public_routed(
         ServiceRunRecordStore,
     )
 
-    composition_module = importlib.import_module(
-        "packet_tracer_mcp.application.use_cases.compose_enterprise_reference"
-    )
     clock = clock or FakeClock()
     terminal = RoutedCampusTerminal(
         tmp_path, plans, clock, dns_server=dns_server, records=records
@@ -472,13 +468,27 @@ def run_public_routed(
         service_tools, "ImportIsolationPreflight", lambda _root: IsolationPreflight()
     )
     if device_candidates is not None:
-        monkeypatch.setattr(
-            composition_module,
-            "capability_catalog_for",
-            lambda version, **_kwargs: candidate_capability_adapter(
-                version, device_candidates, label="sp1-simulation"
-            ),
-        )
+        # Bind candidate evidence only to this admitted simulation session.
+        # Its provenance must survive all the way to the public result.
+        production_session = service_tools.compose_service_session
+
+        def candidate_session(**inputs):
+            bind = production_session(**inputs)
+
+            def session():
+                binding = bind()
+                return replace(
+                    binding,
+                    device_capability_catalog=candidate_capability_adapter(
+                        binding.environment_fingerprint.backend_version,
+                        device_candidates,
+                        label="sp1-simulation",
+                    ),
+                )
+
+            return session
+
+        monkeypatch.setattr(service_tools, "compose_service_session", candidate_session)
     fixed = FixedChannelProductTransport("file", terminal)
     mcp = FastMCP("routed-campus")
     service_tools.register_service_tools(
@@ -509,9 +519,7 @@ def routed_campus_plans(payload: dict[str, Any]) -> CampusPlans:
     from service_entry_fixture import BACKEND_VERSION, DEPLOYMENT_ID, FINGERPRINT
     from sp1_routed_fixture import deployed
 
-    from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-        compose_enterprise_reference,
-    )
+    from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
     from packet_tracer_mcp.domain.enterprise.models.deployment import (
         build_deployment_manifest,
     )

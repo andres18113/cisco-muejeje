@@ -3,28 +3,26 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 from uuid import uuid4
 
 from ...domain.enterprise.models.capabilities import CapabilityStatus, EvidenceSource
 from ...domain.enterprise.models.discovery import (
     PROBE_SCHEMA_VERSION,
+    BackendVersionProvenance,
+    CapabilityBackend,
     CapabilityProbeResult,
     CapabilitySnapshot,
-    CapabilityBackend,
     CapabilityVerificationMethod,
     CatalogGapReport,
     CleanupStatus,
     DeviceIdentity,
     DiscoverySource,
     E4ReadinessReport,
-    BackendVersionProvenance,
     E4ReadinessState,
     ModelIdentityStatus,
-    inventory_restoration_matches,
-    ProbeCost,
     ProbeContext,
+    ProbeCost,
     ProbeDefinition,
     ProbeEnvironment,
     ProbeExecutionStatus,
@@ -36,129 +34,163 @@ from ...domain.enterprise.models.discovery import (
     ProbeSessionResult,
     RuntimeDeviceDescriptor,
     RuntimeDeviceObservation,
+    inventory_restoration_matches,
 )
 from ...domain.enterprise.services.poe_claims import (
     assess_poe_delivery,
     poe_claim_has_delivery_basis,
 )
-
+from ..ports.probe_runtime import PacketTracerProbeRuntime as PacketTracerProbeRuntime
 
 DEFAULT_SAFE_MODELS = ("PC-PT", "2911", "2960-24TT", "3560-24PS")
 
 if TYPE_CHECKING:
     from ...domain.enterprise.models.hardware import HardwarePlan
-    from ...domain.enterprise.models.roles import DeviceRole
-
-
-class PacketTracerProbeRuntime(Protocol):
-    """Puerto tipado: el dominio no conoce bridge, JavaScript ni FastMCP."""
-
-    def packet_tracer_version(self) -> str | None: ...
-
-    def probe_environment(self) -> ProbeEnvironment: ...
-
-    def inventory_fingerprint(self) -> str: ...
-
-    def discover_models(self) -> list[RuntimeDeviceDescriptor] | None: ...
-
-    def create_temporary_device(self, runtime_model: str, temporary_name: str) -> RuntimeDeviceObservation: ...
-
-    def delete_temporary_device(self, temporary_name: str) -> bool: ...
-
-    def probe_capability(
-        self, temporary_name: str, capability: str, definition: ProbeDefinition
-    ) -> CapabilityProbeResult: ...
 
 
 class SnapshotRepository(Protocol):
+    """Persist and retrieve discovery snapshots for one observed environment."""
+
     def find_cached(
-        self, packet_tracer_version: str | None, models: list[str], capabilities: list[str],
-        probe_schema_version: int, environment_fingerprint: str = "",
+        self,
+        packet_tracer_version: str | None,
+        models: list[str],
+        capabilities: list[str],
+        probe_schema_version: int,
+        environment_fingerprint: str = "",
         probe_fingerprints: dict[str, str] | None = None,
         initial_inventory_hash: str = "",
-    ) -> CapabilitySnapshot | None: ...
+    ) -> CapabilitySnapshot | None:
+        """Find a snapshot that matches the requested identities and probe versions."""
+        ...
 
-    def save_runtime(self, snapshot: CapabilitySnapshot): ...
+    def save_runtime(self, snapshot: CapabilitySnapshot):
+        """Store a completed discovery snapshot."""
+        ...
 
 
 class CapabilityProbeRegistry:
     """Registro pequeño y declarativo; los comandos nunca provienen del usuario."""
 
-    _definitions = {
+    _definitions: ClassVar[dict[str, ProbeDefinition]] = {
         "model_exists": ProbeDefinition(
-            id="model-exists", capability="model_exists", cost=ProbeCost.CHEAP,
+            id="model-exists",
+            capability="model_exists",
+            cost=ProbeCost.CHEAP,
             isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "port_inventory": ProbeDefinition(
-            id="port-inventory", capability="port_inventory", prerequisites=["model_exists"],
-            cost=ProbeCost.CHEAP, isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
+            id="port-inventory",
+            capability="port_inventory",
+            prerequisites=["model_exists"],
+            cost=ProbeCost.CHEAP,
+            isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "supports_modules": ProbeDefinition(
-            id="module-inventory", capability="supports_modules", prerequisites=["model_exists"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.MUTATING, requires_power_cycle=True,
+            id="module-inventory",
+            capability="supports_modules",
+            prerequisites=["model_exists"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.MUTATING,
+            requires_power_cycle=True,
             isolation_level=ProbeIsolationLevel.RESET_REQUIRED,
         ),
         "module_slot_enumeration": ProbeDefinition(
-            id="module-slot-enumeration", capability="module_slot_enumeration",
-            prerequisites=["model_exists"], cost=ProbeCost.CHEAP,
+            id="module-slot-enumeration",
+            capability="module_slot_enumeration",
+            prerequisites=["model_exists"],
+            cost=ProbeCost.CHEAP,
             isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "module_installed_identity": ProbeDefinition(
-            id="module-installed-identity", capability="module_installed_identity",
-            prerequisites=["module_slot_enumeration"], cost=ProbeCost.CHEAP,
+            id="module-installed-identity",
+            capability="module_installed_identity",
+            prerequisites=["module_slot_enumeration"],
+            cost=ProbeCost.CHEAP,
             isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "supports_poe": ProbeDefinition(
-            id="poe-inventory", probe_version="3", capability="supports_poe",
+            id="poe-inventory",
+            probe_version="3",
+            capability="supports_poe",
             prerequisites=["port_inventory"],
-            cost=ProbeCost.CHEAP, isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
+            cost=ProbeCost.CHEAP,
+            isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "layer2": ProbeDefinition(
-            id="layer2-probe", capability="layer2", prerequisites=["port_inventory"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            id="layer2-probe",
+            capability="layer2",
+            prerequisites=["port_inventory"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "configuration_channel": ProbeDefinition(
-            id="configuration-channel", capability="configuration_channel", prerequisites=["model_exists"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            id="configuration-channel",
+            capability="configuration_channel",
+            prerequisites=["model_exists"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             isolation_level=ProbeIsolationLevel.SHARED_DEVICE,
         ),
         "supports_vlan": ProbeDefinition(
-            id="vlan-probe", capability="supports_vlan", prerequisites=["layer2", "configuration_channel"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE, requires_fresh_device=True,
+            id="vlan-probe",
+            capability="supports_vlan",
+            prerequisites=["layer2", "configuration_channel"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "supports_trunk": ProbeDefinition(
-            id="trunk-probe", probe_version="2", capability="supports_trunk",
+            id="trunk-probe",
+            probe_version="2",
+            capability="supports_trunk",
             prerequisites=["supports_vlan"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE, requires_fresh_device=True,
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "layer3": ProbeDefinition(
-            id="layer3-probe", capability="layer3", prerequisites=["port_inventory", "configuration_channel"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE, requires_fresh_device=True,
+            id="layer3-probe",
+            capability="layer3",
+            prerequisites=["port_inventory", "configuration_channel"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "multilayer_intervlan": ProbeDefinition(
-            id="multilayer-intervlan-probe", capability="multilayer_intervlan",
+            id="multilayer-intervlan-probe",
+            capability="multilayer_intervlan",
             prerequisites=["supports_vlan", "configuration_channel"],
-            cost=ProbeCost.EXPENSIVE, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            cost=ProbeCost.EXPENSIVE,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "supports_static_routes": ProbeDefinition(
-            id="static-route-probe", capability="supports_static_routes", prerequisites=["layer3"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            id="static-route-probe",
+            capability="supports_static_routes",
+            prerequisites=["layer3"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "supports_ospf": ProbeDefinition(
-            id="ospf-probe", capability="supports_ospf", prerequisites=["layer3"],
-            cost=ProbeCost.NORMAL, safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
+            id="ospf-probe",
+            capability="supports_ospf",
+            prerequisites=["layer3"],
+            cost=ProbeCost.NORMAL,
+            safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
         ),
         "supports_dhcp_server": ProbeDefinition(
-            id="dhcp-server-behavior", capability="supports_dhcp_server",
-            prerequisites=["layer3"], cost=ProbeCost.EXPENSIVE,
+            id="dhcp-server-behavior",
+            capability="supports_dhcp_server",
+            prerequisites=["layer3"],
+            cost=ProbeCost.EXPENSIVE,
             safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
@@ -167,8 +199,10 @@ class CapabilityProbeRegistry:
         # the ephone table, so it needs a routed address to bind its source to
         # and a device it may reconfigure freely.
         "supports_cme": ProbeDefinition(
-            id="cme-call-control", capability="supports_cme",
-            prerequisites=["layer3"], cost=ProbeCost.EXPENSIVE,
+            id="cme-call-control",
+            capability="supports_cme",
+            prerequisites=["layer3"],
+            cost=ProbeCost.EXPENSIVE,
             safety=ProbeSafety.DESTRUCTIVE_TO_PROBE_DEVICE,
             requires_fresh_device=True,
             isolation_level=ProbeIsolationLevel.FRESH_DEVICE_REQUIRED,
@@ -176,6 +210,7 @@ class CapabilityProbeRegistry:
     }
 
     def definitions_for(self, capabilities: Iterable[str]) -> list[ProbeDefinition]:
+        """List requested probes in prerequisite order without duplicates."""
         selected: dict[str, ProbeDefinition] = {}
 
         def include(capability: str) -> None:
@@ -192,6 +227,7 @@ class CapabilityProbeRegistry:
 
     @property
     def known_capabilities(self) -> list[str]:
+        """List the capabilities declared by this registry."""
         return list(self._definitions)
 
 
@@ -207,6 +243,7 @@ class CapabilityDiscoveryService:
         *,
         access_ports_for: Callable[[str], frozenset[str]] | None = None,
     ) -> None:
+        """Bind the session runtime, snapshot storage and model identities."""
         self._runtime = runtime
         self._snapshots = snapshots
         self._identity_for = identity_for
@@ -215,9 +252,11 @@ class CapabilityDiscoveryService:
 
     @property
     def known_capabilities(self) -> list[str]:
+        """List capabilities available to this discovery service."""
         return self._registry.known_capabilities
 
     def run(self, request: ProbeRequest) -> tuple[CapabilitySnapshot, bool]:
+        """Return a matching cached snapshot or run a bounded discovery session."""
         version = request.packet_tracer_version or self._runtime.packet_tracer_version()
         models = request.models or list(DEFAULT_SAFE_MODELS)
         capabilities = self._requested_capabilities(request)
@@ -229,7 +268,9 @@ class CapabilityDiscoveryService:
             for definition in self._registry.definitions_for(capabilities)
         }
         probe_fingerprints = {
-            _probe_fingerprint_key(model, capability): definitions[capability].semantic_fingerprint(
+            _probe_fingerprint_key(model, capability): definitions[
+                capability
+            ].semantic_fingerprint(
                 model,
                 {
                     "probe_level": request.probe_level.value,
@@ -261,17 +302,29 @@ class CapabilityDiscoveryService:
         results: list[CapabilityProbeResult] = []
         deleted: list[str] = []
         failed: list[str] = []
-        enumerated = self._runtime.discover_models() if request.probe_level is ProbeLevel.DISCOVERY else None
+        enumerated = (
+            self._runtime.discover_models()
+            if request.probe_level is ProbeLevel.DISCOVERY
+            else None
+        )
         if enumerated:
             descriptors.extend(enumerated)
             requested = {model.casefold() for model in models}
             descriptors = [
-                descriptor for descriptor in descriptors
+                descriptor
+                for descriptor in descriptors
                 if not requested or _descriptor_name(descriptor).casefold() in requested
             ]
 
         for index, model in enumerate(models, start=1):
-            existing = next((item for item in descriptors if _descriptor_name(item).casefold() == model.casefold()), None)
+            existing = next(
+                (
+                    item
+                    for item in descriptors
+                    if _descriptor_name(item).casefold() == model.casefold()
+                ),
+                None,
+            )
             if existing is not None and existing.observed:
                 self._append_observed_results(existing, capabilities, results, version)
                 continue
@@ -281,10 +334,26 @@ class CapabilityDiscoveryService:
                 observation = self._runtime.create_temporary_device(model, name)
             except TimeoutError as exc:
                 observation = RuntimeDeviceObservation(error=str(exc))
-                results.append(_error_result(model, "model_exists", ProbeExecutionStatus.TIMEOUT, str(exc), version))
+                results.append(
+                    _error_result(
+                        model,
+                        "model_exists",
+                        ProbeExecutionStatus.TIMEOUT,
+                        str(exc),
+                        version,
+                    )
+                )
             except Exception as exc:
                 observation = RuntimeDeviceObservation(error=str(exc))
-                results.append(_error_result(model, "model_exists", ProbeExecutionStatus.EXECUTION_ERROR, str(exc), version))
+                results.append(
+                    _error_result(
+                        model,
+                        "model_exists",
+                        ProbeExecutionStatus.EXECUTION_ERROR,
+                        str(exc),
+                        version,
+                    )
+                )
             else:
                 if observation.found:
                     session.created_devices.append(name)
@@ -292,22 +361,40 @@ class CapabilityDiscoveryService:
                 descriptor = self._descriptor(model, observation, version)
                 descriptors.append(descriptor)
                 if observation.found:
-                    self._append_observed_results(descriptor, capabilities, results, version)
-                    self._run_runtime_probes(name, model, capabilities, results, version, session, deleted, failed)
+                    self._append_observed_results(
+                        descriptor, capabilities, results, version
+                    )
+                    self._run_runtime_probes(
+                        name,
+                        model,
+                        capabilities,
+                        results,
+                        version,
+                        session,
+                        deleted,
+                        failed,
+                    )
                 else:
-                    results.append(CapabilityProbeResult(
-                        probe_id="model-exists", model=model, capability="model_exists",
-                        execution_status=ProbeExecutionStatus.VERIFY_FAILED,
-                        evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
-                        failure_reason=observation.error or "Controlled create did not produce a device; runtime identity remains unresolved.",
-                        packet_tracer_version=version,
-                    ))
+                    results.append(
+                        CapabilityProbeResult(
+                            probe_id="model-exists",
+                            model=model,
+                            capability="model_exists",
+                            execution_status=ProbeExecutionStatus.VERIFY_FAILED,
+                            evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
+                            failure_reason=observation.error
+                            or "Controlled create did not produce a device; runtime identity remains unresolved.",
+                            packet_tracer_version=version,
+                        )
+                    )
             finally:
                 self._cleanup_temporary_device(name, deleted, failed)
 
         if failed:
             session.cleanup_status = CleanupStatus.DIRTY_SESSION
-            session.warnings.append("Cleanup incompleto; revisar exclusivamente los devices temporales listados.")
+            session.warnings.append(
+                "Cleanup incompleto; revisar exclusivamente los devices temporales listados."
+            )
         elif session.mutations:
             session.cleanup_status = CleanupStatus.CLEAN
         final_inventory_hash = self._converged_inventory_fingerprint(
@@ -315,7 +402,8 @@ class CapabilityDiscoveryService:
         )
         inventory_restored = (
             inventory_restoration_matches(
-                initial_inventory_hash, final_inventory_hash,
+                initial_inventory_hash,
+                final_inventory_hash,
             )
             if initial_inventory_hash and final_inventory_hash
             else None
@@ -338,8 +426,11 @@ class CapabilityDiscoveryService:
             session_mutations=session.mutations,
         )
         result = ProbeSessionResult(
-            session=session, devices=descriptors, results=finalized_results,
-            cleanup_deleted=deleted, cleanup_failed=failed,
+            session=session,
+            devices=descriptors,
+            results=finalized_results,
+            cleanup_deleted=deleted,
+            cleanup_failed=failed,
         )
         snapshot = CapabilitySnapshot(
             packet_tracer_version=version,
@@ -347,7 +438,8 @@ class CapabilityDiscoveryService:
             # afirmarse hoy es que el entorno la declaró. Nunca se marca como
             # observada directamente sin un getter real.
             backend_version_provenance=(
-                BackendVersionProvenance.DECLARED_ENVIRONMENT if version
+                BackendVersionProvenance.DECLARED_ENVIRONMENT
+                if version
                 else BackendVersionProvenance.UNKNOWN
             ),
             backend=environment.backend,
@@ -396,14 +488,28 @@ class CapabilityDiscoveryService:
         return self._inventory_fingerprint()
 
     def readiness_report(
-        self, snapshot: CapabilitySnapshot, hardware_plan: HardwarePlan | None = None,
+        self,
+        snapshot: CapabilitySnapshot,
+        hardware_plan: HardwarePlan | None = None,
     ) -> E4ReadinessReport:
         """Calcula readiness por rol; una capability no requerida no bloquea E4."""
         snapshot = _with_poe_claim_ceiling(snapshot)
         unknowns = snapshot.blocking_unknowns()
-        result_map = {(item.model, item.capability): item.status for item in snapshot.session.results}
-        models = {item.identity.canonical_id or item.identity.runtime_id or item.identity.display_name for item in snapshot.session.devices}
-        identity = E4ReadinessState.READY if not unknowns.get("model_identity") else E4ReadinessState.BLOCKED
+        result_map = {
+            (item.model, item.capability): item.status
+            for item in snapshot.session.results
+        }
+        models = {
+            item.identity.canonical_id
+            or item.identity.runtime_id
+            or item.identity.display_name
+            for item in snapshot.session.devices
+        }
+        identity = (
+            E4ReadinessState.READY
+            if not unknowns.get("model_identity")
+            else E4ReadinessState.BLOCKED
+        )
         ports = _aggregate_state(result_map, models, "port_inventory")
         modules = _aggregate_state(result_map, models, "supports_modules")
         poe = _aggregate_state(result_map, models, "supports_poe")
@@ -424,19 +530,25 @@ class CapabilityDiscoveryService:
                 model + ":" + capability
                 for model in sorted(models_by_role.get(role, set()))
                 for capability in required
-                if result_map.get((model, capability), CapabilityStatus.UNKNOWN) is not CapabilityStatus.SUPPORTED
+                if result_map.get((model, capability), CapabilityStatus.UNKNOWN)
+                is not CapabilityStatus.SUPPORTED
             ]
             if missing:
                 blockers_by_role[role] = missing
             full_poe_states.append(role_state)
 
         poe_models = models_by_role.get("access_switch", set())
-        poe_states = [_aggregate_state(result_map, {model}, "supports_poe") for model in poe_models]
+        poe_states = [
+            _aggregate_state(result_map, {model}, "supports_poe")
+            for model in poe_models
+        ]
         if poe_states:
             full_poe_states.extend(poe_states)
             poe_missing = [
-                model + ":supports_poe" for model in sorted(poe_models)
-                if result_map.get((model, "supports_poe"), CapabilityStatus.UNKNOWN) is not CapabilityStatus.SUPPORTED
+                model + ":supports_poe"
+                for model in sorted(poe_models)
+                if result_map.get((model, "supports_poe"), CapabilityStatus.UNKNOWN)
+                is not CapabilityStatus.SUPPORTED
             ]
             if poe_missing:
                 blockers_by_role["access_switch_poe"] = poe_missing
@@ -458,17 +570,24 @@ class CapabilityDiscoveryService:
         )
 
     @staticmethod
-    def catalog_gap_report(snapshot: CapabilitySnapshot, catalog_models: Iterable[str]) -> CatalogGapReport:
+    def catalog_gap_report(
+        snapshot: CapabilitySnapshot, catalog_models: Iterable[str]
+    ) -> CatalogGapReport:
         """Compara únicamente el alcance observado; nunca promociona modelos."""
         catalog = set(catalog_models)
         matched = {
-            item.identity.canonical_id for item in snapshot.session.devices
-            if item.identity.status is ModelIdentityStatus.CATALOG_MATCHED and item.identity.canonical_id
+            item.identity.canonical_id
+            for item in snapshot.session.devices
+            if item.identity.status is ModelIdentityStatus.CATALOG_MATCHED
+            and item.identity.canonical_id
         }
-        runtime_only = sorted({
-            item.identity.runtime_id or item.identity.display_name
-            for item in snapshot.session.devices if item.identity.status is ModelIdentityStatus.RUNTIME_ONLY
-        })
+        runtime_only = sorted(
+            {
+                item.identity.runtime_id or item.identity.display_name
+                for item in snapshot.session.devices
+                if item.identity.status is ModelIdentityStatus.RUNTIME_ONLY
+            }
+        )
         gaps: dict[str, list[str]] = {}
         for result in snapshot.session.results:
             if result.status is CapabilityStatus.UNKNOWN:
@@ -477,7 +596,9 @@ class CapabilityDiscoveryService:
             known=sorted(matched),
             runtime_only=runtime_only,
             catalog_only=sorted(catalog - matched),
-            capability_gaps={model: sorted(values) for model, values in sorted(gaps.items())},
+            capability_gaps={
+                model: sorted(values) for model, values in sorted(gaps.items())
+            },
         )
 
     def _requested_capabilities(self, request: ProbeRequest) -> list[str]:
@@ -486,26 +607,49 @@ class CapabilityDiscoveryService:
         elif request.probe_level is ProbeLevel.DISCOVERY:
             requested = ["model_exists"]
         elif request.probe_level is ProbeLevel.LOGICAL:
-            requested = ["model_exists", "port_inventory", "layer2", "configuration_channel", "supports_vlan", "supports_trunk", "layer3"]
+            requested = [
+                "model_exists",
+                "port_inventory",
+                "layer2",
+                "configuration_channel",
+                "supports_vlan",
+                "supports_trunk",
+                "layer3",
+            ]
         else:
-            requested = ["model_exists", "port_inventory", "supports_modules", "supports_poe"]
+            requested = [
+                "model_exists",
+                "port_inventory",
+                "supports_modules",
+                "supports_poe",
+            ]
         return [
             definition.capability
             for definition in self._registry.definitions_for(requested)
         ]
 
     def _descriptor(
-        self, requested_model: str, observation: RuntimeDeviceObservation, version: str | None
+        self,
+        requested_model: str,
+        observation: RuntimeDeviceObservation,
+        version: str | None,
     ) -> RuntimeDeviceDescriptor:
-        identity = self._identity_for(observation.runtime_id or requested_model, version)
-        if observation.found and identity.status is ModelIdentityStatus.UNRESOLVED_IDENTITY:
-            identity = identity.model_copy(update={
-                "runtime_id": observation.runtime_id or requested_model,
-                "display_name": observation.display_name or requested_model,
-                "category": observation.category,
-                "packet_tracer_version": version,
-                "status": ModelIdentityStatus.RUNTIME_ONLY,
-            })
+        identity = self._identity_for(
+            observation.runtime_id or requested_model, version
+        )
+        if (
+            observation.found
+            and identity.status is ModelIdentityStatus.UNRESOLVED_IDENTITY
+        ):
+            identity = identity.model_copy(
+                update={
+                    "runtime_id": observation.runtime_id or requested_model,
+                    "display_name": observation.display_name or requested_model,
+                    "category": observation.category,
+                    "packet_tracer_version": version,
+                    "status": ModelIdentityStatus.RUNTIME_ONLY,
+                }
+            )
         if not observation.found:
             identity = DeviceIdentity(
                 runtime_id=requested_model,
@@ -532,39 +676,87 @@ class CapabilityDiscoveryService:
         model = _descriptor_name(descriptor)
         for capability in capabilities:
             if capability == "model_exists":
-                results.append(_physical_result(model, capability, CapabilityStatus.SUPPORTED, version, "Device created and read back."))
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        CapabilityStatus.SUPPORTED,
+                        version,
+                        "Device created and read back.",
+                    )
+                )
             elif capability == "port_inventory":
-                results.append(_physical_result(model, capability, CapabilityStatus.SUPPORTED, version, f"{len(descriptor.ports)} port(s) observed."))
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        CapabilityStatus.SUPPORTED,
+                        version,
+                        f"{len(descriptor.ports)} port(s) observed.",
+                    )
+                )
             elif capability == "supports_modules":
-                status = CapabilityStatus.SUPPORTED if descriptor.modules else CapabilityStatus.UNKNOWN
-                results.append(_physical_result(model, capability, status, version, "Module inventory observed." if descriptor.modules else "No runtime module inventory available."))
+                status = (
+                    CapabilityStatus.SUPPORTED
+                    if descriptor.modules
+                    else CapabilityStatus.UNKNOWN
+                )
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        status,
+                        version,
+                        "Module inventory observed."
+                        if descriptor.modules
+                        else "No runtime module inventory available.",
+                    )
+                )
             elif capability == "module_slot_enumeration":
                 slots = len(descriptor.modules)
-                results.append(_physical_result(
-                    model, capability,
-                    CapabilityStatus.SUPPORTED if slots else CapabilityStatus.UNKNOWN,
-                    version,
-                    f"{slots} slot(s) enumerated with type code(s) "
-                    + ",".join(sorted({item.slot_type_code for item in descriptor.modules}))
-                    if slots else "Runtime exposed no module tree.",
-                    observed_value=slots or None,
-                ))
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        CapabilityStatus.SUPPORTED
+                        if slots
+                        else CapabilityStatus.UNKNOWN,
+                        version,
+                        f"{slots} slot(s) enumerated with type code(s) "
+                        + ",".join(
+                            sorted({item.slot_type_code for item in descriptor.modules})
+                        )
+                        if slots
+                        else "Runtime exposed no module tree.",
+                        observed_value=slots or None,
+                    )
+                )
             elif capability == "module_installed_identity":
-                named = [item for item in descriptor.modules if item.identity_observable]
+                named = [
+                    item for item in descriptor.modules if item.identity_observable
+                ]
                 with_ports = [item for item in descriptor.modules if item.port_count]
-                results.append(_physical_result(
-                    model, capability,
-                    CapabilityStatus.SUPPORTED if named else CapabilityStatus.UNKNOWN,
-                    version,
-                    f"{len(named)} module name(s) observed." if named else (
-                        "The module name getter answered without a name for "
-                        f"{len(descriptor.modules)} enumerated slot(s), including "
-                        f"{len(with_ports)} that expose ports; module identity is "
-                        "not observable on this surface."
-                        if descriptor.modules else "No module tree to identify."
-                    ),
-                    observed_value=len(named) or None,
-                ))
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        CapabilityStatus.SUPPORTED
+                        if named
+                        else CapabilityStatus.UNKNOWN,
+                        version,
+                        f"{len(named)} module name(s) observed."
+                        if named
+                        else (
+                            "The module name getter answered without a name for "
+                            f"{len(descriptor.modules)} enumerated slot(s), including "
+                            f"{len(with_ports)} that expose ports; module identity is "
+                            "not observable on this surface."
+                            if descriptor.modules
+                            else "No module tree to identify."
+                        ),
+                        observed_value=len(named) or None,
+                    )
+                )
             elif capability == "supports_poe":
                 access_ports = self._poe_access_ports(model, descriptor)
                 statuses = {port.poe_status for port in access_ports}
@@ -598,20 +790,25 @@ class CapabilityDiscoveryService:
                         "mixed, or incomplete; powered-device delivery remains "
                         "unobserved."
                     )
-                results.append(_physical_result(
-                    model, capability, delivery.status, version,
-                    summary,
-                    observed_value=delivery.observed_value,
-                    verification_method=CapabilityVerificationMethod.OBJECT_STATE,
-                    dimensions=delivery.dimensions,
-                    observation_verified=(
-                        bool(access_ports)
-                        and control_status is not CapabilityStatus.UNKNOWN
-                    ),
-                ))
+                results.append(
+                    _physical_result(
+                        model,
+                        capability,
+                        delivery.status,
+                        version,
+                        summary,
+                        observed_value=delivery.observed_value,
+                        verification_method=CapabilityVerificationMethod.OBJECT_STATE,
+                        dimensions=delivery.dimensions,
+                        observation_verified=(
+                            bool(access_ports)
+                            and control_status is not CapabilityStatus.UNKNOWN
+                        ),
+                    )
+                )
 
     def _poe_access_ports(self, model: str, descriptor) -> list:
-        """The observed physical ports that carry endpoints on this model.
+        """Return the observed physical ports that carry endpoints on this model.
 
         PoE is a property of the ports an endpoint plugs into, so the budget is
         measured over access ports and uplinks are deliberately excluded even
@@ -627,47 +824,79 @@ class CapabilityDiscoveryService:
         if declared:
             return [port for port in physical if port.name in declared]
         return [
-            port for port in physical
+            port
+            for port in physical
             if port.interface_type.casefold() in {"ethernet", "fastethernet"}
         ]
 
     def _run_runtime_probes(
-        self, name: str, model: str, capabilities: list[str], results: list[CapabilityProbeResult], version: str | None,
-        session: ProbeSession, deleted: list[str], failed: list[str],
+        self,
+        name: str,
+        model: str,
+        capabilities: list[str],
+        results: list[CapabilityProbeResult],
+        version: str | None,
+        session: ProbeSession,
+        deleted: list[str],
+        failed: list[str],
     ) -> None:
-        observed = {item.capability: item.status for item in results if item.model == model}
+        observed = {
+            item.capability: item.status for item in results if item.model == model
+        }
         for definition in self._registry.definitions_for(capabilities):
-            if definition.capability in {"model_exists", "port_inventory", "supports_modules", "supports_poe", "module_slot_enumeration", "module_installed_identity"}:
+            if definition.capability in {
+                "model_exists",
+                "port_inventory",
+                "supports_modules",
+                "supports_poe",
+                "module_slot_enumeration",
+                "module_installed_identity",
+            }:
                 continue
-            if any(observed.get(prerequisite) is not CapabilityStatus.SUPPORTED for prerequisite in definition.prerequisites):
-                results.append(CapabilityProbeResult(
-                    probe_id=definition.id, model=model, capability=definition.capability,
-                    # La ausencia de evidencia en un prerequisito no es un fallo
-                    # del bridge ni una capability no soportada. El dependiente no
-                    # se ejecutó y debe conservarse como UNKNOWN/SKIPPED.
-                    execution_status=ProbeExecutionStatus.SKIPPED,
-                    evidence_source=EvidenceSource.CONTROLLED_PROBE,
-                    failure_reason="Prerequisite capability was not verified.",
-                    packet_tracer_version=version,
-                ))
-                continue
-            isolation = definition.effective_isolation_level
-            if isolation is ProbeIsolationLevel.FRESH_SESSION_REQUIRED:
-                begin_session = getattr(self._runtime, "start_fresh_probe_session", None)
-                try:
-                    fresh_session = bool(begin_session(definition.id)) if callable(begin_session) else False
-                except Exception:
-                    fresh_session = False
-                if not fresh_session:
-                    results.append(CapabilityProbeResult(
+            if any(
+                observed.get(prerequisite) is not CapabilityStatus.SUPPORTED
+                for prerequisite in definition.prerequisites
+            ):
+                results.append(
+                    CapabilityProbeResult(
                         probe_id=definition.id,
                         model=model,
                         capability=definition.capability,
-                        execution_status=ProbeExecutionStatus.PREREQUISITE_MISSING,
+                        # La ausencia de evidencia en un prerequisito no es un fallo
+                        # del bridge ni una capability no soportada. El dependiente no
+                        # se ejecutó y debe conservarse como UNKNOWN/SKIPPED.
+                        execution_status=ProbeExecutionStatus.SKIPPED,
                         evidence_source=EvidenceSource.CONTROLLED_PROBE,
-                        failure_reason="Runtime cannot guarantee a fresh probe session.",
+                        failure_reason="Prerequisite capability was not verified.",
                         packet_tracer_version=version,
-                    ))
+                    )
+                )
+                continue
+            isolation = definition.effective_isolation_level
+            if isolation is ProbeIsolationLevel.FRESH_SESSION_REQUIRED:
+                begin_session = getattr(
+                    self._runtime, "start_fresh_probe_session", None
+                )
+                try:
+                    fresh_session = (
+                        bool(begin_session(definition.id))
+                        if callable(begin_session)
+                        else False
+                    )
+                except Exception:
+                    fresh_session = False
+                if not fresh_session:
+                    results.append(
+                        CapabilityProbeResult(
+                            probe_id=definition.id,
+                            model=model,
+                            capability=definition.capability,
+                            execution_status=ProbeExecutionStatus.PREREQUISITE_MISSING,
+                            evidence_source=EvidenceSource.CONTROLLED_PROBE,
+                            failure_reason="Runtime cannot guarantee a fresh probe session.",
+                            packet_tracer_version=version,
+                        )
+                    )
                     continue
             probe_name = name
             uses_fresh_device = isolation in {
@@ -682,19 +911,34 @@ class CapabilityDiscoveryService:
                 try:
                     fresh = self._runtime.create_temporary_device(model, probe_name)
                     if not fresh.found:
-                        results.append(CapabilityProbeResult(
-                            probe_id=definition.id, model=model, capability=definition.capability,
-                            execution_status=ProbeExecutionStatus.VERIFY_FAILED,
-                            evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
-                            failure_reason=fresh.error or "Fresh temporary device was not created.",
-                            packet_tracer_version=version,
-                        ))
+                        results.append(
+                            CapabilityProbeResult(
+                                probe_id=definition.id,
+                                model=model,
+                                capability=definition.capability,
+                                execution_status=ProbeExecutionStatus.VERIFY_FAILED,
+                                evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
+                                failure_reason=fresh.error
+                                or "Fresh temporary device was not created.",
+                                packet_tracer_version=version,
+                            )
+                        )
                         self._cleanup_temporary_device(probe_name, deleted, failed)
                         continue
                     session.created_devices.append(probe_name)
-                    session.mutations.append(f"fresh-device:{model}:{definition.capability}")
+                    session.mutations.append(
+                        f"fresh-device:{model}:{definition.capability}"
+                    )
                 except Exception as exc:
-                    results.append(_error_result(model, definition.capability, ProbeExecutionStatus.EXECUTION_ERROR, str(exc), version))
+                    results.append(
+                        _error_result(
+                            model,
+                            definition.capability,
+                            ProbeExecutionStatus.EXECUTION_ERROR,
+                            str(exc),
+                            version,
+                        )
+                    )
                     self._cleanup_temporary_device(probe_name, deleted, failed)
                     continue
             if isolation is ProbeIsolationLevel.RESET_REQUIRED:
@@ -706,28 +950,44 @@ class CapabilityDiscoveryService:
                 except Exception:
                     reset_ok = False
                 if not reset_ok:
-                    results.append(CapabilityProbeResult(
-                        probe_id=definition.id,
-                        model=model,
-                        capability=definition.capability,
-                        execution_status=ProbeExecutionStatus.PREREQUISITE_MISSING,
-                        evidence_source=EvidenceSource.CONTROLLED_PROBE,
-                        failure_reason="Runtime did not restore the required probe baseline.",
-                        packet_tracer_version=version,
-                    ))
+                    results.append(
+                        CapabilityProbeResult(
+                            probe_id=definition.id,
+                            model=model,
+                            capability=definition.capability,
+                            execution_status=ProbeExecutionStatus.PREREQUISITE_MISSING,
+                            evidence_source=EvidenceSource.CONTROLLED_PROBE,
+                            failure_reason="Runtime did not restore the required probe baseline.",
+                            packet_tracer_version=version,
+                        )
+                    )
                     continue
-                session.mutations.append(f"reset-device:{model}:{definition.capability}")
+                session.mutations.append(
+                    f"reset-device:{model}:{definition.capability}"
+                )
             try:
-                result = self._runtime.probe_capability(probe_name, definition.capability, definition)
+                result = self._runtime.probe_capability(
+                    probe_name, definition.capability, definition
+                )
             except TimeoutError as exc:
                 result = _error_result(
-                    model, definition.capability, ProbeExecutionStatus.TIMEOUT, str(exc), version,
+                    model,
+                    definition.capability,
+                    ProbeExecutionStatus.TIMEOUT,
+                    str(exc),
+                    version,
                 )
             except Exception as exc:
                 result = _error_result(
-                    model, definition.capability, ProbeExecutionStatus.EXECUTION_ERROR, str(exc), version,
+                    model,
+                    definition.capability,
+                    ProbeExecutionStatus.EXECUTION_ERROR,
+                    str(exc),
+                    version,
                 )
-            copied = result.model_copy(update={"model": model, "packet_tracer_version": version})
+            copied = result.model_copy(
+                update={"model": model, "packet_tracer_version": version}
+            )
             results.append(copied)
             observed[definition.capability] = copied.status
             if copied.configured:
@@ -742,7 +1002,6 @@ class CapabilityDiscoveryService:
         failed: list[str],
     ) -> None:
         """Idempotently remove an attempted controlled name, even after timeout."""
-
         try:
             removed_or_absent = self._runtime.delete_temporary_device(name)
         except Exception:
@@ -758,17 +1017,25 @@ def _probe_fingerprint_key(model: str, capability: str) -> str:
 
 def _with_poe_claim_ceiling(snapshot: CapabilitySnapshot) -> CapabilitySnapshot:
     """Project legacy raw observations into safe readiness semantics."""
-
     results = [
-        item if poe_claim_has_delivery_basis(item) else item.model_copy(update={
-            "status": CapabilityStatus.UNKNOWN,
-            "observed_value": None,
-        })
+        item
+        if poe_claim_has_delivery_basis(item)
+        else item.model_copy(
+            update={
+                "status": CapabilityStatus.UNKNOWN,
+                "observed_value": None,
+            }
+        )
         for item in snapshot.session.results
     ]
-    if all(current is original for current, original in zip(
-        results, snapshot.session.results, strict=True,
-    )):
+    if all(
+        current is original
+        for current, original in zip(
+            results,
+            snapshot.session.results,
+            strict=True,
+        )
+    ):
         return snapshot
     session = snapshot.session.model_copy(update={"results": results})
     return snapshot.model_copy(update={"session": session})
@@ -809,8 +1076,7 @@ def _finalize_probe_results(
             f"configure:{result.model}:{result.capability}",
         }
         mutations = sorted(
-            mutation for mutation in session_mutations
-            if mutation in expected_mutations
+            mutation for mutation in session_mutations if mutation in expected_mutations
         )
         status = CapabilityStatus.UNKNOWN if invalid else result.status
         verified = False if invalid else result.verified
@@ -823,7 +1089,9 @@ def _finalize_probe_results(
             failure_reason = f"{failure_reason} {reason}".strip()
         context = ProbeContext(
             probe_id=result.probe_id,
-            probe_version=definition.probe_version if definition is not None else "legacy",
+            probe_version=definition.probe_version
+            if definition is not None
+            else "legacy",
             backend=environment.backend,
             backend_version=environment.backend_version,
             device_model=result.model,
@@ -837,21 +1105,30 @@ def _finalize_probe_results(
             result_status=status,
             execution_status=execution_status,
             probe_fingerprint=probe_fingerprints.get(
-                _probe_fingerprint_key(result.model, result.capability), "",
+                _probe_fingerprint_key(result.model, result.capability),
+                "",
             ),
         )
-        finalized.append(result.model_copy(update={
-            "status": status,
-            "verified": verified,
-            "execution_status": execution_status,
-            "failure_reason": failure_reason,
-            "context": context,
-        }))
+        finalized.append(
+            result.model_copy(
+                update={
+                    "status": status,
+                    "verified": verified,
+                    "execution_status": execution_status,
+                    "failure_reason": failure_reason,
+                    "context": context,
+                }
+            )
+        )
     return finalized
 
 
 def _descriptor_name(descriptor: RuntimeDeviceDescriptor) -> str:
-    return descriptor.identity.canonical_id or descriptor.identity.runtime_id or descriptor.identity.display_name
+    return (
+        descriptor.identity.canonical_id
+        or descriptor.identity.runtime_id
+        or descriptor.identity.display_name
+    )
 
 
 def _observed_status(statuses: set[CapabilityStatus]) -> CapabilityStatus:
@@ -862,7 +1139,11 @@ def _observed_status(statuses: set[CapabilityStatus]) -> CapabilityStatus:
 
 
 def _physical_result(
-    model: str, capability: str, status: CapabilityStatus, version: str | None, summary: str,
+    model: str,
+    capability: str,
+    status: CapabilityStatus,
+    version: str | None,
+    summary: str,
     observed_value: int | None = None,
     verification_method: CapabilityVerificationMethod | None = None,
     dimensions: dict[str, str] | None = None,
@@ -870,28 +1151,44 @@ def _physical_result(
 ) -> CapabilityProbeResult:
     verified = status is not CapabilityStatus.UNKNOWN or observation_verified
     return CapabilityProbeResult(
-        probe_id=capability.replace("_", "-"), model=model, capability=capability, status=status,
+        probe_id=capability.replace("_", "-"),
+        model=model,
+        capability=capability,
+        status=status,
         execution_status=(
-            ProbeExecutionStatus.VERIFIED
-            if verified else ProbeExecutionStatus.SKIPPED
+            ProbeExecutionStatus.VERIFIED if verified else ProbeExecutionStatus.SKIPPED
         ),
         evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
         verified=verified,
-        raw_summary=summary, observed_value=observed_value, packet_tracer_version=version,
+        raw_summary=summary,
+        observed_value=observed_value,
+        packet_tracer_version=version,
         verification_method=verification_method,
         dimensions=dimensions or {},
     )
 
 
-def _error_result(model: str, capability: str, execution: ProbeExecutionStatus, reason: str, version: str | None) -> CapabilityProbeResult:
+def _error_result(
+    model: str,
+    capability: str,
+    execution: ProbeExecutionStatus,
+    reason: str,
+    version: str | None,
+) -> CapabilityProbeResult:
     return CapabilityProbeResult(
-        probe_id=capability.replace("_", "-"), model=model, capability=capability,
-        execution_status=execution, evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
-        failure_reason=reason, packet_tracer_version=version,
+        probe_id=capability.replace("_", "-"),
+        model=model,
+        capability=capability,
+        execution_status=execution,
+        evidence_source=EvidenceSource.PACKET_TRACER_RUNTIME,
+        failure_reason=reason,
+        packet_tracer_version=version,
     )
 
 
-def _dedupe_results(results: list[CapabilityProbeResult]) -> list[CapabilityProbeResult]:
+def _dedupe_results(
+    results: list[CapabilityProbeResult],
+) -> list[CapabilityProbeResult]:
     selected: dict[tuple[str, str], CapabilityProbeResult] = {}
     for result in results:
         key = (result.model, result.capability)
@@ -904,7 +1201,9 @@ def _dedupe_results(results: list[CapabilityProbeResult]) -> list[CapabilityProb
 def _aggregate_state(
     results: dict[tuple[str, str], CapabilityStatus], models: set[str], capability: str
 ) -> E4ReadinessState:
-    statuses = [results.get((model, capability), CapabilityStatus.UNKNOWN) for model in models]
+    statuses = [
+        results.get((model, capability), CapabilityStatus.UNKNOWN) for model in models
+    ]
     if statuses and all(status is CapabilityStatus.SUPPORTED for status in statuses):
         return E4ReadinessState.READY
     if any(status is CapabilityStatus.UNSUPPORTED for status in statuses):
@@ -921,16 +1220,37 @@ def _combine_states(states: list[E4ReadinessState]) -> E4ReadinessState:
 
 
 def _scenario_requirements(
-    hardware_plan: HardwarePlan | None, observed_models: set[str],
+    hardware_plan: HardwarePlan | None,
+    observed_models: set[str],
 ) -> tuple[dict[str, list[str]], dict[str, set[str]]]:
     """Devuelve requisitos mínimos sólo para los roles realmente planificados."""
     from ...domain.enterprise.models.roles import DeviceRole
 
     profiles = {
         "endpoint": ["model_exists", "port_inventory"],
-        "access_switch": ["model_exists", "port_inventory", "layer2", "supports_vlan", "supports_trunk"],
-        "distribution_switch": ["model_exists", "port_inventory", "layer2", "supports_vlan", "supports_trunk", "layer3"],
-        "core_switch": ["model_exists", "port_inventory", "layer2", "supports_vlan", "supports_trunk", "layer3"],
+        "access_switch": [
+            "model_exists",
+            "port_inventory",
+            "layer2",
+            "supports_vlan",
+            "supports_trunk",
+        ],
+        "distribution_switch": [
+            "model_exists",
+            "port_inventory",
+            "layer2",
+            "supports_vlan",
+            "supports_trunk",
+            "layer3",
+        ],
+        "core_switch": [
+            "model_exists",
+            "port_inventory",
+            "layer2",
+            "supports_vlan",
+            "supports_trunk",
+            "layer3",
+        ],
         "edge_router": ["model_exists", "port_inventory", "layer3"],
     }
     role_names = {
@@ -948,7 +1268,10 @@ def _scenario_requirements(
                 model = device.selected_model or device.provisional_model
                 if model:
                     models_by_role.setdefault(role, set()).add(model)
-                if device.required_capabilities and device.required_capabilities.requires_modules:
+                if (
+                    device.required_capabilities
+                    and device.required_capabilities.requires_modules
+                ):
                     profiles.setdefault(role, []).append("supports_modules")
     else:
         for model in observed_models:
@@ -962,5 +1285,7 @@ def _scenario_requirements(
             else:
                 role = "endpoint"
             models_by_role.setdefault(role, set()).add(model)
-    required = {role: list(dict.fromkeys(profiles[role])) for role in sorted(models_by_role)}
+    required = {
+        role: list(dict.fromkeys(profiles[role])) for role in sorted(models_by_role)
+    }
     return required, models_by_role

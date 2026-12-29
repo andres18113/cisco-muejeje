@@ -10,9 +10,6 @@ from ...application.server_service_qualification.contracts import (
 from ...application.server_service_qualification.ledgered_transport import (
     LedgeredTransport,
 )
-from ...application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
 from ...application.use_cases.service_dhcp_cohort import match_dhcp_cohort
 from ...domain.enterprise.models.deployment import (
     DeploymentManifest,
@@ -28,6 +25,7 @@ from ...infrastructure.catalog.service_capabilities import (
 from ...infrastructure.execution.product_channel import FixedChannelProductTransport
 from ...infrastructure.execution.runtime_inventory import normalize_runtime_inventory
 from .. import service_session
+from ..enterprise import compose_enterprise_reference
 from .sp2_mixed_qualification import sp2_product_inputs
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from time import monotonic
 
@@ -250,6 +251,26 @@ def test_only_a_stable_attributed_physical_pool_row_binds_routed_readiness():
     )
     assert outside_row.status is not ActionExecutionStatus.VERIFIED
     assert outside._unbound
+
+    # An invalid exclusion can otherwise raise, or escape via short-circuit.
+    for start, end in (
+        ("2001:db8::1", "10.40.0.19"),
+        ("10.40.0.18", "2001:db8::2"),
+        ("10.40.0.19", "2001:db8::2"),
+    ):
+        mixed = ServiceAccessReadinessGate(readiness, None, clock=monotonic)
+        invalid = lease.model_copy(deep=True)
+        invalid.expected["excluded_ranges_json"] = json.dumps(
+            [{"start": start, "end": end}]
+        )
+        rejected = bind_routed_lease_result(
+            mixed, invalid, result(str(lease.expected["effective_pool_name"]))
+        )
+        assert rejected.status is ActionExecutionStatus.UNKNOWN
+        assert rejected.cause == "routed_lease_policy_unreadable"
+        assert any(
+            item.client_device_id == client_id for item in mixed._unbound.values()
+        )
 
     exact = ServiceAccessReadinessGate(readiness, None, clock=monotonic)
     accepted = bind_routed_lease_result(

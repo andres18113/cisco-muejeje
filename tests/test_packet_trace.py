@@ -25,24 +25,36 @@ ICMP_BUFFERED = {
     "traffic_type": "ICMP",
     "buffered": True,
     "decisions": [
-        {"layer": 3, "inbound": False,
-         "description": "The Ping process starts the next ping request."},
-        {"layer": 2, "inbound": False,
-         "description": "The next-hop IP address is not in the ARP table. The ARP "
-                        "process tries to send an ARP request for that IP address "
-                        "and buffers this packet."},
+        {
+            "layer": 3,
+            "inbound": False,
+            "description": "The Ping process starts the next ping request.",
+        },
+        {
+            "layer": 2,
+            "inbound": False,
+            "description": "The next-hop IP address is not in the ARP table. The ARP "
+            "process tries to send an ARP request for that IP address "
+            "and buffers this packet.",
+        },
     ],
 }
 
 
 def _frame(**overrides) -> dict:
-    base = {"device": "PC1", "destination": "192.168.0.1", "traffic_type": "ICMP",
-            "decisions": []}
+    base = {
+        "device": "PC1",
+        "destination": "192.168.0.1",
+        "traffic_type": "ICMP",
+        "decisions": [],
+    }
     base.update(overrides)
     return base
 
 
 class TestTrafficTypeLabel:
+    """Check traffic labels for captured frames."""
+
     @pytest.mark.parametrize("raw,label", [(0, "ICMP"), (5, "ARP")])
     def test_measured_types(self, raw, label):
         """Solo 0 y 5 fueron observados contra PT real."""
@@ -55,21 +67,28 @@ class TestTrafficTypeLabel:
 
 
 class TestFrameStatus:
+    """Check flag precedence and blocking frame states."""
+
     def test_pending_when_nothing_is_set(self):
+        """Treat an unmarked frame as pending."""
         assert frame_status(_frame()) == "pending"
 
-    @pytest.mark.parametrize("flag,status", [
-        ("dropped", "dropped"),
-        ("collided_on_link", "collided_on_link"),
-        ("collided_at_device", "collided_at_device"),
-        ("not_forwarded", "not_forwarded"),
-        ("unexpected", "unexpected"),
-        ("buffered", "buffered"),
-        ("in_transit", "in_transit"),
-        ("accepted", "accepted"),
-        ("sent", "sent"),
-    ])
+    @pytest.mark.parametrize(
+        "flag,status",
+        [
+            ("dropped", "dropped"),
+            ("collided_on_link", "collided_on_link"),
+            ("collided_at_device", "collided_at_device"),
+            ("not_forwarded", "not_forwarded"),
+            ("unexpected", "unexpected"),
+            ("buffered", "buffered"),
+            ("in_transit", "in_transit"),
+            ("accepted", "accepted"),
+            ("sent", "sent"),
+        ],
+    )
     def test_each_flag_maps_to_its_status(self, flag, status):
+        """Recognize the state associated with each flag."""
         assert frame_status(_frame(**{flag: True})) == status
 
     def test_failure_wins_over_success(self):
@@ -77,16 +96,24 @@ class TestFrameStatus:
         assert frame_status(_frame(sent=True, dropped=True)) == "dropped"
 
     def test_collision_wins_over_buffered(self):
-        assert frame_status(_frame(buffered=True, collided_on_link=True)) == "collided_on_link"
+        """Prefer a collision when both flags are present."""
+        assert (
+            frame_status(_frame(buffered=True, collided_on_link=True))
+            == "collided_on_link"
+        )
 
     def test_failure_statuses_are_the_ones_that_block(self):
+        """Limit blocking states to failures."""
         assert "sent" not in FAILURE_STATUSES
         assert "buffered" not in FAILURE_STATUSES
         assert "dropped" in FAILURE_STATUSES
 
 
 class TestSummarizeTrace:
+    """Check frame annotations and per-device totals."""
+
     def test_empty_trace(self):
+        """Summarize a capture without frames."""
         result = summarize_trace([])
         assert result["frames"] == 0
         assert result["clean"]
@@ -94,34 +121,55 @@ class TestSummarizeTrace:
 
     def test_real_ping_pair_is_clean(self):
         """Un ARP + un ICMP en buffer es el arranque normal de un ping, no un fallo."""
-        result = summarize_trace([
-            dict(ICMP_BUFFERED),
-            _frame(traffic_type="ARP", destination="Broadcast", sent=True),
-        ])
+        result = summarize_trace(
+            [
+                dict(ICMP_BUFFERED),
+                _frame(traffic_type="ARP", destination="Broadcast", sent=True),
+            ]
+        )
         assert result["clean"]
         assert result["frames"] == 2
         assert result["by_status"] == {"buffered": 1, "sent": 1}
 
     def test_status_is_written_back_onto_each_frame(self):
+        """Annotate every frame with its status."""
         frames = [_frame(sent=True)]
         summarize_trace(frames)
         assert frames[0]["status"] == "sent"
 
     def test_counts_group_by_device(self):
-        result = summarize_trace([
-            _frame(device="PC1", sent=True),
-            _frame(device="SW1", sent=True),
-            _frame(device="SW1", dropped=True),
-        ])
+        """Group frame counts by device."""
+        result = summarize_trace(
+            [
+                _frame(device="PC1", sent=True),
+                _frame(device="SW1", sent=True),
+                _frame(device="SW1", dropped=True),
+            ]
+        )
         assert result["by_device"] == {"PC1": 1, "SW1": 2}
 
     def test_failure_carries_the_last_decision_as_the_reason(self):
         """La última decisión es la que explica el desenlace."""
-        result = summarize_trace([_frame(dropped=True, device="R1", decisions=[
-            {"layer": 3, "inbound": True, "description": "The device receives the frame."},
-            {"layer": 3, "inbound": False,
-             "description": "The routing table has no matching route. The device drops the packet."},
-        ])])
+        result = summarize_trace(
+            [
+                _frame(
+                    dropped=True,
+                    device="R1",
+                    decisions=[
+                        {
+                            "layer": 3,
+                            "inbound": True,
+                            "description": "The device receives the frame.",
+                        },
+                        {
+                            "layer": 3,
+                            "inbound": False,
+                            "description": "The routing table has no matching route. The device drops the packet.",
+                        },
+                    ],
+                )
+            ]
+        )
         assert not result["clean"]
         failure = result["failures"][0]
         assert failure["device"] == "R1"
@@ -129,10 +177,12 @@ class TestSummarizeTrace:
         assert "no matching route" in failure["reason"]
 
     def test_failure_without_decisions_does_not_crash(self):
+        """Handle a failed frame without routing decisions."""
         result = summarize_trace([_frame(dropped=True, decisions=[])])
         assert result["failures"][0]["reason"] == ""
 
     def test_missing_device_is_tolerated(self):
+        """Handle a frame without a device name."""
         result = summarize_trace([{"dropped": True}])
         assert result["by_device"] == {"?": 1}
 
@@ -155,7 +205,7 @@ class TestSimulationReaders:
         ).read_text(encoding="utf-8")
 
     def _facade_src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/simulation_tools.py").read_text(
             encoding="utf-8"
         )
 
@@ -175,6 +225,7 @@ class TestSimulationReaders:
         assert "__d.description" in src
 
     def test_step_refuses_to_act_in_realtime(self):
+        """Require simulation mode before stepping."""
         assert "if (!__s.isSimulationMode())" in self._src()
 
     def test_step_action_is_validated_before_reaching_js(self):

@@ -17,7 +17,8 @@ released the original lab without changing that status. The first series
 has five completed jobs and two Qt stops. All 13 IDs are spent. The 20-PC ring qualifies
 local traffic. Larger counts are offline exercises. Distribution
 integration checks cover installed planning and denial of unauthorized
-access. SP-5 activation is reserved to the owner.
+access. SP-3 merged at `9226942b`. Follow the approved [SP-5 distribution
+scope](change-briefs/server-pt-sp5-distribution.md) for installation checks.
 
 The E9-43 recovery on `9e5932a` released the isolated lab. The earlier mail
 trials used feature/server-pt-sp3-mail at
@@ -128,7 +129,7 @@ reproducible operator instructions, passing applicable delivery gates and
 independent review of the corrected candidate with no unresolved blockers.
 Run hosted CI when available and authorized. Record infrastructure failures
 separately from test results. Publish focused commits to the feature branch.
-The owner decides acceptance, merge and SP-5 activation.
+The owner retains final acceptance, the SP-5 merge and release decisions.
 
 ## How the native observation worked
 

@@ -14,9 +14,7 @@ from typing import Any
 
 from service_entry_fixture import BACKEND_VERSION, DEPLOYMENT_ID, FINGERPRINT
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
     RuntimeConfigurationTarget,
 )

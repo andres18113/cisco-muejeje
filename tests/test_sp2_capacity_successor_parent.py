@@ -7,7 +7,6 @@ from shutil import copyfile, copytree
 
 import pytest
 
-from packet_tracer_mcp.application.use_cases import sp2_capacity_successor as successor
 from packet_tracer_mcp.domain.enterprise.models.service_qualification import (
     SP2_CAPACITY_CLIENTS,
     SP2_MIXED_CLIENT_KINDS,
@@ -19,6 +18,7 @@ from packet_tracer_mcp.infrastructure.persistence.sp2_capacity_parent import (
     PARENT_ARCHIVE,
     capacity_parent_refusal,
 )
+from packet_tracer_mcp.measurements import sp2_capacity_campaign as pins
 
 _HISTORY = (
     Path(__file__).resolve().parents[1] / history.PUBLIC_HISTORY / "e10" / "store"
@@ -591,7 +591,7 @@ def parent(tmp_path, monkeypatch):
                 for item in files
             },
         )
-        monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+        monkeypatch.setattr(pins, "PARENT_MANIFEST_SHA256", _seal(root))
 
     reseal()
     return root, reseal
@@ -779,7 +779,7 @@ def test_resealed_index_refuses_escaping_locator(tmp_path, parent, monkeypatch):
         original | {"path": original["path"].replace("/ledger/", "/ledger/../")}
     )
     index.write_bytes(_bytes(rows))
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    monkeypatch.setattr(pins, "PARENT_MANIFEST_SHA256", _seal(root))
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
 
 
@@ -800,7 +800,7 @@ def test_capture_requires_the_indexed_status_projection(tmp_path, parent, monkey
     """Every indexed byte is archived, including the frozen status projection."""
     root, _reseal = parent
     (root / "store/current-status.json").unlink()
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    monkeypatch.setattr(pins, "PARENT_MANIFEST_SHA256", _seal(root))
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
 
 
@@ -852,7 +852,7 @@ def test_resealed_source_map_must_resolve_every_index_member(
     else:
         source_map[row]["bytes"] += 1
     map_path.write_bytes(_bytes(source_map))
-    monkeypatch.setattr(successor, "PARENT_MANIFEST_SHA256", _seal(root))
+    monkeypatch.setattr(pins, "PARENT_MANIFEST_SHA256", _seal(root))
     assert capacity_parent_refusal(tmp_path) == "capacity_successor_parent_unverified"
 
 

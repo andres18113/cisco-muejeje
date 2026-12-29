@@ -8,6 +8,7 @@ from enum import Enum, StrEnum
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from .deployment import EnvironmentFingerprint
+from .deployment import RuntimeConfigurationTarget as RuntimeConfigurationTarget
 from .evidence import EvidenceRecord
 from .execution import (
     ApplicationExecutionJournal,
@@ -198,17 +199,6 @@ class ConvergenceReport(BaseModel):
     details: dict[str, object] = Field(default_factory=dict)
 
 
-class RuntimeConfigurationTarget(BaseModel):
-    """One device as the runtime actually reports it."""
-
-    device_name: str
-    model: str
-    interfaces: list[str] = Field(default_factory=list)
-    runtime_identifier: str = ""
-    runtime_identifier_stable: bool = False
-    runtime_fingerprint: str = ""
-
-
 @dataclass(frozen=True)
 class DhcpRelayObservation:
     """One IOS helper read. An empty tuple means the port shows no helper.
@@ -291,6 +281,21 @@ class RuntimeActionMutation(BaseModel):
     #: Optional raw getter observations, kept apart from the mutation facts.
     #: They diagnose prerequisites but never classify or authorize a mutation.
     observation_details: dict[str, object] = Field(default_factory=dict)
+
+    @classmethod
+    def refused_before_submission(
+        cls, action_id: str, operation: OperationSemantics, batch_id: str = ""
+    ) -> RuntimeActionMutation:
+        """Record the action that a gate stopped before any transport handoff."""
+        return cls(
+            action_id=action_id,
+            operation=operation,
+            batch_id=batch_id,
+            applied=False,
+            dispatch=DispatchFact.NOT_SUBMITTED,
+            failure_code=ConfigurationFailureCode.SESSION_FAILED,
+            message="Configuration stopped before submission.",
+        )
 
     @model_serializer(mode="wrap")
     def serialize_observation_details(
@@ -410,6 +415,7 @@ def _legacy_status(mutation: RuntimeActionMutation) -> ActionExecutionStatus:
 def _legacy_decision(mutation: RuntimeActionMutation) -> MutationDecision:
     """Row 16: a producer that stated no fact keeps the baseline mapping."""
     status = _legacy_status(mutation)
+    failure_code: ConfigurationFailureCode
     if mutation.failure_code is not ConfigurationFailureCode.NONE:
         failure_code = mutation.failure_code
     elif mutation.applied:
@@ -1105,9 +1111,9 @@ class ConfigurationApplicationResult(BaseModel):
                 action_counts.get(item.status.value, 0) + 1
             )
         verification_counts: dict[str, int] = {}
-        for item in self.verification_results:
-            verification_counts[item.status.value] = (
-                verification_counts.get(item.status.value, 0) + 1
+        for verification in self.verification_results:
+            verification_counts[verification.status.value] = (
+                verification_counts.get(verification.status.value, 0) + 1
             )
         return {
             "config_plan_id": self.config_plan_id,

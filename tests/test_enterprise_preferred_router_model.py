@@ -14,10 +14,8 @@ prohibe, con otro nombre.
 
 from __future__ import annotations
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
+from packet_tracer_mcp.adapters.enterprise import (
     compose_enterprise_reference,
-)
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
     plan_enterprise_hardware,
 )
 from packet_tracer_mcp.domain.enterprise.models.intent import (
@@ -47,14 +45,20 @@ def _enterprise():
         internet_required=True,
         sites=[
             SiteIntent(
-                name="A", type=SiteType.HQ,
+                name="A",
+                type=SiteType.HQ,
                 endpoints=[EndpointRequirement(role=DeviceRole.USER_PC, count=2)],
-                uplinks=[WanLinkRequirement(target_site_id="b", media=LinkMedia.SERIAL)],
+                uplinks=[
+                    WanLinkRequirement(target_site_id="b", media=LinkMedia.SERIAL)
+                ],
             ),
             SiteIntent(
-                name="B", type=SiteType.BRANCH,
+                name="B",
+                type=SiteType.BRANCH,
                 endpoints=[EndpointRequirement(role=DeviceRole.USER_PC, count=2)],
-                uplinks=[WanLinkRequirement(target_site_id="a", media=LinkMedia.SERIAL)],
+                uplinks=[
+                    WanLinkRequirement(target_site_id="a", media=LinkMedia.SERIAL)
+                ],
             ),
         ],
     )
@@ -78,7 +82,9 @@ def _composed_with_control_plane(*, policy):
     # componer una vez sin version y otra con ella produce dos topologias
     # distintas y un manifiesto que no corresponde.
     topology = compose_enterprise_reference(
-        intent, policy=policy, packet_tracer_version="9.0.1.0858",
+        intent,
+        policy=policy,
+        packet_tracer_version="9.0.1.0858",
     ).topology
     return compose_enterprise_reference(
         intent,
@@ -99,6 +105,8 @@ def _router_models(composition) -> set[str]:
 
 
 class TestPreferenceSteersAmongViableCandidates:
+    """Check policy choices among eligible routers."""
+
     def test_without_a_preference_the_catalogue_decides(self):
         """Se fija el punto de partida: sin preferencia NO sale 2911."""
         composition = plan_enterprise_hardware(_enterprise())
@@ -106,6 +114,7 @@ class TestPreferenceSteersAmongViableCandidates:
         assert _router_models(composition) == {"1941"}
 
     def test_a_preferred_router_model_is_selected_when_it_is_viable(self):
+        """Honor a preferred router with sufficient evidence."""
         composition = plan_enterprise_hardware(
             _enterprise(),
             policy=HardwarePlanningPolicy(preferred_router_model="2911"),
@@ -114,6 +123,7 @@ class TestPreferenceSteersAmongViableCandidates:
         assert _router_models(composition) == {"2911"}
 
     def test_the_preference_is_case_insensitive_like_every_other_model_match(self):
+        """Resolve preferred model names without case sensitivity."""
         composition = plan_enterprise_hardware(
             _enterprise(),
             policy=HardwarePlanningPolicy(preferred_router_model="2911 "),
@@ -123,6 +133,8 @@ class TestPreferenceSteersAmongViableCandidates:
 
 
 class TestPreferenceNeverOverridesEligibility:
+    """Keep eligibility checks independent of model preference."""
+
     def test_an_unknown_model_name_changes_nothing(self):
         """Un nombre que no existe no puede vaciar la seleccion ni romperla."""
         baseline = plan_enterprise_hardware(_enterprise())
@@ -150,6 +162,7 @@ class TestPreferenceNeverOverridesEligibility:
         assert _router_models(composition) == {"1941"}
 
     def test_preference_does_not_disturb_switch_selection(self):
+        """Check that router preferences leave switches unchanged."""
         baseline = plan_enterprise_hardware(_enterprise())
 
         preferred = plan_enterprise_hardware(
@@ -179,6 +192,7 @@ class TestSteeringIsWhatTheLiveGateNeeds:
     """
 
     def test_both_models_compile_the_same_control_plane_shape(self):
+        """Compare both control-plane plans after model selection."""
         default = _composed_with_control_plane(policy=None)
         steered = _composed_with_control_plane(
             policy=HardwarePlanningPolicy(preferred_router_model="2911"),
@@ -216,17 +230,21 @@ class TestSteeringIsWhatTheLiveGateNeeds:
         assert "1941" in profiled
 
     def test_steering_selects_the_model_that_has_that_evidence(self):
+        """Select the model backed by the required evidence."""
         composed = _composed_with_control_plane(
             policy=HardwarePlanningPolicy(preferred_router_model="2911"),
         )
 
         assert {
-            item.model for item in composed.topology.devices
+            item.model
+            for item in composed.topology.devices
             if item.category == "router"
         } == {"2911"}
 
 
 class TestTheSteeringIsDataNotACodeException:
+    """Keep preference handling free of special model branches."""
+
     def test_the_policy_default_prefers_nothing(self):
         """Por defecto no hay modelo privilegiado en ningun lado."""
         assert HardwarePlanningPolicy().preferred_router_model == ""
@@ -243,7 +261,11 @@ class TestTheSteeringIsDataNotACodeException:
 
         planner = (
             pathlib.Path(__file__).resolve().parents[1]
-            / "src" / "packet_tracer_mcp" / "domain" / "enterprise" / "services"
+            / "src"
+            / "packet_tracer_mcp"
+            / "domain"
+            / "enterprise"
+            / "services"
             / "hardware_planner.py"
         )
         forbidden = re.compile(r"""["'](?:\d{4}(?:-\d+[A-Z]{2,})?|ISR\d{4})["']""")

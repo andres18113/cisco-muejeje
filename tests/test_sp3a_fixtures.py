@@ -7,9 +7,7 @@ from ipaddress import IPv4Interface
 import pytest
 
 from packet_tracer_mcp.adapters.cli.sp3a_fixtures import sp3a_fixture
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureStaticRoute,

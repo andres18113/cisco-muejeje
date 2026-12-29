@@ -339,3 +339,45 @@ def test_dhcp_routes_require_the_fresh_lease_instead_of_old_static_addresses(
             leased=leased,
         )
     assert not changed.pings and not changed.pending
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"attempts": 2},
+        {"dispatched_destination": "192.0.2.99"},
+        {"observed_device_name": "other"},
+        {"device_identity_candidate_evidence": "none"},
+        {"fresh_output_observed": False, "failure_reason": "no_fresh_ping_result"},
+    ],
+)
+def test_ping_evidence_must_match_the_reserved_command(sites, monkeypatch, change):
+    """Observed statistics prevent a later startup label from permitting a retry."""
+    lab = _Lab(sites, monkeypatch)
+    measure = routing.TypedPingExecutor.ping
+
+    def inconsistent(executor, source, target):
+        reading = measure(executor, source, target)
+        assert reading.reachable is True and reading.fresh_output_observed is True
+        return replace(reading, **change)
+
+    monkeypatch.setattr(routing.TypedPingExecutor, "ping", inconsistent)
+    with pytest.raises(Refused, match="routing_ping_attribution"):
+        lab.run()
+    assert lab.pings == [sites.clients[0]] and lab.pending
+
+
+def test_a_second_terminal_dispatch_cannot_enter_the_same_window(sites, monkeypatch):
+    """A repeated start is refused even when the first dispatch was correlated."""
+    lab = _Lab(sites, monkeypatch)
+
+    def repeat(executor, source, target):
+        js = diagnostic_start_js(source, "ping " + target)
+        executor._send_and_wait(js, 10)
+        executor._send_and_wait(js, 10)
+        pytest.fail("The repeated start reached the wire")
+
+    monkeypatch.setattr(routing.TypedPingExecutor, "ping", repeat)
+    with pytest.raises(Refused, match="routing_ping_repeat"):
+        lab.run()
+    assert lab.pings == [sites.clients[0]] and lab.pending

@@ -6,6 +6,9 @@ exchange. A single MCP job owns the lab from startup through release. The
 limits actually exercised. For earlier single-message grants and their
 stored status see the [mail operator guide](mail-operator.md).
 
+For installed offline planning and package checks, see the
+[distribution guide](distribution.md).
+
 ## Choose the traffic
 
 | Profile | PCs | Directed messages | Network and coverage |

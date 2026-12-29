@@ -9,7 +9,7 @@ from ipaddress import IPv4Address
 from ...domain.enterprise.models.service_plan import ConfigureServerDhcpPool
 from ...domain.enterprise.models.service_runtime import ServiceVerificationResult
 from ...domain.enterprise.services.dhcp_lease_evidence import normalized_mac
-from ..ports.dhcp_lease_scan import (
+from ...measurements.dhcp_lease_scan import (
     LeaseReaderContext,
     decode_scan,
 )

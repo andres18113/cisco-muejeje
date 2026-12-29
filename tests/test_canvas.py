@@ -131,14 +131,10 @@ class TestParseUuidList:
 
 
 class TestCanvasTools:
-    """Guards sobre el JS generado por las tools de canvas.
-
-    Son closures en register_tools, así que se verifican por texto igual
-    que TestReconcileWiring en test_live_reconcile.py.
-    """
+    """Check the scripts emitted by the canvas handlers."""
 
     def _src(self) -> str:
-        return Path("src/packet_tracer_mcp/adapters/mcp/tool_registry.py").read_text(
+        return Path("src/packet_tracer_mcp/adapters/mcp/canvas_tools.py").read_text(
             encoding="utf-8"
         )
 
@@ -152,9 +148,10 @@ class TestCanvasTools:
         salieron del MISMO tamano diminuto, y una linea pedida en rojo salio azul.
         Exponer parametros que no hacen lo que dicen es peor que no exponerlos.
         """
-        src = self._src()
-        assert "def pt_draw(" not in src
-        assert "drawCircle" not in src
+        for path in Path("src/packet_tracer_mcp/adapters/mcp").rglob("*.py"):
+            src = path.read_text(encoding="utf-8")
+            assert "def pt_draw(" not in src
+            assert "drawCircle" not in src
 
     def test_note_uses_the_z_order_getter_not_a_font_size(self):
         """El tercer argumento de addNote es el z-order.

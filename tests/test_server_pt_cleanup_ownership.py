@@ -9,11 +9,9 @@ import pytest
 from test_e95_physical_deployment_manifest import _double_port_inventory
 from test_server_pt_commissioning import _EmptyCampusPhysical
 
+from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 from packet_tracer_mcp.application.use_cases.deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
-)
-from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-    prepare_server_pt_commissioning,
 )
 from packet_tracer_mcp.domain.enterprise.models.deployment import EnvironmentFingerprint
 from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (

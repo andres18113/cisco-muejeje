@@ -35,15 +35,15 @@ console of each device. Automating it raises three technical problems:
 ```text
 MCP client
    │  stdio, or streamable-http on 127.0.0.1:39000
-adapters/mcp        tool and resource registries, public-surface selection
+adapters/mcp        public tool families and session configuration
    │
-application         use cases, Enterprise pipeline, CP-SCALE / CP-LIVE contracts
-   │
-domain              Pydantic models, validation rules, planning services (no I/O)
-   │
-infrastructure      catalog, generators (Script Engine JS, IOS CLI), execution
-   │                runtimes, HTTP bridge, file bridge, persistence
-   │  HTTP bridge on 127.0.0.1:54321 (token)  ·  file mailbox under %LOCALAPPDATA%
+application         use cases and Enterprise workflows
+   ├── domain        planning, validation and evidence decisions
+   ├── measurements  recorded capabilities and observation readers
+   └── ports         contracts for execution and storage
+          │
+infrastructure      generators, execution runtimes and persistence
+          │  HTTP on 127.0.0.1:54321 or file mailbox under %LOCALAPPDATA%
 MCP Control Center extension (.pts) → Packet Tracer Script Engine → devices
 ```
 
@@ -129,7 +129,13 @@ uv sync --locked --all-extras
 uv run --no-sync python -m mypy
 uv run --no-sync python -m pytest -q -n auto --dist worksteal --cov=packet_tracer_mcp --cov-branch
 uv build --wheel
+python -I scripts/check_wheel.py dist
 ```
+
+Start with an empty wheel output directory. See the [Server-PT distribution
+guide](docs/reference/server-pt/distribution.md) for installation on Linux
+and Windows, the digest check, the two MCP servers and the scope of the
+Packet Tracer evidence.
 
 On Windows, deep commissioning records can exceed the filesystem path
 limit under the default pytest directory. Choose a short, unused base
@@ -141,9 +147,9 @@ if (Test-Path -LiteralPath $base) { throw "Choose a fresh test directory" }
 .\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal --basetemp $base
 ```
 
-The type check covers the modules listed in [pyproject.toml](pyproject.toml),
-including mail authorization and receipts, classic transport, ACLs, interface
-tuning and DHCP observation. Linux reports branch coverage without a minimum
+The type check covers the paths listed in [pyproject.toml](pyproject.toml),
+including the MCP adapter package, application ports, measurement readers,
+mail receipts, configuration decisions and installed distribution checks. Linux reports branch coverage without a minimum
 threshold. Main pushes run one Linux suite. Ready pull requests test Linux and
 Windows. The four-leg matrix remains available on demand.
 
@@ -276,6 +282,7 @@ those hashes.
 | Path | Contents |
 | --- | --- |
 | `src/packet_tracer_mcp/domain/` | Pydantic models, validation rules, planning services |
+| `src/packet_tracer_mcp/measurements/` | Recorded backend facts and deterministic projections |
 | `src/packet_tracer_mcp/application/` | Use cases, Enterprise pipeline, CP-SCALE / CP-LIVE contracts |
 | `src/packet_tracer_mcp/infrastructure/` | Catalog, generators, execution runtimes, HTTP and file bridges, persistence |
 | `src/packet_tracer_mcp/adapters/mcp/` | MCP tool and resource registries, public-surface selection |

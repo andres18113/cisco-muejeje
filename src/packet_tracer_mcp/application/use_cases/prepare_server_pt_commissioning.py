@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 
-from pydantic import BaseModel, Field
-
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
     ConfigurationPlan,
@@ -17,31 +15,14 @@ from ...domain.enterprise.services.hardware_planner import (
     TrunkRequirementProfile,
 )
 from ...domain.enterprise.services.service_policy import derive_service_policy
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
+from ..ports.server_pt_commissioning import SERVER_PT_BUILD, ServerPtCommissioningBundle
 from .compile_configuration import compile_enterprise_configuration
 from .compose_enterprise_reference import compose_enterprise_reference
 
-SERVER_PT_BUILD = "9.0.1.0858"
 _SETUP_TYPES = frozenset(
     {ConfigurationActionType.CREATE_VLAN, ConfigurationActionType.CONFIGURE_TRUNK}
 )
-
-
-class ServerPtCommissioningBundle(BaseModel):
-    """Full exported product inputs and identities; no runtime claim is implied."""
-
-    schema_version: int = 1
-    build: str
-    client_count: int
-    site_count: int
-    marker: str
-    intent_json: str
-    intent_sha256: str
-    topology_json: str
-    topology_sha256: str
-    physical_topology_hash: str
-    configuration_semantic_hash: str
-    setup_action_ids: list[str] = Field(default_factory=list)
-    setup_action_types: dict[str, int] = Field(default_factory=dict)
 
 
 def _setup_action_ids(plan: ConfigurationPlan) -> tuple[str, ...]:
@@ -124,6 +105,8 @@ def _reviewed_live_configuration(plan: ConfigurationPlan) -> None:
 
 
 def prepare_server_pt_commissioning(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     clients: int,
     marker: str,
     *,
@@ -139,14 +122,18 @@ def prepare_server_pt_commissioning(
         raise ValueError("Server-PT commissioning requires the exact measured build")
     intent = server_pt_campus_intent(clients, marker, sites=sites)
     composed = compose_enterprise_reference(
+        catalog_factory,
         intent,
         packet_tracer_version=build,
         policy=HardwarePlanningPolicy(
             trunk_requirement_profile=TrunkRequirementProfile.SEGMENT_COUNT_V1
         ),
     )
-    if not composed.valid or not all(
-        (composed.enterprise, composed.topology, composed.traffic)
+    if (
+        not composed.valid
+        or not composed.enterprise
+        or not composed.topology
+        or not composed.traffic
     ):
         raise ValueError("campus composition failed: " + "; ".join(composed.issues))
     if clients == 30 and sites == 1:

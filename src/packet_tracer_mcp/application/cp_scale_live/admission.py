@@ -3,84 +3,51 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
 
-from ..use_cases.compose_cp_scale_canonical import (
-    CPScaleCanonicalTarget,
-    CPScaleCanonicalTargetContract,
-    canonical_cp_scale_target_contract,
-)
-from .contracts import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleBackendQualificationPolicy,
     CPScaleCallObservabilityEvidence,
     CPScaleCheckState,
     CPScaleImportIsolationEvidence,
     CPScaleLiveAuthorizationEvidence,
-    CPScaleLiveAuthorizationRequest,
-    CPScaleLiveRequest,
     CPScaleLiveSessionIdentity,
-    CPScalePreflightResult,
     CPScaleProcessEvidence,
-    CPScaleProcessRecord,
     CPScaleRepositoryEvidence,
     CPScaleRuntimeEvidence,
+)
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleProcessRecord as CPScaleProcessRecord,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalTarget,
+    CPScaleCanonicalTargetContract,
+)
+from ...domain.enterprise.services.cp_scale_admission import (
+    CPScalePreflightResult,
     call_observations_required,
     qualification_policy_describes,
 )
-
-
-@dataclass(frozen=True)
-class CPScaleImportIsolationObservation:
-    isolated: bool
-    isolation_state: str
-    detail: str = ""
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleRepositoryObservation:
-    branch: str = ""
-    upstream: str = ""
-    head: str = ""
-    upstream_head: str = ""
-    source_tree: str = ""
-    dirty: bool | None = None
-    error: str = ""
-    dirty_error: str = ""
-    upstream_head_error: str = ""
-    source_tree_error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleProcessObservation:
-    processes: tuple[CPScaleProcessRecord, ...] = ()
-    error: str = ""
-
-
-class CPScaleRuntimeReader(Protocol):
-    def read(self) -> CPScaleRuntimeEvidence: ...
-
-
-class CPScaleImportIsolationReader(Protocol):
-    def read(self, governed_root: Path) -> CPScaleImportIsolationObservation: ...
-
-
-class CPScaleRepositoryReader(Protocol):
-    def read(self, governed_root: Path) -> CPScaleRepositoryObservation: ...
-
-
-class CPScaleProcessReader(Protocol):
-    def read(self) -> CPScaleProcessObservation: ...
-
-
-class CPScaleCallObservabilityReader(Protocol):
-    def read(
-        self, packet_tracer_version: str,
-    ) -> CPScaleCallObservabilityEvidence: ...
-
+from ..ports.cp_scale_preflight import (
+    CPScaleCallObservabilityReader,
+    CPScaleImportIsolationReader,
+    CPScaleLiveAuthorizationRequest,
+    CPScaleLiveRequest,
+    CPScaleProcessObservation,
+    CPScaleProcessReader,
+    CPScaleRepositoryObservation,
+    CPScaleRepositoryReader,
+    CPScaleRuntimeReader,
+    process_record_mapping,
+)
+from ..ports.cp_scale_preflight import (
+    CPScaleImportIsolationObservation as CPScaleImportIsolationObservation,
+)
+from ..use_cases.compose_cp_scale_canonical import (
+    canonical_cp_scale_target_contract,
+)
 
 ProcessErrorPolicy = Callable[
     [Sequence[Mapping[str, object]], str],
@@ -90,19 +57,6 @@ TargetResolver = Callable[
     [CPScaleCanonicalTarget | str],
     CPScaleCanonicalTargetContract,
 ]
-
-
-def process_record_mapping(record: CPScaleProcessRecord) -> dict[str, object]:
-    """Retain every process field consumed or persisted by the current runner."""
-
-    return {
-        "ProcessName": record.name,
-        "Id": record.pid,
-        "MainWindowHandle": record.main_window_handle,
-        "ProductVersion": record.product_version,
-        "FileVersion": record.file_version,
-        "Path": record.executable_path,
-    }
 
 
 class CPScaleLocalPreflight:
@@ -128,6 +82,7 @@ class CPScaleLocalPreflight:
     ) -> None:
         # The backend whose processes these readers observe; the session
         # identity, its EnvironmentFingerprint and any policy bind to it.
+        """Bind the governed checkout and readers without inspecting them."""
         self._backend = backend
         self._governed_root = governed_root
         self._runtime_reader = runtime_reader
@@ -148,6 +103,7 @@ class CPScaleLocalPreflight:
         run_identity: str,
         started_at: datetime,
     ) -> CPScalePreflightResult:
+        """Evaluate a request in order and retain every reached observation."""
         target = self._target_resolver(request.target_stage)
         runtime = self._read_runtime()
         not_run_import = CPScaleImportIsolationEvidence(
@@ -238,6 +194,7 @@ class CPScaleLocalPreflight:
         ):
             policy, policy_error = self._resolve_qualification_policy(
                 request.packet_tracer_version,
+                self._qualification_policy_resolver,
             )
             if policy_error:
                 return CPScalePreflightResult(
@@ -302,9 +259,10 @@ class CPScaleLocalPreflight:
     def _resolve_qualification_policy(
         self,
         packet_tracer_version: str,
+        resolver: Callable[[str], CPScaleBackendQualificationPolicy],
     ) -> tuple[CPScaleBackendQualificationPolicy | None, str]:
         try:
-            policy = self._qualification_policy_resolver(packet_tracer_version)
+            policy = resolver(packet_tracer_version)
         except Exception as exc:
             return None, (
                 "Backend qualification policy could not be resolved: "
@@ -336,8 +294,7 @@ class CPScaleLocalPreflight:
                 required=True,
                 packet_tracer_version=packet_tracer_version,
                 error=(
-                    "Call observability readiness failed: "
-                    f"{type(exc).__name__}: {exc}"
+                    f"Call observability readiness failed: {type(exc).__name__}: {exc}"
                 ),
             )
         mismatch = (
@@ -364,8 +321,7 @@ class CPScaleLocalPreflight:
         )
         message = (
             "FULL call observability evidence is unavailable, stale, "
-            "foreign, or incoherent."
-            + (f" {detail}" if detail else "")
+            "foreign, or incoherent." + (f" {detail}" if detail else "")
         )
         if isinstance(evidence, CPScaleCallObservabilityEvidence):
             return replace(
@@ -469,15 +425,12 @@ class CPScaleLocalPreflight:
                 )
             except Exception as exc:
                 error = (
-                    "Packet Tracer process policy failed: "
-                    f"{type(exc).__name__}: {exc}"
+                    f"Packet Tracer process policy failed: {type(exc).__name__}: {exc}"
                 )
         if not error and not all(item.coherent for item in observation.processes):
             error = "Packet Tracer process evidence is incomplete."
         return CPScaleProcessEvidence(
-            state=(
-                CPScaleCheckState.FAILED if error else CPScaleCheckState.PASSED
-            ),
+            state=(CPScaleCheckState.FAILED if error else CPScaleCheckState.PASSED),
             processes=observation.processes,
             error=error,
         )
@@ -488,22 +441,15 @@ def _request_error(
     target: CPScaleCanonicalTargetContract,
 ) -> str:
     """Reject unauthorized target/retention combinations before readers."""
-
     authorization_error = _live_authorization_request_error(
         request,
         target,
     )
     if authorization_error:
         return authorization_error
-    if (
-        request.retain_on_full_verification
-        and not target.allow_retention
-    ):
+    if request.retain_on_full_verification and not target.allow_retention:
         target_name = target.target.value.partition("-")[0].capitalize()
-        return (
-            f"{target_name} target cannot be combined with "
-            "full-scale retention."
-        )
+        return f"{target_name} target cannot be combined with full-scale retention."
     return ""
 
 
@@ -512,7 +458,6 @@ def _live_authorization_request_error(
     target: CPScaleCanonicalTargetContract,
 ) -> str:
     """Every canonical LIVE target needs its own explicit target and SHA."""
-
     authorization = request.live_authorization
     if authorization is None:
         return (
@@ -525,8 +470,7 @@ def _live_authorization_request_error(
         authorized_target = CPScaleCanonicalTarget(authorization.target)
     except (TypeError, ValueError):
         return (
-            "LIVE authorization target is invalid; observed "
-            f"{authorization.target!r}."
+            f"LIVE authorization target is invalid; observed {authorization.target!r}."
         )
     if target.target is not authorized_target:
         return (
@@ -536,13 +480,11 @@ def _live_authorization_request_error(
     authorized_sha = authorization.authorized_sha
     if not isinstance(authorized_sha, str) or not authorized_sha:
         return "LIVE authorization requires an explicit authorized SHA."
-    if (
-        len(authorized_sha) != 40
-        or any(character not in "0123456789abcdef" for character in authorized_sha)
+    if len(authorized_sha) != 40 or any(
+        character not in "0123456789abcdef" for character in authorized_sha
     ):
         return (
-            "LIVE authorized SHA must be exactly 40 lowercase "
-            "hexadecimal characters."
+            "LIVE authorized SHA must be exactly 40 lowercase hexadecimal characters."
         )
     if authorized_sha != request.expected_head:
         return (
@@ -577,7 +519,6 @@ def _repository_issues(
     expected_head: str,
 ) -> tuple[str, ...]:
     """Preserve the runner's repository gate ordering and multiplicity."""
-
     issues: list[str] = []
     if evidence.branch != expected_branch:
         issues.append(

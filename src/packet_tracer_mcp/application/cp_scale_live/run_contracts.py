@@ -1,117 +1,68 @@
-"""Bounded run facts; no services, transport, operator or captured callbacks."""
+"""Progress and terminal results returned to the CP-SCALE operator."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
-from enum import Enum
-from typing import TYPE_CHECKING
+from enum import Enum, StrEnum
 
-if TYPE_CHECKING:
-    from .checkpoint import CPScaleCheckpointRepository
-
-from .contracts import (
-    CPScaleLiveStageResult,
-    CPScaleObservationRecord,
-    CPScalePreflightResult,
-    CPScaleRealtimeState,
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleLiveSessionIdentity,
 )
-from .contracts import CPScaleLiveSessionIdentity
-from .errors import CPScaleStageFailure
-from ..use_cases.compose_cp_scale_canonical import CPScaleCanonicalStageProjection, CPScaleCanonicalStageTransition, CPScaleCanonicalStage, CPScaleCanonicalTarget
-from ..use_cases.qualify_cp_scale_live import CPScaleEvidenceArchive, CPScaleRepositoryState, CPScaleFinalDisposition
-from ...domain.enterprise.models.physical_deployment import PhysicalDeploymentResult, PhysicalWorkspaceObservation, PhysicalMutationResult
-from ...domain.enterprise.models.discovery import CapabilitySnapshot
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalTarget,
+)
+from ..ports.cp_scale_archive import CPScaleEvidenceArchive
+from ..ports.cp_scale_publication import (
+    CPScaleCapabilityProbe,
+    CPScaleCapabilityQualification,
+    CPScaleCleanupAttestation,
+    CPScaleCleanupResult,
+    CPScaleResumeGate,
+    CPScaleRunReplayAudit,
+    CPScaleRunReport,
+    CPScaleStageProgress,
+)
+from ..ports.cp_scale_qualification import CPScaleFinalDisposition
+from ..ports.cp_scale_session import CPScaleBridgeStatus, CPScaleCleanupRealtime
+from ..ports.cp_scale_stage import CPScaleLiveStageResult
+
+__all__ = [
+    "CPScaleBridgeStatus",
+    "CPScaleCapabilityProbe",
+    "CPScaleCapabilityQualification",
+    "CPScaleCleanupAttestation",
+    "CPScaleCleanupRealtime",
+    "CPScaleCleanupResult",
+    "CPScaleLiveFinalResult",
+    "CPScaleLiveProgress",
+    "CPScaleResumeGate",
+    "CPScaleRunOutcome",
+    "CPScaleRunReplayAudit",
+    "CPScaleRunReport",
+    "CPScaleStageProgress",
+    "CPScaleTerminalEvent",
+    "stage_secondary_failures",
+]
 
 
-@dataclass(frozen=True)
-class CPScaleStageProgress:
-    projection: CPScaleCanonicalStageProjection
-    delta: PhysicalDeploymentResult | None = None
-    deployment: PhysicalDeploymentResult | None = None
-    transition: CPScaleCanonicalStageTransition | None = None
-    result: CPScaleLiveStageResult | None = None
-    dhcp_baseline: CPScaleObservationRecord | None = None
-    failed: bool = False
-    failure_details: CPScaleStageFailure | None = None
+class CPScaleRunOutcome(StrEnum):
+    """Distinguish refusal before admission from an execution failure."""
 
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
 
-@dataclass(frozen=True)
-class CPScaleCleanupResult:
-    verified: bool
-    restoration_error: str = ""
-    mutations: tuple[PhysicalMutationResult, ...] | None = None
-    first: PhysicalWorkspaceObservation | None = None
-    second: PhysicalWorkspaceObservation | None = None
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class CPScaleCleanupRealtime:
-    verified: bool
-    error: str = ""
-    state: CPScaleRealtimeState | None = None
-
-
-@dataclass(frozen=True)
-class CPScaleCapabilityProbe:
-    model: str
-    required: tuple[str, ...]
-    snapshot: CapabilitySnapshot
-    cached: bool
-    error: str
-
-
-@dataclass(frozen=True)
-class CPScaleCapabilityQualification:
-    requirements: tuple[tuple[str, tuple[str, ...]], ...]
-    sessions: tuple[CPScaleCapabilityProbe, ...]
-    first: PhysicalWorkspaceObservation | None = None
-    second: PhysicalWorkspaceObservation | None = None
-    restoration_error: str = ""
-    unresolved: tuple[str, ...] | None = None
-
-
-@dataclass(frozen=True)
-class CPScaleResumeGate:
-    before_stage: str
-    bridge: CPScaleBridgeStatus
-    observations: tuple[PhysicalWorkspaceObservation, ...]
-    errors: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class CPScaleRunReplayAudit:
-    audited_stages: tuple[str, ...]
-    stages_without_verified_audit: tuple[str, ...]
-    replayed_retained_ids: tuple[str, ...]
-
-    @property
-    def verified(self) -> bool:
-        return not self.stages_without_verified_audit
-
-
-@dataclass(frozen=True)
-class CPScaleCleanupAttestation:
-    run_identity: str
-    source_head: str
-    precleanup: CPScaleEvidenceArchive | None
-    cleanup: CPScaleCleanupResult | None
-    realtime: CPScaleCleanupRealtime
-    completed_at: datetime
-    closure: str = ""
-    failure: str | None = None
-    target_stage: str = ""
-    closure_scope: str = ""
-    replay: CPScaleRunReplayAudit | None = None
-
-
-class CPScaleRunOutcome(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     REJECTED = "rejected"
 
 
-class CPScaleTerminalEvent(str, Enum):
+class CPScaleTerminalEvent(StrEnum):
+    """Name the verified closure or explicit retention disposition."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
+
     ROUTER0_CLEANED = "ROUTER0_BRANCH_VERIFIED_AND_CLEANED"
     ROUTER3_CLEANED = "ROUTER3_BRANCH_VERIFIED_AND_CLEANED"
     FULL_QUALIFICATION_CLEANED = "CP_SCALE_FULL_QUALIFICATION_VERIFIED_AND_CLEANED"
@@ -121,6 +72,8 @@ class CPScaleTerminalEvent(str, Enum):
 
 @dataclass(frozen=True)
 class CPScaleLiveProgress:
+    """Report the stages reached and the first failed boundary."""
+
     target: CPScaleCanonicalTarget
     completed_stages: tuple[CPScaleLiveStageResult, ...]
     active_stage: CPScaleCanonicalStage | None
@@ -131,6 +84,8 @@ class CPScaleLiveProgress:
 
 @dataclass(frozen=True)
 class CPScaleLiveFinalResult:
+    """Present the final disposition without retaining mutable runtime objects."""
+
     identity: CPScaleLiveSessionIdentity | None
     outcome: CPScaleRunOutcome
     target: CPScaleCanonicalTarget
@@ -145,89 +100,53 @@ class CPScaleLiveFinalResult:
     secondary_failures: tuple[str, ...]
 
     @classmethod
-    def from_report(cls, outcome: CPScaleRunOutcome, report: CPScaleRunReport) -> CPScaleLiveFinalResult:
+    def from_report(
+        cls, outcome: CPScaleRunOutcome, report: CPScaleRunReport
+    ) -> CPScaleLiveFinalResult:
+        """Derive the terminal result from the last publication snapshot."""
         stages = tuple(item.result for item in report.stages if item.result is not None)
-        return cls(report.preflight.identity, outcome, report.preflight.target.target,
-            CPScaleLiveProgress(report.preflight.target.target, stages,
+        return cls(
+            report.preflight.identity,
+            outcome,
+            report.preflight.target.target,
+            CPScaleLiveProgress(
+                report.preflight.target.target,
+                stages,
                 report.active_stage.projection.stage if report.active_stage else None,
-                next((item.first_failed_boundary for item in stages if item.first_failed_boundary), None),
-                report.checkpoint or None, any(
-                    item.projection.stage is CPScaleCanonicalStage.REMAINING and not item.failed
+                next(
+                    (
+                        item.first_failed_boundary
+                        for item in stages
+                        if item.first_failed_boundary
+                    ),
+                    None,
+                ),
+                report.checkpoint or None,
+                any(
+                    item.projection.stage is CPScaleCanonicalStage.REMAINING
+                    and not item.failed
                     for item in report.stages
-                )),
+                ),
+            ),
             report.final_disposition,
-            report.closure or None, report.presentation_retained, report.cleanup, report.cleanup_realtime, report.archives,
-            report.failure or report.hard_stop or None, report.secondary_failures + report.finalization_errors)
-
-
-@dataclass(frozen=True)
-class CPScaleRunReport:
-    """Publication facts owned by one execution, bounded by its target contract.
-
-    Stages reference the original results and journals; serializers alone
-    expand them. Archives contain receipts once per reached phase.
-    """
-    preflight: CPScalePreflightResult
-    run_identity: str
-    started_at: datetime
-    packet_tracer_version: str
-    stages: tuple[CPScaleStageProgress, ...] = ()
-    presentation_retained: bool = False
-    hard_stop: str = ""
-    failure: str = ""
-    http_bridge: CPScaleBridgeStatus | None = None
-    baseline: PhysicalWorkspaceObservation | None = None
-    capability_prequalification: CPScaleCapabilityQualification | None = None
-    active_stage: CPScaleStageProgress | None = None
-    branch_transition: CPScaleCanonicalStageTransition | None = None
-    resume_gates: tuple[CPScaleResumeGate, ...] = ()
-    network_boundaries: tuple[tuple[str, CPScaleObservationRecord], ...] = ()
-    live_devices: int | None = None
-    live_links: int | None = None
-    no_mutation_replay: CPScaleRunReplayAudit | None = None
-    final_disposition: CPScaleFinalDisposition | None = None
-    closure_scope: str = ""
-    closure: str = ""
-    completed_at: datetime | None = None
-    cleanup_completed_at: datetime | None = None
-    cleanup: CPScaleCleanupResult | None = None
-    cleanup_realtime: CPScaleCleanupRealtime | None = None
-    canonical_evidence_precleanup: CPScaleEvidenceArchive | None = None
-    cleanup_attestation: CPScaleEvidenceArchive | None = None
-    archives: tuple[CPScaleEvidenceArchive, ...] = ()
-    precleanup_archive_error: str = ""
-    cleanup_archive_error: str = ""
-    secondary_failures: tuple[str, ...] = ()
-    finalization_errors: tuple[str, ...] = ()
-    checkpoint: str = ""
-    checkpoint_at: datetime | None = None
-    checkpoint_repository: CPScaleRepositoryState | None = None
-    checkpoint_resume_repository: CPScaleCheckpointRepository | None = None
-
-    @property
-    def completed_stage_limit(self) -> int:
-        return len(self.preflight.target.execution_stages)
-
-    @property
-    def archive_phase_limit(self) -> int:
-        return 2
-
-
-@dataclass(frozen=True)
-class CPScaleBridgeStatus:
-    """Named transport facts, not a mutable bag of run data."""
-    connected: bool
-    last_poll_ago: float | None = None
-    last_poll_reported: bool = False
-    unauth_recent: bool | None = None
-    unauth_count: int | None = None
-    unauth_paths: tuple[str, ...] | None = None
-    client_headers: tuple[tuple[str, str], ...] | None = None
-    token_id: str | None = None
-    file_bridge_alive: bool | None = None
+            report.closure or None,
+            report.presentation_retained,
+            report.cleanup,
+            report.cleanup_realtime,
+            report.archives,
+            report.failure or report.hard_stop or None,
+            report.secondary_failures + report.finalization_errors,
+        )
 
 
 def stage_secondary_failures(result: CPScaleLiveStageResult) -> tuple[str, ...]:
+    """Label secondary failures with their stage and operation."""
     prefix = "stage:" + result.stage.value + ":"
-    return (tuple(prefix + item.operation + ": " + item.error for item in result.secondary_failures)
-        + tuple(prefix + "diagnostic: " + item.error for item in result.diagnostics if item.error))
+    return tuple(
+        prefix + item.operation + ": " + item.error
+        for item in result.secondary_failures
+    ) + tuple(
+        prefix + "diagnostic: " + item.error
+        for item in result.diagnostics
+        if item.error
+    )

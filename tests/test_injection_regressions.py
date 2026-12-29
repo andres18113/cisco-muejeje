@@ -8,20 +8,21 @@ import json
 
 import pytest
 
-from packet_tracer_mcp.shared.utils import (
-    js_escape,
-    safe_name_component,
-    resolve_within,
-    interpret_ping,
+from packet_tracer_mcp.application.use_cases.apply_hardening import (
+    apply_hardening_uc,
+    build_hardening_config,
 )
-from packet_tracer_mcp.domain.models.plans import TopologyPlan, DevicePlan
+from packet_tracer_mcp.domain.models.plans import DevicePlan, TopologyPlan
+from packet_tracer_mcp.infrastructure.execution.manual_executor import ManualExecutor
+from packet_tracer_mcp.infrastructure.generator.classic_ios import render_hardening
 from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
     generate_ptbuilder_script,
 )
-from packet_tracer_mcp.infrastructure.execution.manual_executor import ManualExecutor
-from packet_tracer_mcp.application.use_cases.apply_hardening import (
-    build_hardening_config,
-    apply_hardening_uc,
+from packet_tracer_mcp.shared.utils import (
+    interpret_ping,
+    js_escape,
+    resolve_within,
+    safe_name_component,
 )
 
 HOSTILE_NAMES = [
@@ -68,7 +69,7 @@ def test_generated_ptbuilder_script_keeps_names_as_data(name):
 
     # El primer argumento tiene que ser un literal JSON que round-trippee al
     # nombre original: si round-trippea, no se escapó del literal.
-    arg = line[len("lwAddDevice("):].split(", ", 1)[0]
+    arg = line[len("lwAddDevice(") :].split(", ", 1)[0]
     assert json.loads(arg) == name
 
 
@@ -80,12 +81,14 @@ def test_generated_ptbuilder_script_keeps_names_as_data(name):
     ["../../evil", "..\\..\\evil", "..", ".", "/etc/passwd", "C:/Windows/Temp"],
 )
 def test_project_names_cannot_escape_the_base(hostile):
+    """Keep a project identifier in a single path component."""
     assert "/" not in safe_name_component(hostile)
     assert "\\" not in safe_name_component(hostile)
     assert safe_name_component(hostile) not in ("..", ".")
 
 
 def test_resolve_within_rejects_escapes(tmp_path):
+    """Reject traversal outside the controlled base path."""
     with pytest.raises(ValueError):
         resolve_within(tmp_path, "..", "evil")
     inside = resolve_within(tmp_path, "demo")
@@ -122,7 +125,9 @@ def test_device_names_cannot_escape_via_config_filename(tmp_path):
     result = ManualExecutor(output_dir=base).execute(plan, project_name="p")
 
     for path in result["files"].values():
-        assert Path(path).resolve().is_relative_to(base), f"{path} quedó fuera de {base}"
+        assert Path(path).resolve().is_relative_to(base), (
+            f"{path} quedó fuera de {base}"
+        )
 
 
 # --- Inyección de comandos IOS --------------------------------------------
@@ -131,7 +136,9 @@ def test_device_names_cannot_escape_via_config_filename(tmp_path):
 def test_banner_delimiter_is_rejected():
     """'#' delimita `banner motd`; en el texto corta el banner y IOS ejecuta el resto."""
     cfg = build_hardening_config(device="R1", banner_motd="Hola # enable secret pwned")
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: True
+    )
     assert not result["valid"]
     assert not result["sent"]
 
@@ -145,9 +152,11 @@ def test_banner_delimiter_is_rejected():
     ],
 )
 def test_newlines_in_hardening_fields_are_rejected(field, value):
-    """Cada \\n se convertía en un comando IOS extra en el dispositivo."""
+    """Reject embedded line breaks before generating commands."""
     cfg = build_hardening_config(device="R1", **{field: value})
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: True
+    )
     assert not result["valid"], f"{field} aceptó un salto de línea"
     assert not result["sent"]
 
@@ -176,11 +185,15 @@ def test_interpret_ping(stat, expected):
 def test_legitimate_hardening_still_works():
     """El contrapeso: los fixes no pueden romper el caso normal."""
     cfg = build_hardening_config(
-        device="R1", hostname="R1", banner_motd="Acceso restringido",
+        device="R1",
+        hostname="R1",
+        banner_motd="Acceso restringido",
         enable_secret="cisco123",
     )
     sent = []
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: sent.append(js) or True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: sent.append(js) or True
+    )
     assert result["valid"]
     assert result["sent"]
     assert len(sent) == 1

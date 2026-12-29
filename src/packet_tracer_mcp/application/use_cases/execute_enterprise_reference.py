@@ -35,8 +35,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import Enum, StrEnum
 from time import perf_counter_ns
 
 from pydantic import BaseModel
@@ -49,12 +49,14 @@ from ...domain.enterprise.models.configuration_runtime import (
     ConfigurationRuntimeContext,
 )
 from ...domain.enterprise.models.control_plane import ControlPlaneIntent
-from ...domain.enterprise.models.control_plane_runtime import ControlPlaneApplicationResult
-from ...domain.enterprise.models.deployment import DeploymentManifest, EnvironmentFingerprint
+from ...domain.enterprise.models.control_plane_runtime import (
+    ControlPlaneApplicationResult,
+)
+from ...domain.enterprise.models.deployment import (
+    DeploymentManifest,
+    EnvironmentFingerprint,
+)
 from ...domain.enterprise.models.intent import EnterpriseIntent
-from ...domain.enterprise.models.voice_plan import VoiceCapabilityProfile, VoiceIntent
-from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
-from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalDeploymentItemStatus,
     PhysicalDeploymentResult,
@@ -63,12 +65,16 @@ from ...domain.enterprise.models.physical_deployment import (
     PhysicalWorkspaceObservation,
     physical_workspace_restoration_matches,
 )
-from ...infrastructure.catalog.enterprise_capabilities import EnterpriseCapabilityAdapter
-from ...infrastructure.execution.import_isolation_preflight import (
-    ImportIsolationPreflight,
-    ImportIsolationResult,
+from ...domain.enterprise.models.voice_plan import VoiceCapabilityProfile, VoiceIntent
+from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
+from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
+from ..ports.enterprise_catalog import (
+    CapabilitySnapshotReader,
+    EnterpriseCatalogFactory,
+    EnterpriseHardwareCatalog,
+    ExecutionCatalog,
 )
-from ...infrastructure.persistence.capability_snapshot_store import CapabilitySnapshotStore
+from ..ports.import_isolation import IsolationPreflight, IsolationReading
 from .apply_configuration import ConfigurationApplicator, ConfigurationRuntime
 from .apply_control_plane import ControlPlaneApplicator, ControlPlaneRuntime
 from .apply_voice import VoiceApplicator, VoiceRuntime
@@ -80,18 +86,28 @@ from .deploy_enterprise_topology import (
     EnterprisePhysicalTopologyDeployer,
     disposable_workspace_error,
 )
-from .foundational_evidence import derive_foundational_hashes, derive_foundational_statuses
-from .observe_serial_orientation import SerialOrientationObserver, SerialOrientationResult
-from .plan_enterprise_hardware import capability_catalog_for
+from .foundational_evidence import (
+    derive_foundational_hashes,
+    derive_foundational_statuses,
+)
+from .observe_serial_orientation import (
+    SerialOrientationObserver,
+    SerialOrientationResult,
+    SerialOrientationRuntime,
+)
 from .qualify_serial_physical_slice import DisposablePhysicalTopologyRuntime
-
 
 #: Firma del observador previo a la limpieza. Devuelve lineas legibles; el
 #: producto no interpreta ninguna.
 DiagnosticHook = Callable[["EnterpriseDiagnosticContext"], "Sequence[str] | None"]
 
 
-class EnterpriseExecutionStage(str, Enum):
+class EnterpriseExecutionStage(StrEnum):
+    """Identify a measured step of the enterprise execution."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
+
     IMPORT_PREFLIGHT = "import_preflight"
     WORKSPACE_INVENTORY = "workspace_inventory"
     COMPOSE = "compose"
@@ -108,7 +124,12 @@ class EnterpriseExecutionStage(str, Enum):
     COMPLETED = "completed"
 
 
-class EnterpriseExecutionStatus(str, Enum):
+class EnterpriseExecutionStatus(StrEnum):
+    """Distinguish a complete run from a refusal or a failed execution."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
+
     #: Todas las etapas corrieron y la limpieza restauro el workspace.
     COMPLETED = "completed"
     #: Un gate rechazo ANTES de mutar. No hay nada que limpiar.
@@ -132,7 +153,7 @@ class EnterpriseRuntimes:
     """Los cuatro runtimes de produccion que la secuencia necesita."""
 
     physical: DisposablePhysicalTopologyRuntime
-    serial_orientation: object
+    serial_orientation: SerialOrientationRuntime
     configuration: ConfigurationRuntime
     control_plane: ControlPlaneRuntime
     voice: VoiceRuntime | None = None
@@ -165,10 +186,12 @@ class EnterpriseDiagnosticContext:
 
 @dataclass(frozen=True)
 class EnterpriseExecutionResult:
+    """Keep stage results, evidence and cleanup observations together."""
+
     status: EnterpriseExecutionStatus
     stopped_at: EnterpriseExecutionStage
     composition: EnterpriseReferenceComposition | None = None
-    import_isolation: ImportIsolationResult | None = None
+    import_isolation: IsolationReading | None = None
     baseline_inventory: PhysicalWorkspaceObservation | None = None
     final_inventory: PhysicalWorkspaceObservation | None = None
     confirmation_inventory: PhysicalWorkspaceObservation | None = None
@@ -178,7 +201,9 @@ class EnterpriseExecutionResult:
     oriented_manifest: DeploymentManifest | None = None
     orientation: SerialOrientationResult | None = None
     configuration_result: ConfigurationApplicationResult | None = None
-    foundational_statuses: dict[str, ActionExecutionStatus] = field(default_factory=dict)
+    foundational_statuses: dict[str, ActionExecutionStatus] = field(
+        default_factory=dict
+    )
     voice_result: VoiceApplicationResult | None = None
     control_plane_result: ControlPlaneApplicationResult | None = None
     cleanup_results: list[PhysicalMutationResult] = field(default_factory=list)
@@ -193,6 +218,7 @@ class EnterpriseExecutionResult:
 
     @property
     def completed(self) -> bool:
+        """Report whether the complete execution finished successfully."""
         return self.status is EnterpriseExecutionStatus.COMPLETED
 
     @property
@@ -218,6 +244,7 @@ class EnterpriseExecutionResult:
         return self.status is not EnterpriseExecutionStatus.BLOCKED
 
     def compact_summary(self) -> dict[str, object]:
+        """Project the retained evidence into the public summary."""
         return {
             "status": self.status.value,
             "stopped_at": self.stopped_at.value,
@@ -235,16 +262,21 @@ class EnterpriseExecutionResult:
             ),
             "configuration_status": (
                 self.configuration_result.status.value
-                if self.configuration_result else None
+                if self.configuration_result
+                else None
             ),
             "configuration_fully_verified": self.configuration_fully_verified,
             "foundational_statuses": {
-                key: value.value for key, value in sorted(self.foundational_statuses.items())
+                key: value.value
+                for key, value in sorted(self.foundational_statuses.items())
             },
-            "voice_status": self.voice_result.status.value if self.voice_result else None,
+            "voice_status": self.voice_result.status.value
+            if self.voice_result
+            else None,
             "control_plane_status": (
                 self.control_plane_result.status.value
-                if self.control_plane_result else None
+                if self.control_plane_result
+                else None
             ),
             "inventory_restored": self.inventory_restored,
             "cleanup_confirmed_twice": self.cleanup_confirmed_twice,
@@ -266,7 +298,7 @@ class _ExecutionState:
 
     def __init__(self, started_at: datetime) -> None:
         self.started_at = started_at
-        self.import_isolation: ImportIsolationResult | None = None
+        self.import_isolation: IsolationReading | None = None
         self.composition: EnterpriseReferenceComposition | None = None
         self.baseline_inventory: PhysicalWorkspaceObservation | None = None
         self.final_inventory: PhysicalWorkspaceObservation | None = None
@@ -297,16 +329,20 @@ class _ExecutionState:
         issue_count: int = 0,
         outcome: str = "completed",
     ) -> None:
-        self.stage_metrics.append(EnterpriseExecutionStageMetric(
-            stage=stage,
-            duration_ms=round((perf_counter_ns() - started_ns) / 1_000_000, 3),
-            item_count=item_count,
-            issue_count=issue_count,
-            outcome=outcome,
-        ))
+        self.stage_metrics.append(
+            EnterpriseExecutionStageMetric(
+                stage=stage,
+                duration_ms=round((perf_counter_ns() - started_ns) / 1_000_000, 3),
+                item_count=item_count,
+                issue_count=issue_count,
+                outcome=outcome,
+            )
+        )
 
     def blocked(
-        self, stage: EnterpriseExecutionStage, *errors: str,
+        self,
+        stage: EnterpriseExecutionStage,
+        *errors: str,
     ) -> EnterpriseExecutionResult:
         return self._result(EnterpriseExecutionStatus.BLOCKED, stage, errors)
 
@@ -323,7 +359,10 @@ class _ExecutionState:
         return self._result(EnterpriseExecutionStatus.FAILED, stage, errors)
 
     def completed_run(
-        self, runtimes: EnterpriseRuntimes, topology, e4_identity: str,
+        self,
+        runtimes: EnterpriseRuntimes,
+        topology,
+        e4_identity: str,
     ) -> EnterpriseExecutionResult:
         self._diagnose(EnterpriseExecutionStage.CONTROL_PLANE_APPLY, topology)
         self._cleanup(runtimes, topology, e4_identity)
@@ -367,13 +406,12 @@ class _ExecutionState:
             self.diagnostics.append(str(line))
 
     def _attempted(self, device) -> bool:
-        """True when the deployment reported reaching this device at all.
+        """Check whether the deployment reported reaching this device.
 
         No deployment result means the run never got as far as the deployer, so
         nothing was created. An item still `NOT_ATTEMPTED` means the deployer
         stopped before it. Either way the product owns nothing to remove.
         """
-
         if self.deployment is None:
             return False
         target_id = device.id or device.name
@@ -385,7 +423,10 @@ class _ExecutionState:
         )
 
     def _cleanup(
-        self, runtimes: EnterpriseRuntimes, topology, e4_identity: str,
+        self,
+        runtimes: EnterpriseRuntimes,
+        topology,
+        e4_identity: str,
     ) -> None:
         """Solo recursos gestionados por el producto, y verificado observando."""
         # E4 no puede haberse movido: la orientacion observada es evidencia de
@@ -411,7 +452,9 @@ class _ExecutionState:
             cleanup_started,
             item_count=len(self.cleanup_results),
             issue_count=len(self.errors) - errors_before_cleanup,
-            outcome="failed" if len(self.errors) > errors_before_cleanup else "completed",
+            outcome="failed"
+            if len(self.errors) > errors_before_cleanup
+            else "completed",
         )
 
         observation_started = perf_counter_ns()
@@ -424,7 +467,9 @@ class _ExecutionState:
             EnterpriseExecutionStage.POST_CLEANUP_OBSERVATION_1,
             observation_started,
             item_count=(
-                len(self.final_inventory.devices) if self.final_inventory is not None else 0
+                len(self.final_inventory.devices)
+                if self.final_inventory is not None
+                else 0
             ),
             issue_count=0 if self.final_inventory is not None else 1,
             outcome="completed" if self.final_inventory is not None else "failed",
@@ -441,10 +486,13 @@ class _ExecutionState:
             confirmation_started,
             item_count=(
                 len(self.confirmation_inventory.devices)
-                if self.confirmation_inventory is not None else 0
+                if self.confirmation_inventory is not None
+                else 0
             ),
             issue_count=0 if self.confirmation_inventory is not None else 1,
-            outcome="completed" if self.confirmation_inventory is not None else "failed",
+            outcome="completed"
+            if self.confirmation_inventory is not None
+            else "failed",
         )
 
         if (
@@ -458,10 +506,12 @@ class _ExecutionState:
             self.cleanup_confirmed_twice = None
             return
         first_restored = physical_workspace_restoration_matches(
-            self.baseline_inventory, self.final_inventory,
+            self.baseline_inventory,
+            self.final_inventory,
         )
         second_restored = physical_workspace_restoration_matches(
-            self.baseline_inventory, self.confirmation_inventory,
+            self.baseline_inventory,
+            self.confirmation_inventory,
         )
         self.cleanup_confirmed_twice = first_restored and second_restored
         self.inventory_restored = self.cleanup_confirmed_twice
@@ -494,21 +544,23 @@ class _ExecutionState:
             diagnostics=list(self.diagnostics),
             stage_metrics=list(self.stage_metrics),
             started_at=self.started_at,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             errors=[*self.errors, *errors],
         )
 
 
 def execute_enterprise_reference(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     intent: EnterpriseIntent,
     runtimes: EnterpriseRuntimes,
     control_plane_intent: ControlPlaneIntent,
     *,
     environment_fingerprint: EnvironmentFingerprint,
-    import_preflight: ImportIsolationPreflight,
+    import_preflight: IsolationPreflight,
     packet_tracer_version: str | None = None,
-    capability_store: CapabilitySnapshotStore | None = None,
-    capability_catalog: EnterpriseCapabilityAdapter | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
+    capability_catalog: ExecutionCatalog | None = None,
     voice_intent: VoiceIntent | None = None,
     voice_capabilities: dict[str, VoiceCapabilityProfile] | None = None,
     deployment_id: str = "",
@@ -522,7 +574,7 @@ def execute_enterprise_reference(
     una vez, despues de la etapa terminal y antes de la limpieza. No ordena
     etapas y no puede cambiar el resultado: ver `EnterpriseDiagnosticContext`.
     """
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     state = _ExecutionState(started_at=started_at)
     state.diagnostic = pre_cleanup_diagnostic
 
@@ -539,7 +591,8 @@ def execute_enterprise_reference(
     if not isolation.isolated:
         # Antes de tocar nada: un gate que rechaza no deja mutar.
         return state.blocked(
-            EnterpriseExecutionStage.IMPORT_PREFLIGHT, isolation.render(),
+            EnterpriseExecutionStage.IMPORT_PREFLIGHT,
+            isolation.render(),
         )
 
     stage_started = perf_counter_ns()
@@ -568,7 +621,8 @@ def execute_enterprise_reference(
                 outcome="blocked",
             )
             return state.blocked(
-                EnterpriseExecutionStage.WORKSPACE_INVENTORY, workspace_error,
+                EnterpriseExecutionStage.WORKSPACE_INVENTORY,
+                workspace_error,
             )
 
     state.record_stage(
@@ -580,7 +634,7 @@ def execute_enterprise_reference(
     source_catalog = (
         capability_catalog
         if capability_catalog is not None
-        else capability_catalog_for(
+        else catalog_factory(
             packet_tracer_version,
             capability_store=capability_store,
         )
@@ -588,6 +642,7 @@ def execute_enterprise_reference(
     execution_catalog = source_catalog.execution_snapshot()
     stage_started = perf_counter_ns()
     composition = compose_enterprise_reference(
+        catalog_factory,
         intent,
         packet_tracer_version=packet_tracer_version,
         capability_store=capability_store,
@@ -611,6 +666,7 @@ def execute_enterprise_reference(
         state,
         runtimes,
         control_plane_intent,
+        catalog_factory=catalog_factory,
         intent=intent,
         topology=topology,
         e4_identity=e4_identity,
@@ -657,11 +713,16 @@ def configuration_application_contradiction(
     if result.status is ConfigurationApplicationStatus.FAILED:
         return (
             f"Configuration application ended {result.status.value}"
-            + (f": {'; '.join(result.preflight_errors)}" if result.preflight_errors else "")
+            + (
+                f": {'; '.join(result.preflight_errors)}"
+                if result.preflight_errors
+                else ""
+            )
             + ". A failed application is not a base the control plane may build on."
         )
     failed_actions = sorted(
-        item.action_id for item in result.action_results
+        item.action_id
+        for item in result.action_results
         if item.status is ActionExecutionStatus.FAILED
     )
     if failed_actions:
@@ -672,7 +733,8 @@ def configuration_application_contradiction(
             "nobody planned."
         )
     contradicted = sorted(
-        item.expectation_id for item in result.verification_results
+        item.expectation_id
+        for item in result.verification_results
         if item.status is ActionExecutionStatus.FAILED
     )
     if contradicted:
@@ -690,13 +752,14 @@ def _execute_mutating_stages(
     runtimes: EnterpriseRuntimes,
     control_plane_intent: ControlPlaneIntent,
     *,
+    catalog_factory: EnterpriseCatalogFactory,
     intent: EnterpriseIntent,
     topology,
     e4_identity: str,
     environment_fingerprint: EnvironmentFingerprint,
     packet_tracer_version: str | None,
-    capability_store: CapabilitySnapshotStore | None,
-    capability_catalog: EnterpriseCapabilityAdapter | None,
+    capability_store: CapabilitySnapshotReader | None,
+    capability_catalog: EnterpriseHardwareCatalog | None,
     voice_intent: VoiceIntent | None,
     voice_capabilities: dict[str, VoiceCapabilityProfile] | None,
     deployment_id: str,
@@ -722,12 +785,15 @@ def _execute_mutating_stages(
             outcome="completed" if deployment.manifest is not None else "failed",
         )
         if deployment.manifest is None:
-            return state.failed(stage, runtimes, topology, e4_identity, *deployment.errors)
+            return state.failed(
+                stage, runtimes, topology, e4_identity, *deployment.errors
+            )
 
         stage = EnterpriseExecutionStage.SERIAL_ORIENTATION
         stage_started = perf_counter_ns()
         orientation = SerialOrientationObserver(runtimes.serial_orientation).observe(
-            topology, deployment.manifest,
+            topology,
+            deployment.manifest,
         )
         state.orientation = orientation
         state.record_stage(
@@ -738,13 +804,16 @@ def _execute_mutating_stages(
             outcome="completed" if orientation.verified else "failed",
         )
         if not orientation.verified or orientation.oriented_manifest is None:
-            return state.failed(stage, runtimes, topology, e4_identity, *orientation.errors)
+            return state.failed(
+                stage, runtimes, topology, e4_identity, *orientation.errors
+            )
         oriented = orientation.oriented_manifest
         state.oriented_manifest = oriented
 
         stage = EnterpriseExecutionStage.CONFIGURATION_COMPILE
         stage_started = perf_counter_ns()
         composed = compose_enterprise_reference(
+            catalog_factory,
             intent,
             packet_tracer_version=packet_tracer_version,
             capability_store=capability_store,
@@ -762,12 +831,14 @@ def _execute_mutating_stages(
             stage_started,
             item_count=(
                 len(composed.configuration.actions) if composed.configuration else 0
-            ) + (len(composed.voice.actions) if composed.voice else 0)
+            )
+            + (len(composed.voice.actions) if composed.voice else 0)
             + (len(composed.control_plane.actions) if composed.control_plane else 0),
             issue_count=len(composed.issues),
             outcome=(
                 "completed"
-                if composed.valid and not required_voice_missing else "failed"
+                if composed.valid and not required_voice_missing
+                else "failed"
             ),
         )
         if (
@@ -776,16 +847,16 @@ def _execute_mutating_stages(
             or composed.control_plane is None
             or required_voice_missing
         ):
-            return state.failed(stage, runtimes, topology, e4_identity, *composed.issues)
+            return state.failed(
+                stage, runtimes, topology, e4_identity, *composed.issues
+            )
 
         stage = EnterpriseExecutionStage.CONFIGURATION_APPLY
         stage_started = perf_counter_ns()
         runtime_context = ConfigurationRuntimeContext(
             environment_fingerprint=oriented.environment_fingerprint,
         )
-        configuration_applicator = ConfigurationApplicator(
-            runtimes.configuration
-        )
+        configuration_applicator = ConfigurationApplicator(runtimes.configuration)
         configuration_result = configuration_applicator.apply(
             composed.configuration,
             actual_source_topology_hash=e4_identity,
@@ -846,7 +917,10 @@ def _execute_mutating_stages(
         )
         if not foundational_statuses:
             return state.failed(
-                stage, runtimes, topology, e4_identity,
+                stage,
+                runtimes,
+                topology,
+                e4_identity,
                 "No foundational evidence was derived from the executed results.",
             )
 
@@ -854,23 +928,32 @@ def _execute_mutating_stages(
             stage = EnterpriseExecutionStage.VOICE_APPLY
             stage_started = perf_counter_ns()
             if runtimes.voice is None or composed.voice is None:
-                state.record_stage(stage, stage_started, issue_count=1, outcome="failed")
+                state.record_stage(
+                    stage, stage_started, issue_count=1, outcome="failed"
+                )
                 return state.failed(
-                    stage, runtimes, topology, e4_identity,
+                    stage,
+                    runtimes,
+                    topology,
+                    e4_identity,
                     "Voice was requested but no voice runtime or plan is available.",
                 )
+
+            configuration_plan = composed.configuration
+            control_plan = composed.control_plane
+
             def complete_voice_signal() -> dict[str, ActionExecutionStatus]:
                 nonlocal configuration_result, foundational_statuses
                 configuration_result = (
                     configuration_applicator.complete_deferred_voice_signals(
-                        composed.configuration,
+                        configuration_plan,
                         configuration_result,
                         deployment_manifest=oriented,
                     )
                 )
                 state.configuration_result = configuration_result
                 foundational_statuses = derive_foundational_statuses(
-                    composed.control_plane,
+                    control_plan,
                     configuration_result=configuration_result,
                     physical_result=state.deployment,
                 )
@@ -890,8 +973,7 @@ def _execute_mutating_stages(
                     complete_voice_signal
                     if (
                         barrier is not None
-                        and barrier.signal_status
-                        is ActionExecutionStatus.INTENDED
+                        and barrier.signal_status is ActionExecutionStatus.INTENDED
                     )
                     else None
                 ),
@@ -911,7 +993,8 @@ def _execute_mutating_stages(
                 outcome=(
                     "failed"
                     if voice_result.status is ActionExecutionStatus.FAILED
-                    else "bounded" if voice_result.status is not ActionExecutionStatus.VERIFIED
+                    else "bounded"
+                    if voice_result.status is not ActionExecutionStatus.VERIFIED
                     else "completed"
                 ),
             )
@@ -919,7 +1002,10 @@ def _execute_mutating_stages(
             # observed failure or rejected foundation cannot support later claims.
             if voice_result.status is ActionExecutionStatus.FAILED:
                 return state.failed(
-                    stage, runtimes, topology, e4_identity,
+                    stage,
+                    runtimes,
+                    topology,
+                    e4_identity,
                     "Voice application or verification failed.",
                     *voice_result.preflight_errors,
                 )
@@ -949,7 +1035,8 @@ def _execute_mutating_stages(
             ),
             outcome=(
                 "completed"
-                if control_plane_result.status is ConfigurationApplicationStatus.VERIFIED
+                if control_plane_result.status
+                is ConfigurationApplicationStatus.VERIFIED
                 else "failed"
             ),
         )
@@ -962,12 +1049,16 @@ def _execute_mutating_stages(
         # queda a la vista.
         if control_plane_result.status is not ConfigurationApplicationStatus.VERIFIED:
             return state.failed(
-                stage, runtimes, topology, e4_identity,
+                stage,
+                runtimes,
+                topology,
+                e4_identity,
                 f"Control-plane application ended {control_plane_result.status.value}"
                 + (
                     f" ({control_plane_result.failure_code.value})"
                     if control_plane_result.failure_code
-                    is not ConfigurationFailureCode.NONE else ""
+                    is not ConfigurationFailureCode.NONE
+                    else ""
                 )
                 + ".",
                 *control_plane_result.preflight_errors,
@@ -976,4 +1067,6 @@ def _execute_mutating_stages(
     except Exception as exc:  # la limpieza corre igual
         if not state.stage_metrics or state.stage_metrics[-1].stage is not stage:
             state.record_stage(stage, stage_started, issue_count=1, outcome="failed")
-        return state.failed(stage, runtimes, topology, e4_identity, f"{type(exc).__name__}: {exc}")
+        return state.failed(
+            stage, runtimes, topology, e4_identity, f"{type(exc).__name__}: {exc}"
+        )

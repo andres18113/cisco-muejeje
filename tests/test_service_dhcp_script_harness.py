@@ -377,8 +377,12 @@ class _DhcpEngine:
 
     def close(self) -> None:
         assert self.process.stdin is not None
-        self.process.stdin.close()
-        self.process.wait(timeout=10)
+        try:
+            self.process.stdin.close()
+            self.process.wait(timeout=10)
+        finally:
+            if self.process.stdout is not None:
+                self.process.stdout.close()
 
     def _exchange(self, value: dict) -> dict:
         assert self.process.stdin is not None

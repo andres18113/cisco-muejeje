@@ -35,6 +35,7 @@ from ...domain.enterprise.models.service_run_record import (
     ServiceRunRecord,
     SourceTreeIdentity,
 )
+from ..ports.enterprise_catalog import EnterpriseCatalogFactory
 from ..ports.service_run_record import DeploymentManifestPort
 from .apply_enterprise_services import (
     ServiceInvocationBinding,
@@ -164,6 +165,8 @@ class PreparedScope:
 
 
 def prepare_http_acceptance(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     intent_json: str,
     *,
     deployment_id: str,
@@ -200,6 +203,7 @@ def prepare_http_acceptance(
         )
 
     result = apply_enterprise_services(
+        catalog_factory,
         intent_json,
         deployment_id=deployment_id,
         packet_tracer_version=build,

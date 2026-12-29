@@ -10,11 +10,9 @@ import pytest
 from test_configuration_application import FakeConfigurationRuntime
 from test_e95_physical_deployment_manifest import _double_port_inventory
 
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
-from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
+from packet_tracer_mcp.adapters.enterprise import (
     capability_catalog_for,
+    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import CapabilityStatus
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
@@ -46,9 +44,7 @@ from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store impo
 
 def _qualified_trunk_catalog():
     """Simulate a later measured capability without altering production data."""
-    from packet_tracer_mcp.application.use_cases.plan_enterprise_hardware import (
-        capability_catalog_for,
-    )
+    from packet_tracer_mcp.adapters.enterprise import capability_catalog_for
 
     catalog = capability_catalog_for(BUILD)
     original = catalog.capabilities_for
@@ -111,9 +107,7 @@ def test_live_recipe_keeps_the_reviewed_shape_and_marker():
 
 def test_export_contains_the_full_plan_and_dependency_closed_l2_setup():
     """E4 receives the persisted full plan; setup selects only trunk foundations."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-        prepare_server_pt_commissioning,
-    )
+    from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
 
     bundle = prepare_server_pt_commissioning(30, MARKER)
     plan = TopologyPlan.model_validate_json(bundle.topology_json)
@@ -138,10 +132,8 @@ def test_export_contains_the_full_plan_and_dependency_closed_l2_setup():
 
 def test_maintained_recipe_prepares_the_exact_http_only_grant(tmp_path: Path):
     """The real product closure admits all 30 clients without a DNS effect."""
-    from packet_tracer_mcp.application.use_cases.prepare_http_acceptance import (
+    from packet_tracer_mcp.adapters.enterprise import (
         prepare_http_acceptance,
-    )
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
         prepare_server_pt_commissioning,
     )
     from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
@@ -211,9 +203,7 @@ def test_bundle_store_is_immutable_and_independent_of_current_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """E4's exact bytes reload from the declared root, not the process CWD."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-        prepare_server_pt_commissioning,
-    )
+    from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
     from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
         ServerPtCommissioningStore,
     )
@@ -245,9 +235,7 @@ def test_bundle_store_is_immutable_and_independent_of_current_directory(
 
 def test_bundle_store_refuses_escaped_id_and_lost_input(tmp_path: Path):
     """An escaped attempt or altered full plan cannot authorize setup."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-        prepare_server_pt_commissioning,
-    )
+    from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
     from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
         ServerPtCommissioningStore,
     )
@@ -370,10 +358,8 @@ class _BlockedRedundantTrunkConfiguration(FakeConfigurationRuntime):
 
 def test_setup_from_empty_workspace_persists_full_e4_e5_and_manifest(tmp_path: Path):
     """A blocked redundant STP edge does not erase proven trunk structure."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
+    from packet_tracer_mcp.adapters.enterprise import (
         prepare_server_pt_commissioning,
-    )
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
         run_server_pt_setup,
     )
     from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
@@ -420,10 +406,8 @@ def test_setup_from_empty_workspace_persists_full_e4_e5_and_manifest(tmp_path: P
 
 def test_setup_refuses_foreign_workspace_before_effect(tmp_path: Path):
     """The first E4 mutation is unreachable from a nonempty workspace."""
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
+    from packet_tracer_mcp.adapters.enterprise import (
         prepare_server_pt_commissioning,
-    )
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
         run_server_pt_setup,
     )
     from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
@@ -462,9 +446,7 @@ def test_setup_refuses_foreign_workspace_before_effect(tmp_path: Path):
 
 
 def _setup_case(tmp_path: Path):
-    from packet_tracer_mcp.application.use_cases.prepare_server_pt_commissioning import (
-        prepare_server_pt_commissioning,
-    )
+    from packet_tracer_mcp.adapters.enterprise import prepare_server_pt_commissioning
     from packet_tracer_mcp.infrastructure.persistence.server_pt_commissioning_store import (
         ServerPtCommissioningStore,
     )
@@ -486,9 +468,7 @@ def _setup_case(tmp_path: Path):
 
 def test_real_catalog_refuses_the_unmeasured_server_port_before_effect(tmp_path: Path):
     """The known Server-PT catalog gap remains a hard E4 preflight failure."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, _, physical, configuration, fingerprint = _setup_case(tmp_path)
     result = run_server_pt_setup(
@@ -520,9 +500,7 @@ def test_setup_refuses_unsafe_deployment_identity_before_effect(
     tmp_path: Path, deployment_id: str
 ):
     """A slash or missing deployment ID is refused before E4 dispatch."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     result = run_server_pt_setup(
@@ -546,9 +524,7 @@ def test_setup_refuses_unsafe_deployment_identity_before_effect(
 
 def test_receiver_loss_after_e4_blocks_e5_and_keeps_e4(tmp_path: Path):
     """A fresh denial between phases cannot dispatch any configuration."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     calls = 0
@@ -580,9 +556,7 @@ def test_receiver_loss_after_e4_blocks_e5_and_keeps_e4(tmp_path: Path):
 
 def test_lost_e4_persistence_blocks_e5(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A physical effect without a durable full E4 result stops the chain."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
 
@@ -614,9 +588,7 @@ def test_baseline_persistence_loss_blocks_all_physical_effects(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A baseline that cannot be retained cannot authorize E4 creation."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
 
@@ -648,9 +620,7 @@ def test_typed_manifest_persistence_error_has_a_named_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The store's typed failure preserves E4 and blocks E5."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
     from packet_tracer_mcp.infrastructure.persistence.deployment_manifest_store import (
         DeploymentManifestStore,
         ManifestPersistenceError,
@@ -684,9 +654,7 @@ def test_typed_manifest_persistence_error_has_a_named_exit(
 
 def test_contradicted_l2_field_blocks_setup(tmp_path: Path):
     """An observed VLAN mismatch is not excused as redundant STP blocking."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     original = configuration.verify
@@ -723,9 +691,7 @@ def test_contradicted_l2_field_blocks_setup(tmp_path: Path):
 
 def test_unknown_l2_mutation_outcome_blocks_setup(tmp_path: Path):
     """An unobserved setter outcome cannot become a verified foundation."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     original = configuration.apply_actions
@@ -760,9 +726,7 @@ def test_unknown_l2_mutation_outcome_blocks_setup(tmp_path: Path):
 
 def test_resealed_out_of_scope_action_is_refused_before_e4(tmp_path: Path):
     """A matching outer digest cannot expand the compiled setup selection."""
-    from packet_tracer_mcp.application.use_cases.setup_server_pt_commissioning import (
-        run_server_pt_setup,
-    )
+    from packet_tracer_mcp.adapters.enterprise import run_server_pt_setup
 
     store, _, topology, physical, configuration, fingerprint = _setup_case(tmp_path)
     path = store.bundle_path_for("attempt-01")
@@ -812,7 +776,7 @@ def test_live_prepare_refuses_a_planner_shape_change(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(module, "compose_enterprise_reference", extra_device)
     with pytest.raises(ValueError, match="reviewed campaign shape changed"):
-        module.prepare_server_pt_commissioning(30, MARKER)
+        module.prepare_server_pt_commissioning(capability_catalog_for, 30, MARKER)
 
 
 def test_live_prepare_refuses_a_transit_vlan_change(monkeypatch: pytest.MonkeyPatch):
@@ -833,4 +797,4 @@ def test_live_prepare_refuses_a_transit_vlan_change(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(module, "compile_enterprise_configuration", wrong_vlan)
     with pytest.raises(ValueError, match="reviewed campaign shape changed"):
-        module.prepare_server_pt_commissioning(30, MARKER)
+        module.prepare_server_pt_commissioning(capability_catalog_for, 30, MARKER)

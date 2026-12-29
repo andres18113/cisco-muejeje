@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Protocol
 
 from ...domain.enterprise.models.configuration import (
@@ -25,13 +25,12 @@ from ...domain.enterprise.models.physical_deployment import (
     physical_workspace_restoration_matches,
 )
 from ...domain.models.plans import DevicePlan
-from ...infrastructure.execution.ios_terminal import (
+from ...measurements.ios_output import ios_rejection_reason
+from ..ports.ios_query import (
     DeviceIdentityProvenance,
     IosCommandResult,
     IosQualificationQueryId,
-    ios_rejection_reason,
 )
-
 
 QUALIFICATION_PREFIX = "MCP-DHCPPOOLQ-"
 QUALIFICATION_POOL_NAME = "MCP_DHCP_POOL_Q"
@@ -43,43 +42,65 @@ _LEASE_START = "198.18.250.2"
 _LEASE_END = "198.18.250.6"
 
 
-class DhcpPoolCommandSupport(str, Enum):
+class DhcpPoolCommandSupport(StrEnum):
+    """Whether the backend supports the candidate command."""
+
+    __str__ = Enum.__str__
+    __format__ = Enum.__format__
+
     YES = "YES"
     NO = "NO"
     UNOBSERVABLE = "UNOBSERVABLE"
 
 
 class DhcpPoolPhysicalRuntime(Protocol):
-    def observe_workspace(self) -> PhysicalWorkspaceObservation: ...
-    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult: ...
-    def remove_device(self, device: DevicePlan) -> PhysicalMutationResult: ...
+    """Workspace operations the DHCP-pool pass needs."""
+
+    def observe_workspace(self) -> PhysicalWorkspaceObservation:
+        """Read the current workspace inventory."""
+
+    def ensure_device(self, device: DevicePlan) -> PhysicalMutationResult:
+        """Create the planned disposable device."""
+
+    def remove_device(self, device: DevicePlan) -> PhysicalMutationResult:
+        """Remove one planned disposable device."""
 
 
 class DhcpPoolConfigurationRuntime(Protocol):
+    """Typed configuration of the known pool."""
+
     def apply_actions(
-        self, actions: list[ConfigureDhcpPool],
-    ) -> list[RuntimeActionMutation]: ...
+        self,
+        actions: list[ConfigureDhcpPool],
+    ) -> list[RuntimeActionMutation]:
+        """Apply the typed DHCP-pool actions."""
 
 
 class DhcpPoolCandidateQueryRuntime(Protocol):
+    """The closed qualification candidate, without caller IOS text."""
+
     def qualify(
         self,
         device_name: str,
         query_id: IosQualificationQueryId,
-    ) -> IosCommandResult: ...
+    ) -> IosCommandResult:
+        """Run one registered qualification candidate."""
 
 
 class DhcpPoolModeRuntime(Protocol):
-    def read_simulation_state(self): ...
+    """Observation of the simulation mode."""
+
+    def read_simulation_state(self):
+        """Read the current simulation state."""
 
 
 @dataclass(frozen=True)
 class DhcpPoolCommandQualificationResult:
+    """Everything one pass observed, including its cleanup."""
+
     model: str
     device_name: str = ""
-    command_support: DhcpPoolCommandSupport = (
-        DhcpPoolCommandSupport.UNOBSERVABLE
-    )
+    command_support: DhcpPoolCommandSupport = DhcpPoolCommandSupport.UNOBSERVABLE
     configuration_applied: bool = False
     observation: IosCommandResult | None = None
     baseline_inventory: PhysicalWorkspaceObservation | None = None
@@ -123,6 +144,7 @@ class DhcpPoolCommandQualifier:
         *,
         name_token: str = "",
     ) -> None:
+        """Bind the runtimes and the token that names the disposable."""
         self._physical = physical
         self._configuration = configuration
         self._query = query
@@ -135,9 +157,10 @@ class DhcpPoolCommandQualifier:
         *,
         require_empty_workspace: bool = True,
     ) -> DhcpPoolCommandQualificationResult:
+        """Query the candidate once, then restore the workspace and report."""
         try:
             baseline = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001 - evidence, not a crash
+        except Exception as exc:  # evidence, not a crash
             return DhcpPoolCommandQualificationResult(
                 model=model,
                 errors=(f"baseline_inventory_failed: {type(exc).__name__}: {exc}",),
@@ -182,9 +205,11 @@ class DhcpPoolCommandQualifier:
             if not creation.applied:
                 errors.append("disposable_router_creation_not_applied")
             else:
-                mutations = self._configuration.apply_actions([
-                    self._pool_action(device),
-                ])
+                mutations = self._configuration.apply_actions(
+                    [
+                        self._pool_action(device),
+                    ]
+                )
                 configuration_applied = bool(
                     mutations and all(item.applied for item in mutations)
                 )
@@ -196,7 +221,7 @@ class DhcpPoolCommandQualifier:
                         IosQualificationQueryId.SHOW_IP_DHCP_POOL,
                     )
                     support = classify_dhcp_pool_command_support(observation)
-        except Exception as exc:  # noqa: BLE001 - cleanup remains authoritative
+        except Exception as exc:  # cleanup remains authoritative
             errors.append(f"qualification_raised: {type(exc).__name__}: {exc}")
         finally:
             removed, cleanup_errors = self._cleanup(attempted)
@@ -241,14 +266,15 @@ class DhcpPoolCommandQualifier:
         )
 
     def _cleanup(
-        self, attempted: list[DevicePlan],
+        self,
+        attempted: list[DevicePlan],
     ) -> tuple[list[str], list[str]]:
         removed: list[str] = []
         errors: list[str] = []
         for device in reversed(attempted):
             try:
                 result = self._physical.remove_device(device)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(
                     f"cleanup_failed: {device.name}: {type(exc).__name__}: {exc}"
                 )
@@ -260,20 +286,19 @@ class DhcpPoolCommandQualifier:
         return removed, errors
 
     def _final_inventory(
-        self, baseline: PhysicalWorkspaceObservation,
+        self,
+        baseline: PhysicalWorkspaceObservation,
     ) -> tuple[PhysicalWorkspaceObservation | None, bool, list[str]]:
         try:
             final = self._physical.observe_workspace()
-        except Exception as exc:  # noqa: BLE001
-            return None, False, [
-                f"final_inventory_failed: {type(exc).__name__}: {exc}"
-            ]
+        except Exception as exc:
+            return None, False, [f"final_inventory_failed: {type(exc).__name__}: {exc}"]
         return final, physical_workspace_restoration_matches(baseline, final), []
 
     def _read_realtime(self) -> bool:
         try:
             state = self._mode.read_simulation_state()
-        except Exception:  # noqa: BLE001 - false is the fail-closed answer
+        except Exception:  # false is the fail-closed answer
             return False
         return bool(
             getattr(state, "observed", False)

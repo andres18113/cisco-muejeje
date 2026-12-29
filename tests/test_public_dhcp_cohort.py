@@ -29,7 +29,10 @@ from packet_tracer_mcp.domain.enterprise.models.configuration import (
     SetEndpointDhcp,
 )
 from packet_tracer_mcp.domain.enterprise.models.configuration_runtime import (
+    ActionApplicationResult,
     ActionExecutionStatus,
+    ConfigurationApplicationResult,
+    ConfigurationApplicationStatus,
     ConfigurationFailureCode,
 )
 from packet_tracer_mcp.domain.enterprise.models.deployment import (
@@ -615,7 +618,7 @@ def test_a_confirmed_lease_that_disappears_once_is_not_verified(
     assert lost[0].status is ActionExecutionStatus.FAILED
 
 
-def _relay_result(actions, *, failed=(), applied=(), errors=()):
+def _relay_result(plan, *, failed=(), applied=(), errors=(), session_failed=False):
     """Describe one E5 result by the actions that failed or were not reached."""
 
     def status(action):
@@ -625,12 +628,24 @@ def _relay_result(actions, *, failed=(), applied=(), errors=()):
             return ActionExecutionStatus.DEPENDENCY_BLOCKED
         return ActionExecutionStatus.APPLIED
 
-    return SimpleNamespace(
+    failure = ConfigurationFailureCode.NONE
+    if session_failed:
+        failure = ConfigurationFailureCode.SESSION_FAILED
+    elif failed:
+        failure = ConfigurationFailureCode.APPLICATION_FAILED
+    return ConfigurationApplicationResult(
+        config_plan_id=plan.id,
+        config_semantic_hash=plan.semantic_hash,
+        source_topology_hash=plan.source_topology_hash,
+        status=ConfigurationApplicationStatus.PARTIAL
+        if failed
+        else ConfigurationApplicationStatus.APPLIED,
+        failure_code=failure,
         preflight_errors=list(errors),
         action_results=[
-            SimpleNamespace(action_id=item.id, status=status(item)) for item in actions
+            ActionApplicationResult(action_id=item.id, status=status(item))
+            for item in plan.actions
         ],
-        verification_results=[],
     )
 
 
@@ -638,6 +653,7 @@ def _relay_result(actions, *, failed=(), applied=(), errors=()):
     "case",
     [
         "one relay",
+        "session stopped at relay",
         "every relay",
         "another failure",
         "changed client",
@@ -679,7 +695,13 @@ def test_only_a_relay_failure_with_untouched_clients_is_contained(cohort, case):
         failed = set()
     withheld = entry._withheld_by_relays(
         actions,
-        _relay_result(actions, failed=failed, applied=applied, errors=errors),
+        _relay_result(
+            cohort[0].configuration_plan,
+            failed=failed,
+            applied=applied,
+            errors=errors,
+            session_failed=case == "session stopped at relay",
+        ),
         governed,
         selected,
     )

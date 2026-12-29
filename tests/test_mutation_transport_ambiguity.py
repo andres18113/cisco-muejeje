@@ -36,11 +36,14 @@ class _CountingChannel:
 
 # -- lo que el transporte puede afirmar ----------------------------------
 
+
 def test_a_queued_mutation_is_dispatched_exactly_once():
     """Sin reintento ciego: un envio, un despacho."""
     channel = _CountingChannel()
 
-    assert PacketTracerConfigurationRuntime(channel).configure_ios("R1", "router rip\nversion 2")
+    assert PacketTracerConfigurationRuntime(channel).configure_ios(
+        "R1", "router rip\nversion 2"
+    )
 
     assert len(channel.payloads) == 1
 
@@ -49,7 +52,9 @@ def test_a_failed_enqueue_is_not_retried():
     """Si no se pudo encolar, no se reintenta por dentro del transporte."""
     channel = _CountingChannel(queues=False)
 
-    assert not PacketTracerConfigurationRuntime(channel).configure_ios("R1", "router rip")
+    assert not PacketTracerConfigurationRuntime(channel).configure_ios(
+        "R1", "router rip"
+    )
 
     assert len(channel.payloads) == 1
 
@@ -85,6 +90,7 @@ def test_a_failed_enqueue_never_reaches_packet_tracer():
 
 # -- lo que la aplicacion hace con ese hecho ------------------------------
 
+
 def _mutation_status(applied: bool):
     from packet_tracer_mcp.application.use_cases.apply_configuration import (
         ConfigurationApplicator,
@@ -99,6 +105,7 @@ def _mutation_status(applied: bool):
 
 
 def test_a_mutation_that_could_not_be_enqueued_is_never_applied():
+    """Keep an enqueue failure out of the applied state."""
     assert _mutation_status(False) is not ActionExecutionStatus.APPLIED
 
 
@@ -123,6 +130,7 @@ def test_the_applied_status_is_a_dispatch_fact_and_needs_readback_to_mean_effect
 
 # -- presupuesto de ping: default declarado, y piso para producto ---------
 
+
 def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor():
     """`SAFE_PING_TIMEOUT_S` es el DEFAULT del ejecutor y el piso de producto.
 
@@ -142,9 +150,13 @@ def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor()
         TypedPingExecutor,
     )
 
-    executor_default = inspect.signature(
-        TypedPingExecutor.__init__,
-    ).parameters["timeout_seconds"].default
+    executor_default = (
+        inspect.signature(
+            TypedPingExecutor.__init__,
+        )
+        .parameters["timeout_seconds"]
+        .default
+    )
     assert executor_default == SAFE_PING_TIMEOUT_S
 
     for module, owner in (
@@ -154,30 +166,35 @@ def test_the_ping_budget_is_a_default_and_every_product_caller_meets_the_floor()
         runtime = getattr(module, owner, None)
         if runtime is None:  # pragma: no cover - nombre cambiado
             continue
-        budget = inspect.signature(
-            runtime.__init__,
-        ).parameters["behavior_timeout_seconds"].default
+        budget = (
+            inspect.signature(
+                runtime.__init__,
+            )
+            .parameters["behavior_timeout_seconds"]
+            .default
+        )
         assert budget >= SAFE_PING_TIMEOUT_S, (
             f"{owner} construye el ping con {budget}s, por debajo del piso "
             f"medido de {SAFE_PING_TIMEOUT_S}s"
         )
 
 
-def test_the_connectivity_tool_budget_meets_the_floor():
-    import inspect
+def test_the_connectivity_tool_budget_meets_the_floor(monkeypatch):
+    """Check the published default and the handler used when callers omit it."""
+    from inspect import signature
 
+    from mcp.server.fastmcp import FastMCP
+
+    from packet_tracer_mcp.adapters.mcp import tool_registry
     from packet_tracer_mcp.infrastructure.execution.typed_ping import (
         SAFE_PING_TIMEOUT_S,
     )
 
-    source = inspect.getsource(
-        __import__(
-            "packet_tracer_mcp.adapters.mcp.tool_registry",
-            fromlist=["register_tools"],
-        ).register_tools,
-    )
-    declared = next(
-        line for line in source.splitlines() if "timeout_s: float =" in line
-    )
-
-    assert float(declared.split("=")[1].strip().rstrip(",")) >= SAFE_PING_TIMEOUT_S
+    monkeypatch.setattr(tool_registry, "FileBridge", object)
+    server = FastMCP("connectivity-budget")
+    tool_registry.register_tools(server)
+    tool = server._tool_manager.get_tool("pt_verify_connectivity")
+    assert tool is not None
+    declared = tool.parameters["properties"]["timeout_s"]["default"]
+    assert declared == signature(tool.fn).parameters["timeout_s"].default
+    assert declared >= SAFE_PING_TIMEOUT_S

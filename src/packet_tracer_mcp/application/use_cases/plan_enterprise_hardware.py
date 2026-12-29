@@ -1,24 +1,7 @@
-"""Consumidor productivo de evidencia de capacidad para la seleccion de hardware.
+"""Plan enterprise hardware using a supplied catalog or deferred evidence source.
 
-TD-HARDWARE-001, en una frase: la evidencia de capacidad existia, la raiz de
-composicion por version exacta existia, y `HardwarePlanner` existia -- pero nada
-en `src/` conectaba los tres. Medido con Graphify antes de escribir esto: las 47
-aristas entrantes de `HardwarePlanner` venian todas de tests o de su propio
-modulo, y `packet_tracer_enterprise_capability_adapter` no tenia ni un llamador
-productivo.
-
-Este caso de uso es ese llamador y nada mas. No planifica: delega en
-`HardwarePlanner`, que queda intacto. No decide capacidades: las lee de los
-providers por version exacta. Su unica responsabilidad es componer.
-
-La version es opcional a proposito, y las dos ramas dicen cosas distintas:
-
-- con version exacta -> raiz de composicion productiva, evidencia elegible;
-- sin version        -> adapter desnudo, todo UNKNOWN.
-
-UNKNOWN no es permiso. Un candidato sin evidencia no queda habilitado por
-omision: `DeviceSelector` lo marca como que necesita verificacion, y esa
-distincion es justamente lo que la deuda pide conservar.
+The composition retains both sets of candidates so that callers can inspect
+the evidence used in selection. HardwarePlanner owns the selection rules.
 """
 
 from __future__ import annotations
@@ -33,14 +16,11 @@ from ...domain.enterprise.services.hardware_planner import (
     HardwarePlanningPolicy,
 )
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.catalog.enterprise_capabilities import (
-    EnterpriseCapabilityAdapter,
-    packet_tracer_enterprise_capability_adapter,
+from ..ports.enterprise_catalog import (
+    CapabilitySnapshotReader,
+    EnterpriseCatalogFactory,
+    EnterpriseHardwareCatalog,
 )
-from ...infrastructure.persistence.capability_snapshot_store import (
-    CapabilitySnapshotStore,
-)
-from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 
 
 @dataclass(frozen=True)
@@ -77,32 +57,20 @@ def resolve_topology_capabilities(
     return profiles, issues
 
 
-def capability_catalog_for(
-    packet_tracer_version: str | None = None,
-    *,
-    capability_store: CapabilitySnapshotStore | None = None,
-) -> EnterpriseCapabilityAdapter:
-    """Raiz de composicion por version exacta, o adapter desnudo sin version."""
-    if packet_tracer_version is None:
-        return EnterpriseCapabilityAdapter()
-    return packet_tracer_enterprise_capability_adapter(
-        packet_tracer_version,
-        store=capability_store,
-    )
-
-
 def plan_enterprise_hardware(
+    catalog_factory: EnterpriseCatalogFactory,
+    /,
     enterprise_plan: EnterprisePlan,
     *,
     packet_tracer_version: str | None = None,
     policy: HardwarePlanningPolicy | None = None,
-    capability_store: CapabilitySnapshotStore | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
     capability_catalog: EnterpriseHardwareCatalog | None = None,
 ) -> EnterpriseHardwareComposition:
     """Compone evidencia de capacidad y planificacion fisica en un HardwarePlan."""
     catalog = capability_catalog
     if catalog is None:
-        catalog = capability_catalog_for(
+        catalog = catalog_factory(
             packet_tracer_version,
             capability_store=capability_store,
         )

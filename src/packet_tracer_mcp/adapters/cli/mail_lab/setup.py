@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from packet_tracer_mcp.adapters.enterprise import apply_enterprise_services
 from packet_tracer_mcp.adapters.service_session import (
     SessionControls,
     compose_service_session,
@@ -18,7 +19,6 @@ from packet_tracer_mcp.adapters.service_session import (
 from packet_tracer_mcp.application.use_cases.apply_enterprise_services import (
     ServiceInvocationBinding,
     TransportSelection,
-    apply_enterprise_services,
 )
 from packet_tracer_mcp.application.use_cases.mail_flow import Refused, require
 from packet_tracer_mcp.application.use_cases.mail_lab_setup import ServiceBoundary

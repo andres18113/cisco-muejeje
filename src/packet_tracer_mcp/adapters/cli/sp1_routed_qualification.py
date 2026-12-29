@@ -19,10 +19,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ...application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
-)
-from ...application.use_cases.plan_enterprise_hardware import capability_catalog_for
 from ...application.use_cases.qualify_server_services import Q3ProductContract
 from ...domain.enterprise.models.capabilities import CapabilityStatus
 from ...domain.enterprise.models.configuration import SetEndpointStaticAddress
@@ -40,6 +36,7 @@ from ...domain.enterprise.models.service_qualification import (
     sp1_run_parameters,
     sp1_topology_intent,
 )
+from ..enterprise import capability_catalog_for, compose_enterprise_reference
 
 __all__ = ["Sp1RunParameters", "sp1_run_parameters", "sp1_topology_intent"]
 from ...infrastructure.catalog.enterprise_capabilities import (

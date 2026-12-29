@@ -10,11 +10,9 @@ from test_configuration_application import FakeConfigurationRuntime
 from packet_tracer_mcp.adapters.cli.sp2_mixed_qualification import (
     sp2_mixed_product_contract,
 )
+from packet_tracer_mcp.adapters.enterprise import compose_enterprise_reference
 from packet_tracer_mcp.application.use_cases.apply_configuration import (
     ConfigurationApplicator,
-)
-from packet_tracer_mcp.application.use_cases.compose_enterprise_reference import (
-    compose_enterprise_reference,
 )
 from packet_tracer_mcp.domain.enterprise.models.capabilities import (
     CapabilityStatus,

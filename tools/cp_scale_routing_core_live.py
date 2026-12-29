@@ -46,9 +46,6 @@ from packet_tracer_mcp.application.use_cases.foundational_evidence import (
 from packet_tracer_mcp.application.use_cases.observe_serial_orientation import (
     SerialOrientationObserver,
 )
-from packet_tracer_mcp.application.use_cases.qualify_cp_scale_live import (
-    read_git_repository_state,
-)
 from packet_tracer_mcp.application.use_cases.qualify_typed_runtime import (
     qualification_evidence_value,
     typed_runtime_batch_errors,
@@ -66,6 +63,9 @@ from packet_tracer_mcp.domain.enterprise.models.physical_deployment import (
 )
 from packet_tracer_mcp.infrastructure.catalog.control_plane_capabilities import (
     packet_tracer_control_plane_capabilities,
+)
+from packet_tracer_mcp.infrastructure.execution.cp_scale_live_backend import (
+    read_git_repository_state,
 )
 from packet_tracer_mcp.infrastructure.execution.enterprise_configuration_runtime import (
     PacketTracerEnterpriseConfigurationRuntime,
