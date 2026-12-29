@@ -7,39 +7,43 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from ..ports.cp_scale_preflight import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleBackendQualificationPolicy,
     CPScaleCallObservabilityEvidence,
-    CPScaleCallObservabilityReader,
     CPScaleCheckState,
     CPScaleImportIsolationEvidence,
-    CPScaleImportIsolationReader,
     CPScaleLiveAuthorizationEvidence,
-    CPScaleLiveAuthorizationRequest,
-    CPScaleLiveRequest,
     CPScaleLiveSessionIdentity,
-    CPScalePreflightResult,
     CPScaleProcessEvidence,
-    CPScaleProcessObservation,
-    CPScaleProcessReader,
     CPScaleRepositoryEvidence,
-    CPScaleRepositoryObservation,
-    CPScaleRepositoryReader,
     CPScaleRuntimeEvidence,
-    CPScaleRuntimeReader,
+)
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleProcessRecord as CPScaleProcessRecord,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalTarget,
+    CPScaleCanonicalTargetContract,
+)
+from ...domain.enterprise.services.cp_scale_admission import (
+    CPScalePreflightResult,
     call_observations_required,
-    process_record_mapping,
     qualification_policy_describes,
 )
 from ..ports.cp_scale_preflight import (
-    CPScaleImportIsolationObservation as CPScaleImportIsolationObservation,
+    CPScaleCallObservabilityReader,
+    CPScaleImportIsolationReader,
+    CPScaleLiveAuthorizationRequest,
+    CPScaleLiveRequest,
+    CPScaleProcessObservation,
+    CPScaleProcessReader,
+    CPScaleRepositoryObservation,
+    CPScaleRepositoryReader,
+    CPScaleRuntimeReader,
+    process_record_mapping,
 )
 from ..ports.cp_scale_preflight import (
-    CPScaleProcessRecord as CPScaleProcessRecord,
-)
-from ..ports.cp_scale_topology import (
-    CPScaleCanonicalTarget,
-    CPScaleCanonicalTargetContract,
+    CPScaleImportIsolationObservation as CPScaleImportIsolationObservation,
 )
 from ..use_cases.compose_cp_scale_canonical import (
     canonical_cp_scale_target_contract,

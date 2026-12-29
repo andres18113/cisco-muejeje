@@ -5,8 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleLiveSessionIdentity,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalTarget,
+)
 from ..ports.cp_scale_archive import CPScaleEvidenceArchive
-from ..ports.cp_scale_preflight import CPScaleLiveSessionIdentity
 from ..ports.cp_scale_publication import (
     CPScaleCapabilityProbe,
     CPScaleCapabilityQualification,
@@ -20,7 +26,6 @@ from ..ports.cp_scale_publication import (
 from ..ports.cp_scale_qualification import CPScaleFinalDisposition
 from ..ports.cp_scale_session import CPScaleBridgeStatus, CPScaleCleanupRealtime
 from ..ports.cp_scale_stage import CPScaleLiveStageResult
-from ..ports.cp_scale_topology import CPScaleCanonicalStage, CPScaleCanonicalTarget
 
 __all__ = [
     "CPScaleBridgeStatus",

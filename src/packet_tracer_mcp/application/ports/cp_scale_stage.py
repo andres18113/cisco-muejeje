@@ -15,6 +15,12 @@ from ...domain.enterprise.models.control_plane_runtime import (
     ControlPlaneApplicationResult,
 )
 from ...domain.enterprise.models.cp_scale_realtime import CPScaleRealtimeState
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalStageProjection,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
+)
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...domain.enterprise.models.forwarding import ForwardingEndpointBinding
 from ...domain.enterprise.models.physical_deployment import (
@@ -28,12 +34,6 @@ from ...domain.models.typed_ping import TypedPingResult
 from .cp_scale_qualification import (
     CanonicalMutationReplayAudit,
     CPScaleCanonicalVoiceEvidence,
-)
-from .cp_scale_topology import (
-    CPScaleCanonicalStage,
-    CPScaleCanonicalStageProjection,
-    CPScaleSiteForwardingCheck,
-    CPScaleUserCommunicationCheck,
 )
 
 

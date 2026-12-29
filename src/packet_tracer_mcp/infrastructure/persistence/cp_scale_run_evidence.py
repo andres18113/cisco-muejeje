@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from ...application.ports.cp_scale_preflight import (
-    CPScaleCheckState,
     process_record_mapping,
 )
 from ...application.ports.cp_scale_publication import (
@@ -19,7 +18,12 @@ from ...application.ports.cp_scale_session import (
     CPScaleBridgeStatus,
     CPScaleCleanupRealtime,
 )
-from ...application.ports.cp_scale_topology import CPScaleCanonicalStageTransition
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleCheckState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageTransition,
+)
 from .cp_scale_stage_evidence import realtime_state_evidence, stage_result_evidence
 
 

@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ...domain.enterprise.models.cp_scale_realtime import CPScaleRealtimeState
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
+)
 from .cp_scale_stage import CPScaleDhcpStatisticsTarget, CPScaleObservationRecord
-from .cp_scale_topology import CPScaleCanonicalStageProjection
 from .enterprise_runtime import ConfigurationRuntime, ControlPlaneRuntime, VoiceRuntime
 from .physical_topology import PhysicalTopologyRuntime
 

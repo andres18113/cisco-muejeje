@@ -10,12 +10,14 @@ from ...application.ports.cp_scale_stage import (
     CPScaleRealtimeObservation,
     CPScaleVoiceStageResult,
 )
-from ...application.ports.cp_scale_topology import CPScaleCanonicalStageProjection
 from ...domain.enterprise.models.configuration import VerificationKind
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
 from ...domain.enterprise.models.cp_scale_realtime import (
     CP_SCALE_REALTIME_FIELDS,
     CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
 )
 from ...domain.models.typed_ping import TypedPingResult
 from ...infrastructure.execution.forwarding_probe import forwarding_probe_evidence

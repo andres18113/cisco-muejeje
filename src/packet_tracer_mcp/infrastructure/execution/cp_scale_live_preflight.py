@@ -14,8 +14,10 @@ from typing import Any
 from ...application.ports.cp_scale_preflight import (
     CPScaleImportIsolationObservation,
     CPScaleProcessObservation,
-    CPScaleProcessRecord,
     CPScaleRepositoryObservation,
+)
+from ...domain.enterprise.models.cp_scale_preflight import (
+    CPScaleProcessRecord,
     CPScaleRuntimeEvidence,
 )
 from .import_isolation_preflight import (

@@ -9,13 +9,13 @@ from ...application.ports.cp_scale_stage import (
     CPScaleDhcpStatisticsTarget,
     CPScaleObservationRecord,
 )
-from ...application.ports.cp_scale_topology import (
-    CPScaleCanonicalStage,
-    CPScaleCanonicalStageProjection,
-)
 from ...domain.enterprise.models.cp_scale_realtime import (
     CP_SCALE_REALTIME_FIELDS,
     CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalStageProjection,
 )
 from ...domain.enterprise.services.cp_scale_observation import realtime_boundary_error
 from ..execution.ios_terminal import ControlledIosExecutor

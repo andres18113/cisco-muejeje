@@ -5,32 +5,44 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ...domain.enterprise.models.configuration import ConfigurationPhase
-from ...domain.enterprise.models.cp_scale_realtime import (
-    CP_SCALE_REALTIME_FIELDS,
-    CPScaleRealtimeField,
-    CPScaleRealtimeState,
-)
-from ...domain.enterprise.models.deployment import EnvironmentFingerprint
-from ...domain.enterprise.models.physical_deployment import PhysicalDeploymentResult
-from ..ports.cp_scale_preflight import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleBackendQualificationPolicy,
     CPScaleCallObservabilityEvidence,
     CPScaleCheckState,
     CPScaleImportIsolationEvidence,
     CPScaleLiveAuthorizationEvidence,
-    CPScaleLiveAuthorizationRequest,
-    CPScaleLiveRequest,
     CPScaleLiveSessionIdentity,
     CPScalePreflightOutcome,
-    CPScalePreflightResult,
     CPScaleProcessEvidence,
     CPScaleProcessRecord,
     CPScaleQualificationStatus,
     CPScaleRepositoryEvidence,
     CPScaleRuntimeEvidence,
+)
+from ...domain.enterprise.models.cp_scale_realtime import (
+    CP_SCALE_REALTIME_FIELDS,
+    CPScaleRealtimeField,
+    CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalStageProjection,
+    CPScaleCanonicalTarget,
+    CPScaleCanonicalTargetContract,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
+)
+from ...domain.enterprise.models.deployment import EnvironmentFingerprint
+from ...domain.enterprise.models.physical_deployment import PhysicalDeploymentResult
+from ...domain.enterprise.services.cp_scale_admission import (
+    CPScalePreflightResult,
     call_observations_required,
     packet_tracer_version_path_error,
     qualification_policy_describes,
+)
+from ..ports.cp_scale_preflight import (
+    CPScaleLiveAuthorizationRequest,
+    CPScaleLiveRequest,
 )
 from ..ports.cp_scale_stage import (
     CPScaleConfigurationReport,
@@ -54,14 +66,6 @@ from ..ports.cp_scale_stage import (
     CPScaleUserForwardingObservation,
     CPScaleVoiceLifecycleEvent,
     CPScaleVoiceStageResult,
-)
-from ..ports.cp_scale_topology import (
-    CPScaleCanonicalStage,
-    CPScaleCanonicalStageProjection,
-    CPScaleCanonicalTarget,
-    CPScaleCanonicalTargetContract,
-    CPScaleSiteForwardingCheck,
-    CPScaleUserCommunicationCheck,
 )
 from ..use_cases.compose_enterprise_reference import EnterpriseReferenceComposition
 

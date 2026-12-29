@@ -19,12 +19,6 @@ from ...application.ports.cp_scale_stage import (
     CPScaleSiteForwardingObservation,
     CPScaleUserForwardingObservation,
 )
-from ...application.ports.cp_scale_topology import (
-    CPScaleCanonicalStageProjection,
-    CPScaleSelectedSiteForwardingCheck,
-    CPScaleSiteForwardingCheck,
-    CPScaleUserCommunicationCheck,
-)
 from ...application.ports.serial_orientation import SerialOrientationObserver
 from ...domain.enterprise.models.configuration import (
     ConfigurationActionType,
@@ -34,6 +28,12 @@ from ...domain.enterprise.models.configuration import (
 from ...domain.enterprise.models.configuration_runtime import ActionExecutionStatus
 from ...domain.enterprise.models.cp_scale_realtime import (
     CPScaleRealtimeState,
+)
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
+    CPScaleSelectedSiteForwardingCheck,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
 )
 from ...domain.enterprise.models.deployment import DeploymentManifest
 from ...domain.enterprise.models.physical_deployment import PhysicalWorkspaceObservation

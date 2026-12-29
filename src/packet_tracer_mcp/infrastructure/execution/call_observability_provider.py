@@ -7,16 +7,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ...application.ports.cp_scale_failure import CanonicalLiveFailure
-from ...application.ports.cp_scale_preflight import (
+from ...application.ports.phone_control import PhoneControlPort
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleCallObservabilityEvidence,
     CPScaleCheckState,
     CPScalePreflightOutcome,
-    CPScalePreflightResult,
-    call_observations_required,
 )
-from ...application.ports.phone_control import PhoneControlPort
 from ...domain.enterprise.services.call_observability import (
     decode_call_observability_probe,
+)
+from ...domain.enterprise.services.cp_scale_admission import (
+    CPScalePreflightResult,
+    call_observations_required,
 )
 from ...shared.utils import resolve_within
 from ..persistence.capability_snapshot_store import CapabilitySnapshotStore

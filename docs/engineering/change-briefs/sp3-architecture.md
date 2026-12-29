@@ -403,3 +403,11 @@ which an import count misses. Close them as part of the existing L change.
 
 Keep the original observations and public MCP identities. A failure of
 parity blocks the affected change until it is corrected and reviewed.
+
+The complete Python import graph also showed a third deferred loop
+between deployment and runtime target definitions. Include it in the
+source check. For CP-SCALE, put the target, typed evidence and intrinsic
+invariants in domain models. Correlate that evidence and determine the
+preflight outcome in a pure qualification rule. Ports own reader contracts
+and observations. Keep OS field mapping outside the domain and the
+existing diagnostic strings, process policy and decision order unchanged.

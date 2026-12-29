@@ -16,10 +16,10 @@ both equal the backend build the session observes.
 
 from __future__ import annotations
 
-from ...application.ports.cp_scale_preflight import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleBackendQualificationPolicy,
 )
-from ...application.ports.cp_scale_preflight import (
+from ...domain.enterprise.models.cp_scale_preflight import (
     CPScaleQualificationStatus as Status,
 )
 from ...domain.enterprise.models.discovery import CapabilityBackend

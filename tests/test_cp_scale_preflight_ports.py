@@ -128,7 +128,13 @@ def test_preflight_ports_keep_legacy_objects_and_adapter_results_identical():
     from packet_tracer_mcp.application import cp_scale_live
     from packet_tracer_mcp.application.cp_scale_live import process_identity
     from packet_tracer_mcp.application.ports import cp_scale_preflight as ports
-    from packet_tracer_mcp.application.ports import cp_scale_topology
+    from packet_tracer_mcp.domain.enterprise.models import (
+        cp_scale_preflight as evidence,
+    )
+    from packet_tracer_mcp.domain.enterprise.models import cp_scale_topology
+    from packet_tracer_mcp.domain.enterprise.services import (
+        cp_scale_admission as decisions,
+    )
 
     for name in (
         "CPScaleBackendQualificationPolicy",
@@ -136,25 +142,34 @@ def test_preflight_ports_keep_legacy_objects_and_adapter_results_identical():
         "CPScaleCheckState",
         "CPScaleImportIsolationEvidence",
         "CPScaleLiveAuthorizationEvidence",
-        "CPScaleLiveAuthorizationRequest",
-        "CPScaleLiveRequest",
         "CPScaleLiveSessionIdentity",
         "CPScalePreflightOutcome",
-        "CPScalePreflightResult",
         "CPScaleProcessEvidence",
         "CPScaleProcessRecord",
         "CPScaleQualificationStatus",
         "CPScaleRepositoryEvidence",
         "CPScaleRuntimeEvidence",
-        "call_observations_required",
     ):
+        assert (
+            getattr(cp_scale_live, name)
+            is getattr(contracts, name)
+            is getattr(evidence, name)
+        )
+    for name in ("CPScaleLiveAuthorizationRequest", "CPScaleLiveRequest"):
         assert (
             getattr(cp_scale_live, name)
             is getattr(contracts, name)
             is getattr(ports, name)
         )
+    for name in ("CPScalePreflightResult", "call_observations_required"):
+        assert (
+            getattr(cp_scale_live, name)
+            is getattr(contracts, name)
+            is getattr(decisions, name)
+        )
     assert (
-        contracts.qualification_policy_describes is ports.qualification_policy_describes
+        contracts.qualification_policy_describes
+        is decisions.qualification_policy_describes
     )
     for name in (
         "CPScaleImportIsolationObservation",
@@ -176,7 +191,7 @@ def test_preflight_ports_keep_legacy_objects_and_adapter_results_identical():
     ):
         assert getattr(admission, name) is getattr(ports, name)
     assert (
-        ports.packet_tracer_version_path_error
+        decisions.packet_tracer_version_path_error
         is process_identity.packet_tracer_version_path_error
     )
     assert contracts.CPScaleCanonicalTarget is cp_scale_topology.CPScaleCanonicalTarget

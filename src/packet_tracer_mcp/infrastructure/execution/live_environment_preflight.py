@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from ...application.ports.cp_scale_preflight import (
+from ...domain.enterprise.services.cp_scale_admission import (
     packet_tracer_version_path_error,
 )
 

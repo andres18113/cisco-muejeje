@@ -1,6 +1,6 @@
 """Retain the original imports for the shared process identity policy."""
 
-from ..ports.cp_scale_preflight import (
+from ...domain.enterprise.services.cp_scale_admission import (
     ProcessVersionPath,
     packet_tracer_version_path_error,
 )

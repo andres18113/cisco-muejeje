@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 
-from ...domain.enterprise.models.configuration import ConfigurationPlan
-from ...domain.enterprise.models.control_plane import ControlPlanePlan
-from ...domain.enterprise.models.forwarding import ForwardingEndpointSelection
-from ...domain.enterprise.models.voice_plan import VoicePlan
-from ...domain.models.plans import TopologyPlan
+from ...models.plans import TopologyPlan
+from .configuration import ConfigurationPlan
+from .control_plane import ControlPlanePlan
+from .forwarding import ForwardingEndpointSelection
+from .voice_plan import VoicePlan
 
 
 class CPScaleCanonicalStage(StrEnum):
@@ -54,7 +54,7 @@ class CPScaleCanonicalTargetContract:
     cleaned_closure: str
     # The target plans governed calls. Whether their observations are required
     # also depends on the backend qualification policy: see
-    # ``call_observations_required`` in ``cp_scale_live.contracts``.
+    # ``call_observations_required`` in the CP-SCALE admission rule.
     requires_call_observability: bool = False
     call_expectation_results: tuple[str, ...] = ()
     call_provider_id: str = ""

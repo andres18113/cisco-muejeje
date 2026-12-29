@@ -6,23 +6,25 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStageProjection,
+    CPScaleCanonicalStageTransition,
+)
 from ...domain.enterprise.models.discovery import CapabilitySnapshot
 from ...domain.enterprise.models.physical_deployment import (
     PhysicalDeploymentResult,
     PhysicalMutationResult,
     PhysicalWorkspaceObservation,
 )
+from ...domain.enterprise.services.cp_scale_admission import (
+    CPScalePreflightResult,
+)
 from .cp_scale_archive import CPScaleEvidenceArchive
 from .cp_scale_failure import CPScaleStageFailure
-from .cp_scale_preflight import CPScalePreflightResult
 from .cp_scale_qualification import CPScaleFinalDisposition
 from .cp_scale_repository import CPScaleCheckpointRepository, CPScaleRepositoryState
 from .cp_scale_session import CPScaleBridgeStatus, CPScaleCleanupRealtime
 from .cp_scale_stage import CPScaleLiveStageResult, CPScaleObservationRecord
-from .cp_scale_topology import (
-    CPScaleCanonicalStageProjection,
-    CPScaleCanonicalStageTransition,
-)
 
 
 @dataclass(frozen=True)

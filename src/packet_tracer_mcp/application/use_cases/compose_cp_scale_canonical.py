@@ -25,6 +25,17 @@ from ...domain.enterprise.models.control_plane import (
     ControlPlanePlan,
     ControlPlaneVerificationKind,
 )
+from ...domain.enterprise.models.cp_scale_topology import (
+    CPScaleCanonicalStage,
+    CPScaleCanonicalStageProjection,
+    CPScaleCanonicalStageTransition,
+    CPScaleCanonicalTarget,
+    CPScaleCanonicalTargetContract,
+    CPScaleForwardingAuthority,
+    CPScaleSelectedSiteForwardingCheck,
+    CPScaleSiteForwardingCheck,
+    CPScaleUserCommunicationCheck,
+)
 from ...domain.enterprise.models.forwarding import (
     ForwardingEndpointSelection,
     ForwardingWorkloadPolicy,
@@ -74,17 +85,6 @@ from ...domain.enterprise.services.traffic_attribution import (
     attribute_enterprise_traffic,
 )
 from ...domain.models.plans import TopologyPlan
-from ..ports.cp_scale_topology import (
-    CPScaleCanonicalStage,
-    CPScaleCanonicalStageProjection,
-    CPScaleCanonicalStageTransition,
-    CPScaleCanonicalTarget,
-    CPScaleCanonicalTargetContract,
-    CPScaleForwardingAuthority,
-    CPScaleSelectedSiteForwardingCheck,
-    CPScaleSiteForwardingCheck,
-    CPScaleUserCommunicationCheck,
-)
 from ..ports.enterprise_catalog import (
     EnterpriseHardwareCatalog,
     PhysicalTopologyCatalog,
