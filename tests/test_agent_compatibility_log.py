@@ -384,6 +384,69 @@ def test_module_effect_has_no_placement_claim(archive, fault):
     assert (record["port_effect"] == "OBSERVED") is (fault == "none")
 
 
+@pytest.mark.parametrize("model", [None, "HWIC-2T"])
+@pytest.mark.parametrize("slot", [None, "0/0"])
+def test_optional_expansion_row_cannot_prove_placement(archive, model, slot):
+    """A native child row may lack a path, even when the serial ports appear."""
+    events = _hardware()
+    for event in events[-3:-1]:
+        event.value["modules"].append(dict(slot=slot, type=2, model=model))
+    events[-3].value["ports"] = events[-5].value["ports"]
+    for i, event in enumerate(events, 2):
+        _write(archive, i, event.name, event.args, event.value)
+    install, boot, stable = report(archive)["records"][-4:-1]
+    assert boot["result"] == "PARTIAL" and stable["result"] == "OBSERVED"
+    assert install["result"] == "PARTIAL" and install["port_effect"] == "OBSERVED"
+    assert install["placement"] == install["identity"] == "UNOBSERVABLE"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "before",
+        "root",
+        "duplicate",
+        "extra",
+        "missing",
+        "wrong_type",
+        "float_type",
+        "wrong_model",
+        "slot_inventory",
+        "missing_ports",
+    ],
+)
+def test_unknown_slot_does_not_relax_other_inventory_checks(archive, fault):
+    """Only one specific, post-expansion child may lack an observed path."""
+    events = _hardware()
+    index = -5 if fault == "before" else -2
+    state = events[index].value
+    card = dict(slot=None, type=2, model=None)
+    state["modules"].append(card)
+    if fault == "root":
+        state["modules"][0]["slot"] = None
+    if fault == "duplicate":
+        state["modules"].append(card.copy())
+    if fault == "extra":
+        card["extra"] = True
+    if fault == "missing":
+        del card["slot"]
+    if fault == "wrong_type":
+        card["type"] = 3
+    if fault == "float_type":
+        card["type"] = 2.0
+    if fault == "wrong_model":
+        card["model"] = "unknown"
+    if fault == "slot_inventory":
+        state["slots"][1]["slot"] = None
+    if fault == "missing_ports":
+        state["ports"] = events[-5].value["ports"]
+    for i, event in enumerate(events, 2):
+        _write(archive, i, event.name, event.args, event.value)
+    records = report(archive)["records"]
+    assert records[index]["result"] == "CONTRADICTED"
+    assert records[-4]["port_effect"] == "CONTRADICTED"
+
+
 @pytest.mark.parametrize("slot_type", [0, 19, 20, 32, 2000])
 @pytest.mark.parametrize("serial_count", [0, 1, 2])
 def test_serial_ports_can_appear_late_during_boot(archive, slot_type, serial_count):

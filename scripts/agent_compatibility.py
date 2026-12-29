@@ -260,8 +260,14 @@ def _placement(record: dict, args: dict, fresh: dict | None) -> None:
         record["result"] = "CONTRADICTED"
 
 
-def _modules(value: dict) -> None:
+def _modules(value: dict, pt: str) -> None:
     _require(type(value["power"]) is bool and type(value["modules"]) is list)
+    if any(card["slot"] is None for card in value["modules"]):
+        # Only the expanded 2911 profile permits one unlocated child. The
+        # installation check separately requires a child-free stock reading.
+        _, expanded = _expected_ports(pt)
+        _board(value, expanded)
+        return
     observed = set()
     for card in value["modules"]:
         slot = _slot(card, nested=True)
@@ -377,7 +383,7 @@ def _readback(events: list[_Event], index: int, pt: str) -> str:
     if event.name == "module.install":
         return _hardware(events, index, pt)
     if event.name == "module.observe":
-        _modules(event.value)
+        _modules(event.value, pt)
         return "PARTIAL" if event.value.get("booting") else "OBSERVED"
     if event.name in {"endpoint.batch", "endpoint.observe"}:
         rows = _endpoints(event)
