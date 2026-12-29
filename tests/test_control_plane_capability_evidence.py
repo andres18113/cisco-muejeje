@@ -77,7 +77,7 @@ class _RecordingRuntime:
         raise AssertionError("not part of this ticket")
 
 
-def _compiled_rip_plan():
+def _compiled_routing_plan(protocol=DynamicRoutingProtocol.RIPV2):
     r1 = DevicePlan(
         id="r1",
         name="PROBE-R1",
@@ -147,7 +147,7 @@ def _compiled_rip_plan():
             DynamicRoutingIntent(
                 id="routing/probe",
                 site_id="probe",
-                protocol=DynamicRoutingProtocol.RIPV2,
+                protocol=protocol,
                 device_ids=["r1", "r2"],
                 transit_link_ids=["wan"],
             )
@@ -226,7 +226,7 @@ def test_explicit_unsupported_evidence_is_preserved_as_unsupported():
     )
     runtime = _RecordingRuntime()
 
-    result = _apply(_compiled_rip_plan(), runtime, capabilities={"2911": profile})
+    result = _apply(_compiled_routing_plan(), runtime, capabilities={"2911": profile})
 
     assert runtime.dispatched == []
     assert all(
@@ -375,7 +375,7 @@ def test_the_product_path_needs_no_manually_supplied_profile():
     runtime = _RecordingRuntime()
 
     result = _apply(
-        _compiled_rip_plan(),
+        _compiled_routing_plan(),
         runtime,
         runtime_context=_context("9.0.1.0858"),
     )
@@ -404,7 +404,7 @@ def test_unknown_capability_prevents_every_mutation():
     """Stop before dispatch on unknown capability."""
     runtime = _RecordingRuntime()
 
-    result = _apply(_compiled_rip_plan(), runtime, capabilities={})
+    result = _apply(_compiled_routing_plan(), runtime, capabilities={})
 
     assert runtime.dispatched == []
     assert all(
@@ -415,7 +415,7 @@ def test_unknown_capability_prevents_every_mutation():
 
 def test_supported_ripv2_becomes_eligible_through_the_real_applicator():
     """Exercise RIP through the real applicator."""
-    plan = _compiled_rip_plan()
+    plan = _compiled_routing_plan()
     runtime = _RecordingRuntime()
 
     result = _apply(plan, runtime, runtime_context=_context("9.0.1.0858"))
@@ -435,7 +435,7 @@ def test_an_injected_provider_is_honoured_over_the_default():
     runtime = _RecordingRuntime()
 
     result = _apply(
-        _compiled_rip_plan(),
+        _compiled_routing_plan(),
         runtime,
         applicator={"capability_provider": dict},
     )
@@ -483,7 +483,7 @@ def test_matching_declared_environment_lets_live_evidence_qualify():
     runtime = _RecordingRuntime()
 
     result = _apply(
-        _compiled_rip_plan(),
+        _compiled_routing_plan(),
         runtime,
         runtime_context=_context("9.0.1.0858"),
     )
@@ -504,7 +504,7 @@ def test_an_unmatched_environment_never_inherits_supported(declared):
     runtime = _RecordingRuntime()
 
     result = _apply(
-        _compiled_rip_plan(),
+        _compiled_routing_plan(),
         runtime,
         runtime_context=_context(declared),
     )
@@ -632,19 +632,26 @@ def test_configuration_dimensions_are_split_per_protocol_but_state_is_not():
     )
 
 
-def test_every_routing_protocol_shares_the_same_process_state_gate():
-    """Prueba que la dimension no es protocol-specific en el compilador."""
-    source = (
-        PACKAGE / "domain" / "enterprise" / "services" / "control_plane_compiler.py"
-    ).read_text(encoding="utf-8")
-
-    # Las dos ramas -- RIP y OSPF/EIGRP -- piden la MISMA dimension.
-    assert (
-        source.count(
-            "ControlPlaneCapabilityDimension.ROUTING_PROCESS_STATE",
-        )
-        == 2
+@pytest.mark.parametrize("protocol", list(DynamicRoutingProtocol))
+def test_every_routing_protocol_shares_the_same_process_state_gate(protocol):
+    """Require one process observation per action in the compiled two-router plan."""
+    from packet_tracer_mcp.domain.enterprise.models.control_plane import (
+        ControlPlaneVerificationKind,
     )
+
+    plan = _compiled_routing_plan(protocol)
+    process = [
+        item
+        for item in plan.verification_expectations
+        if item.kind is ControlPlaneVerificationKind.ROUTING_PROCESS
+    ]
+    assert len(plan.actions) == len(process) == 2
+    assert sorted(item.action_id for item in process) == sorted(
+        action.id for action in plan.actions
+    )
+    for item in process:
+        assert item.required_capability is Dimension.ROUTING_PROCESS_STATE
+        assert item.expected["protocol"] == protocol.value
 
 
 def test_a_supported_process_state_gate_does_not_fabricate_eigrp_evidence():
