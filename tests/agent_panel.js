@@ -49,3 +49,74 @@ w.close = () => calls.push("direct close");
 assert.throws(() => c.cmPanelOpen(agent), /Panel unavailable/);
 assert.equal(agent.panel, null);
 assert.equal(calls.at(-1), "direct close");
+
+// Real startup, simulated file manager and WebView. No diagnostic can act as
+// a heartbeat, carry an exception, or prevent shutdown of the owned view.
+function opening(stage, fileFault) {
+    const disk = new Map(), writes = [], closed = [];
+    const fail = () => { throw Error("private failure"); };
+    const files = {
+        directoryExists: () => false, makeDirectory: () => true,
+        writePlainTextToFile(path, text) {
+            if (path.endsWith("/panel.json")) {
+                writes.push(path);
+                if (fileFault === "throw") fail();
+                if (fileFault === "refuse") return false;
+            }
+            disk.set(path, text);
+            return true;
+        },
+        getFileContents(path) {
+            if (path.endsWith("/panel.json") && fileFault === "read") fail();
+            return disk.get(path);
+        }
+    };
+    const v = {
+        getWebViewId() {
+            if (stage === "GET_ID") fail();
+            if (stage === "ZERO_ID") return 0;
+            return stage === "EMPTY_ID" ? "" : id;
+        },
+        close() { closed.push("direct"); },
+        setHtml(html) {
+            if (stage === "SET_HTML") fail();
+            assert.equal(html, fs.readFileSync("EXTENSION/panel/index.html", "utf8"));
+            new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
+        },
+        show() { if (stage === "SHOW") fail(); }
+    };
+    const context = vm.createContext({
+        ipc: {
+            systemFileManager: () => files,
+            appWindow: () => ({ getUserFolder: () => "C:/Users/Test", getVersion: () => "9.0.1.0858" })
+        },
+        setTimeout: () => 1, clearTimeout() {}
+    });
+    if (stage !== "MANAGER") context.webViewManager = {
+        createWebView() {
+            if (stage === "CREATE") fail();
+            return stage === "NO_VIEW" ? null : v;
+        },
+        getWebView: () => v,
+        closeWebView(key) { closed.push(key); }
+    };
+    vm.runInContext(fs.readFileSync(process.argv[2],"utf8"), context);
+    context.main();
+    const dir = context.cmAgent.dir;
+    const engine = () => JSON.parse(disk.get(dir+"/engine.json"));
+    assert.equal(engine().state, "ready");
+    assert.equal("stage" in engine(), false);
+    context.cmPanelStatus();
+    context.cleanUp();
+    context.cleanUp();
+    assert.equal(engine().state, "stopped");
+    assert.deepEqual(writes, [dir+"/panel.json"]);
+    if (!fileFault) assert.deepEqual(JSON.parse(disk.get(writes[0])), {stage});
+    if (["EMPTY_ID", "ZERO_ID", "GET_ID"].includes(stage)) assert.deepEqual(closed, ["direct"]);
+    else if (["SET_HTML", "SHOW", "SHOW_RETURNED"].includes(stage)) assert.deepEqual(closed, [id]);
+    else assert.deepEqual(closed, []);
+}
+
+for (const stage of ["MANAGER","CREATE","NO_VIEW","GET_ID","ZERO_ID","EMPTY_ID",
+    "SET_HTML","SHOW","SHOW_RETURNED"]) opening(stage);
+for (const fileFault of ["throw","refuse","read"]) opening("SHOW_RETURNED", fileFault);

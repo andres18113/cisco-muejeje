@@ -32,14 +32,36 @@ function cmPanelRecord(agent, request, body, start) {
 }
 
 function cmPanelOpen(agent) {
-    var view = webViewManager.createWebView("Muejeje", "about:blank", 880, 590);
-    var id;
-    try { id = view.getWebViewId(); }
-    finally { if (!id) view.close(); }
-    if (!id) throw new Error("Panel unavailable");
-    agent.panel = {id: id, count: 0, events: [], devices: null, links: null, ports: null};
-    view.setHtml(CM_PANEL_HTML);
-    view.show();
+    var stage = "MANAGER";
+    try {
+        if (typeof webViewManager === "undefined" || !webViewManager) throw new Error("Panel unavailable");
+        stage = "CREATE";
+        var view = webViewManager.createWebView("Muejeje", "about:blank", 880, 590);
+        if (!view) {
+            stage = "NO_VIEW";
+            throw new Error("Panel unavailable");
+        }
+        stage = "GET_ID";
+        var id;
+        try {
+            id = view.getWebViewId();
+            if (!id) stage = id === 0 ? "ZERO_ID" : "EMPTY_ID";
+        } finally { if (!id) view.close(); }
+        if (!id) throw new Error("Panel unavailable");
+        agent.panel = {id: id, count: 0, events: [], devices: null, links: null, ports: null};
+        stage = "SET_HTML";
+        view.setHtml(CM_PANEL_HTML);
+        stage = "SHOW";
+        view.show();
+        stage = "SHOW_RETURNED";
+    } finally {
+        // One best-effort milestone, never an identity or proof of visibility.
+        if (agent && agent === cmAgent) {
+            try {
+                cmWrite(agent.files, [agent.dir, "panel.json"].join("/"), JSON.stringify({stage: stage}));
+            } catch (unavailable) { /* Optional diagnostics must not affect the engine. */ }
+        }
+    }
 }
 
 function cmPanelClose(agent) {
