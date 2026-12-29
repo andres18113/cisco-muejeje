@@ -108,7 +108,41 @@ def sp3a_fixture(
         private_a1 or mail_setup_episode(run_id, private_routed_pair) != episode
     ):
         raise ValueError("Private routed mail requires the matching A2 or A3 lab.")
+    return _compose_mail_lab(
+        episode,
+        build,
+        run_id,
+        (2, 6, 9)[episode - 1],
+        private_a1=private_a1,
+        private_routed_pair=private_routed_pair,
+    )
+
+
+def mail_exchange_fixture(count: int, job: str) -> Sp3aFixture:
+    """Compile only product mail profiles, separate from historical campaign grants."""
+    if type(count) is not int or count not in (2, 3, 6, 9, 20):
+        raise ValueError("Unknown exchange size.")
+    if type(job) is not str or not re.fullmatch("[a-f0-9]{32}", job):
+        raise ValueError("Invalid job identity.")
+    episode = {6: 2, 9: 3}.get(count, 1)
+    return _compose_mail_lab(
+        episode, SERVER_PT_BUILD, "exchange-" + job, count, public=True
+    )
+
+
+def _compose_mail_lab(
+    episode: int,
+    build: str,
+    run_id: str,
+    count: int,
+    *,
+    public: bool = False,
+    private_a1: bool = False,
+    private_routed_pair: tuple[str, str] | None = None,
+) -> Sp3aFixture:
     intent = _topology_intent(episode, run_id)
+    if episode == 1:
+        intent["sites"][0]["endpoints"][0]["count"] = count
 
     def compose(**kwargs: Any):
         result = compose_enterprise_reference(
@@ -141,11 +175,22 @@ def sp3a_fixture(
     ids = {d.name: d.id for d in topology.devices}
     clients = tuple(sorted(d.name for d in topology.devices if d.model == "PC-PT"))
     (host,) = (d.name for d in topology.devices if d.model == "Server-PT")
-    if len(clients) != (2, 6, 9)[episode - 1] or {host, *clients} != addresses.keys():
+    if len(clients) != count or {host, *clients} != addresses.keys():
         raise ValueError("Missing fixed-address SP-3A participants.")
 
     suffix = sha256(run_id.encode()).hexdigest()[:12]
     domain = f"sp3a-a{episode}-{suffix}.lab.example"
+    if public:
+        clients = tuple(
+            sorted(clients, key=lambda name: (not name.startswith("HQ-"), name))
+        )
+        # The native dialog requires a short two-label address domain.
+        # Both servers are addressed by private IP in the disposable topology.
+        domain = (
+            "x"
+            + suffix.translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+            + ".com"
+        )
     if private_a1 or private_routed_pair is not None:
         # Run 27 accepted this spelling in A1. These isolated labs use a
         # private IP directly. The address domain must never leave the lab.

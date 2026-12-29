@@ -12,7 +12,7 @@ and observation from start to finish. No external experimental supervisor,
 private source imports, manual configuration or manual Receive. The owner
 explicitly permits the C# Qt driver. The Windows host keeps sole ownership
 of its isolated Packet Tracer desktop. First show PC01 to PC02 with subject
-`Connectivity Test` and exact body. Preserve existing public tools.
+`Connectivity Test.` and exact body. The larger jobs use `Connectivity Test` for their first message. Preserve existing public tools.
 
 - Use the existing DHCP implementation. Configure the server and pools,
   enable the clients and wait for complete, matching server and PC leases,
@@ -27,6 +27,25 @@ of its isolated Packet Tracer desktop. First show PC01 to PC02 with subject
   losses and unexpected changes. Read the intended client after closing
   the dialog. Separate status reads from new sends and retrieval. Exercise
   repeated legitimate sends, distinct identities and interrupted actions.
+
+## Product entry point
+
+A dedicated `pt-mcp-mail` stdio server owns an approved job. Its public
+tools plan a bounded exchange, start the named job and query it without
+repeating any action. A WSL host runs the Windows product worker in the
+same reviewed checkout revision. A trusted launcher chooses the native
+root, job, profile, approved source and the fingerprint from a read-only
+inspection. Tool arguments cannot grant execution. Each effect reservation
+must be durable and acknowledged by the product host. The append-only
+history and separate WSL witness protect against restoring one side alone.
+A fresh Windows job also requires the shared cross-checkout campaign lock.
+An interrupted or altered history cannot be reused.
+
+One authenticated HTTP transport carries configuration and observation
+including an explicitly scoped DHCP transition before the mail actions.
+Keep the existing file-only SP-2 admissions and single-message mail tools
+unchanged. Static pair, dynamic three-PC LAN, two VLANs, three sites and
+performance-limited LAN are separate profile decisions.
 
 ## Boundaries
 
