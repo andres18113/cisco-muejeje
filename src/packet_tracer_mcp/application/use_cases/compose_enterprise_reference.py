@@ -63,10 +63,10 @@ from ...domain.models.plans import TopologyPlan
 from ...infrastructure.catalog.enterprise_topology import (
     PacketTracerTopologyCatalogAdapter,
 )
-from ...infrastructure.persistence.capability_snapshot_store import (
-    CapabilitySnapshotStore,
+from ..ports.enterprise_catalog import (
+    CapabilitySnapshotReader,
+    EnterpriseHardwareCatalog,
 )
-from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 from .compile_configuration import compile_enterprise_configuration
 from .compile_control_plane import compile_enterprise_control_plane
 from .compile_enterprise import compile_enterprise_topology
@@ -157,7 +157,7 @@ def compose_enterprise_reference(
     intent: EnterpriseIntent,
     *,
     packet_tracer_version: str | None = None,
-    capability_store: CapabilitySnapshotStore | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
     capability_catalog: EnterpriseHardwareCatalog | None = None,
     deployment_manifest: DeploymentManifest | None = None,
     control_plane_intent: ControlPlaneIntent | None = None,

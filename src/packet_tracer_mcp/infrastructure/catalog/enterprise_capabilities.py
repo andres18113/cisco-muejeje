@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from copy import copy
 
+from ...application.ports.enterprise_catalog import CapabilitySnapshotReader
 from ...domain.enterprise.models.capabilities import (
     CapabilityEvidence,
     CapabilityStatus,
@@ -463,8 +464,8 @@ class EnterpriseCapabilityAdapter:
 def packet_tracer_enterprise_capability_adapter(
     packet_tracer_version: str,
     *,
-    store: CapabilitySnapshotStore | None = None,
-    verified_store: CapabilitySnapshotStore | None = None,
+    store: CapabilitySnapshotReader | None = None,
+    verified_store: CapabilitySnapshotReader | None = None,
 ) -> EnterpriseCapabilityAdapter:
     """Build the productive, exact-version capability composition root."""
     return _productive_adapter(
@@ -479,7 +480,7 @@ def candidate_capability_adapter(
     candidates: Mapping[str, Sequence[str]],
     *,
     label: str,
-    store: CapabilitySnapshotStore | None = None,
+    store: CapabilitySnapshotReader | None = None,
 ) -> EnterpriseCapabilityAdapter:
     """Return the productive adapter plus UNVERIFIED candidate evidence.
 
@@ -518,8 +519,8 @@ def candidate_capability_adapter(
 def _productive_adapter(
     packet_tracer_version: str,
     *,
-    store: CapabilitySnapshotStore | None,
-    verified_store: CapabilitySnapshotStore | None,
+    store: CapabilitySnapshotReader | None,
+    verified_store: CapabilitySnapshotReader | None,
     candidate: CapabilityProvider | None = None,
 ) -> EnterpriseCapabilityAdapter:
     version = packet_tracer_version.strip()

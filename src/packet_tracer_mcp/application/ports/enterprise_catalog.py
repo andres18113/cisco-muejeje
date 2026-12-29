@@ -4,6 +4,7 @@ from typing import Protocol
 
 from ...domain.enterprise.models.capabilities import DeviceCapabilities
 from ...domain.enterprise.models.compilation import PhysicalCompilationProfile
+from ...domain.enterprise.models.discovery import CapabilitySnapshot
 from ...domain.enterprise.models.hardware import HardwareCandidate
 
 
@@ -19,6 +20,27 @@ class EnterpriseHardwareCatalog(Protocol):
         self, model_name: str, packet_tracer_version: str | None = None
     ) -> DeviceCapabilities | None:
         """Return the catalog reading or None for an unrecognized model."""
+
+
+class ExecutionCatalog(EnterpriseHardwareCatalog, Protocol):
+    """Provide stable evidence across planning and deployment within one run."""
+
+    def execution_snapshot(self) -> EnterpriseHardwareCatalog:
+        """Freeze the first complete resolution of each model and build."""
+
+
+class CapabilitySnapshotReader(Protocol):
+    """Read evidence without granting discovery, write or publication authority."""
+
+    def list_runtime(
+        self, packet_tracer_version: str | None = None
+    ) -> list[CapabilitySnapshot]:
+        """Read runtime observations for the selected build."""
+
+    def list_verified(
+        self, packet_tracer_version: str | None = None
+    ) -> list[CapabilitySnapshot]:
+        """Read independently verified observations for the selected build."""
 
 
 class PhysicalTopologyCatalog(Protocol):

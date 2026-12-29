@@ -44,15 +44,9 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.compose_enterprise_reference": {
         "infrastructure.catalog.enterprise_topology",
-        "infrastructure.persistence.capability_snapshot_store",
     },
     "application.use_cases.deploy_enterprise_topology": {
         "infrastructure.catalog.measured_port_inventories",
-    },
-    "application.use_cases.execute_enterprise_reference": {
-        "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.execution.import_isolation_preflight",
-        "infrastructure.persistence.capability_snapshot_store",
     },
     "application.use_cases.export_artifacts": {
         "infrastructure.execution.manual_executor",
@@ -69,7 +63,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     },
     "application.use_cases.plan_enterprise_hardware": {
         "infrastructure.catalog.enterprise_capabilities",
-        "infrastructure.persistence.capability_snapshot_store",
     },
     "application.use_cases.prequalify_server_pt": {
         "infrastructure.catalog.enterprise_capabilities",
@@ -77,11 +70,6 @@ _APPLICATION_TO_INFRASTRUCTURE = {
     "application.use_cases.qualify_access_port_readback": {
         "infrastructure.execution.access_port_probe",
         "infrastructure.execution.ios_terminal",
-    },
-    "application.use_cases.qualify_cp_scale_live": {
-        "infrastructure.execution.import_isolation_preflight",
-        "infrastructure.execution.simulation_time_convergence",
-        "infrastructure.persistence.capability_snapshot_store",
     },
     "application.use_cases.qualify_cp_scale_offline": {
         "infrastructure.catalog.enterprise_topology",

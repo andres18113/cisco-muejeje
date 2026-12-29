@@ -37,10 +37,10 @@ from ...infrastructure.catalog.enterprise_capabilities import (
     EnterpriseCapabilityAdapter,
     packet_tracer_enterprise_capability_adapter,
 )
-from ...infrastructure.persistence.capability_snapshot_store import (
-    CapabilitySnapshotStore,
+from ..ports.enterprise_catalog import (
+    CapabilitySnapshotReader,
+    EnterpriseHardwareCatalog,
 )
-from ..ports.enterprise_catalog import EnterpriseHardwareCatalog
 
 
 @dataclass(frozen=True)
@@ -80,7 +80,7 @@ def resolve_topology_capabilities(
 def capability_catalog_for(
     packet_tracer_version: str | None = None,
     *,
-    capability_store: CapabilitySnapshotStore | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
 ) -> EnterpriseCapabilityAdapter:
     """Raiz de composicion por version exacta, o adapter desnudo sin version."""
     if packet_tracer_version is None:
@@ -96,7 +96,7 @@ def plan_enterprise_hardware(
     *,
     packet_tracer_version: str | None = None,
     policy: HardwarePlanningPolicy | None = None,
-    capability_store: CapabilitySnapshotStore | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
     capability_catalog: EnterpriseHardwareCatalog | None = None,
 ) -> EnterpriseHardwareComposition:
     """Compone evidencia de capacidad y planificacion fisica en un HardwarePlan."""

@@ -54,17 +54,9 @@ from ...domain.enterprise.models.voice_plan import (
 )
 from ...domain.enterprise.models.voice_runtime import VoiceApplicationResult
 from ...domain.enterprise.scenarios.cp_scale import CPScalePoint, cp_scale_intent_for
+from ...domain.enterprise.services.convergence import classify_extension_stop_reason
 from ...domain.enterprise.services.hardware_planner import HardwarePlanningPolicy
 from ...domain.models.plans import TopologyPlan
-from ...infrastructure.execution.import_isolation_preflight import (
-    ImportIsolationPreflight,
-)
-from ...infrastructure.execution.simulation_time_convergence import (
-    classify_extension_stop_reason,
-)
-from ...infrastructure.persistence.capability_snapshot_store import (
-    CapabilitySnapshotStore,
-)
 from ...shared.utils import resolve_within, safe_name_component
 from ..ports.cp_scale_archive import (
     CPScaleEvidenceArchive as CPScaleEvidenceArchive,
@@ -72,6 +64,8 @@ from ..ports.cp_scale_archive import (
 from ..ports.cp_scale_archive import (
     cp_scale_evidence_json,
 )
+from ..ports.enterprise_catalog import CapabilitySnapshotReader
+from ..ports.import_isolation import IsolationPreflight
 from .compose_enterprise_reference import (
     EnterpriseReferenceComposition,
     compose_enterprise_reference,
@@ -636,9 +630,9 @@ def qualify_cp_scale_progressive(
     environment_fingerprint: EnvironmentFingerprint,
     environment_probe: Callable[[], EnvironmentFingerprint],
     repository_state_provider: Callable[[], CPScaleRepositoryState],
-    import_preflight: ImportIsolationPreflight,
+    import_preflight: IsolationPreflight,
     packet_tracer_version: str,
-    capability_store: CapabilitySnapshotStore | None = None,
+    capability_store: CapabilitySnapshotReader | None = None,
     voice_capabilities: dict[str, VoiceCapabilityProfile] | None = None,
     policy: HardwarePlanningPolicy | None = None,
     expected_branch: str = EXPECTED_BRANCH,
@@ -1864,7 +1858,7 @@ def write_cp_scale_live_artifacts(
 def _default_preparer(
     *,
     packet_tracer_version: str,
-    capability_store: CapabilitySnapshotStore | None,
+    capability_store: CapabilitySnapshotReader | None,
     policy: HardwarePlanningPolicy | None,
     voice_capabilities: dict[str, VoiceCapabilityProfile] | None,
 ) -> PointPreparer:
