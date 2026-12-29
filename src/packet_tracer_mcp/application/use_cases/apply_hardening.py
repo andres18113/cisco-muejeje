@@ -9,11 +9,6 @@ from ...domain.rules.hardening_rules import (
     validate_hardening,
     validate_hardening_against_topology,
 )
-from ...infrastructure.generator.hardening_cli_generator import (
-    build_hardening_js_call,
-    build_hardening_payload,
-    generate_hardening_cli,
-)
 from .classic_topology import check_topology
 
 
@@ -43,6 +38,8 @@ def apply_hardening_uc(
     query_pt_topology: Callable | None = None,
     bridge_send: Callable | None = None,
     dry_run: bool = False,
+    *,
+    render: Callable[[HardeningConfig], tuple[list[str], str]],
 ) -> dict:
     """Validate and optionally submit a hardening configuration."""
     res = validate_hardening(cfg)
@@ -55,8 +52,7 @@ def apply_hardening_uc(
     )
     errors.extend(topology.errors)
     warnings.extend(topology.warnings)
-    cli_lines = generate_hardening_cli(cfg)
-    js_call = build_hardening_js_call(cfg.device, build_hardening_payload(cfg))
+    cli_lines, js_call = render(cfg)
     sent = False
     if not errors and not dry_run and bridge_send is not None:
         sent = bool(bridge_send(js_call))

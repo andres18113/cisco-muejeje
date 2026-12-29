@@ -14,6 +14,7 @@ from packet_tracer_mcp.application.use_cases.apply_hardening import (
 )
 from packet_tracer_mcp.domain.models.plans import DevicePlan, TopologyPlan
 from packet_tracer_mcp.infrastructure.execution.manual_executor import ManualExecutor
+from packet_tracer_mcp.infrastructure.generator.classic_ios import render_hardening
 from packet_tracer_mcp.infrastructure.generator.ptbuilder_generator import (
     generate_ptbuilder_script,
 )
@@ -135,7 +136,9 @@ def test_device_names_cannot_escape_via_config_filename(tmp_path):
 def test_banner_delimiter_is_rejected():
     """'#' delimita `banner motd`; en el texto corta el banner y IOS ejecuta el resto."""
     cfg = build_hardening_config(device="R1", banner_motd="Hola # enable secret pwned")
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: True
+    )
     assert not result["valid"]
     assert not result["sent"]
 
@@ -151,7 +154,9 @@ def test_banner_delimiter_is_rejected():
 def test_newlines_in_hardening_fields_are_rejected(field, value):
     """Reject embedded line breaks before generating commands."""
     cfg = build_hardening_config(device="R1", **{field: value})
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: True
+    )
     assert not result["valid"], f"{field} aceptó un salto de línea"
     assert not result["sent"]
 
@@ -186,7 +191,9 @@ def test_legitimate_hardening_still_works():
         enable_secret="cisco123",
     )
     sent = []
-    result = apply_hardening_uc(cfg, bridge_send=lambda js: sent.append(js) or True)
+    result = apply_hardening_uc(
+        cfg, render=render_hardening, bridge_send=lambda js: sent.append(js) or True
+    )
     assert result["valid"]
     assert result["sent"]
     assert len(sent) == 1

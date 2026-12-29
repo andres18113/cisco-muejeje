@@ -9,6 +9,7 @@ from ...application.use_cases.apply_switch_security import (
     apply_stp_uc,
 )
 from ...domain.models.switch_security import PortSecurityConfig, STPConfig
+from ...infrastructure.generator.classic_ios import render_port_security, render_stp
 from .classic_response import configuration_response
 from .classic_transport import ClassicBridge
 
@@ -57,6 +58,7 @@ def register_switch_security_tools(mcp: FastMCP, classic: ClassicBridge) -> None
         result = apply_stp_uc(
             cfg,
             query_pt_topology=operation.query,
+            render=render_stp,
             bridge_send=operation.send,
             dry_run=dry_run,
         )
@@ -101,6 +103,7 @@ def register_switch_security_tools(mcp: FastMCP, classic: ClassicBridge) -> None
         result = apply_port_security_uc(
             cfg,
             query_pt_topology=operation.query,
+            render=render_port_security,
             bridge_send=operation.send,
             dry_run=dry_run,
         )

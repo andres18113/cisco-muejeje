@@ -11,6 +11,7 @@ from ...application.use_cases.apply_nat import (
     build_nat_config,
     remove_nat_uc,
 )
+from ...infrastructure.generator.classic_ios import render_nat, render_nat_removal
 from .classic_response import submission_message
 from .classic_transport import ClassicBridge
 
@@ -112,6 +113,7 @@ def register_nat_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
         result = apply_nat_uc(
             config=config,
             query_pt_topology=operation.query,
+            render=render_nat,
             bridge_send=operation.send,
             dry_run=dry_run,
         )
@@ -194,6 +196,7 @@ def register_nat_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
             acl_number=acl_number,
             pool_name=pool_name,
             static_mappings=static_mappings,
+            render=render_nat_removal,
             bridge_send=operation.send,
             dry_run=dry_run,
         )

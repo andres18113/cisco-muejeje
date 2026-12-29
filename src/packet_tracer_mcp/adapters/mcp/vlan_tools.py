@@ -7,6 +7,11 @@ import json
 from mcp.server.fastmcp import FastMCP
 
 from ...application.use_cases.apply_vlan import apply_vlan_uc, build_vlan_plan
+from ...infrastructure.generator.classic_ios import (
+    render_router_subinterfaces,
+    render_switch_vlan,
+)
+from ...infrastructure.generator.vlan_cli_generator import switch_supports_encap
 from .classic_transport import ClassicBridge
 
 
@@ -67,6 +72,9 @@ def register_vlan_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
         result = apply_vlan_uc(
             plan=plan,
             query_pt_topology=operation.query,
+            switch_supports_encap=switch_supports_encap,
+            render_switch=render_switch_vlan,
+            render_router=render_router_subinterfaces,
             bridge_send=operation.send,
             dry_run=dry_run,
         )

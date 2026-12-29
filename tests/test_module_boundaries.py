@@ -25,18 +25,6 @@ _ORDER = (
 
 #: Use cases that name a concrete backend instead of a port.
 _APPLICATION_TO_INFRASTRUCTURE = {
-    "application.use_cases.apply_hardening": {
-        "infrastructure.generator.hardening_cli_generator",
-    },
-    "application.use_cases.apply_nat": {
-        "infrastructure.generator.nat_cli_generator",
-    },
-    "application.use_cases.apply_switch_security": {
-        "infrastructure.generator.switch_security_cli_generator",
-    },
-    "application.use_cases.apply_vlan": {
-        "infrastructure.generator.vlan_cli_generator",
-    },
     "application.use_cases.compose_enterprise_reference": {
         "infrastructure.catalog.enterprise_topology",
     },

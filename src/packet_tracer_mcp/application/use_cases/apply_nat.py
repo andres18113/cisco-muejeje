@@ -14,13 +14,6 @@ from collections.abc import Callable
 
 from ...domain.models.nat import NATConfig, NATPool, NATStaticMapping
 from ...domain.rules.nat_rules import validate_nat_against_topology, validate_nat_config
-from ...infrastructure.generator.nat_cli_generator import (
-    build_nat_configure_payload,
-    build_nat_js_call,
-    build_nat_remove_payload,
-    generate_nat_body_cli,
-    generate_nat_interface_cli,
-)
 from .classic_topology import check_topology
 
 
@@ -68,6 +61,8 @@ def apply_nat_uc(
     query_pt_topology: Callable[[], list[dict]] | None = None,
     bridge_send: Callable[[str], bool] | None = None,
     dry_run: bool = False,
+    *,
+    render: Callable[[NATConfig], tuple[list[str], str]],
 ) -> dict:
     """Pipeline completo: validar + (opcionalmente) aplicar NAT.
 
@@ -78,6 +73,7 @@ def apply_nat_uc(
         bridge_send: callable que recibe el JS payload y lo envía. Si None
             o dry_run=True, no se envía.
         dry_run: si True, devuelve payload sin enviarlo.
+        render: Build the IOS preview and serialized command.
 
     Returns:
         dict con keys: valid, errors, warnings, cli_lines, js_payload, sent, dry_run.
@@ -97,11 +93,7 @@ def apply_nat_uc(
     warnings.extend(topology.warnings)
 
     # 3. Generar CLI siempre (útil para inspección incluso si hay errores)
-    cli_lines = generate_nat_interface_cli(config)
-    cli_lines.extend(generate_nat_body_cli(config))
-
-    full_payload = build_nat_configure_payload(config)
-    js_call = build_nat_js_call(config.router, full_payload)
+    cli_lines, js_call = render(config)
 
     sent = False
     if not errors and not dry_run and bridge_send is not None:
@@ -128,18 +120,19 @@ def remove_nat_uc(
     static_mappings: list[dict] | None = None,
     bridge_send: Callable[[str], bool] | None = None,
     dry_run: bool = False,
+    *,
+    render: Callable[[str, str, str, str, str, str, list[dict] | None], str],
 ) -> dict:
     """Construye y envía comandos para eliminar NAT/PAT de un router."""
-    payload = build_nat_remove_payload(
-        router=router,
-        mode=mode,
-        inside_interface=inside_interface,
-        outside_interface=outside_interface,
-        acl_number=acl_number,
-        pool_name=pool_name,
-        static_mappings=static_mappings,
+    js_call = render(
+        router,
+        mode,
+        inside_interface,
+        outside_interface,
+        acl_number,
+        pool_name,
+        static_mappings,
     )
-    js_call = build_nat_js_call(router, payload)
 
     sent = False
     if not dry_run and bridge_send is not None:

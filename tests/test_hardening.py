@@ -13,6 +13,7 @@ from packet_tracer_mcp.domain.rules.hardening_rules import (
     validate_hardening,
     validate_hardening_against_topology,
 )
+from packet_tracer_mcp.infrastructure.generator.classic_ios import render_hardening
 from packet_tracer_mcp.infrastructure.generator.hardening_cli_generator import (
     generate_hardening_cli,
 )
@@ -84,7 +85,7 @@ class TestApplyHardeningUseCase:
     def test_dry_run_payload(self):
         """Produce one command without submitting it."""
         cfg = build_hardening_config(device="R1", hostname="R1")
-        result = apply_hardening_uc(cfg, dry_run=True)
+        result = apply_hardening_uc(cfg, render=render_hardening, dry_run=True)
         assert result["valid"]
         assert not result["sent"]
         assert "\n" not in result["js_payload"]
@@ -95,6 +96,7 @@ class TestApplyHardeningUseCase:
         cfg = build_hardening_config(device="GHOST", hostname="X")
         result = apply_hardening_uc(
             cfg,
+            render=render_hardening,
             query_pt_topology=lambda: [{"name": "R1", "model": "2911"}],
             dry_run=True,
         )

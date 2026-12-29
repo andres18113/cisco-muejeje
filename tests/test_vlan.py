@@ -7,8 +7,15 @@ from packet_tracer_mcp.domain.rules.vlan_rules import (
     validate_vlan_plan,
 )
 from packet_tracer_mcp.domain.services.orchestrator import plan_from_request
+from packet_tracer_mcp.infrastructure.generator.classic_ios import (
+    render_router_subinterfaces,
+    render_switch_vlan,
+)
 from packet_tracer_mcp.infrastructure.generator.cli_config_generator import (
     generate_all_configs,
+)
+from packet_tracer_mcp.infrastructure.generator.vlan_cli_generator import (
+    switch_supports_encap,
 )
 from packet_tracer_mcp.shared.enums import TopologyTemplate
 
@@ -132,7 +139,13 @@ class TestApplyVlanUseCase:
             access_ports=[{"switch": "SW1", "port": "FastEthernet0/1", "vlan_id": 10}],
             trunks=[{"switch": "SW1", "port": "GigabitEthernet0/1"}],
         )
-        result = apply_vlan_uc(plan=plan, dry_run=True)
+        result = apply_vlan_uc(
+            plan=plan,
+            switch_supports_encap=switch_supports_encap,
+            render_switch=render_switch_vlan,
+            render_router=render_router_subinterfaces,
+            dry_run=True,
+        )
         assert result["valid"]
         assert not result["sent"]
         assert 'configureIosDevice("SW1"' in result["js_payload"]
@@ -155,7 +168,13 @@ class TestApplyVlanUseCase:
                 }
             ],
         )
-        result = apply_vlan_uc(plan=plan, dry_run=True)
+        result = apply_vlan_uc(
+            plan=plan,
+            switch_supports_encap=switch_supports_encap,
+            render_switch=render_switch_vlan,
+            render_router=render_router_subinterfaces,
+            dry_run=True,
+        )
         # crítico: ningún \n real en el payload JS, pero sí \\n escapado
         assert "\n" not in result["js_payload"]
         assert "\\n" in result["js_payload"]

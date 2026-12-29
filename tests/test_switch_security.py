@@ -13,6 +13,10 @@ from packet_tracer_mcp.domain.rules.switch_security_rules import (
     validate_stp,
     validate_stp_against_topology,
 )
+from packet_tracer_mcp.infrastructure.generator.classic_ios import (
+    render_port_security,
+    render_stp,
+)
 from packet_tracer_mcp.infrastructure.generator.switch_security_cli_generator import (
     generate_port_security_cli,
     generate_stp_cli,
@@ -56,7 +60,7 @@ class TestSTP:
     def test_dry_run_payload(self):
         """Preview a single command without sending it."""
         cfg = STPConfig(switch="SW1", root_primary_vlans=[10])
-        result = apply_stp_uc(cfg, dry_run=True)
+        result = apply_stp_uc(cfg, render=render_stp, dry_run=True)
         assert result["valid"]
         assert not result["sent"]
         assert "\n" not in result["js_payload"]
@@ -93,7 +97,7 @@ class TestPortSecurity:
     def test_dry_run_payload(self):
         """Keep line breaks encoded in the preview."""
         cfg = PortSecurityConfig(switch="SW1", port="FastEthernet0/1", max_mac=2)
-        result = apply_port_security_uc(cfg, dry_run=True)
+        result = apply_port_security_uc(cfg, render=render_port_security, dry_run=True)
         assert result["valid"]
         assert "\\n" in result["js_payload"]
         assert "\n" not in result["js_payload"]

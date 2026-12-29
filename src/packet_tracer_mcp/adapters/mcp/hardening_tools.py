@@ -8,6 +8,7 @@ from ...application.use_cases.apply_hardening import (
     apply_hardening_uc,
     build_hardening_config,
 )
+from ...infrastructure.generator.classic_ios import render_hardening
 from .classic_response import configuration_response
 from .classic_transport import ClassicBridge
 
@@ -62,6 +63,7 @@ def register_hardening_tools(mcp: FastMCP, classic: ClassicBridge) -> None:
         result = apply_hardening_uc(
             cfg,
             query_pt_topology=operation.query,
+            render=render_hardening,
             bridge_send=operation.send,
             dry_run=dry_run,
         )
