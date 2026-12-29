@@ -26,7 +26,7 @@ from packet_tracer_mcp.application.agent_module import (
     _slot,
     verify_hwic_effect,
 )
-from packet_tracer_mcp.application.agent_scale import _row
+from packet_tracer_mcp.application.agent_scale import _valid_rows
 from packet_tracer_mcp.application.ports.packet_tracer_agent import (
     AgentError,
     AgentIdentity,
@@ -351,7 +351,7 @@ def _endpoints(event: _Event) -> list:
     _require(
         isinstance(results, list)
         and len(targets) == len(results)
-        and all(_row(t, r) for t, r in zip(targets, results, strict=True))
+        and _valid_rows(targets, results)
     )
     return results
 
