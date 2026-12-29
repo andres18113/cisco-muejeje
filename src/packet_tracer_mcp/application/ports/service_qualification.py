@@ -19,6 +19,7 @@ from ...domain.enterprise.services.service_qualification_evidence import (
     ProbeReading,
     QueueReceipt,
 )
+from .enterprise_runtime import PreDispatchRefusal
 
 
 class DispatchOutcome(Protocol):
@@ -30,7 +31,7 @@ class DispatchOutcome(Protocol):
     detail: str
 
 
-class ProbeRefusal(RuntimeError):
+class ProbeRefusal(PreDispatchRefusal):
     """A local admission decision stopped the command before dispatch."""
 
     reason: str

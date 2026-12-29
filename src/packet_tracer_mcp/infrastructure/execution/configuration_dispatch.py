@@ -12,7 +12,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from ...application.ports.enterprise_runtime import ConfigurationDispatchInterrupted
+from ...application.ports.enterprise_runtime import (
+    ConfigurationDispatchInterrupted,
+    PreDispatchRefusal,
+)
 from ...domain.enterprise.models.configuration import (
     ConfigurationAction,
     ConfigureAccessPort,
@@ -231,6 +234,23 @@ class _DispatchProgress:
             for action in self.actions
         ]
 
+    def denied(
+        self, action_ids: Sequence[str], batch_id: str = ""
+    ) -> tuple[RuntimeActionMutation, ...]:
+        """Separate an unsubmitted batch from the blocked suffix and prior sends."""
+        operations = {action.id: action.operation for action in self.actions}
+        for action_id in action_ids:
+            self.rows[action_id] = RuntimeActionMutation(
+                action_id=action_id,
+                operation=operations[action_id],
+                batch_id=batch_id,
+                applied=False,
+                dispatch=DispatchFact.NOT_SUBMITTED,
+                failure_code=ConfigurationFailureCode.SESSION_FAILED,
+                message="Configuration stopped before submission.",
+            )
+        return tuple(self.stopped())
+
     def lost(
         self, action_ids: Sequence[str], batch_id: str
     ) -> ConfigurationDispatchInterrupted:
@@ -290,12 +310,15 @@ class ConfigurationDispatcher:
                 sorted({type(item).__name__ for item in routed.unroutable})
             )
             return self._refuse(actions, f"No runtime channel handles {names}")
+        progress = _DispatchProgress(actions)
         try:
             rendered = self._render(routed.ios_by_device)
         except _RenderingRefused as refusal:
             return self._refuse(actions, str(refusal))
+        except PreDispatchRefusal as denied:
+            denied.mutations = progress.denied([item.id for item in actions])
+            raise
 
-        progress = _DispatchProgress(actions)
         for device_name, batches in rendered.items():
             self._apply_ios(
                 device_name, routed.ios_by_device[device_name], batches, progress
@@ -351,17 +374,12 @@ class ConfigurationDispatcher:
         if device_name not in self._ready_devices:
             try:
                 ready = self._is_ready(device_name)
-            except Exception:
-                for action in actions:
-                    progress.rows[action.id] = RuntimeActionMutation(
-                        action_id=action.id,
-                        operation=action.operation,
-                        applied=False,
-                        dispatch=DispatchFact.NOT_SUBMITTED,
-                        failure_code=ConfigurationFailureCode.SESSION_FAILED,
-                        message="IOS readiness failed before configuration.",
-                    )
-                raise ConfigurationDispatchInterrupted(progress.stopped()) from None
+            except Exception as exc:
+                report = progress.denied([action.id for action in actions])
+                if isinstance(exc, PreDispatchRefusal):
+                    exc.mutations = report
+                    raise
+                raise ConfigurationDispatchInterrupted(report) from None
             if not ready:
                 progress.record(
                     [
@@ -381,6 +399,9 @@ class ConfigurationDispatcher:
                 accepted = self._configuration.configure_ios(
                     device_name, batch.ios_payload
                 )
+            except PreDispatchRefusal as denied:
+                denied.mutations = progress.denied(batch.action_ids, batch_id)
+                raise
             except Exception:
                 raise progress.lost(batch.action_ids, batch_id) from None
             progress.record(
@@ -399,11 +420,14 @@ class ConfigurationDispatcher:
         """Send one endpoint batch. A refusal marks only its own actions."""
         first = batch.actions[0]
         if isinstance(first, SetEndpointDhcp) and _needs_native_guard(first):
-            return [self._apply_native_mode(first, batch.batch_id)]
+            return [self._apply_native_mode(first, batch.batch_id, progress)]
         action_ids = [action.id for action in batch.actions]
         script = "".join(map(endpoint_call_script, batch.actions))
         try:
             accepted = self._send(script)
+        except PreDispatchRefusal as denied:
+            denied.mutations = progress.denied(action_ids, batch.batch_id)
+            raise
         except Exception:
             raise progress.lost(action_ids, batch.batch_id) from None
         return _batch_outcome(
@@ -415,7 +439,7 @@ class ConfigurationDispatcher:
         )
 
     def _apply_native_mode(
-        self, action: SetEndpointDhcp, batch_id: str
+        self, action: SetEndpointDhcp, batch_id: str, progress: _DispatchProgress
     ) -> RuntimeActionMutation:
         """Correlate one native DHCP-mode effect with its same-evaluation guard.
 
@@ -426,6 +450,9 @@ class ConfigurationDispatcher:
         script = native_mode_script(action)
         try:
             body = self._send_and_wait(script, self._native_timeout)
+        except PreDispatchRefusal as denied:
+            denied.mutations = progress.denied([action.id], batch_id)
+            raise
         except Exception:
             body = None
         return decide_native_mode(action, batch_id, body)

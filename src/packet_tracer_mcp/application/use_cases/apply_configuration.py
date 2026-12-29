@@ -72,6 +72,7 @@ from ...domain.enterprise.services.dhcp_relay_effects import (
 from ..ports.enterprise_runtime import (
     ConfigurationDispatchInterrupted,
     ConfigurationRuntime,
+    PreDispatchRefusal,
 )
 
 
@@ -1516,7 +1517,7 @@ class ConfigurationApplicator:
                 item.action_id: item
                 for item in self._runtime.apply_actions(runtime_actions)
             }
-        except ConfigurationDispatchInterrupted as cut:
+        except (ConfigurationDispatchInterrupted, PreDispatchRefusal) as cut:
             dispatch.stopped = True
             mutations = {item.action_id: item for item in cut.mutations}
         except Exception:

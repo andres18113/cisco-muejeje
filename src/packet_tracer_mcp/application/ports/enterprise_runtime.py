@@ -35,6 +35,16 @@ from ...domain.enterprise.models.voice_runtime import (
 )
 
 
+class PreDispatchRefusal(RuntimeError):
+    """A local gate denied this call before it reached the transport.
+
+    The original exception and its reason still belong to that gate. An E5
+    dispatcher attaches its ordered report before propagating the refusal.
+    """
+
+    mutations: tuple[RuntimeActionMutation, ...] = ()
+
+
 class ConfigurationDispatchInterrupted(RuntimeError):
     """A stopped dispatch with the observed prefix and every unsent action."""
 
@@ -54,7 +64,7 @@ class ConfigurationRuntime(Protocol):
         self,
         actions: Sequence[ConfigurationAction],
     ) -> list[RuntimeActionMutation]:
-        """Report each action or preserve its facts in ConfigurationDispatchInterrupted."""
+        """Report each action, including on interruption or local refusal."""
 
     def verify(
         self,
