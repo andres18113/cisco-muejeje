@@ -164,4 +164,31 @@ for (const [stage,limit,make] of [["baseline",120000,()=>{const f=fixture();f.ti
     assert.equal(f.writes.length,writes);assert.throws(f.tick,/SPENT/);
 }
 f=fixture();f.tick();f.wall+=120000;f.lease=false;assert.throws(f.tick,/CONFLICT/);assert(!f.logs["radio-baseline"]);
+
+// A native, callable getter can return undefined on a new station.
+// This must never supply a MAC, a zero reading or a verification verdict.
+for (const blank of [undefined,null,""]) {
+    f=warm(fixture());
+    for(const [i,node] of f.nodes.entries()) if(i) {
+        const read=node.proc.getCurrentApMac;
+        node.proc.getCurrentApMac=()=>f.clients.includes(i)?read():blank;
+    }
+    for(let i=0;i<8;i++)assert.equal(f.tick().done,false);
+    assert.equal(f.logs["radio-probe"].rows[1].currentFormat,"EMPTY");
+    assert.equal(f.logs["radio-baseline"].rows[1].current,"EMPTY");
+    assert.deepEqual(f.writes,[0,1,2,3,4,5,6]);
+    f.rx=f.clients=[1,2,3,4,5];
+    f.sim+=30000;f.tick();f.sim+=30000;assert(f.tick().done);
+    for(const stage of ["first","second"]) {
+        assert.equal(current(f.logs["radio-"+stage]),"MATCH,MATCH,MATCH,MATCH,MATCH,EMPTY");
+        assert.equal(f.logs["radio-"+stage].verified,false);
+    }
+}
+for(const bad of [undefined,()=>"invalid",()=>false,()=>0]){
+    f=warm(fixture());
+    f.nodes[6].proc.getCurrentApMac=bad;
+    assert(f.tick().done);
+    assert.equal(f.logs["radio-baseline"].code,"INCONCLUSIVE");
+    assert.equal(f.writes.length,0);
+}
 console.log("Radio pilot offline fixtures passed");

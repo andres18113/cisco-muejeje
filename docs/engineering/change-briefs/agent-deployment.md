@@ -1020,3 +1020,14 @@ Check identity drift, control failure, missing getters, scope, builder
 pins, negative tests and deterministic assembly before native use.
 Use a private capped process, discard the isolated project on failure
 and revert by dropping the experimental build.
+
+#### Empty association at creation
+
+Trial 7619a53d returned undefined from getCurrentApMac on all six fresh
+clients. The probe recorded EMPTY but treated it as invalid format, and
+the pilot made no SSID changes. Align both reads with the empty return
+classification. An existing getter returning undefined, null or an empty
+string may precede the single planned configuration. None constitutes
+evidence of association or proof of disconnection. Missing or throwing
+getters and malformed MACs still prevent all changes. Keep both windows
+and the original plan, without retries or a new permission.

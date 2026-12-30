@@ -23,6 +23,11 @@ function cmRadioPilot(ipc, r, a) {
             /[1-9a-f]/i.test(v), "UUID");
         return v.toLowerCase();
     }
+    // Some stock clients return undefined before joining. A failed call
+    // still blocks configuration. An empty reading cannot verify a link.
+    function emptyAssociation(value) {
+        return value === undefined || value === null || value === "";
+    }
     function mac(v) {
         requireRadio(typeof v === "string" &&
             /^(?:[0-9a-f]{12}|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2}|[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5})$/i.test(v), "MAC");
@@ -91,7 +96,7 @@ function cmRadioPilot(ipc, r, a) {
             row.preset = s === ssid(i);
             if (i) {
                 var current = read("currentAp", function () { return proc.getCurrentApMac(); });
-                row.currentFormat = current === null || current === "" ? "EMPTY" :
+                row.currentFormat = emptyAssociation(current) ? "EMPTY" :
                     address(current) ? "MAC" : "INVALID";
             }
             row.ready = !!(port && owner && bound && row.antenna && row.validMac && row.unique &&
@@ -167,7 +172,7 @@ function cmRadioPilot(ipc, r, a) {
                 // One unusable reading must not discard those of other clients.
                 try {
                     raw = x.proc.getCurrentApMac();
-                    if (raw === null || raw === "") at = "EMPTY";
+                    if (emptyAssociation(raw)) at = "EMPTY";
                     else {
                         raw = mac(raw);
                         at = raw === ap.address ? "MATCH" : raw === "000000000000" ? "ZERO" : "OTHER";
