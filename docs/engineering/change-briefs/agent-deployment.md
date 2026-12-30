@@ -1031,3 +1031,22 @@ string may precede the single planned configuration. None constitutes
 evidence of association or proof of disconnection. Missing or throwing
 getters and malformed MACs still prevent all changes. Keep both windows
 and the original plan, without retries or a new permission.
+
+#### Two-AP differential pilot (L, review candidate)
+
+Only the pinned radio-cross deploy, no reopen. One guarded synthetic SSID
+change per device after a complete baseline. Keep the same clients. Insert
+AP-02 at (600,400). AP-01 and five subjects use PT-PILOT-A. AP-02 and
+CAM-02 use PT-PILOT-B. Require two distinct radio MACs, valid ownership
+and same-session readings 30 and 60 simulated seconds after the last change.
+Both cuts must show A on every subject and B on the control, with matching
+SSID readbacks. A blank reading never proves disconnection. Retain both
+receiver lists separately for diagnostics. Overlapping lists cannot prove
+admission. No automatic credit, traffic, IP, IoT or management claims.
+Stop on custody drift or an ambiguous write. No retry. Operator owns review,
+the disposable project's closure and recovery under the existing protocol.
+
+Observe device and port power, link status, logical radio configuration
+and global physical workspace coordinates on both APs and all clients.
+Unavailable diagnostics remain null. Do not alter power, authentication,
+range or radio settings beyond the single planned SSID per radio.
