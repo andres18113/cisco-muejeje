@@ -572,7 +572,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         var line = terminal(after);
         check(line.host === host, "IOS_IDENTITY");
         check(line.mode === "enable" && line.prompt === host + "#" &&
-            /\S/.test(text), "IOS_INCOMPLETE");
+            (command === "show ip dhcp binding" || /\S/.test(text)), "IOS_INCOMPLETE");
         return text;
     }
     function serial(name, label) {

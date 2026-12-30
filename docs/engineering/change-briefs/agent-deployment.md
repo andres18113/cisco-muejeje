@@ -1091,10 +1091,21 @@ CONTROL_CHANGED or a signal before the call denies that the profile was the
 cause. NOT_ISOLATED reports a constant or a DHCP flag that did not hold.
 
 Evidence. The return value, the SSID, the profile MAC and the current AP of
-CAM-01 may repeat the write and give no credit. SUBJECT_LEASE requires the same
-pool address on CAM-01 and in the lease for its MAC, with every control
-unchanged. SUBJECT_RADIO_ONLY is a receiver without a lease. Anything unread is
-INCONCLUSIVE. Never award verification. Compare each client's current profile
+CAM-01 may repeat the write and give no credit. Record the router table and the
+AP receivers as separate facts. SUBJECT_LEASE requires both, the same pool
+address on CAM-01 and in one Automatic lease for its MAC, and CAM-01 among the
+receivers of AP-01 and never of AP-02. LEASE_WITHOUT_RECEIVER and
+SUBJECT_RADIO_ONLY report one without the other. Judge every cut after the
+call. One changed control, constant or DHCP flag denies attribution even if a
+later cut is clean. Any value unread since the SSID changes, or a router path
+not up after the query, is INCONCLUSIVE. Never award verification.
+
+Table. Twenty captures of three historical runs on Router0, Router3 and
+Router4 show the same two header lines and only Automatic rows, for example
+canonical-cp-scale-voice-20260915T193037865890Z-6a80b24626d4-precleanup.json.
+No empty table was found. NO_LINES is therefore neither a failed query nor an
+absence of leases. PARTIAL keeps its counts and labels without any credit.
+NO_EFFECT needs both header lines. Compare each client's current profile
 with the SSID read from that client in both cuts and record fixed labels only.
 
 Signature. The IpcAPI help lists parameter types for

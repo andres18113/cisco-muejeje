@@ -48,7 +48,7 @@ function fixture(o = {}) {
                 if(o.throws)throw Error("sensitive");
                 const p=f.profiles[2];p.ssid=v[1];p.macAddress=v[3];
                 if(o.echo)f.selected[2]=0;
-                if(o.join){f.selected[2]=0;f.rx[0]=[2];f.ips[2]="10.250.77.11";f.table=HEAD+row("10.250.77.11",mac(2));}
+                if(o.join){f.selected[2]=0;if(!o.deaf)f.rx[0]=[2];f.ips[2]="10.250.77.11";f.table=HEAD+row("10.250.77.11",mac(2));}
                 return "returns" in o?o.returns:true;
             }};
         return Object.assign(device,{port,wired,antenna,proc,getPort:n=>n===port.getName()?port:n==="Port 0"&&ap?wired:null,
@@ -87,7 +87,7 @@ function stopped(f,reason,outcome="NOT_TESTED",effects=[]){
     const end=f.log["profile-end"];
     assert.deepEqual([end.reason,end.outcome,end.verified],[reason,outcome,false]);
     assert.deepEqual(f.effects,effects);
-    assert(f.queries<=1);
+    assert(f.queries<=1);assert(!end.unread||end.unread.length===Math.min(20,end.gaps));
     assert.throws(f.tick,/SPENT/);
     assert(f.queries<=1);
     assert(!JSON.stringify(f.log).match(/0200\.0000|020000|10\.250|12345678|Factory|sensitive|Automatic|Client-ID/),
@@ -111,9 +111,12 @@ assert.deepEqual(["returned","early","middle","late"].map(k=>cell(f,k).ipState),
 assert.deepEqual([0,1].map(i=>[cell(f,"first",i).ssidBroadcast,cell(f,"first",i).macFilter,
     cell(f,"first",i).macFilterCount]),[[true,false,0],[true,false,0]]);
 assert.deepEqual(f.log["profile-leases"].rows.map(v=>v.lease),["MATCH",...Array(5).fill("NONE")]);
+const ends=(g,...v)=>{const e=g.log["profile-end"];assert.deepEqual([e.lease,e.radio,e.route,e.gaps],v);};
+ends(f,"MATCH","A",true,0);
+assert(f.order.indexOf("profile-gateway-end")>f.order.indexOf("profile-leases"));
 assert.deepEqual([0,1,2].map(i=>cell(f,"late",i).x),[0,1,2].map(i=>cell(f,"baseline",i).x));
 // An echo changes the profile fields and the current AP. It is no effect.
-f=called({echo:true});last(f);stopped(f,"OBSERVED","NO_EFFECT",["call"]);
+f=called({echo:true});last(f);stopped(f,"OBSERVED","NO_EFFECT",["call"]);ends(f,"NONE","NONE",true,0);
 assert.deepEqual([cell(f,"late").profileSsid,cell(f,"late").profileBssid],["MATCH","A"]);
 assert.equal(f.log["radio-late"].rows[2].current,"A");
 assert.deepEqual(f.log["radio-late"].rows.slice(3).map(v=>v.diagnostics.profileSsid),Array(5).fill("DIFFERENT"));
@@ -131,6 +134,93 @@ for(const [outcome,change] of [
     ["CONTROL_CHANGED",g=>g.ips[6]="10.250.77.12"],["CONTROL_CHANGED",g=>g.table=HEAD+row("10.250.77.12",mac(5))]
 ]){f=called();change(f);last(f);stopped(f,"OBSERVED",outcome,["call"]);}
 f=called({join:true});f.selected[7]=1;last(f);stopped(f,"OBSERVED","CONTROL_CHANGED",["call"]);
+// The lease and the receivers stay separate. A lease alone is uncorroborated.
+const joined=(change,o={join:true})=>{const g=called(o);change(g);last(g);return g;};
+for(const [outcome,change,...facts] of [
+    ["INCONCLUSIVE",g=>g.rx[0]=[],"MATCH","LOST_A",true,0],
+    ["INCONCLUSIVE",g=>g.rx=[[],[2]],"MATCH","BOTH",true,0],
+    ["INCONCLUSIVE",g=>g.rx=[[2],[2]],"MATCH","BOTH",true,0],
+    ["INCONCLUSIVE",g=>g.selected[2]=1,"MATCH","A",true,0],
+    ["INCONCLUSIVE",g=>g.table=HEAD+row("10.250.77.11",mac(2)).replace("Automatic","Manual"),"UNREAD","A",true,0],
+    ["INCONCLUSIVE",g=>g.table="","UNREAD","A",true,0],
+    ["INCONCLUSIVE",g=>g.table=row("10.250.77.11",mac(2)),"UNREAD","A",true,0],
+    ["INCONCLUSIVE",g=>g.queryError="IOS_INCOMPLETE","UNREAD","A",true,0]
+]){
+    f=joined(change);stopped(f,"OBSERVED",outcome,["call"]);ends(f,...facts);
+}
+f=called({join:true,deaf:true});last(f);stopped(f,"OBSERVED","LEASE_WITHOUT_RECEIVER",["call"]);
+ends(f,"MATCH","NONE",true,0);
+// A partial table is kept for review and gives no lease, and no absence either.
+f=joined(g=>g.table=HEAD+row("10.250.77.11",mac(2))+"cut off");
+assert.deepEqual(["code","header","odd","total"].map(k=>f.log["profile-leases"][k]),["PARTIAL",2,1,1]);
+assert.equal(f.log["profile-leases"].rows[0].lease,"MATCH");stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+for(const [table,code] of [["","NO_LINES"],["  \r\n","NO_LINES"],[HEAD.split("\n")[0],"PARTIAL"],
+    ["Hardware address\n","PARTIAL"],[HEAD+"x","PARTIAL"]]){
+    f=joined(g=>g.table=table,{});assert.equal(f.log["profile-leases"].code,code);
+    stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);ends(f,"UNREAD","NONE",true,0);
+}
+// One bad cut is enough, even if every later cut is clean again.
+const legs=["returned","early","middle","late"];
+function during(at,change,undo,o={join:true}){
+    const g=applied(o);next(g);
+    const seen={"returned":"profile-call-returned","early":"radio-returned","middle":"radio-early","late":"radio-middle"};
+    g.after=k=>{if(k===seen[at])change(g);if(k==="radio-"+at)undo(g);};
+    assert(!next(g));assert(last(g));return g;
+}
+for(const at of legs){
+    for(const [change,undo] of [
+        [g=>g.selected[4]=0,g=>g.selected[4]=undefined],[g=>g.rx[0]=[2,3],g=>g.rx[0]=[2]],
+        [g=>g.rx[1]=[7],g=>g.rx[1]=[]],[g=>g.rx[0]=[2,1],g=>g.rx[0]=[2]],[g=>g.ips[6]="10.250.77.12",g=>delete g.ips[6]],
+        [g=>g.profiles[5].ssid="PT-PILOT-A",g=>g.profiles[5].ssid="FactoryLabel"],
+        [g=>g.nodes[3].proc.getProfileCount=()=>2,g=>g.nodes[3].proc.getProfileCount=()=>1]
+    ]){f=during(at,change,undo);stopped(f,"OBSERVED","CONTROL_CHANGED",["call"]);}
+    f=during(at,g=>g.nodes[1].proc.getStandardChannel=()=>5,g=>g.nodes[1].proc.getStandardChannel=()=>0);
+    stopped(f,"CONSTANT_CHANGED","NOT_ISOLATED",["call"]);
+    f=during(at,g=>g.nodes[4].port.isDhcpClientOn=()=>false,g=>g.nodes[4].port.isDhcpClientOn=()=>true);
+    stopped(f,"DHCP_CHANGED","NOT_ISOLATED",["call"]);
+    for(const o of [{join:true},{}])for(const [key,i,change,undo] of [
+        ["receiversA",0,g=>{g.keep=g.nodes[0].antenna.getReceiverCount;g.nodes[0].antenna.getReceiverCount=()=>undefined;},
+            g=>g.nodes[0].antenna.getReceiverCount=g.keep],
+        ["receiversB",0,g=>{g.keep=g.nodes[1].antenna.getReceiverCount;g.nodes[1].antenna.getReceiverCount=()=>undefined;},
+            g=>g.nodes[1].antenna.getReceiverCount=g.keep],
+        ["current",5,g=>{g.keep=g.nodes[5].proc.getCurrentApMac;g.nodes[5].proc.getCurrentApMac=()=>{throw Error("sensitive");};},
+            g=>g.nodes[5].proc.getCurrentApMac=g.keep],
+        ["ipState",6,g=>{g.keep=g.nodes[6].port.getIpAddress;g.nodes[6].port.getIpAddress=()=>undefined;},
+            g=>g.nodes[6].port.getIpAddress=g.keep],
+        ["dhcpPort",7,g=>g.nodes[7].port.isDhcpClientOn=undefined,g=>g.nodes[7].port.isDhcpClientOn=()=>true],
+        ["profileSsid",4,g=>{g.keep=g.profiles[4].ssid;g.profiles[4].ssid=1;},g=>g.profiles[4].ssid=g.keep],
+        ["getStandardChannel",1,g=>g.nodes[1].proc.getStandardChannel=undefined,g=>g.nodes[1].proc.getStandardChannel=()=>0]
+    ]){
+        f=during(at,change,undo,o);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+        assert(f.log["profile-end"].unread.includes(at+"/"+i+"/"+key),at+key);
+        assert(f.log["profile-end"].unread.length<=20);
+    }
+}
+// CAM-01 near AP-02, or a lost receiver or address, in one cut only.
+for(const at of legs.slice(0,3)){
+    f=during(at,g=>g.rx[1]=[2],g=>g.rx[1]=[]);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);ends(f,"MATCH","BOTH",true,0);
+    f=during(at,g=>g.rx[0]=[2],g=>g.rx[0]=[],{});stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);ends(f,"NONE","LOST_A",true,0);
+    f=during(at,g=>g.ips[2]="10.250.77.11",g=>delete g.ips[2],{});stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+}
+// Unread controls before the call do not block it, but they block any credit.
+f=applied({join:true});f.nodes[6].port.getIpAddress=()=>undefined;next(f);f.nodes[6].port.getIpAddress=()=>"0.0.0.0";
+assert(!next(f));last(f);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+assert.deepEqual(f.log["profile-end"].unread,["first/6/ipState"]);
+f=applied({join:true,before:g=>g.nodes[1].proc.isMacFilterEnabled=undefined});next(f);next(f);last(f);
+stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);assert(f.log["profile-end"].unread.includes("late/1/macFilter"));
+f=applied({join:true});next(f);f.after=k=>{if(k==="profile-call-intent")f.nodes[6].port.getIpAddress=()=>undefined;
+    if(k==="radio-gate-call")f.nodes[6].port.getIpAddress=()=>"0.0.0.0";};
+assert(!next(f));last(f);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+assert.deepEqual(f.log["profile-end"].unread,["gate-call/6/ipState"]);
+// The route must hold after the query, for the lease and for the absence.
+for(const o of [{join:true},{}])for(const change of [g=>g.nodes[8].port.isPortUp=()=>false,
+    g=>g.nodes[8].port.isProtocolUp=undefined,g=>g.nodes[8].port.getIpAddress=()=>"10.250.77.2",
+    g=>g.nodes[0].wired.isPortUp=()=>false]){
+    f=called(o);f.after=k=>{if(k==="profile-query-intent")change(f);};last(f);
+    stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);assert.equal(f.log["profile-end"].route,false);assert.equal(f.queries,1);
+}
+f=called({join:true});f.after=k=>{if(k==="profile-leases")f.custody=false;};assert.throws(()=>last(f),/CONFLICT/);
+assert(f.log["profile-leases"]);assert(!f.log["profile-end"]);
 // Fixed conditions, before and after the call.
 const still=[
     g=>g.nodes[2].getGlobalXPhysicalWS=()=>1225,g=>g.nodes[5].getGlobalYPhysicalWS=()=>1,
@@ -239,14 +329,19 @@ const stations=[{name:"X",mac:"020000000002",ip:"10.250.77.11"},{name:"Y",mac:"0
 const read=t=>JSON.parse(JSON.stringify(env.cmRadioLeases(t,host,stations,spec)));
 const code=t=>read(t).code, cells=t=>read(t).rows.map(v=>v.lease);
 const good=row("10.250.77.11",mac(2));
-assert.deepEqual(read(HEAD),{code:"LEASES",total:0,foreign:0,rows:[{name:"X",lease:"NONE"},{name:"Y",lease:"NONE"}]});
+assert.deepEqual(read(HEAD),{code:"EMPTY_TABLE",header:2,odd:0,total:0,foreign:0,rows:[{name:"X",lease:"NONE"},{name:"Y",lease:"NONE"}]});
 assert.deepEqual(cells(host+"#show ip dhcp binding\r\n"+(HEAD+good).replace(/\n/g,"\r\n")+host+"#"),["MATCH","NONE"]);
 assert.deepEqual(cells(HEAD+row("10.250.77.11","0102.0000.0000.02")),["MATCH","NONE"]);
 assert.deepEqual(cells(HEAD+row("10.250.77.12",mac(2))+row("10.250.77.13",mac(3))),["OTHER","OTHER"]);
 assert.equal(read(HEAD+row("10.250.77.12",mac(7))).foreign,1);
-for(const bad of ["",good,HEAD+HEAD,HEAD+good+good,HEAD+good+row("10.250.77.12",mac(2)),HEAD+"% Invalid input",
+assert.equal(code(HEAD+good),"LEASES");
+for(const none of ["","\n",host+"#show ip dhcp binding\n"+host+"#"])assert.deepEqual(read(none),{code:"NO_LINES"});
+const [top,sub]=HEAD.split("\n");
+for(const bad of [top,sub,top+"\n"+good,sub+"\n"+top+"\n"+good,top+"\n"+top+"\n"+sub+"\n"+good,good+HEAD,HEAD+sub,
+    HEAD+"User name\n"+good,HEAD+good.replace("Automatic","Manual"),HEAD+good.replace("Automatic","automatic"),
+    HEAD+good.replace("Automatic",""),good,HEAD+HEAD,HEAD+good+good,HEAD+good+row("10.250.77.12",mac(2)),HEAD+"% Invalid input",
     HEAD+row("10.250.77.999",mac(2)),HEAD+row("10.250.77.11","0200.0000"),HEAD+good+"10.250.77.1",
-    HEAD+" --More-- "])assert.equal(code(bad),"UNREADABLE",bad);
+    HEAD+" --More-- "])assert.equal(code(bad),"PARTIAL",bad);
 stations[0].ip="10.250.77.5";
 assert.deepEqual(cells(HEAD+row("10.250.77.5",mac(2))),["OTHER","NONE"]);
 // The plan itself is fixed.

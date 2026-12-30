@@ -82,12 +82,15 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
     }
     // Everything that must stay still. After the call the radio fields of the
     // subject may follow its AP, so only its power and position stay fixed.
+    function constants(i) {
+        var keys = ["powered", "portPower", "x", "y"];
+        if (i !== 2 || !s.called) keys.push("getRadioBand", "getStandardChannel", "getNetworkType");
+        if (i < 2) keys.push("ssidBroadcast", "macFilter", "macFilterAllows", "macFilterCount");
+        return keys;
+    }
     function moved() {
         return s.reading.rows.some(function (row, i) {
-            var keys = ["powered", "portPower", "x", "y"];
-            if (i !== 2 || !s.called) keys.push("getRadioBand", "getStandardChannel", "getNetworkType");
-            if (i < 2) keys.push("ssidBroadcast", "macFilter", "macFilterAllows", "macFilterCount");
-            return keys.some(function (key) {
+            return constants(i).some(function (key) {
                 return row.diagnostics[key] !== s.baseline.rows[i].diagnostics[key];
             });
         });
@@ -113,28 +116,102 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         return moved() ? "CONSTANT_CHANGED" : readdressed() ? "DHCP_CHANGED" :
             !eligible() ? "INELIGIBLE" : "";
     }
+    // Judge every cut after the SSID changes, not only the last. An unread
+    // value is a gap. It is neither a change nor a zero.
+    function look(stage) {
+        observe(stage);
+        var t = s.trace || (s.trace = {gaps:0, unread:[], control:false, moved:false,
+            dhcp:false, nearA:0, nearB:false, addressed:false, other:false});
+        function gap(i, key) {
+            t.gaps++;
+            if (t.unread.length < 20) t.unread.push(stage + "/" + i + "/" + key);
+        }
+        s.reading.rows.forEach(function (row, i) {
+            var d = row.diagnostics, base = s.baseline.rows[i].diagnostics;
+            function same(keys, then, label) {
+                keys.forEach(function (key) {
+                    if (d[key] === null || d[key] === "UNKNOWN" || then[key] === null ||
+                        then[key] === "UNKNOWN") gap(i, key);
+                    else if (s.called && d[key] !== then[key]) t[label] = true;
+                });
+            }
+            same(constants(i), base, "moved");
+            ["receiversA", "receiversB"].forEach(function (key) { if (row[key] === null) gap(i, key); });
+            if (i < 2) {
+                if (row.receiversA > 0 || row.receiversB > 0) t.control = true;
+                return;
+            }
+            same(["dhcpPort", "dhcpProfile"], base, "dhcp");
+            if (row.current === "UNKNOWN") gap(i, "current");
+            if (d.ipKnown !== true) gap(i, "ipState");
+            if (i > 2) {
+                if (signal(row)) t.control = true;
+                same(["profileSsid", "getProfileCount"],
+                    s.called ? s.before.rows[i].diagnostics : d, "control");
+            }
+        });
+        if (!s.called) {
+            s.before = s.reading;
+            return;
+        }
+        var own = s.reading.rows[2];
+        if (own.receiversA > 0) t.nearA++;
+        if (own.receiversB > 0) t.nearB = true;
+        if (/^(B|OTHER|ZERO)$/.test(own.current)) t.other = true;
+        if (/^(POOL|OTHER)$/.test(own.diagnostics.ipState)) t.addressed = true;
+    }
+    // Two separate readings. The AP receivers never fill in for the router
+    // table, and the table never fills in for the receivers.
+    function radio() {
+        var t = s.trace, own = s.reading.rows[2];
+        if (!s.called || own.receiversA === null || own.receiversB === null) return "UNKNOWN";
+        if (t.nearB) return t.nearA ? "BOTH" : "B";
+        return own.receiversA > 0 ? "A" : t.nearA ? "LOST_A" : "NONE";
+    }
+    function leased(table) {
+        return table.code === "LEASES" || table.code === "EMPTY_TABLE" ? table.rows[0].lease : "UNREAD";
+    }
+    function ready(path) {
+        return path.routerUp === true && path.routerProtocol === true &&
+            path.addressMatch === true && path.uplinkUp === true;
+    }
     // A fixed label, never a verification. An echo of the written profile or
     // the current AP of CAM-01 alone cannot reach any positive outcome.
-    function outcome(reason, table) {
+    function outcome(reason, table, path) {
         if (!s.called) return "NOT_TESTED";
-        if (s.reading.stage !== "late") return "INCONCLUSIVE";
-        if (moved() || readdressed()) return "NOT_ISOLATED";
-        var rows = s.reading.rows, own = rows[2], leased = table.code === "LEASES";
-        var others = rows.some(function (row, i) { return i > 2 && signal(row); }) ||
-            (leased && table.rows.some(function (row, i) { return i > 0 && row.lease !== "NONE"; }));
-        if (others) return "CONTROL_CHANGED";
-        if (reason !== "OBSERVED" || !leased || table.foreign) return "INCONCLUSIVE";
-        if (table.rows[0].lease === "MATCH") return "SUBJECT_LEASE";
-        if (own.receiversA > 0) return "SUBJECT_RADIO_ONLY";
-        return table.rows[0].lease === "NONE" && own.receiversA === 0 && own.receiversB === 0 &&
-            /^(NONE|EMPTY|LINK_LOCAL)$/.test(own.diagnostics.ipState) ? "NO_EFFECT" : "INCONCLUSIVE";
+        var t = s.trace, lease = leased(table), near = radio();
+        if (t.moved || t.dhcp) return "NOT_ISOLATED";
+        if (t.control || (lease !== "UNREAD" && table.rows.some(function (row, i) {
+            return i > 0 && row.lease !== "NONE";
+        }))) return "CONTROL_CHANGED";
+        if (reason !== "OBSERVED" || t.gaps || t.other || table.foreign ||
+            !ready(path)) return "INCONCLUSIVE";
+        if (lease === "MATCH") return near === "A" ? "SUBJECT_LEASE" :
+            near === "NONE" ? "LEASE_WITHOUT_RECEIVER" : "INCONCLUSIVE";
+        if (lease !== "NONE" || t.addressed) return "INCONCLUSIVE";
+        return near === "A" ? "SUBJECT_RADIO_ONLY" : near === "NONE" ? "NO_EFFECT" : "INCONCLUSIVE";
     }
     function finish(reason) {
         s.index = 10;
-        var table = reason === "GATEWAY_NOT_READY" ? {code:"SKIPPED"} : leases();
+        var table = reason === "GATEWAY_NOT_READY" ? {code:"SKIPPED"} : leases(), path = {};
         log("leases", table);
-        log("end", {reason:reason, stage:s.stage || "baseline", called:s.called === true,
-            outcome:outcome(reason, table)});
+        if (s.called) {
+            // The route must still hold after the only query.
+            path = gateway();
+            log("gateway-end", path);
+        }
+        var end = {reason:reason, stage:s.stage || "baseline", called:s.called === true,
+            outcome:outcome(reason, table, path)};
+        if (s.called) {
+            end.lease = leased(table);
+            end.radio = radio();
+            end.route = ready(path);
+        }
+        if (s.trace) {
+            end.gaps = s.trace.gaps;
+            end.unread = s.trace.unread;
+        }
+        log("end", end);
         return {done:true, waitMs:20};
     }
     // The stop code, or the exact arguments in memory for this tick only. The
@@ -165,7 +242,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
             ap:"A", type:v.type, auth:v.auth, enc:0, dhcp:true, dhcp6:v.dhcp6});
         // Reread all stations after the durable intent. An intent can still be
         // cancelled and can never authorize a replay.
-        observe("gate-call");
+        look("gate-call");
         guard();
         var reason = positive() ? "SIGNAL" : objection();
         if (reason) {
@@ -183,7 +260,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         s.accepted = returned === true;
         log("call-returned", {returned:typeof returned === "boolean" ? returned : null});
         var next = wait("early");
-        observe("returned"); // May only repeat what was just written.
+        look("returned"); // May only repeat what was just written.
         return next;
     }
     function advance(t) {
@@ -192,13 +269,13 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         if (elapsed >= 150000) return finish("TIMEOUT_" + stage);
         if (t - s.since < (due[stage] || spec.settle_ms)) return {done:false, waitMs:500};
         s.stage = stage;
-        observe(stage);
+        look(stage);
         if (stage === "confirm") return finish("SIGNAL_WITHOUT_PROFILE");
         if (stage === "early") return wait("middle");
         if (stage === "middle") return wait("late");
         if (stage === "late") {
-            return finish(!s.accepted ? "SETTER_NOT_TRUE" : moved() ? "CONSTANT_CHANGED" :
-                readdressed() ? "DHCP_CHANGED" :
+            return finish(!s.accepted ? "SETTER_NOT_TRUE" : s.trace.moved ? "CONSTANT_CHANGED" :
+                s.trace.dhcp ? "DHCP_CHANGED" :
                 s.reading.rows[2].diagnostics.getProfileCount !== 1 ? "PROFILE_COUNT_CHANGED" : "OBSERVED");
         }
         check((stage === "first" || stage === "second") && !s.called, "PHASE");
@@ -207,8 +284,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         if (stop) return finish(stop);
         var path = gateway();
         log("gateway-" + stage, path);
-        if (!(path.routerUp && path.routerProtocol && path.addressMatch && path.uplinkUp))
-            return finish("GATEWAY_NOT_READY");
+        if (!ready(path)) return finish("GATEWAY_NOT_READY");
         if (stage === "second") return associate();
         var early = subject();
         return early.skip ? finish(early.skip) : wait("second");
@@ -286,11 +362,14 @@ function cmProfileOnlyRow(x, station, a, b, labels, spec, out) {
     out.dhcpProfile = read(function () { return x.proc.getCurrentProfile().isDhcpEnabled; }, "boolean");
     out.profileBssid = bssid(function () { return x.proc.getCurrentProfile().macAddress; });
     out.ipState = "UNKNOWN";
+    out.ipKnown = false;
     try {
         var ip = x.port.getIpAddress();
         if (ip === undefined || ip === null || ip === "") out.ipState = "EMPTY";
         else if (cmRadioIp(ip = String(ip))) out.ipState = ip === "0.0.0.0" ? "NONE" :
             /^169\.254\./.test(ip) ? "LINK_LOCAL" : cmRadioPool(ip, spec) ? "POOL" : "OTHER";
+        // A getter can return nothing. That is no evidence of a missing address.
+        out.ipKnown = ip === "" || !!cmRadioIp(ip);
     } catch (unavailable) {}
     out.networks = [];
     for (var j = 0; j < 2 && j < out.getCurrentNetworkCount; j++) {
@@ -305,31 +384,37 @@ function cmProfileOnlyRow(x, station, a, b, labels, spec, out) {
     }
 }
 
-// The table measured on this build has two header lines and one line per lease.
-// Any other line makes it unreadable, and a missing header is never "no leases".
+// Every historical 2811 capture on this build has the same two header lines,
+// then one Automatic line per lease. No empty table was ever captured, so a
+// reply without lines stays apart from a complete header without leases. A
+// partial table keeps what it showed and never counts as a reading.
 function cmRadioLeases(text, host, stations, spec) {
-    var command = "show ip dhcp binding", header = 0, rows = [], seen = {}, odd = false;
+    var command = "show ip dhcp binding", header = 0, rows = [], seen = {}, odd = 0, any = false;
     text.split(/\r\n?|\n/).forEach(function (raw) {
         var line = raw.trim();
         if (!line || line === command || line === host + "#" + command || line === host + "#" ||
             /^%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:/.test(line)) return;
-        if (/^IP address\s+Client-ID\/\s+Lease expiration\s+Type$/i.test(line)) { header++; return; }
-        if (/^(Hardware address\/?|User name)$/i.test(line)) return;
-        var m = /^(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-f.]+)\s+\S.*?\s+(?:Automatic|Manual)$/i.exec(line);
+        any = true;
+        if (header === 0 && /^IP address\s+Client-ID\/\s+Lease expiration\s+Type$/.test(line)) { header = 1; return; }
+        if (header === 1 && line === "Hardware address") { header = 2; return; }
+        if (header !== 2) odd++;
+        var m = /^(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F.]+)\s+\S.*?\s+Automatic$/.exec(line);
         var id = m ? m[2].replace(/\./g, "").toLowerCase().replace(/^01(?=[0-9a-f]{12}$)/, "") : "";
-        if (!m || !cmRadioIp(m[1]) || !/^[0-9a-f]{12}$/.test(id) || seen["i" + m[1]] || seen["m" + id]) {
-            odd = true;
+        if (!m || !cmRadioIp(m[1]) || !/^[0-9a-f]{12}$/.test(id) ||
+            seen["i" + m[1]] || seen["m" + id]) {
+            odd++;
             return;
         }
         seen["i" + m[1]] = seen["m" + id] = true;
         rows.push({ip:m[1], mac:id});
     });
-    if (odd || header !== 1) return {code:"UNREADABLE"};
+    if (!any) return {code:"NO_LINES"};
     var known = 0, result = stations.map(function (station) {
         var lease = rows.filter(function (row) { return row.mac === station.mac; })[0];
         if (lease) known++;
         return {name:station.name, lease:!lease ? "NONE" :
             lease.ip === station.ip && cmRadioPool(lease.ip, spec) ? "MATCH" : "OTHER"};
     });
-    return {code:"LEASES", total:rows.length, foreign:rows.length - known, rows:result};
+    return {code:header !== 2 || odd ? "PARTIAL" : rows.length ? "LEASES" : "EMPTY_TABLE",
+        header:header, odd:odd, total:rows.length, foreign:rows.length - known, rows:result};
 }

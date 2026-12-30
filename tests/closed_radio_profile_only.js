@@ -29,7 +29,8 @@ function run(mode) {
                 if(c==="show ip dhcp binding"){
                     [s.mode,s.suffix]=["enable","#"];
                     if(mode==="pager")return {first:0,second:HEAD+" --More-- "};
-                    return {first:0,second:joined?LEASE:HEAD};
+                    if(mode==="blank")return {first:0,second:""};
+                    return {first:0,second:joined?mode==="partial"?LEASE.split("\n").slice(1).join("\n"):LEASE:HEAD};
                 }
                 if(c==="end")[s.mode,s.suffix]=["enable","#"];
                 else if(c==="exit")[s.mode,s.suffix]=["global","(config)#"];
@@ -60,10 +61,12 @@ function run(mode) {
             authenType:0,isDhcpEnabled:true,isDhcpv6Enabled:false,ipAddress:"0.0.0.0",subnetMask:"0.0.0.0",
             defaultGateway:"0.0.0.0",dnsServer:"0.0.0.0",get key(){throw Error("secret");}};
         const process = {getPort:()=>port,getOwnerDevice:()=>d,getAuthenType:()=>0,getEncryptType:()=>0,
-            getSsid:()=>ssid,getNetworkType:()=>station?7:3,getCurrentNetworkCount:()=>0,getProfileCount:()=>1,
+            getSsid:()=>ssid,getNetworkType:()=>station?7:3,getCurrentNetworkCount:()=>0,getRadioBand:()=>0,getStandardChannel:()=>0,
+            isSsidBrdCastEnabled:()=>true,isMacFilterEnabled:()=>false,isAccessAllowed:()=>false,getMacAddressCount:()=>0,
+            getProfileCount:()=>1,
             getCurrentProfile:()=>profile,getCurrentApMac:()=>joined&&i===2?"0200.0000.0000":undefined,
             setSsid:s=>{sent.push(i);ssid=s;},
-            setCurrentProfileStringIPs:(...v)=>{calls.push([i,v.length]);joined=mode==="complete";return true;}};
+            setCurrentProfileStringIPs:(...v)=>{calls.push([i,v.length]);joined=mode==="complete"||mode==="partial";return true;}};
         Object.assign(d,{getGlobalXPhysicalWS:()=>i ? 1224 : 1260,getGlobalYPhysicalWS:()=>1230,
             moveByInPhysicalWS:()=>{throw Error("moved");},
             getProcess:n=>n===(station?"WirelessClient":"WirelessServer")?process:null});
@@ -92,17 +95,20 @@ function run(mode) {
         assert.equal(end.reason,"GATEWAY_NOT_READY");assert.deepEqual([calls,shows],[[],[]]);return;
     }
     assert.equal(end.reason,"OBSERVED");
-    assert.equal(end.outcome,{complete:"SUBJECT_LEASE",echo:"NO_EFFECT",pager:"INCONCLUSIVE"}[mode]);
+    assert.equal(end.outcome,{complete:"SUBJECT_LEASE",echo:"NO_EFFECT",pager:"INCONCLUSIVE",blank:"INCONCLUSIVE",partial:"INCONCLUSIVE"}[mode]);
     assert(read("radio-second").start-read("radio-applied-7").sim>=60000);
     assert.deepEqual(f.host.toggles,[]);
     assert.deepEqual(calls,[[2,15]]);
     assert.deepEqual(shows,[["show ip dhcp binding","enable"]]);
     assert.deepEqual(commands.slice(0,-1).map(v=>v[0]),[].concat(...Array.from(f.plan.actions,v=>[...v.commands,"end"])));
-    if(mode==="pager")assert.deepEqual([leases.code,leases.reason],["UNOBSERVABLE","IOS_INCOMPLETE"]);
+    assert.equal(end.route,true);assert.equal(end.gaps,0);
+    if(mode==="blank")assert.equal(leases.code,"NO_LINES");
+    else if(mode==="partial")assert.deepEqual([leases.code,leases.header,leases.total,end.lease,end.radio],["PARTIAL",0,1,"UNREAD","A"]);
+    else if(mode==="pager")assert.deepEqual([leases.code,leases.reason],["UNOBSERVABLE","IOS_INCOMPLETE"]);
     else assert.deepEqual(leases.rows.map(v=>v.lease),[mode==="complete"?"MATCH":"NONE",...Array(5).fill("NONE")]);
     assert(read("radio-late").start-read("profile-call-returned").sim>=120000);
     for(const [path,text] of f.files)if(path.startsWith(f.a.dir)&&/\/(profile|radio)-/.test(path))
         assert(!/Automatic|Lease exp|10\.250|0200\.0000|Factory/.test(text),path);
 }
-for(const mode of ["complete","echo","pager","down","reject","reopen"])run(mode);
+for(const mode of ["complete","echo","pager","blank","partial","down","reject","reopen"])run(mode);
 console.log("Profile session checks passed");
