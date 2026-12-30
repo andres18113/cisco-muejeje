@@ -18,12 +18,14 @@ from itertools import groupby
 from pathlib import Path
 
 from scripts.build_closed_agent import PROFILES, ROOT, render
-from scripts.closed_evidence import check_graph, compare_graphs
+from scripts.closed_evidence import check_graph, compare_graphs, separate_graphs
 from scripts.closed_plan import compile_plan
 
 _AP = "AP_NO_ADDRESS_CHANNEL"
 _LOCAL = "LOCAL_DIAL_RULE"
 _ENDPOINTS = ("set_endpoint_static", "set_endpoint_dhcp")
+_SERVICES = ("serial", "interfaces", "rip", "registration")
+_SERVICE_CODES = ("MISSING", "REJECTED", "UNOBSERVABLE", "DRIFT", "OBSERVED")
 _READINGS = {
     "configure_hostname": {"MATCH", "DRIFT"},
     "bind_phone_to_extension": {"PHONE_MAC_ONLY"},
@@ -933,6 +935,109 @@ def _pair(plan, left, right):
     )
 
 
+def _faults(session):
+    """Name defects that leave a session unable to support any separate evidence.
+
+    Well-formed drift, inconclusive diagnostics and rejected service readings
+    are excluded because the dimension that owns each one reports it.
+    """
+    faults = set()
+    for category, keys in session.errors.items():
+        for key in keys:
+            if category in ("graph", "diagnostic_drift", "diagnostic_unobservable"):
+                continue
+            if category == "invalid" and key.partition("-")[0] in _SERVICES:
+                continue
+            if category == "observation_errors":
+                a = session.plan["actions"][int(key.partition("-")[2])]
+                code = session.readings.get(a["id"], ("INVALID", None))[0]
+                if a["id"] in session.readings and a["kind"] in _ENDPOINTS:
+                    ap = a["name"] in session.aps
+                    code = _reading(a, session.data[key]["result"], ap)
+                if code != "INVALID":
+                    continue
+            faults.add(category)
+    saved = session.report.get("before_save", {}).get("code")
+    if saved in ("INVALID", "INCOMPLETE"):
+        faults.add("before_save")
+    return sorted(faults)
+
+
+def _service_state(session, prefix, key):
+    if key in session.errors.get("missing", ()):
+        return "MISSING"
+    if key in session.errors.get("diagnostic_unobservable", ()):
+        return "UNOBSERVABLE"
+    if key in session.errors.get("diagnostic_drift", ()):
+        return "DRIFT"
+    if key not in session.report["diagnostics"]["unverified"]:
+        return "REJECTED"
+    if prefix == "serial" and _serial(session.data[key]["result"]) != "LINE_UP":
+        return "REJECTED"
+    return "OBSERVED"
+
+
+def _service_evidence(left, right):
+    result = {}
+    for prefix in _SERVICES:
+        sides = [
+            Counter(
+                _service_state(session, prefix, f"{prefix}-{i}")
+                for i in range(len(session.extras.get(prefix, ())))
+            )
+            for session in (left, right)
+        ]
+        seen = sides[0] + sides[1]
+        result[prefix] = dict(
+            code=next((c for c in _SERVICE_CODES if seen[c]), "NOT_EXPECTED"),
+            before=dict(sides[0]),
+            after=dict(sides[1]),
+        )
+    return result
+
+
+def _separate(plan, left, right, checks, consistent):
+    """Add independent facts beside the strict verdict without changing it."""
+    needed = (
+        "distinct_sessions",
+        "reopen_after_deployment",
+        "same_document_size",
+        "inspection_consistency",
+    )
+    faults = dict(
+        deploy=_faults(left),
+        reopen=_faults(right),
+        pair=[key for key in needed if not checks[key]],
+    )
+    strict = dict(
+        records_consistent=consistent,
+        failed_checks=[key for key, passed in checks.items() if not passed],
+    )
+    withheld = any(faults.values())
+    report = dict(
+        code="WITHHELD" if withheld else "REPORTED",
+        strict=strict,
+        faults=faults,
+        verified=False,
+        calls_verified=False,
+        forwarding_verified=False,
+    )
+    if withheld:
+        return report
+    readings = tuple(
+        {
+            (a["name"], a["port"]): session.readings[a["id"]]
+            for a in plan["actions"]
+            if a["kind"] in _ENDPOINTS
+        }
+        for session in (left, right)
+    )
+    graphs = separate_graphs(
+        plan, left.data["topology"], right.data["topology"], readings
+    )
+    return report | graphs | dict(services=_service_evidence(left, right))
+
+
 def audit(
     profile: str,
     trial: str,
@@ -969,6 +1074,9 @@ def _audit(plan, manifest, deploy, reopen=None):
         report["reopen"] = right.run()
         report["persistence"] = _pair(plan, left, right)
         ok = ok and not right.errors and all(report["persistence"]["checks"].values())
+        report["separate_evidence"] = _separate(
+            plan, left, right, report["persistence"]["checks"], ok
+        )
     report["records_consistent"] = ok
     return report
 

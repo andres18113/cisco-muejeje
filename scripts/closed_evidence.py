@@ -421,3 +421,175 @@ def compare_graphs(plan: dict, before: dict, after: dict) -> dict:
         drift=drift,
         verified=False,
     )
+
+
+_LAYOUT = ("devices", "ports", "serial", "cables", "antennas")
+_LAYOUT_CODES = ("INVALID", "INCOMPLETE", "DRIFT", "MATCH")
+_ADDRESS_CODES = (
+    "INVALID",
+    "DUPLICATE",
+    "MISSING",
+    "LINK_LOCAL",
+    "UNCONFIRMED",
+    "NO_CHANNEL",
+    "VALID",
+)
+
+
+def _worst(order, states):
+    return next((code for code in order if code in states), "NOT_EXPECTED")
+
+
+def _layout(report, view):
+    """Judge one snapshot against the plan, apart from positions and addresses."""
+    if view is None:
+        return "INVALID"
+    if (
+        report["code"] == "INCOMPLETE"
+        or None in view.cables.values()
+        or len(view.antennas) < report["coverage"]["radio_targets"]
+    ):
+        return "INCOMPLETE"
+    return "DRIFT" if any(report["drift"][k] for k in _LAYOUT) else "MATCH"
+
+
+def _receivers(plan):
+    """Take every address role from the pinned plan, never from a snapshot."""
+    models = {d["name"]: d["model"] for d in plan["devices"]}
+    groups: dict[str, dict] = {
+        "configured": {},
+        "access_points": {},
+        "wired_leases": {},
+        "phone_leases": {},
+    }
+    voice = {}
+    for row in plan["verification"]["l3"]:
+        groups["configured"][row["name"], row["port"]] = row
+        if row["port"] == "FastEthernet0/0.20":
+            pool = IPv4Network((row["address"], row["mask"]), strict=False)
+            voice[row["name"]] = dict(
+                network=str(pool.network_address),
+                prefix=pool.prefixlen,
+                mask=row["mask"],
+                gateway=row["address"],
+            )
+    for row in plan["actions"]:
+        if row["kind"] == "set_endpoint_dhcp":
+            group = "wired_leases"
+        elif row["kind"] == "set_endpoint_static":
+            wireless = models[row["name"]] == "AccessPoint-PT"
+            group = "access_points" if wireless else "configured"
+        else:
+            continue
+        groups[group][row["name"], row["port"]] = row
+    for row in plan["verification"]["extensions"]:
+        groups["phone_leases"][row["phone"], "Vlan20"] = voice[row["name"]]
+    return groups
+
+
+def _address_states(groups, view, readings):
+    holders = Counter(v.partition("/")[0] for v in view.addresses.values())
+    planned = {
+        row["address"]
+        for targets in groups.values()
+        for row in targets.values()
+        if "address" in row
+    }
+
+    def state(key, target):
+        reading = readings.get(key)
+        if key not in view.addresses:
+            silent = reading == ("AP_NO_ADDRESS_CHANNEL", None)
+            silent = silent and key in groups["access_points"]
+            return "NO_CHANNEL" if silent else "MISSING"
+        address, _, mask = view.addresses[key].partition("/")
+        ip = IPv4Address(address)
+        if ip.is_link_local:
+            return "LINK_LOCAL"
+        if holders[address] > 1:
+            return "DUPLICATE"
+        if "address" in target:
+            allowed = address == target["address"]
+        else:
+            pool = IPv4Network((target["network"], target["prefix"]))
+            ends = (pool.network_address, pool.broadcast_address)
+            allowed = ip in pool and ip not in ends and address not in planned
+            allowed = allowed and address != target["gateway"]
+        if not allowed or mask != target["mask"]:
+            return "INVALID"
+        # Endpoint actions also have a separate mode, gateway and DNS reading.
+        if "kind" in target and reading != ("MATCH", address):
+            return "UNCONFIRMED"
+        return "VALID"
+
+    return {
+        group: {key: state(key, target) for key, target in targets.items()}
+        for group, targets in groups.items()
+    }
+
+
+def _address_evidence(plan, left, right, readings):
+    if left is None or right is None:
+        return dict(code="INVALID")
+    groups = _receivers(plan)
+    first = _address_states(groups, left, readings[0])
+    second = _address_states(groups, right, readings[1])
+    result = {}
+    for group in groups:
+        before, after = first[group], second[group]
+        common = [k for k in before if before[k] == after[k] == "VALID"]
+        result[group] = dict(
+            code=_worst(_ADDRESS_CODES, [*before.values(), *after.values()]),
+            before=dict(Counter(before.values())),
+            after=dict(Counter(after.values())),
+            compared=len(common),
+            changed=sum(left.addresses[k] != right.addresses[k] for k in common),
+        )
+    known = {key for targets in groups.values() for key in targets}
+
+    def other(view):
+        local = [
+            IPv4Address(v.partition("/")[0]).is_link_local
+            for k, v in view.addresses.items()
+            if k not in known
+        ]
+        return dict(link_local=sum(local), other=len(local) - sum(local))
+
+    result["untargeted"] = dict(
+        code="NOT_ASSESSED", before=other(left), after=other(right)
+    )
+    return result
+
+
+def separate_graphs(plan: dict, before: dict, after: dict, readings: tuple) -> dict:
+    """Report structure, placement and address validity as separate facts.
+
+    This never replaces compare_graphs. Every role comes from the pinned plan,
+    so neither snapshot is a baseline. Readings hold one mapping per session
+    from (device, port) to (code, address), and an endpoint without its own
+    matching reading is UNCONFIRMED. Phone addresses have topology evidence
+    only. Missing, link-local and duplicate leases are never valid. Structure
+    needs every cable type and antenna. PDU names must agree, but the plan does
+    not say how many there are. Output omits labels and addresses.
+    """
+    first, left = _inspect(plan, before)
+    second, right = _inspect(plan, after)
+    codes = [_layout(first, left), _layout(second, right)]
+    differences = {}
+    if left and right:
+        differences = {
+            k: len(_diff(getattr(left, k), getattr(right, k))) for k in _LAYOUT
+        }
+        differences["pdu_names"] = len(left.pdus.keys() ^ right.pdus.keys())
+    changed = ["DRIFT"] if any(differences.values()) else []
+    return dict(
+        structure=dict(
+            code=_worst(_LAYOUT_CODES, codes + changed),
+            before=dict(code=codes[0], counts=first["counts"]),
+            after=dict(code=codes[1], counts=second["counts"]),
+            differences=differences,
+        ),
+        placement=_placement(plan, left, right),
+        addresses=_address_evidence(plan, left, right, readings),
+        verified=False,
+    )

@@ -726,3 +726,330 @@ def test_rip_missing_and_blocked_readings(profiles):
     assert errors["diagnostic_unobservable"] == ["rip-1"]
     assert errors["invalid"] == ["rip-2"]
     assert "private" not in json.dumps(report)
+
+
+def _lease(records, plan, index, address):
+    """Change one endpoint in both the topology and its own reading."""
+    a = plan["actions"][index]
+    row = next(d for d in records["topology"]["devices"] if d["name"] == a["name"])
+    i = next(i for i, p in enumerate(row["ports"]) if p.startswith(a["port"]))
+    row["ports"][i] = a["port"] + (f"={address}/{a['mask']}" if address else "")
+    records[f"observed-{index}"]["result"]["address"] = address or "0.0.0.0"
+
+
+def _native(plan, manifest):
+    """Build a complete pair with the changes a reopened copy may show."""
+    m = _persistent(manifest)
+    d, r = _session(plan, m, "deploy"), _session(plan, m, "reopen")
+    models = {row["name"]: row["model"] for row in plan["devices"]}
+    kinds = {
+        frozenset(((e["a"], e["pa"]), (e["b"], e["pb"]))): e["type"]
+        for e in plan["links"]
+    }
+    gateways = {
+        row["name"]: row["address"].rpartition(".")[0]
+        for row in plan["verification"]["l3"]
+        if row["port"].endswith("0/0.20")
+    }
+    phones = {
+        x["phone"]: f"{gateways[x['name']]}.{i + 20}"
+        for i, x in enumerate(plan["verification"]["extensions"])
+    }
+    for records in (d, r):
+        graph = records["topology"]
+        graph["devices"].pop()
+        for row in graph["devices"]:
+            ports = row["ports"]
+            if row["model"] == "AccessPoint-PT":
+                row["ports"] = [p.partition("=")[0] for p in ports]
+            elif row["name"] in phones:
+                ports[ports.index("Vlan20")] += f"={phones[row['name']]}/255.255.255.0"
+        for e in graph["links"]:
+            if e["device_b"]:
+                ends = ((e["device_a"], e["port_a"]), (e["device_b"], e["port_b"]))
+                e["type"] = kinds[frozenset(ends)]
+    for offset, records in enumerate((d, r)):
+        cameras = [x for x in records["topology"]["devices"] if x["model"] == "Webcam"]
+        for i, row in enumerate(cameras, 1):
+            label = f"Wireless0=169.254.{offset}.{i}/255.255.0.0"
+            row["ports"][row["ports"].index("Wireless0")] = label
+    d["before-save"] = deepcopy(d["topology"])
+    radios = {e["device_a"] for e in r["topology"]["links"] if e["device_b"] is None}
+    assert len(radios) == 112
+    for row in r["topology"]["devices"]:
+        if row["name"] in radios:
+            row["x"] -= 1
+        elif row["name"] not in models:
+            row["x"] -= 1
+            row["y"] -= 15
+    return m, d, r
+
+
+def _dhcp(plan):
+    return [
+        i for i, a in enumerate(plan["actions"]) if a["kind"] == "set_endpoint_dhcp"
+    ]
+
+
+def test_reopened_copy_separates_facts_from_strict_persistence(profiles):
+    """Movement and new valid leases fail strictly but stay independently visible."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    first = _dhcp(p)[0]
+    old = d[f"observed-{first}"]["result"]["address"]
+    _lease(r, p, first, old.rpartition(".")[0] + ".200")
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"] is report["verified"] is False
+    assert not report["deploy"]["errors"] and not report["reopen"]["errors"]
+    separate = report["separate_evidence"]
+    assert separate["code"] == "REPORTED"
+    assert separate["strict"] == dict(
+        records_consistent=False,
+        failed_checks=["observation_consistency", "graph_consistency"],
+    )
+    assert separate["structure"]["code"] == "MATCH"
+    assert not any(separate["structure"]["differences"].values())
+    counts = separate["structure"]["after"]["counts"]
+    assert [counts[k] for k in ("devices", "cables", "antennas", "pdus")] == [
+        314,
+        219,
+        112,
+        4,
+    ]
+    assert separate["placement"] == dict(
+        code="DRIFT",
+        devices=dict(compared=314, changed=112, max_abs_dx=1, max_abs_dy=0),
+        pdus=dict(compared=4, changed=4, max_abs_dx=1, max_abs_dy=15),
+    )
+    addresses = separate["addresses"]
+    assert addresses["configured"] == dict(
+        code="VALID", before={"VALID": 23}, after={"VALID": 23}, compared=23, changed=0
+    )
+    assert addresses["wired_leases"] == dict(
+        code="VALID",
+        before={"VALID": 107},
+        after={"VALID": 107},
+        compared=107,
+        changed=1,
+    )
+    assert addresses["phone_leases"]["before"] == {"VALID": 69}
+    assert addresses["access_points"]["code"] == "NO_CHANNEL"
+    assert addresses["untargeted"]["code"] == "NOT_ASSESSED"
+    assert addresses["untargeted"]["after"]["link_local"] == 26
+    assert {v["code"] for v in separate["services"].values()} == {"OBSERVED"}
+    for key in ("verified", "calls_verified", "forwarding_verified"):
+        assert separate[key] is False
+    text = json.dumps(separate)
+    assert "VERIFIED" not in text and "172." not in text and "169.254" not in text
+    assert not any(row["name"] in text for row in p["devices"])
+
+
+@pytest.mark.parametrize("role", ["deploy", "reopen", "both"])
+@pytest.mark.parametrize(
+    "address,code",
+    [
+        (None, "MISSING"),
+        ("169.254.9.9", "LINK_LOCAL"),
+        ("192.0.2.5", "INVALID"),
+        ("gateway", "INVALID"),
+        ("twin", "DUPLICATE"),
+    ],
+)
+def test_bad_lease_in_either_session_is_never_valid(profiles, role, address, code):
+    """Two equally bad sessions are not evidence and neither is a baseline."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    i, j = _dhcp(p)[:2]
+    if address == "gateway":
+        address = p["actions"][i]["gateway"]
+    elif address == "twin":
+        address = d[f"observed-{j}"]["result"]["address"]
+    for name, records in (("deploy", d), ("reopen", r)):
+        if role not in (name, "both"):
+            continue
+        _lease(records, p, i, address)
+        records[f"observed-{i}"]["result"].update(code="DRIFT", verified=False)
+    d["before-save"] = deepcopy(d["topology"])
+    report = _audit(p, m, d, r)
+    separate = report["separate_evidence"]
+    assert not report["records_consistent"]
+    if address == p["actions"][i]["gateway"]:
+        code = "DUPLICATE"
+    assert separate["addresses"]["wired_leases"]["code"] == code
+    assert separate["structure"]["code"] == "MATCH"
+
+
+def test_lease_needs_its_own_endpoint_reading(profiles):
+    """A plausible topology address cannot stand in for mode, gateway and DNS."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    i = _dhcp(p)[0]
+    r[f"observed-{i}"]["result"].update(code="DRIFT", verified=False)
+    leases = _audit(p, m, d, r)["separate_evidence"]["addresses"]["wired_leases"]
+    assert leases["code"] == "UNCONFIRMED"
+    assert leases["after"] == {"VALID": 106, "UNCONFIRMED": 1}
+    phone = next(
+        row
+        for row in r["topology"]["devices"]
+        if row["name"] == p["verification"]["extensions"][0]["phone"]
+    )
+    phone["ports"] = [q.partition("=")[0] for q in phone["ports"]]
+    addresses = _audit(p, m, d, r)["separate_evidence"]["addresses"]
+    assert addresses["phone_leases"]["code"] == "MISSING"
+
+
+@pytest.mark.parametrize(
+    "fault,code",
+    [
+        ("type", "DRIFT"),
+        ("both_types", "DRIFT"),
+        ("untyped", "INCOMPLETE"),
+        ("antennas", "INCOMPLETE"),
+        ("role", "DRIFT"),
+        ("pdu", "DRIFT"),
+        ("svi", "DRIFT"),
+        ("device", "INCOMPLETE"),
+        ("malformed", "INVALID"),
+    ],
+)
+def test_structure_does_not_hide_incomplete_or_changed_facts(profiles, fault, code):
+    """Optional facts tolerated by one snapshot check are required here."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    graph = r["topology"]
+    if fault in ("type", "both_types"):
+        graph["links"][0]["type"] += 1
+        if fault == "both_types":
+            d["topology"]["links"][0]["type"] += 1
+    elif fault == "untyped":
+        for records in (d, r):
+            del records["topology"]["links"][0]["type"]
+    elif fault == "antennas":
+        for records in (d, r):
+            links = records["topology"]["links"]
+            links[:] = [e for e in links if e["device_b"]]
+    elif fault == "role":
+        next(x for x in graph["devices"] if x["model"] == "Printer-PT")["type"] = 8
+    elif fault == "pdu":
+        next(x for x in graph["devices"] if x["name"] == "PDU0")["name"] = "PDU9"
+    elif fault == "svi":
+        phone = next(x for x in graph["devices"] if x["model"] == "7960")
+        phone["ports"] = [q for q in phone["ports"] if not q.startswith("Vlan20")]
+    elif fault == "device":
+        gone = next(x for x in graph["devices"] if x["model"] == "Webcam")
+        graph["devices"].remove(gone)
+        graph["links"][:] = [
+            e
+            for e in graph["links"]
+            if gone["name"] not in (e["device_a"], e["device_b"])
+        ]
+    else:
+        graph["devices"][0]["ports"] = None
+    d["before-save"] = deepcopy(d["topology"])
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    separate = report["separate_evidence"]
+    assert separate["structure"]["code"] == code
+    if fault == "malformed":
+        assert separate["addresses"] == dict(code="INVALID")
+        assert separate["placement"]["code"] == "INVALID"
+
+
+def test_services_are_reported_without_affecting_other_dimensions(profiles):
+    """Failed, absent, blocked and malformed service readings gain no credit."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    d["serial-0"]["result"].update(code="LINE_DOWN", up=False)
+    d["interfaces-0"]["result"] = dict(
+        code="UNOBSERVABLE", verified=False, reason="TERMINAL_BLOCKED"
+    )
+    r["rip-1"]["result"]["raw"] = "private"
+    r["registration-0"]["result"]["rows"][0]["code"] = "UNREGISTERED"
+    separate = _audit(p, m, d, r)["separate_evidence"]
+    services = separate["services"]
+    assert {k: v["code"] for k, v in services.items()} == dict(
+        serial="DRIFT",
+        interfaces="UNOBSERVABLE",
+        rip="REJECTED",
+        registration="REJECTED",
+    )
+    assert services["registration"]["before"] == {"OBSERVED": 3}
+    assert services["registration"]["after"] == {"OBSERVED": 2, "REJECTED": 1}
+    assert separate["structure"]["code"] == "MATCH"
+    assert separate["addresses"]["wired_leases"]["code"] == "VALID"
+    assert "private" not in json.dumps(separate)
+
+
+@pytest.mark.parametrize(
+    "fault,where",
+    [
+        ("missing_record", "reopen"),
+        ("missing_lease_record", "reopen"),
+        ("malformed_reading", "reopen"),
+        ("wrong_id", "deploy"),
+        ("swapped_roles", "deploy"),
+        ("same_session", "pair"),
+        ("earlier", "pair"),
+        ("size", "pair"),
+        ("failure", "reopen"),
+        ("unexpected", "deploy"),
+        ("before_save", "deploy"),
+        ("write", "deploy"),
+        ("verified", "reopen"),
+    ],
+)
+def test_defective_records_withhold_every_separate_fact(profiles, fault, where):
+    """No dimension survives an incomplete, forged or misbound pair of sessions."""
+    p, manifest = profiles["full"]
+    m, d, r = _native(p, manifest)
+    i = _dhcp(p)[0]
+    if fault == "missing_record":
+        del r["result"]
+    elif fault == "missing_lease_record":
+        del r[f"observed-{i}"]
+    elif fault == "malformed_reading":
+        r[f"observed-{i}"]["result"]["verified"] = 1
+    elif fault == "wrong_id":
+        d[f"observed-{i}"]["id"] = "other"
+    elif fault == "swapped_roles":
+        d, r = r, d
+    elif fault == "same_session":
+        for key in ("engine", "permit", "entry", "result"):
+            r[key]["session"] = d[key]["session"]
+    elif fault == "earlier":
+        for key in ("permit", "entry"):
+            r[key]["issued"] = 1500
+        r["attempt-1"]["time"] = 1510
+    elif fault == "size":
+        r["document"]["size"] = r["result"]["bytes"] = 4322
+    elif fault == "failure":
+        r["failure"] = dict(code="LOST_WORKSPACE", step="inspect", position=1, seq=1)
+    elif fault == "unexpected":
+        d["extra"] = {}
+    elif fault == "before_save":
+        d["before-save"] = dict(devices=[], links=[])
+    elif fault == "write":
+        d["persist-0"]["result"]["code"] = "OTHER"
+    else:
+        r["result"]["verified"] = True
+    report = _audit(p, m, d, r)
+    separate = report["separate_evidence"]
+    assert not report["records_consistent"]
+    assert separate["code"] == "WITHHELD" and separate["faults"][where]
+    assert separate["verified"] is False
+    assert not {"structure", "placement", "addresses", "services"} & separate.keys()
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_separate_evidence_is_additive(profiles, profile):
+    """It needs two sessions and never alters the strict parts of the report."""
+    p, m = profiles[profile]
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    assert "separate_evidence" not in _audit(p, m, d)
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"] and report["verified"] is False
+    separate = report["separate_evidence"]
+    assert separate["strict"] == dict(records_consistent=True, failed_checks=[])
+    # This older fixture supplies no cable types, so it earns no structural match.
+    expected = "MATCH" if profile == "hardware" else "INCOMPLETE"
+    assert separate["structure"]["code"] == expected
