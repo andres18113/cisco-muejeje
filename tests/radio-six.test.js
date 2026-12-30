@@ -161,11 +161,16 @@ f=asked(all);f.table+=row("10.250.77.22",mac(9));assert.equal(finish(f).code,"IN
 f=asked(all);f.after=k=>{if(k==="six-leases")f.route=false;};assert.equal(finish(f).code,"INCONCLUSIVE");
 f=asked(all);f.route=false;next(f,30000);f.route=true;next(f,30000);next(f,60000);
 assert.equal(end(f).code,"INCONCLUSIVE");
+for(const ap of [0,1])for(const ms of [0,1,2]){
+    f=asked(all);
+    [30000,30000,60000].forEach((t,i)=>{f.protocol=i===ms?ap:null;next(f,t);});
+    assert.equal(end(f).code,"INCONCLUSIVE");
+}
 // 4. AP-02 is the control. Any contact with it stops later requests and full credit.
 const other=[["OUTSIDE_A",g=>g.selected[2]=1],["OUTSIDE_A",g=>g.rx[1]=[2]],["OUTSIDE_A",g=>g.rx[1]=[7]],["OUTSIDE_A",g=>g.ips[2]="10.9.9.9"],
     ["OUTSIDE_A",g=>g.nodes[2].proc.getCurrentApMac=()=>"0200.0000.00ff"],["CONTROL_CHANGED",g=>g.band[1]=1],["CONTROL_CHANGED",g=>g.band[0]=1],["CONTROL_CHANGED",g=>g.band[7]=1],
     ["CONTROL_CHANGED",g=>g.nodes[1].proc.getStandardChannel=()=>3],["CONTROL_CHANGED",g=>g.nodes[1].proc.getNetworkType=()=>5]];
-const wait=[["ASSOCIATION",g=>g.selected[7]=0],["ASSOCIATION",g=>g.rx[0]=[...g.rx[0],6]],["ASSOCIATION",g=>g.ips[7]="10.250.77.90"],["UNCERTAINTY",g=>g.route=false],["UNCERTAINTY",g=>g.filter=true],
+const wait=[["UNCERTAINTY",g=>g.nodes[7].port.getIpAddress=()=>{throw Error("missing");}],["ASSOCIATION",g=>g.selected[7]=0],["ASSOCIATION",g=>g.rx[0]=[...g.rx[0],6]],["ASSOCIATION",g=>g.ips[7]="10.250.77.90"],["UNCERTAINTY",g=>g.route=false],["UNCERTAINTY",g=>g.filter=true],
     ["UNCERTAINTY",g=>g.up[7]=false],["UNCERTAINTY",g=>g.up[1]=false],["UNCERTAINTY",g=>g.protocol=0],["UNCERTAINTY",g=>g.nodes[6].proc.getCurrentNetworkCount=()=>null],
     ["UNCERTAINTY",g=>g.nodes[0].antenna.getReceiverCount=()=>null],["UNCERTAINTY",g=>g.nodes[1].antenna.getReceiverCount=()=>null],["UNCERTAINTY",g=>g.profiles[7].strength=null],["UNCERTAINTY",g=>g.nodes[7].proc.getCurrentApMac=()=>{throw Error("x");}]];
 for(const [reason,action] of [...other,...wait])for(const k of ["six-request-returned-3","six-request-intent-4","six-gate-4"]){

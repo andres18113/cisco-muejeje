@@ -1237,6 +1237,8 @@ Judge each station alone 30, 60 and 120 seconds after the last request. JOINED_A
 needs the A receiver, the current AP, no AP-02 receiver and a pool address.
 SERVICE adds a matching automatic lease from the single table query. ALL_SIX
 needs service and three equal cuts for every station and stable controls.
+An unread station IP blocks its pending request. A missing link or protocol
+reading on either AP during any final cut prevents ALL_SIX.
 A foreign lease or loss of the router path at any of the three readings
 or after the query prevents ALL_SIX, even if all six leases match.
 Other codes are SOME, NO_SERVICE, HELD, CONTROL_CHANGED and INCONCLUSIVE.

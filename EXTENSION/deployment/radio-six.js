@@ -14,7 +14,7 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
         var row = s.reading.rows[i], d = row.diagnostics;
         var gap = !d.isPortUp || !d.isProtocolUp || row.receiversA === null || row.receiversB === null;
         if (i < 2) return {gap:gap};
-        return {gap:gap || row.current === "UNKNOWN" || d.getCurrentNetworkCount === null ||
+        return {gap:gap || d.ipKnown !== true || row.current === "UNKNOWN" || d.getCurrentNetworkCount === null ||
                 d.profileStrength === null || d.getProfileCount !== 1 || d.factoryProfile !== true,
             joined:s.clients[i-2].associated, detected:s.clients[i-2].detected,
             foreign:/^(B|OTHER)$/.test(row.current) || row.receiversB > 0 || d.ipState === "OTHER"};
@@ -140,7 +140,7 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
             s.wall = Date.now();
             return ask();
         }
-        if (!s.now.route) s.pathGap = true;
+        if (!s.now.route || s.seen[0].gap || s.seen[1].gap) s.pathGap = true;
         s.cuts.forEach(function (cuts, k) { cuts.push(verdict(k + 2)); });
         if (stage === "late") return conclude();
         s.stage = stage === "early" ? "middle" : "late";
