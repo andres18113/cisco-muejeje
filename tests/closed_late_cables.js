@@ -180,6 +180,43 @@ function deployment(options = {}) {
     assert.equal(records.filter(([k]) => /^action-/.test(k)).length, 884);
     assert.equal(r.step, "persist");
 }
+// No phone ever gains a voice interface. Both late windows end after four
+// samples with their own status. Every cable, client and command stays the same.
+{
+    const hide = f => uplinks.forEach(u => {
+        const ports = f.net.getDevice(u.phone).ports, n = ports.findIndex(p => p.getName() === "Vlan20");
+        if (n >= 0) ports.splice(n, 1);
+    });
+    const normal = deployment(), quiet = deployment({tick: hide});
+    assert.equal(quiet.error, null);
+    const windows = quiet.log.filter(x => /^settle/.test(x.kind));
+    assert.deepEqual(windows.map(x => [x.kind, x.code]), [["settle-wired", "OBSERVED"],
+        ["settle-before", "VOICE_MISSING"], ["settle-after", "VOICE_MISSING"]]);
+    const effects = d => JSON.stringify(d.log.filter(x => !/^settle/.test(x.kind)));
+    assert.equal(effects(quiet), effects(normal));
+    const labels = d => d.records.map(([k]) => k);
+    assert.deepEqual(labels(quiet), labels(normal));
+    for (const [key, body] of quiet.records.filter(([k]) => /^settle-(before|after)$/.test(k))) {
+        assert.equal(body.missing.map(x => x.sample).join(), "1,2,3,4", key);
+        assert.ok(body.elapsed_ms >= 30000 && body.elapsed_ms < 32000, key);
+    }
+    assert.equal(quiet.a.panel.count, normal.a.panel.count);
+    // Losing supervision on the closing sample leaves no window record.
+    for (const key of ["settle-before", "settle-after"]) {
+        const lost = deployment({tick: hide, before: (_, r, ctx) => {
+            const make = ctx.cmClosedSettle;
+            let ended = false;
+            ctx.cmClosedSettle = (...args) => {
+                const w = make(...args), wanted = args[5] === true && args[4] === (key === "settle-before");
+                return {poll: t => { const v = w.poll(t); ended = wanted && v !== null; return v; }};
+            };
+            ctx.cmClosedLease = () => { if (ended) throw Error("SUPERVISION_LOST"); };
+        }});
+        assert.equal(lost.error, "SUPERVISION_LOST");
+        assert.ok(!labels(lost).includes(key));
+        assert.equal(labels(lost).includes("settle-before"), key === "settle-after");
+    }
+}
 const none = d => assert.equal(d.log.filter(x => x.kind === "ios" || x.kind === "dhcp").length, 0);
 // No MAC before cabling: stop with every device intact and zero commands.
 for (const [mac, code] of [[() => "", "PHONE_MAC"], [() => undefined, "PHONE_MAC"],

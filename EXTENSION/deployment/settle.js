@@ -1,9 +1,9 @@
 // One advisory observation window in an owned full deployment. Never use
 // these counts as proof of leases, forwarding, power, or registration.
-function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow) {
+function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing) {
     var models = {}, phones = {}, gateways = {}, targets = [], seen = {};
     var started = null, previous = null, next = null, first = null, last = null;
-    var samples = 0, busy = false, done = false, fault;
+    var samples = 0, busy = false, done = false, fault, missing = [];
     function check(ok, code) {
         if (!ok) {
             fault = new Error(code);
@@ -21,7 +21,8 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow) {
         seen["@" + name] = true;
         targets.push({name:name, model:model, voice:voice, prefix:gateway.slice(0, -1)});
     }
-    check(plan.profile === "full" && typeof owns === "function", "SETTLE_PLAN");
+    check(plan.profile === "full" && typeof owns === "function" &&
+        !(wiredOnly && endMissing), "SETTLE_PLAN");
     plan.devices.forEach(function (d) {
         check(!models["@" + d.name], "SETTLE_PLAN");
         models["@" + d.name] = d.model;
@@ -135,6 +136,13 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow) {
         });
         return view;
     }
+    // Every wired client holds its own lease and no phone has a voice
+    // interface. The 69 unavailable readings are then exactly those phones.
+    function voiceless(view) {
+        return view.svi === 0 && view.phones_dhcp === 0 && view.phones_ipv4 === 0 &&
+            view.wired_dhcp === 107 && view.wired_ipv4 === 107 && view.link_local === 0 &&
+            view.duplicates === 0 && view.unavailable === 69;
+    }
     // Reserve the longest window for the final survey before saving.
     // Bound earlier waits separately to limit peak simulator memory.
     var limit = wiredOnly ? 120000 : shortWindow ? 180000 : 300000;
@@ -159,6 +167,16 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow) {
                 next = now + 10000;
                 last = snapshot();
                 if (!samples++) first = last;
+                if (endMissing) {
+                    // Four in a row end a late window. Any other sample restarts the count.
+                    if (voiceless(last)) missing.push({sample:samples, elapsed_ms:elapsed, view:last});
+                    else missing = [];
+                    if (missing.length === 4) {
+                        done = true;
+                        return {code:"VOICE_MISSING", verified:false, elapsed_ms:elapsed,
+                            samples:samples, first:first, last:last, missing:missing};
+                    }
+                }
                 if (last.wired_dhcp !== wired || last.wired_ipv4 !== wired) return null;
                 if (!wiredOnly && (last.svi !== 69 || last.phones_dhcp !== 69 ||
                         last.phones_ipv4 !== 69)) return null;

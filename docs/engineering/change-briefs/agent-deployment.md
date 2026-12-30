@@ -764,3 +764,65 @@ session or filename. Only an owned, still supervised unsaved document
 can take the existing partial-preservation path. Never retry a save.
 The fourth reopen peaked at 4749 MiB. Shorten its separate real-time
 limit to three minutes to retain headroom under the process ceiling.
+
+### Full deployment, sixth private trial at 65ba1d7c
+
+The new project and an identical copy opened by a fresh process both
+closed cleanly. Each process pair exited normally and restored all seven
+entries. The original file had 409075 bytes. Both graphs retained 314
+planned devices, 219 exact cables, three NM-4A/S cards and three power
+supplies. Packet Tracer added four power distributors and 112 one-ended
+antenna records. Both readings found 15 router and eight printer addresses,
+six up/up serial interfaces and the three expected RIP transit routes.
+Neither reading proves end-to-end forwarding.
+
+Of 445 configuration actions, 428 were accepted. The 17 management
+addresses reserved for AccessPoint-PT remain unapplied. Its bridge ports
+do not provide the host address channel. The module dispatched 217
+control actions, 150 voice actions and 69 subsequent switch voice signals.
+Three local dial rules required no CLI command. All 18 startup writes
+were acknowledged. Both sets of startup readings matched 692 of 749
+groups, partially checked nine and left 45 VLAN definitions and three
+phone file generation commands unobservable. No command receipt alone
+establishes a working service.
+
+All 107 wired clients held distinct in-pool addresses at save and 106
+did after reload. One PC on floor one in zone A still had a zero address.
+All 69 switch ports reported data VLAN 10 and voice VLAN 20. No handset
+showed Vlan20 during the live deployment. All 69 had it in the first
+sample on reload. The later topology had 53 unique in-pool voice leases,
+11 holders of shared addresses and five missing. Both sets of three CME
+tables showed zero registrations. Calls, wireless association and actual
+power draw remain unverified. Strict comparison also detected movement
+of 109 device centers by one pixel and of the four power distributors
+by one pixel horizontally and 15 vertically.
+
+### Reducing time at peak memory
+
+Risk L. The deployment peaked at 5079 MiB in the main process, within
+41 MiB of its 5 GiB limit. The job reached 5401 MiB of 6 GiB. Reload
+peaked at 4834 and 5131 MiB respectively. Keep both hard limits. An
+earlier uncapped process stalled on exit and needed a separately
+authorized forced close. No retry or forced close is automated.
+
+For each of the two late deployment windows only, allow an early end
+after four consecutive observations at least ten seconds apart with all
+107 unique data leases, all 107 DHCP flags, no duplicates or link-local
+addresses and no handset voice interface. Retain each of those samples
+and report VOICE_MISSING with verification false. A single other reading
+resets the count. Preserve the observation of 105 clients before phone
+uplinks, the final service checks, the separate reopen window and the
+existing lease, ownership and save checks. Keep all writes and their
+order unchanged. Reject truncated series, contradictions, elapsed
+deadlines and use outside these two windows in the independent audit.
+Test changes of state and lost custody on the last poll. Claude reviewed
+the memory exposure and exercised injected faults offline. Recheck the
+audit against the actual runtime expiration rule before delivery. Any
+memory savings are estimates until measured on this revision.
+
+The review control accepted an impossible thirteenth sample when the
+previous simulation clock was missing or had already advanced by 90
+seconds. The audit now checks that previous clock at each retained
+boundary. A value of 89999 ms is still below the deadline. The 168
+focused tests passed, including the old deadline cases and the new
+four-sample windows. This is offline evidence only.

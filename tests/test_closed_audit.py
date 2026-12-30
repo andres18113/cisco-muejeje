@@ -686,6 +686,183 @@ def test_each_client_settles_before_the_next(profiles):
         assert key in _audit(p, m, d)["deploy"]["errors"]["missing"]
 
 
+def _voiceless_window(first=1):
+    """Build a late window ended by samples first to first + 3."""
+    view = dict(
+        sim_ms=None,
+        svi=0,
+        phones_dhcp=0,
+        phones_ipv4=0,
+        wired_dhcp=107,
+        wired_ipv4=107,
+        link_local=0,
+        duplicates=0,
+        unavailable=69,
+    )
+    rows = [
+        dict(sample=n, elapsed_ms=10000 * (n - 1), view=dict(view))
+        for n in range(first, first + 4)
+    ]
+    return dict(
+        code="VOICE_MISSING",
+        verified=False,
+        elapsed_ms=rows[-1]["elapsed_ms"],
+        samples=first + 3,
+        first=dict(view, wired_ipv4=106) if first > 1 else dict(view),
+        last=dict(view),
+        missing=rows,
+    )
+
+
+def test_missing_voice_ends_only_late_windows(profiles):
+    """Accept the distinct status after deployment windows, and nowhere else."""
+    p, m = profiles["full"]
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    d["settle-before"], d["settle-after"] = _voiceless_window(), _voiceless_window(3)
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"], report
+    assert report["verified"] is False
+    for key in ("settle-before", "settle-after"):
+        assert report["deploy"]["settling"][key]["code"] == "VOICE_MISSING"
+    early = deepcopy(d)
+    early["settle-wired"] = _voiceless_window()
+    errors = _audit(p, m, early, r)["deploy"]["errors"]
+    assert errors["invalid"] == ["settle-wired"]
+    r["settle"] = _voiceless_window()
+    errors = _audit(p, m, d, r)["reopen"]["errors"]
+    assert errors["invalid"] == ["settle"]
+    assert not _valid_settle(_voiceless_window(), True, late=True)
+    assert not _valid_settle(_voiceless_window())
+
+
+@pytest.mark.parametrize("position", range(4))
+def test_each_closing_sample_is_checked(position):
+    """Reject one changed closing sample while first and last still agree."""
+
+    def valid(row):
+        return _valid_settle(row, short_window=True, late=True)
+
+    for first in (1, 2, 3):
+        base = _voiceless_window(first)
+        assert valid(base)
+        views = [
+            {key: value}
+            for key, value in (
+                ("svi", 1),
+                ("svi", False),
+                ("phones_dhcp", 1),
+                ("phones_ipv4", 1),
+                ("wired_dhcp", 106),
+                ("wired_ipv4", 106),
+                ("link_local", 1),
+                ("duplicates", 2),
+                ("unavailable", 68),
+                ("unavailable", 70),
+                ("sim_ms", -1),
+                ("extra", 0),
+            )
+        ]
+        for change in views:
+            bad = deepcopy(base)
+            bad["missing"][position]["view"].update(change)
+            assert not valid(bad), change
+            # A forged summary cannot hide the changed sample either.
+            if position == 3:
+                bad["last"] = deepcopy(bad["missing"][3]["view"])
+                assert not valid(bad), change
+            if position == 0 and first == 1:
+                bad["first"] = deepcopy(bad["missing"][0]["view"])
+                assert not valid(bad), change
+        entry = base["missing"][position]
+        for change in (
+            dict(sample=entry["sample"] + 1),
+            dict(sample=float(entry["sample"])),
+            dict(elapsed_ms=entry["elapsed_ms"] - 1),
+            dict(elapsed_ms=None),
+            dict(view=None),
+            dict(extra=0),
+        ):
+            bad = deepcopy(base)
+            bad["missing"][position].update(change)
+            assert not valid(bad), change
+        bad = deepcopy(base)
+        del bad["missing"][position]
+        assert not valid(bad)
+        bad = deepcopy(base)
+        bad["missing"].append(bad["missing"][position])
+        assert not valid(bad)
+
+
+def test_missing_voice_envelope():
+    """Bind the closing samples to the window totals, status and time limit."""
+
+    def valid(row, short=True):
+        return _valid_settle(row, short_window=short, late=True)
+
+    base = _voiceless_window(3)
+    for change in (
+        dict(code="OBSERVED"),
+        dict(code="TIMEOUT"),
+        dict(verified=True),
+        dict(samples=5),
+        dict(samples=7),
+        dict(elapsed_ms=50001),
+        dict(missing={}),
+        dict(last=dict(base["last"], sim_ms=5)),
+    ):
+        assert not valid(dict(base, **change)), change
+    assert not valid({k: v for k, v in base.items() if k != "missing"})
+    # The window would have ended one sample earlier.
+    early = _voiceless_window(2)
+    assert valid(early)
+    assert not valid(dict(early, first=early["last"]))
+    # Four samples must start with the window.
+    late = _voiceless_window()
+    late["elapsed_ms"] += 5
+    for row in late["missing"]:
+        row["elapsed_ms"] += 5
+    assert not valid(late)
+    # Gaps can be longer than ten seconds, but never shorter.
+    gap = _voiceless_window()
+    for row, at in zip(gap["missing"], (0, 10400, 20800, 31200), strict=True):
+        row["elapsed_ms"] = at
+    gap["elapsed_ms"] = 31200
+    assert valid(gap)
+    gap["missing"][1]["elapsed_ms"] = 10801
+    assert not valid(gap)
+    # Three samples cannot stand in for four, whatever their times say.
+    short = _voiceless_window()
+    del short["missing"][3]
+    short["missing"][2]["elapsed_ms"] = 30000
+    assert not valid(short)
+    # A closing sample cannot start at or after the limit of its window.
+    for clock, stop in ((None, 120000), (0, 180000)):
+        for at in (stop - 1, stop):
+            slow = _voiceless_window()
+            for view in (slow["first"], slow["missing"][0]["view"]):
+                view["sim_ms"] = clock
+            slow["missing"][2]["view"]["sim_ms"] = clock
+            slow["elapsed_ms"] = slow["missing"][3]["elapsed_ms"] = at
+            assert valid(slow) is (at < stop)
+    # Without a clock no sample can start after two minutes. With one, each
+    # window keeps its own limit.
+    assert valid(_voiceless_window(9))
+    last = _voiceless_window(10)
+    assert not valid(last)
+    last["first"]["sim_ms"] = 0
+    assert not valid(last)
+    last["missing"][2]["view"]["sim_ms"] = 90000
+    assert not valid(last)
+    last["missing"][2]["view"]["sim_ms"] = 89999
+    assert valid(last)
+    last = _voiceless_window(16)
+    last["first"]["sim_ms"] = 0
+    for entry in last["missing"][:-1]:
+        entry["view"]["sim_ms"] = 89999
+    assert not valid(last)
+    assert valid(last, short=False)
+
+
 def test_early_window_bounds():
     """Exclude both clients behind phones from both early samples."""
     view = dict(

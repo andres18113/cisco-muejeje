@@ -258,7 +258,7 @@ function cmClosedAdvance(a, r) {
                     r.steps[i].kind === "voice_signal") key = "settle-wired";
             if (key && r.settled !== key) {
                 if (!r.settling) r.settling = cmClosedSettle(ipc, plan, p.owns,
-                    key === "settle-wired", key === "settle-before");
+                    key === "settle-wired", key === "settle-before", key !== "settle-wired");
                 var windowResult = r.settling.poll(now);
                 cmClosedLease(a, r);
                 cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");

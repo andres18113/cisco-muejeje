@@ -206,3 +206,95 @@ for (const recovers of [false,true]) {
     assert.equal(result.elapsed_ms,recovers?250000:261000);
     undo();
 }
+// Four samples in a row with every wired lease and no voice interface end a
+// late window. Phones never lose the name check, so hide the interface instead.
+{
+    const hidden={...expected,svi:0,phones_dhcp:0,phones_ipv4:0,unavailable:69};
+    const hide=()=>{const undo=phones.map(p=>swap(p,"getName",()=>"Other"));return ()=>undo.forEach(fn=>fn());};
+    const late=short=>make(f.ipc,plan,x,false,short,true);
+    f.ipc.simulation=()=>{throw Error("private");};
+    const run=(w,step,change=()=>{})=>{
+        for(let t=0;;t+=step) {
+            assert.ok(t<=360000);
+            change(t);
+            const r=w.poll(t);
+            if(r) { assert.throws(()=>w.poll(t+10000),/SETTLE_CLOSED/); return r; }
+        }
+    };
+    const closing=(r,from)=>{
+        assert.equal(r.code,"VOICE_MISSING");
+        assert.equal(r.verified,false);
+        assert.deepEqual(Object.keys(r).sort(),["code","elapsed_ms","first","last","missing","samples","verified"]);
+        assert.doesNotMatch(JSON.stringify(r),/\d+\.\d+\.\d+\.\d+|phone\d|Router|FastEthernet/i);
+        assert.equal(r.samples,from+3);
+        assert.deepEqual(clone(r.missing),[0,1,2,3].map(n=>({sample:from+n,elapsed_ms:10000*(from+n-1),view:hidden})));
+        assert.equal(r.elapsed_ms,10000*(from+2));
+    };
+    let show=hide();
+    for(const short of [true,false]) for(const step of [1000,10000]) {
+        const start=reads, r=run(late(short),step);
+        closing(r,1);
+        // Hidden interfaces have no address to read. Only the wired clients do.
+        assert.equal(reads-start,4*107);
+    }
+    // The sampling period is at least ten seconds, never four quick polls.
+    {
+        const w=late(true);
+        for(let t=0;t<30000;t+=400) assert.equal(w.poll(t),null);
+        assert.equal(w.poll(30000).code,"VOICE_MISSING");
+    }
+    // The reopened copy and callers that did not ask keep the whole window.
+    for(const [short,limit] of [[true,120000],[false,120000]]) {
+        const r=run(make(f.ipc,plan,x,false,short),10000);
+        safe(r);assert.equal(r.code,"TIMEOUT");assert.equal(r.elapsed_ms,limit);
+    }
+    // The first window reports 105 leases and never looks for missing voice.
+    {
+        const r=make(f.ipc,plan,x,true).poll(0);
+        safe(r);assert.equal(r.code,"OBSERVED");
+    }
+    assert.throws(()=>make(f.ipc,plan,x,true,false,true),/SETTLE_PLAN/);
+    // One different sample in third place restarts the count at zero.
+    for(const change of [
+        ()=>swap(pc,"ip","0.0.0.0"), ()=>swap(pc,"ip","169.254.4.2"), ()=>swap(pc,"ip",pcs[1].ip),
+        ()=>swap(pc,"ip","172.31.9.9"), ()=>swap(pc,"dhcp",false), ()=>swap(pc,"dhcp",1),
+        ()=>swap(pc,"getIpAddress",null), ()=>swap(phone,"getName",()=>"Vlan20"),
+        ()=>{const undo=[swap(phone,"getName",()=>"Vlan20"),swap(phone,"ip","0.0.0.0"),swap(phone,"isDhcpClientOn",null)];
+            return ()=>undo.forEach(fn=>fn());},
+        ()=>{const undo=[swap(phone,"getName",()=>"Vlan20"),swap(phone,"ip","0.0.0.0"),swap(phone,"dhcp",false)];
+            return ()=>undo.forEach(fn=>fn());}
+    ]) {
+        let undo=null;
+        const r=run(late(true),10000,t=>{
+            if(t===20000) undo=change();
+            if(t===30000) undo();
+        });
+        closing(r,4);
+        // The same difference throughout never ends the window early.
+        undo=change();
+        const whole=run(late(false),10000);
+        undo();
+        safe(whole);assert.equal(whole.code,"TIMEOUT");assert.equal(whole.elapsed_ms,120000);
+    }
+    // Voice that appears in the fourth sample is observed, not missing.
+    {
+        const r=run(late(true),10000,t=>{ if(t===30000) show(); });
+        safe(r);assert.equal(r.code,"OBSERVED");assert.equal(r.samples,4);
+    }
+    // Three matching samples are not enough when the window expires.
+    show=hide();
+    {
+        const undo=swap(pc,"ip","0.0.0.0");
+        const r=run(late(true),10000,t=>{ if(t===90000) undo(); });
+        safe(r);assert.equal(r.code,"TIMEOUT");assert.deepEqual(clone(r.last),hidden);
+    }
+    // Lost ownership still stops the window.
+    {
+        const w=late(true);
+        for(const t of [0,10000,20000]) assert.equal(w.poll(t),null);
+        const undo=swap(d,"getObjectUuid",()=>"foreign");
+        assert.throws(()=>w.poll(30000),/SETTLE_OWNER_CHANGED/);
+        undo();
+    }
+    show();
+}

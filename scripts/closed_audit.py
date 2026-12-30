@@ -445,11 +445,64 @@ _ACQUIRED = dict(
     duplicates=0,
     unavailable=0,
 )
+# Every wired client holds its own lease and no phone has a voice interface.
+_VOICELESS = _ACQUIRED | dict(svi=0, phones_dhcp=0, phones_ipv4=0, unavailable=69)
 
 
-def _valid_settle(row, wired_only=False, short_window=False):
+def _voiceless(view):
+    return isinstance(view, dict) and _same(
+        {k: v for k, v in view.items() if k != "sim_ms"}, _VOICELESS
+    )
+
+
+def _valid_missing(row):
+    """Check the four closing samples themselves, not the first and last views."""
+    rows, n = row["missing"], row["samples"]
+    if not isinstance(rows, list) or len(rows) != 4:
+        return False
+    previous = None
+    start = row["first"]["sim_ms"]
+    previous_sim = start
+    for number, entry in enumerate(rows, n - 3):
+        if not isinstance(entry, dict) or set(entry) != {
+            "sample",
+            "elapsed_ms",
+            "view",
+        }:
+            return False
+        at, view = entry["elapsed_ms"], entry["view"]
+        if not (
+            number >= 1
+            and _same(entry["sample"], number)
+            and _natural(at)
+            and at >= 10000 * (number - 1)
+            and (previous is None or at - previous >= 10000)
+            and _voiceless(view)
+            and set(view) == set(_VOICELESS) | {"sim_ms"}
+            and (view["sim_ms"] is None or _natural(view["sim_ms"]))
+        ):
+            return False
+        # poll() checks the last available clock before sampling. Beyond
+        # two minutes a missing clock or 90 simulated seconds ends the wait.
+        if at >= 120000 and (
+            start is None or previous_sim is None or previous_sim - start >= 90000
+        ):
+            return False
+        previous = at
+        previous_sim = view["sim_ms"]
+    if previous != row["elapsed_ms"] or not _same(rows[-1]["view"], row["last"]):
+        return False
+    if n == 4:
+        return rows[0]["elapsed_ms"] == 0 and _same(rows[0]["view"], row["first"])
+    # With five samples, a matching first one would have ended the window earlier.
+    return n > 5 or not _voiceless(row["first"])
+
+
+def _valid_settle(row, wired_only=False, short_window=False, late=False):
     ceiling = 120000 if wired_only else 180000 if short_window else 300000
-    if set(row) != {"code", "verified", "elapsed_ms", "samples", "first", "last"}:
+    fields = {"code", "verified", "elapsed_ms", "samples", "first", "last"}
+    ended = late and not wired_only and row.get("code") == "VOICE_MISSING"
+    if set(row) != (fields | {"missing"} if ended else fields):
         return False
     n, elapsed = row["samples"], row["elapsed_ms"]
     if not (
@@ -493,8 +546,10 @@ def _valid_settle(row, wired_only=False, short_window=False):
     start, end = (row[key]["sim_ms"] for key in ("first", "last"))
     if start is None and n > 12:
         return False
+    limit = 120000 if start is None else ceiling
+    if ended:
+        return elapsed < limit and _valid_missing(row)
     if acquired(row["last"]):
-        limit = 120000 if start is None else ceiling
         return row["code"] == "OBSERVED" and elapsed < limit
     enough = start is None or end is None or end - start >= 90000
     return (
@@ -987,7 +1042,10 @@ class _Session:
             for key in windows:
                 sample = self.require(key)
                 if _valid_settle(
-                    sample, key == "settle-wired", key in ("settle-before", "settle")
+                    sample,
+                    key == "settle-wired",
+                    key in ("settle-before", "settle"),
+                    key in ("settle-before", "settle-after"),
                 ):
                     self.report["settling"][key] = sample
                 else:
