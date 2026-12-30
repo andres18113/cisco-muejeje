@@ -516,3 +516,33 @@ and separately pin the rendered profile. Check 314 distinct centers,
 estimated icon and label clearance, and relative site placement. Actual
 text width, links crossing icons and the simulator's anchor adjustments
 still need native inspection.
+
+### First isolated routing checkpoint
+
+The first routing-core trial on a26800a7 used a fresh On Demand export
+with the 11 approved privileges and matched both stopped readbacks on a
+second instance. V5 was stopped. Three 2811s acquired NM-4A/S modules in
+slot 1 and three serial links. The native IPC terminals accepted 21 planned
+actions (120 configuration lines) and all three strict write memory replies.
+All six serial endpoints reported line and protocol up. Fifteen interface
+addresses and masks agreed. Nine LAN subinterfaces had no access links in
+this profile. The three brief tables showed those LAN interfaces down.
+No routes, calls or forwarding were inferred.
+
+The stable 42,149-byte file and the preceding graph agreed on the planned
+devices, links and addresses. The first startup read ended in STARTUP_VECTOR.
+The audit correctly rejected the three missing startup records and the
+missing terminal result. The file remains diagnostic evidence only.
+The approved exit response preserved its digest. Both monitored processes
+exited with code zero, seven registrations were restored, and V5 was unchanged.
+
+The next closed run binds each write to the UUID recorded at creation.
+Compare the exact cable type on both snapshots. Keep write memory strict.
+Bound the alternative indexed or multiline formats of getStartupFile,
+record only structural diagnostics for unreadable content, and require
+the correct host and complete IOS frame for comparison. Read startup
+before optional terminal tables. An unreadable table cannot qualify a
+run or authorize another terminal command. Do not advance a pager.
+Keep the three-site graph, the 815 actions and the separate 69 phone
+port steps bound to the reviewed full plan. Saving a document and
+establishing service operation remain separate outcomes.
