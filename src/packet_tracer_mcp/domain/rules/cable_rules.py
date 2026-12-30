@@ -8,43 +8,57 @@ from ..catalog.devices import get_ports_by_speed, get_valid_ports, resolve_model
 from ..models.errors import ErrorCode, PlanError
 from ..models.plans import TopologyPlan
 
-MISSING_UPLINK = "planner.missing_uplink."
+MISSING_LINK = "planner.missing_link."
+
+_GIG = PortSpeed.GIGABIT_ETHERNET
+_FAST = PortSpeed.FAST_ETHERNET
+TEMPLATE_PORT_SPEEDS = {
+    ("router", "router"): (_GIG, _GIG),
+    ("router", "switch"): (_GIG, _GIG),
+    ("router", "cloud"): (_GIG, _FAST),
+    ("switch", "pc"): (_FAST, _FAST),
+    ("switch", "laptop"): (_FAST, _FAST),
+    ("switch", "accesspoint"): (_FAST, _FAST),
+    ("switch", "server"): (_FAST, _FAST),
+}
 
 
-def _missing_uplinks(plan: TopologyPlan, used: dict[str, str]) -> list[PlanError]:
+def _missing_links(plan: TopologyPlan, used: dict[str, str]) -> list[PlanError]:
     """Recheck only attempted links. Unconnected devices may be intentional."""
     if not plan.metadata:
         return []
     issues = []
+    devices = {d.name: d for d in plan.devices}
+    wired = {frozenset((link.device_a, link.device_b)) for link in plan.links}
     for peer in plan.devices:
-        source = plan.metadata.get(MISSING_UPLINK + peer.name)
-        if (
-            not source
-            or peer.wireless
-            or peer.category not in {"router", "switch", "cloud"}
+        name = plan.metadata.get(MISSING_LINK + peer.name)
+        if not name or name == peer.name or peer.wireless:
+            continue
+        source = devices.get(name)
+        if not source or frozenset((name, peer.name)) in wired:
+            continue
+        speeds = TEMPLATE_PORT_SPEEDS.get((source.category, peer.category))
+        if not speeds:
+            continue
+        for device, other, speed in (
+            (source, peer, speeds[0]),
+            (peer, source, speeds[1]),
         ):
-            continue
-        router = plan.device_by_name(source)
-        if router is None or router.category != "router" or source == peer.name:
-            continue
-        if any(
-            {link.device_a, link.device_b} == {source, peer.name} for link in plan.links
-        ):
-            continue
-        model = resolve_model(router.model)
-        if model is None:
-            continue
-        ports = get_ports_by_speed(model, PortSpeed.GIGABIT_ETHERNET)
-        if any(f"{source}:{p.full_name}" not in used for p in ports):
-            continue
-        issues.append(
-            PlanError(
-                code=ErrorCode.INSUFFICIENT_PORTS,
-                device=source,
-                message=f"Falta el enlace a {peer.name}. No hay puertos GigabitEthernet libres.",
-                suggestion="Revisar el modelo del router o reducir los enlaces solicitados.",
+            model = resolve_model(device.model)
+            if not model or any(
+                f"{device.name}:{p.full_name}" not in used
+                for p in get_ports_by_speed(model, speed)
+            ):
+                continue
+            issues.append(
+                PlanError(
+                    code=ErrorCode.INSUFFICIENT_PORTS,
+                    device=device.name,
+                    message=f"Falta el enlace a {other.name}. No hay puertos {speed.value} libres.",
+                    suggestion="Revisar el modelo del equipo o reducir los enlaces solicitados.",
+                )
             )
-        )
+            break
     return issues
 
 
@@ -121,7 +135,7 @@ def validate_links(plan: TopologyPlan) -> tuple[list[PlanError], list[PlanError]
                 )
             )
 
-    warnings.extend(_missing_uplinks(plan, port_usage))
+    warnings.extend(_missing_links(plan, port_usage))
     return errors, warnings
 
 

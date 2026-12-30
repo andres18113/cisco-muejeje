@@ -93,3 +93,80 @@ def test_partial_plan_and_stale_diagnostics(tools):
     assert not json.loads(check(json.dumps(plan)))["warnings"]
     plan["links"].pop(0)
     assert not json.loads(check(json.dumps(plan)))["warnings"]
+
+
+def test_failed_router_link_does_not_consume_a_spoke_port(tools):
+    """R1 is full, so all three R5 ports must still serve two switches and WAN."""
+    generate, check = tools
+    plan = json.loads(
+        generate(
+            template="hub_spoke",
+            router_model="2911",
+            routers=5,
+            switches_per_router=2,
+            has_wan=True,
+        )
+    )
+    edges = {
+        link["device_b"]: link["port_a"]
+        for link in plan["links"]
+        if link["device_a"] == "R5"
+    }
+    assert edges == {
+        "SW9": "GigabitEthernet0/0",
+        "SW10": "GigabitEthernet0/1",
+        "WAN": "GigabitEthernet0/2",
+    }
+    result = json.loads(check(json.dumps(plan)))
+    assert result["warning_count"] == 3
+    assert all(item["device"] == "R1" for item in result["warnings"])
+
+
+def test_switch_without_gigabit_ports(tools):
+    """Don't reserve a router port when the switch has no suitable peer port."""
+    generate, check = tools
+    plan = json.loads(
+        generate(
+            template="single_lan",
+            switch_model="2950-24",
+            has_wan=True,
+            router_model="2911",
+        )
+    )
+    assert any(
+        link["device_b"] == "WAN" and link["port_a"] == "GigabitEthernet0/0"
+        for link in plan["links"]
+    )
+    assert len(plan["warnings"]) == 1
+    (issue,) = json.loads(check(json.dumps(plan)))["warnings"]
+    assert issue["device"] == "SW1"
+    assert "R1" in issue["message"] and "GigabitEthernet" in issue["message"]
+    next(d for d in plan["devices"] if d["name"] == "SW1")["model"] = "2960-24TT"
+    assert not json.loads(check(json.dumps(plan)))["warnings"]
+
+
+@pytest.mark.parametrize("radio", [True, False])
+def test_exhausted_access_switch(tools, radio):
+    """Warn for every requested wired peer beyond port 24, never for a radio client."""
+    generate, check = tools
+    plan = json.loads(
+        generate(
+            template="single_lan",
+            pcs_per_lan=25,
+            laptops_per_lan=1,
+            access_points=1,
+            servers=1,
+            wireless_laptops=radio,
+        )
+    )
+    expected = {"PC25", "AP1", "SRV1"}
+    if not radio:
+        expected.add("LT1")
+    assert len(plan["warnings"]) == len(expected)
+    result = json.loads(check(json.dumps(plan)))
+    assert result["warning_count"] == len(expected)
+    for issue in result["warnings"]:
+        assert issue["error_code"] == "INSUFFICIENT_PORTS"
+        assert issue["device"] == "SW1" and "FastEthernet" in issue["message"]
+        expected.remove(next(peer for peer in expected if peer in issue["message"]))
+    assert not expected

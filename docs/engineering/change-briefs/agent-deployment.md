@@ -361,10 +361,17 @@ no request and grants no configuration capability.
 
 ### Template port exhaustion
 
-Five offline inputs yielded disconnected plans without a warning. Preserve
-the existing graph and validation contract. Record the specific uplink a
-template could not allocate and issue an `INSUFFICIENT_PORTS` warning if
-the connection is still missing and the router has no spare gigabit port.
-Check the round trip through both planning and validation, repaired plans,
-wireless devices and partial plans. No changes to topology defaults or
-device admission are required.
+Five offline inputs yielded disconnected plans without a warning. Further
+review found that a failed link to a full hub can also reserve a free
+spoke port, preventing a later WAN connection. This is a medium-risk
+planner correction. Allocate each pair together. Preserve link order,
+cable choices and speeds on complete plans. An incomplete plan can now
+use a port previously consumed by a failed request for a later requested
+link. Do not invent connections, substitute speeds or change admission.
+
+Record each attempted connection that could not be allocated. Recheck
+both ends on validation and issue one `INSUFFICIENT_PORTS` warning per
+missing connection when the required port is still unavailable. Exercise
+the MCP round trip, the 2950 without gigabit ports, the last WAN link of
+a five-router star, clients beyond switch capacity, wireless exceptions,
+repaired plans and partial plans. These warnings leave validity unchanged.

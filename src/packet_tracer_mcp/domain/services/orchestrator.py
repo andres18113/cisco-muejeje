@@ -18,7 +18,7 @@ from ...shared.constants import (
     LAYOUT_Y_ROUTER,
     LAYOUT_Y_SWITCH,
 )
-from ...shared.enums import DeviceRole, PortSpeed, TopologyTemplate
+from ...shared.enums import DeviceRole, TopologyTemplate
 from ..catalog.cables import infer_cable
 from ..catalog.devices import (
     get_ports_by_speed,
@@ -28,7 +28,7 @@ from ..models.errors import ValidationResult
 from ..models.plans import DevicePlan, LinkPlan, TopologyPlan, ValidationCheck
 from ..models.requests import TopologyRequest
 from ..models.vlans import AccessPortConfig, TrunkConfig, VLANConfig
-from ..rules.cable_rules import MISSING_UPLINK
+from ..rules.cable_rules import MISSING_LINK, TEMPLATE_PORT_SPEEDS
 from .ip_planner import IPPlanner
 from .validator import validate_plan
 
@@ -269,74 +269,62 @@ def _create_links(
     servers = plan.devices_by_category("server")
     cloud = next((d for d in plan.devices if d.category == "cloud"), None)
 
-    used: dict[str, list[str]] = {d.name: [] for d in plan.devices}
+    used: dict[str, set[str]] = {d.name: set() for d in plan.devices}
 
-    def _next_port(name: str, model: str, speed: str) -> str | None:
-        m = resolve_model(model)
-        if not m:
+    def _free_port(device: DevicePlan, speed: str) -> str | None:
+        model = resolve_model(device.model)
+        if not model:
             return None
-        for p in get_ports_by_speed(m, speed):
-            if p.full_name not in used[name]:
-                used[name].append(p.full_name)
-                return p.full_name
-        return None
+        return next(
+            (
+                p.full_name
+                for p in get_ports_by_speed(model, speed)
+                if p.full_name not in used[device.name]
+            ),
+            None,
+        )
 
-    def _gig(name: str, model: str) -> str | None:
-        return _next_port(name, model, PortSpeed.GIGABIT_ETHERNET)
-
-    def _uplink(router: DevicePlan, peer: DevicePlan) -> str | None:
-        port = _gig(router.name, router.model)
-        if port is None:
-            # Preserve the attempted edge for validation after a JSON round trip.
-            plan.metadata[MISSING_UPLINK + peer.name] = router.name
-        return port
-
-    def _fast(name: str, model: str) -> str | None:
-        return _next_port(name, model, PortSpeed.FAST_ETHERNET)
+    def _connect(source: DevicePlan, peer: DevicePlan) -> None:
+        speeds = TEMPLATE_PORT_SPEEDS[source.category, peer.category]
+        first = _free_port(source, speeds[0])
+        second = _free_port(peer, speeds[1])
+        if not first or not second:
+            # Each peer has a single incoming template edge. A failed attempt
+            # must leave both ends available for later requested connections.
+            plan.metadata[MISSING_LINK + peer.name] = source.name
+            return
+        used[source.name].add(first)
+        used[peer.name].add(second)
+        plan.links.append(
+            LinkPlan(
+                device_a=source.name,
+                port_a=first,
+                device_b=peer.name,
+                port_b=second,
+                cable=infer_cable(source.category, peer.category),
+            )
+        )
 
     # Router ↔ Router — la FORMA depende del template (antes siempre era cadena, lo
     # que hacía que three_router_triangle quedara sin el cierre R3↔R1 = sin redundancia).
-    def _link_routers(ra, rb):
-        p1, p2 = _uplink(ra, rb), _gig(rb.name, rb.model)
-        if p1 and p2:
-            plan.links.append(
-                LinkPlan(
-                    device_a=ra.name,
-                    port_a=p1,
-                    device_b=rb.name,
-                    port_b=p2,
-                    cable=infer_cable("router", "router"),
-                )
-            )
-
     if req.template == TopologyTemplate.HUB_SPOKE and len(routers) >= 2:
         # Estrella de routers: R1 (hub) ↔ cada spoke.
         hub = routers[0]
         for spoke in routers[1:]:
-            _link_routers(hub, spoke)
+            _connect(hub, spoke)
     else:
         # Cadena: R[i] ↔ R[i+1].
         for i in range(len(routers) - 1):
-            _link_routers(routers[i], routers[i + 1])
+            _connect(routers[i], routers[i + 1])
         # Triángulo/anillo: cierra el último ↔ el primero para dar el camino redundante.
         if req.template == TopologyTemplate.THREE_ROUTER_TRIANGLE and len(routers) >= 3:
-            _link_routers(routers[-1], routers[0])
+            _connect(routers[-1], routers[0])
 
     # Router ↔ Switch
     spr = req.switches_per_router
     for i, router in enumerate(routers):
         for sw in switches[i * spr : (i + 1) * spr]:
-            rp, sp = _uplink(router, sw), _gig(sw.name, sw.model)
-            if rp and sp:
-                plan.links.append(
-                    LinkPlan(
-                        device_a=router.name,
-                        port_a=rp,
-                        device_b=sw.name,
-                        port_b=sp,
-                        cable=infer_cable("router", "switch"),
-                    )
-                )
+            _connect(router, sw)
 
     # Switch ↔ PCs
     pc_idx = 0
@@ -348,17 +336,7 @@ def _create_links(
             if pc_idx >= len(pcs):
                 break
             pc = pcs[pc_idx]
-            sp, pp = _fast(primary_sw.name, primary_sw.model), _fast(pc.name, pc.model)
-            if sp and pp:
-                plan.links.append(
-                    LinkPlan(
-                        device_a=primary_sw.name,
-                        port_a=sp,
-                        device_b=pc.name,
-                        port_b=pp,
-                        cable=infer_cable("switch", "pc"),
-                    )
-                )
+            _connect(primary_sw, pc)
             pc_idx += 1
 
     # Switch ↔ Laptops
@@ -375,17 +353,7 @@ def _create_links(
             if lt.wireless:
                 # WiFi: la asociación es por RF (auto a un AP por SSID default), no por cable.
                 continue
-            sp, lp = _fast(primary_sw.name, primary_sw.model), _fast(lt.name, lt.model)
-            if sp and lp:
-                plan.links.append(
-                    LinkPlan(
-                        device_a=primary_sw.name,
-                        port_a=sp,
-                        device_b=lt.name,
-                        port_b=lp,
-                        cable=infer_cable("switch", "pc"),
-                    )
-                )
+            _connect(primary_sw, lt)
 
     # Switch ↔ Access Points
     ap_idx = 0
@@ -394,49 +362,18 @@ def _create_links(
         if not primary_sw or ap_idx >= len(aps):
             continue
         ap = aps[ap_idx]
-        sp, ap_port = _fast(primary_sw.name, primary_sw.model), _fast(ap.name, ap.model)
-        if sp and ap_port:
-            plan.links.append(
-                LinkPlan(
-                    device_a=primary_sw.name,
-                    port_a=sp,
-                    device_b=ap.name,
-                    port_b=ap_port,
-                    cable=infer_cable("switch", "pc"),
-                )
-            )
+        _connect(primary_sw, ap)
         ap_idx += 1
 
     # Switch ↔ Servers
     if servers and switches:
         sw = switches[0]
         for srv in servers:
-            sp, srp = _fast(sw.name, sw.model), _fast(srv.name, srv.model)
-            if sp and srp:
-                plan.links.append(
-                    LinkPlan(
-                        device_a=sw.name,
-                        port_a=sp,
-                        device_b=srv.name,
-                        port_b=srp,
-                        cable=infer_cable("switch", "server"),
-                    )
-                )
+            _connect(sw, srv)
 
     # Router ↔ Cloud
     if cloud and routers:
-        last = routers[-1]
-        rp, cp = _uplink(last, cloud), _fast(cloud.name, cloud.model)
-        if rp and cp:
-            plan.links.append(
-                LinkPlan(
-                    device_a=last.name,
-                    port_a=rp,
-                    device_b=cloud.name,
-                    port_b=cp,
-                    cable=infer_cable("router", "cloud"),
-                )
-            )
+        _connect(routers[-1], cloud)
 
 
 def _switch_port_for(
