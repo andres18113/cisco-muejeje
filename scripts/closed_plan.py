@@ -331,6 +331,37 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-sample":
+        hardware = compile_plan(root, "hardware")
+        models = {item["model"]: item["type"] for item in hardware["devices"]}
+        devices = []
+        for suffix, model, x, y in (
+            ("AP-01", "AccessPoint-PT", 500, 400),
+            ("CAM-01", "Webcam", 400, 300),
+            ("MOT-01", "Motion Detector", 500, 300),
+            ("SMK-01", "Smoke Detector", 600, 300),
+            ("HUM-01", "Humiture Monitor", 400, 500),
+            ("TMP-01", "Temperature Monitor", 500, 500),
+            ("CAM-02", "Webcam", 600, 500),
+        ):
+            _require(models[model] == (7 if suffix == "AP-01" else 27))
+            devices.append(
+                dict(
+                    name="PILOT-ZONE-A-" + suffix,
+                    model=model,
+                    type=models[model],
+                    x=x,
+                    y=y,
+                )
+            )
+        radio = dict(hardware, profile=profile, devices=devices, modules=[])
+        _require(not any(radio[key] for key in ("links", "actions", "voice_signals")))
+        wire = json.dumps(radio, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        _require(
+            hashlib.sha256(wire.encode("ascii")).hexdigest()
+            == "aec9b44bb8a9d5f5028fcf80d4f58cc566c1b52b3bff055ff71cb174438f8054"
+        )
+        return radio
     if type(profile) is not str or profile not in _RENDERED:
         raise ValueError("Unknown closed CP-SCALE profile")
     with TemporaryDirectory() as folder:

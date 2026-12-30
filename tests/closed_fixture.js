@@ -2,9 +2,9 @@
 "use strict";
 const fs = require("node:fs"), assert = require("node:assert/strict"), vm = require("node:vm");
 const {simulation} = require("./closed_physical.js");
-function fixture(script = fs.readFileSync(process.argv[2], "ascii")) {
+function fixture(script = fs.readFileSync(process.argv[2], "ascii"), epoch=12345000) {
     const files = new Map(), dirs = new Set(), saves = [], timers = [];
-    let now = 12345000, name = "", opens = 0;
+    let now = epoch, name = "", opens = 0;
     const sandbox = vm.createContext({
         Date: {now: () => now}, setTimeout: callback => timers.push(callback), clearTimeout: () => {},
         webViewManager: {createWebView: () => ({show() {}, getWebViewId: () => 9}),

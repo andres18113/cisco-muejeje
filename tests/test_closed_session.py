@@ -53,3 +53,19 @@ def test_core_session(tmp_path: Path) -> None:
     script = tmp_path / "main.js"
     script.write_bytes(render("routing-core", "2" * 32)["main.js"])
     subprocess.run([node, "tests/closed_core.js", str(script)], check=True, timeout=20)
+
+
+def test_private_radio_sample(tmp_path: Path) -> None:
+    """Require the fixed sample to stop safely or produce two observation sets."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise the closed radio pilot")
+    bundle = render("radio-sample", "3" * 32)["main.js"]
+    assert b"function cmRadioPilot(" in bundle
+    assert b"enterCommand(" not in bundle
+    assert bundle.count(b".setSsid(") == 1
+    assert b"function cmRadioPilot(" not in render("hardware", "3" * 32)["main.js"]
+    script = tmp_path / "radio.js"
+    script.write_bytes(bundle)
+    subprocess.run([node, "tests/radio-pilot.test.js"], check=True, timeout=15)
+    subprocess.run([node, "tests/closed_radio.js", str(script)], check=True, timeout=15)

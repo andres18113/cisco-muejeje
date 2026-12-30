@@ -193,6 +193,7 @@ function cmClosedAdvance(a, r) {
         if (!r.late) r.late = cmClosedUplinks(plan);
         if (i === plan.links.length) {
             cmClosedGraph(p.snapshot(), r.late);
+            if (plan.profile === "radio-sample") return transition("radio");
             if (!plan.actions.length) return transition("save");
             r.config = cmClosedConfiguration(ipc, plan, p.owns);
             r.steps = r.config.steps();
@@ -300,6 +301,18 @@ function cmClosedAdvance(a, r) {
         cmClosedRecord(a, "persist-" + i, written);
         return completed("startup.write");
     }
+    if (r.step === "radio") {
+        cmRequire(plan.profile === "radio-sample" && p.custody() === true, "RADIO_INVENTORY");
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+        var outcome = cmRadioPilot(ipc, r, a);
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+        if (outcome.done === true) return transition("save");
+        cmRequire(outcome.done === false && cmInteger(outcome.waitMs) &&
+            outcome.waitMs >= 10 && outcome.waitMs <= 2000, "RADIO_INTERVAL");
+        return outcome.waitMs;
+    }
     cmRequire(r.step === "save", "INVALID_PHASE");
     // Let the current UI owner check finish before the transient save
     // progress window can appear. This hint never replaces a watch lease.
@@ -310,14 +323,14 @@ function cmClosedAdvance(a, r) {
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
         cmClosedGraph(graph);
-        if (plan.profile === "full") {
+        if (plan.profile === "full" || plan.profile === "radio-sample") {
             cmRequire(f.fileExists(windowPath) === false, "SAVE_WINDOW_CONFLICT");
             r.savePending = Date.now();
         }
         cmClosedRecord(a, "before-save", graph);
-        if (plan.profile === "full") return 100;
+        if (plan.profile === "full" || plan.profile === "radio-sample") return 100;
     }
-    if (plan.profile === "full") {
+    if (plan.profile === "full" || plan.profile === "radio-sample") {
         cmRequire(now >= r.savePending, "SAVE_WINDOW_CONFLICT");
         cmRequire(now - r.savePending < 35000, "SAVE_ACK_EXPIRED");
         if (f.fileExists(windowPath) === false) return 100;
