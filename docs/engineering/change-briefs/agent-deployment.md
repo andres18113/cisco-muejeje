@@ -546,3 +546,11 @@ run or authorize another terminal command. Do not advance a pager.
 Keep the three-site graph, the 815 actions and the separate 69 phone
 port steps bound to the reviewed full plan. Saving a document and
 establishing service operation remain separate outcomes.
+
+The full export at 32a46995 matched the script and panel in the editor
+and exited cleanly. It was never launched. An independent synthetic
+review reproduced a false IOS_REJECTED on the first PortFast action
+when the advisory wraps between "single" and "host". Admit whitespace
+in that exact location for that one command. Preserve refusal of any
+additional error, other command, altered prompt or nonzero reply.
+This correction has no effect on plan contents or authority.

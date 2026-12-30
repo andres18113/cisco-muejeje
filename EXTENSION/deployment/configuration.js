@@ -219,7 +219,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         // Permit only the PortFast advisory for the exact edge command.
         var output = text.replace(/^%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$/gm, "");
         if (command === "spanning-tree portfast") {
-            output = output.replace(/^%Warning: portfast should only be enabled on ports connected to a single host[. ]*/im, "")
+            output = output.replace(/^%Warning: portfast should only be enabled on ports connected to a single\s+host[. ]*/im, "")
                 .replace(/^%Portfast has been configured on [A-Za-z0-9/]+ but will only/im, "");
         }
         // Keep a fixed word for diagnosis, never the terminal text.

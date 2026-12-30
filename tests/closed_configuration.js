@@ -110,6 +110,25 @@ const finish = (env, a) => {
     assert.equal(env.api.observe(hostname).verified, true);
     assert.throws(()=>env.api.apply(hostname), /CONFIG_ORDER/);
 }
+// A line wrap in one known advisory is not permission to ignore an IOS error.
+for (const gap of [" ", "\r\n", "\n  ", "\t", "\r\n% unexpected\n"]) {
+    const edge = {name:"S1", kind:"configure_stp_edge_port", phase:"control", id:"edge",
+        commands:["interface FastEthernet0/1", "spanning-tree portfast",
+            "spanning-tree bpduguard enable", "exit"]};
+    const env = mock(single(edge)), d = env.all.get("S1");
+    assert.equal(env.api.apply(edge).done, false);
+    d.output = "%Warning: portfast should only be enabled on ports connected to a single" +
+        gap + "host.\n%Portfast has been configured on FastEthernet0/1 but will only\n" +
+        "have effect when the interface is in a non-trunking mode.";
+    if (gap.includes("%")) {
+        assert.throws(() => env.api.apply(edge), /IOS_REJECTED/);
+        assert.throws(() => env.api.apply(edge), /CONFIG_BLOCKED/);
+    } else {
+        assert.equal(env.api.apply(edge).done, false);
+        assert.throws(() => env.api.apply(edge), /IOS_REJECTED/); // not an edge advisory on bpduguard
+    }
+    assert.equal(env.events.filter(x=>x === "spanning-tree portfast").length, 1);
+}
 for (const attack of [
     () => ({first:1,second:""}), () => [0,"--More--"], () => [0,"Username:"],
     () => [0,"[confirm]"], () => [0,"% Invalid input"], () => [0,""],
