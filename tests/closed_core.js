@@ -24,9 +24,7 @@ function decorate(d, o, log) {
     };
     Object.assign(d, {getHostName: () => s.host, getEnablePassword: () => "", getEnableSecret: () => "",
         getConsoleLine: line, getIpcTerminalLine: line, state: s,
-        getStartupFile() {
-            return o.startup ? o.startup(s.host) : ["hostname " + s.host, "!", "end"];
-        },
+        getStartupFile() { throw Error("unexpected vector access"); },
         enterCommand(c, start) {
             log.push([d.getName(), c, start]);
             if (o.reply) { const r = o.reply(c, log); if (r) return r; }
@@ -34,6 +32,10 @@ function decorate(d, o, log) {
             if (start === "enable") [s.mode, s.suffix] = ["enable", "#"];
             let out = "";
             if (c === "write memory") return {first:0,second:"Building configuration...\n[OK]"};
+            if (c === "show startup-config") {
+                const out = o.startup ? o.startup(s.host) : "hostname "+s.host+"\n!\nend";
+                return {first:0,second:out};
+            }
             if (c === "show ip route rip") {
                 const [network, peer] = {Router4:[8,2], Router0:[4,1], Router3:[0,10]}[s.host];
                 return {first:0, second:"R   10.0.0." + network + "/30 [120/1] via 10.0.0." +
@@ -144,12 +146,13 @@ for (const [name, o] of variants) {
     } else {
         assert.equal(r.failure, null, name + " " + JSON.stringify(r.failure));
         assert.equal(r.get("persistence-state.json"), null);
-        assert.equal(r.log.length, 129);
+        assert.equal(r.log.length, 132);
         assert.equal(r.log.filter(x => x[1] === "show ip interface brief").length, 3);
         assert.equal(r.log.filter(x => x[1] === "write memory").length, 3);
         assert.equal(r.result.count, 74);
         const routers = ["Router4", "Router0", "Router3"];
-        assert.deepEqual(r.log.slice(-3), routers.map(n => [n, "show ip route rip", "enable"]));
+        assert.deepEqual(r.log.slice(-6), ["show ip route rip","show startup-config"].flatMap(
+            c=>routers.map(n=>[n,c,"enable"])));
         routers.forEach((router, i) => {
             const record = r.get("rip-" + i + ".json");
             assert.equal(record.name, router);
@@ -182,9 +185,9 @@ for (const reply of [
     assert.equal(r.f.saves.length, 1);
     const keys = [...r.f.files.keys()];
     assert.ok(keys.indexOf(r.f.path("serial-5.json")) < keys.indexOf(r.f.path("startup-0.json")));
-    assert.ok(keys.indexOf(r.f.path("startup-2.json")) < keys.indexOf(r.f.path("interfaces-0.json")));
+    assert.ok(keys.indexOf(r.f.path("rip-2.json")) < keys.indexOf(r.f.path("startup-0.json")));
     for (let i = 0; i < 3; ++i) {
-        assert.equal(r.get("startup-" + i + ".json").result.code, "STARTUP_LINES");
+        assert.equal(r.get("startup-" + i + ".json").result.reason, "TERMINAL_BLOCKED");
         assert.equal(r.get("rip-" + i + ".json").result.reason, "TERMINAL_BLOCKED");
         assert.deepEqual(r.get("interfaces-" + i + ".json").result, {
             code: "UNOBSERVABLE", verified: false, reason: i ? "TERMINAL_BLOCKED" : "TERMINAL_REPLY"
@@ -211,7 +214,7 @@ for (const [reply, code, reason] of [
     assert.doesNotMatch(JSON.stringify(s), /private|detected|10\.0/);
     assert.equal(r.log.length, 8); // no replay
 }
-{   // A restored copy has no creation receipts. The six fixed EXEC reads
+{   // A restored copy has no creation receipts. The nine fixed EXEC reads
     // are the only commands allowed, and none can repeat or save.
     const f = make(), log = [], open = f.app.fileOpen;
     f.files.set(f.base + "/copy.pkt", "project");
@@ -229,7 +232,7 @@ for (const [reply, code, reason] of [
     assert.equal(r.result.count, 41);
     assert.equal(r.result.verified, false);
     assert.equal(f.saves.length, 0);
-    assert.deepEqual(log, ["show ip interface brief", "show ip route rip"].flatMap(
+    assert.deepEqual(log, ["show ip interface brief", "show ip route rip", "show startup-config"].flatMap(
         c => ["Router4", "Router0", "Router3"].map(n => [n, c, "enable"])));
     for (let i=0; i<3; ++i) assert.equal(r.get("rip-"+i+".json").result.code, "RIP_ROUTE");
 }
@@ -243,12 +246,12 @@ for (const [reply, code, reason] of [
         for (const e of f.plan.links) f.ws.createLink(e.a, e.pa, e.b, e.pb, e.type);
     };
     const r = drive(f, "reopen", log);
-    assert.equal(r.failure.code, "PERSISTENCE_DEVICE");
+    assert.equal(r.failure.code, "TELEMETRY_INCOMPLETE");
     assert.equal(r.get("observed-0.json").result.code, "DRIFT");
     assert.equal(r.get("observed-3.json").result.code, "DRIFT");
     assert.equal(r.get("observed-18.json").result.code, "UNOBSERVABLE");
     assert.equal(r.get("serial-0.json").result.code, "LINE_UP");
-    assert.equal(log.length, 0); // Failed startup identity precedes every terminal read.
+    assert.equal(log.length, 0); // Failed router identity precedes every terminal read.
 }
 for (const diagnosticFailure of [null, "formatter", "storage"]) {
     // An uncertain second save is final, even when the optional diagnostic fails.
@@ -277,14 +280,14 @@ for (const diagnosticFailure of [null, "formatter", "storage"]) {
 for (const diagnosticFailure of [null, "formatter", "storage"]) {
     // Late startup failure keeps the project and all earlier receipts.
     let reads = 0;
-    const sample = ["hostname Router0\r\n", " description private-value", "!", "end", "extra"];
+    const sample = "hostname Other\n description private-value\n!\nend";
     const r = run({diagnosticFailure, startup(host) {
-        return ++reads === 2 ? sample : ["hostname "+host,"end"];
+        return ++reads === 2 ? sample : "hostname "+host+"\nend";
     }});
     for (let i = 0; i < 3; i++) r.f.step();
     assert.equal(reads,2);
     assert.equal(r.log.filter(x=>x[1]==="write memory").length,3);
-    assert.equal(r.failure.code,"IOS_TRAILING_OUTPUT");
+    assert.equal(r.failure.code,"IOS_HOST_CHANGED");
     assert.equal(r.result,null);
     assert.equal(r.f.saves.length,1);
     assert.ok(r.f.saves[0].endsWith("/result.pkt"));
@@ -294,9 +297,8 @@ for (const diagnosticFailure of [null, "formatter", "storage"]) {
     assert.equal(r.get("persist-2.json").result.code,"WRITE_ACCEPTED");
     const state=r.get("persistence-state.json");
     if (diagnosticFailure) assert.equal(state,null);
-    else assert.deepEqual(state,{operation:"STARTUP",stage:"COMPARE",form:"ARRAY",
-        length:5,lines:5,strings:5,chars:sample.join("").length,longest:sample[1].length,cr:true,lf:true,
-        embedded:false,indented:true,hostname:true,end:true,trailing:true,percent:false,hash:false});
+    else assert.deepEqual(state,{operation:"STARTUP",stage:"EXEC",chars:sample.length,
+        lines:4,echo:false,prompt:false,hostname:false,end:false});
     assert.doesNotMatch(JSON.stringify([...r.f.files.values()]),/private-/);
 }
 for (const label of ["persist-1", "startup-1"]) {
@@ -316,10 +318,9 @@ for (const label of ["persist-1", "startup-1"]) {
     const r = run({startup(host) {
         ++reads;
         if (reads===1) return "hostname "+host+"\r\n!\r\nend\r\n";
-        if (reads===2) return {length:2,0:"private-value"};
-        return {length:2,0:"hostname "+host+"\r",1:"end"};
+        return "hostname "+host+"\n--More-- private-value";
     }});
-    assert.equal(reads,3);
+    assert.equal(reads,2);
     assert.equal(r.failure,null);
     assert.equal(r.result.verified,false);
     assert.equal(r.log.filter(x=>x[1]==="write memory").length,3);
@@ -328,10 +329,10 @@ for (const label of ["persist-1", "startup-1"]) {
     const result=r.get("startup-1.json").result;
     assert.equal(result.code,"UNOBSERVABLE");
     assert.equal(result.verified,false);
-    assert.equal(result.reason,"STARTUP_VECTOR");
-    assert.equal(result.shape.form,"INDEXED");
+    assert.equal(result.reason,"IOS_INCOMPLETE");
+    assert.equal(result.shape.stage,"EXEC");
     assert.doesNotMatch(JSON.stringify(result),/private-value|Router/);
-    assert.equal(r.get("startup-2.json").result.code,"STARTUP_LINES");
+    assert.equal(r.get("startup-2.json").result.reason,"TERMINAL_BLOCKED");
     assert.equal(r.get("persistence-state.json"),null);
 }
 console.log("routing-core terminal checks passed");

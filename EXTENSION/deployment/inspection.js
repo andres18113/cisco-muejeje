@@ -8,7 +8,6 @@ function cmClosedInspection(ipc, plan, reader, memory) {
         todo.push({label:label, name:name, port:port});
     }
     serial.forEach(function (s, i) { enqueue("serial-" + i, s.name, s.port); });
-    ios.forEach(function (n, i) { enqueue("startup-" + i, n); });
     routers.forEach(function (n, i) { enqueue("interfaces-" + i, n); });
     if (plan.profile === "routing-core" || plan.profile === "full") {
         cmRequire(routers.length === 3 &&
@@ -18,6 +17,9 @@ function cmClosedInspection(ipc, plan, reader, memory) {
     if (plan.verification.extensions.length) {
         routers.forEach(function (n, i) { enqueue("registration-" + i, n); });
     }
+    // Startup can be long. Preserve all previous observations first.
+    var startupStart = todo.length;
+    ios.forEach(function (n, i) { enqueue("startup-" + i, n); });
     function unavailable(reason) {
         return {code:"UNOBSERVABLE", verified:false, reason:reason};
     }
@@ -55,8 +57,12 @@ function cmClosedInspection(ipc, plan, reader, memory) {
                 if (record.result.code === "WAIT_BOOT") return null;
                 if (record.result.code === "LINE_DOWN" && elapsed < 20000) return null;
             } else if (kind === "startup") {
-                record = memory.read(i - serial.length);
-                cmRequire(record.name === n, "STARTUP_TARGET");
+                if (terminalBlocked) record.result = unavailable("TERMINAL_BLOCKED");
+                else {
+                    record = memory.read(i - startupStart);
+                    cmRequire(record.name === n, "STARTUP_TARGET");
+                    if (record.result.code === "UNOBSERVABLE") terminalBlocked = true;
+                }
             } else record.result = terminal(kind, n);
             next++;
             return {label:task.label, kind:kind, record:record};

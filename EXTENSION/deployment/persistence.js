@@ -22,7 +22,8 @@ function cmClosedPersistence(ipc, plan, config, role) {
         (role === "deploy" || role === "reopen") &&
         (plan.profile === "routing-core" || plan.profile === "full"), "PERSISTENCE_PROFILE");
     // Validate the grammar and ordering independently, including deferred voice.
-    var steps = cmClosedConfiguration(ipc, plan).steps(), owned = config.steps();
+    var reader = cmClosedConfiguration(ipc, plan, config.owns);
+    var steps = reader.steps(), owned = config.steps();
     check(owned.length === steps.length, "PERSISTENCE_PLAN");
     plan.devices.forEach(function (d) {
         if (!/^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.model)) return;
@@ -159,66 +160,57 @@ function cmClosedPersistence(ipc, plan, config, role) {
         return {code:"WRITE_ACCEPTED", verified:false};
     }
 
-    // Only primitive strings and dense own data properties are input.
-    // Commas belong to IOS (notably trunk VLANs), never to the framing.
-    // A null result denotes an unreadable representation, not a match.
-    function startup(d, host) {
-        shape.stage = "CALL";
-        var vector = d.getStartupFile(), lines = [], size = 0;
-        shape.stage = "VECTOR";
-        shape.form = form(vector);
-        function own(key) {
-            var field = Object.getOwnPropertyDescriptor(vector, key);
-            return field && field.value;
-        }
-        var scalar = typeof vector === "string";
-        var count = scalar || Array.isArray(vector) ? vector.length :
-            shape.form === "OBJECT" ? own("length") : null;
-        shape.length = typeof count === "number" && count % 1 === 0 &&
-            count >= 0 && count <= 4294967295 ? count : null;
-        shape.strings = shape.chars = shape.longest = shape.lines = 0;
-        shape.lf = shape.cr = shape.embedded = shape.indented = false;
-        shape.hostname = shape.end = shape.trailing = shape.percent = shape.hash = false;
-        if (shape.length === null || !count || (!scalar && count > 8192)) return null;
-        if (shape.form === "OBJECT") shape.form = "INDEXED";
+    // One fixed IPC EXEC read after all other terminal diagnostics.
+    // Never stringify a native vector or fall back to running-config.
+    function startup(entry) {
+        var command = "show startup-config", host = entry.host, prompt = host + "#";
+        shape.stage = "EXEC";
+        var text = reader._startup(entry.name);
+        shape.chars = text.length;
+        shape.echo = shape.prompt = shape.hostname = shape.end = false;
+        shape.lines = 0;
+        var rows = [], separator = /\r\n?|\n/g, start = 0, found;
         function append(line) {
-            size += line.length + 1;
-            if (++shape.lines > 8192 || line.length > 4096 || size > 262144) return false;
-            if (/^[ \t]+\S/.test(line)) shape.indented = true;
+            check(++shape.lines <= 8192 && line.length <= 4096, "IOS_FRAME");
+            if (line.trim()) rows.push(line);
+        }
+        while ((found = separator.exec(text))) {
+            append(text.slice(start, found.index));
+            start = separator.lastIndex;
+        }
+        if (start < text.length) append(text.slice(start));
+        check(rows.length, "IOS_TRUNCATED");
+        var first = rows[0].trim();
+        if (first === command || first === prompt + command) {
+            shape.echo = true;
+            rows.shift();
+        }
+        if (rows.length && rows[rows.length - 1].trim() === prompt) {
+            shape.prompt = true;
+            rows.pop();
+        }
+        check(rows.length && (!shape.echo || shape.prompt), "IOS_TRUNCATED");
+        // IPC can return the body without command echo or prompt. Only
+        // accept a startup size header or the beginning of IOS configuration.
+        var size = /^Using ([1-9]\d{0,8})(?: bytes)? out of ([1-9]\d{0,8}) bytes$/.exec(rows[0].trim());
+        if (size) {
+            check(Number(size[1]) <= Number(size[2]), "IOS_FRAME");
+            rows.shift();
+        }
+        check(rows.length && /^(?:!$|version\s+\S+|hostname\s+)/i.test(rows[0].trim()), "IOS_FRAME");
+        rows.forEach(function (line) {
+            check(!shape.end, "IOS_TRAILING_OUTPUT");
+            check(!/[#%]/.test(line) && !/^(?:show\b|Using\b|Building configuration|Current configuration)/i.test(line.trim()),
+                "IOS_FRAME");
             if (/^hostname(?:[ \t]|$)/i.test(line)) {
-                var identity = /^hostname[ \t]+(\S+)[ \t]*$/i.exec(line);
-                check(!shape.hostname && identity && identity[1] === host, "IOS_HOST_CHANGED");
+                var id = /^hostname[ \t]+(\S+)[ \t]*$/i.exec(line);
+                check(!shape.hostname && id && id[1] === host, "IOS_HOST_CHANGED");
                 shape.hostname = true;
             }
-            if (shape.end && line.trim()) shape.trailing = true;
-            if (line.trim() === "end") shape.end = true;
-            if (line.indexOf("%") >= 0) shape.percent = true;
-            if (line.indexOf("#") >= 0) shape.hash = true;
-            if (shape.hash || shape.percent || /^show running-config$/i.test(line.trim())) return false;
-            lines.push(line);
-            return true;
-        }
-        for (var i = 0; i < (scalar ? 1 : count); ++i) {
-            var chunk = scalar ? vector : own(i);
-            if (typeof chunk !== "string") return null;
-            shape.strings++;
-            shape.chars = Math.min(262145, shape.chars + chunk.length);
-            shape.longest = Math.min(262145, Math.max(shape.longest, chunk.length));
-            if (shape.chars > 262144) return null;
-            if (chunk.indexOf("\r") >= 0) shape.cr = true;
-            if (chunk.indexOf("\n") >= 0) shape.lf = true;
-            if (scalar && !shape.cr && !shape.lf) return null;
-            // Stream line breaks so a long string of newlines cannot allocate
-            // an unbounded list. A vector boundary is itself a line boundary.
-            var separator = /\r\n?|\n/g, start = 0, found;
-            while ((found = separator.exec(chunk))) {
-                if (separator.lastIndex < chunk.length) shape.embedded = true;
-                if (!append(chunk.slice(start, found.index))) return null;
-                start = separator.lastIndex;
-            }
-            if ((!start || start < chunk.length) && !append(chunk.slice(start))) return null;
-        }
-        return lines.join("\n");
+            if (/^end[ \t]*$/.test(line)) shape.end = true;
+        });
+        check(shape.hostname && shape.end, "IOS_TRUNCATED");
+        return rows.join("\n");
     }
     function mac(a) {
         var phone = ipc.network().getDevice(a.phone);
@@ -243,19 +235,24 @@ function cmClosedPersistence(ipc, plan, config, role) {
                 return command === "mac-address {{PHONE_MAC}}" ? "mac-address " + mac(a) : command;
             })};
         });
-        var text = startup(device(entry), entry.host);
+        device(entry);
+        var result;
+        try {
+            var text = startup(entry);
+            shape.stage = "COMPARE";
+            result = cmClosedRunning(text, entry.host, targets, check);
+        } catch (e) {
+            // Only fixed reply/format failures are inconclusive. Identity,
+            // device and ownership failures remain fatal even after a pager.
+            if (!e || !/^(IOS_INCOMPLETE|IOS_REJECTED|IOS_HISTORY|IOS_NOT_IDLE|IOS_STATE|IOS_FRAME|IOS_TRUNCATED|IOS_TRAILING_OUTPUT)$/.test(e.message)) {
+                throw e;
+            }
+            device(entry);
+            failed = true;
+            return {code:"UNOBSERVABLE", verified:false, reason:e.message, shape:shape};
+        }
         shape.stage = "POSTCHECK";
         device(entry);
-        if (text === null) {
-            // The single read is spent. Only the next independent device may
-            // be inspected. Any identity or native error still blocks the run.
-            shape.stage = "VECTOR";
-            return {code:"UNOBSERVABLE", verified:false, reason:"STARTUP_VECTOR", shape:shape};
-        }
-        shape.stage = "COMPARE";
-        check(shape.hostname, "IOS_HOST_CHANGED");
-        check(shape.end, "IOS_TRUNCATED");
-        var result = cmClosedRunning(text, entry.host, targets, check);
         result.code = "STARTUP_LINES";
         return result;
     }

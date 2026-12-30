@@ -74,6 +74,10 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
                 "inspection",
             )
         )
+    if profile == "full":
+        pieces.extend(
+            [load("deployment/settle.js"), load("deployment/reopen-settle.js")]
+        )
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
     build = _sha(body)

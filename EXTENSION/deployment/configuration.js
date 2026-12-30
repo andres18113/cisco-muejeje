@@ -5,7 +5,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
     var position = 0, step = 0, failed = false, busy = false, boot = null;
     var expected = null, boundMac = null, claimed = {}, readings = {};
     var submitted = 0, accepted = 0, queries = 0, last = null;
-    var iosByName = {}, readPhones = {};
+    var iosByName = {}, readPhones = {}, clients = {};
 
     var fault;
     function check(ok, code) {
@@ -94,6 +94,12 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 a.kind === "set_endpoint_static" :
                 /^(PC-PT|Laptop-PT|Printer-PT)$/.test(d.model) &&
                 a.port === "FastEthernet0", "ENDPOINT_TARGET");
+            if (a.kind === "set_endpoint_dhcp") {
+                check(plan.profile === "full" && !clients["@" + a.name] &&
+                    ((d.model === "PC-PT" && d.type === 8) ||
+                     (d.model === "Laptop-PT" && d.type === 17)), "ENDPOINT_TARGET");
+                clients["@" + a.name] = true;
+            }
         } else if (a.kind === "configure_dial_rule") {
             check(d.model === "2811" && a.phase === "voice" && !lines.length &&
                 a.local === true, "DIAL_PLAN");
@@ -299,20 +305,49 @@ function cmClosedConfiguration(ipc, plan, owns) {
             typeof p.getIpAddress !== "function" && typeof p.setIpSubnetMask !== "function" &&
             typeof d.getIpAddress !== "function" && typeof d.setIpSubnetMask !== "function";
     }
-    function hostStep(a, p) {
-        var dhcp = a.kind === "set_endpoint_dhcp";
-        check(typeof p.setDhcpClientFlag === "function" && (dhcp ||
-            (typeof p.setIpSubnetMask === "function" && typeof p.setDefaultGateway === "function" &&
-            (!a.dns || typeof p.setDnsServerIp === "function"))), "ENDPOINT_UNSUPPORTED");
+    // Pc.setDhcpFlag is device-wide. Only the measured stock clients
+    // have exactly one wired data interface and the companion Bluetooth port.
+    function clientPort(d, p, enabled) {
+        check(d.getPortCount() === 2 && typeof p.isDhcpClientOn === "function" &&
+            typeof p.getIpAddress === "function" && typeof p.getSubnetMask === "function",
+            "ENDPOINT_UNSUPPORTED");
+        var id = p.getObjectUuid(), wired = false, bluetooth = false;
+        check(typeof id === "string" &&
+            /^\{[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\}$/i.test(id) &&
+            /[1-9a-f]/i.test(id), "ENDPOINT_IDENTITY");
+        for (var i = 0; i < 2; i++) {
+            var candidate = d.getPortAt(i);
+            check(candidate && matches(d.getName(), candidate.getOwnerDevice()), "CONFIG_PORT");
+            if (candidate.getName() === "FastEthernet0") wired = candidate.getObjectUuid() === id;
+            else if (candidate.getName() === "Bluetooth") bluetooth = true;
+        }
+        check(wired && bluetooth, "ENDPOINT_PORTS");
+        check(p.isDhcpClientOn() === enabled, enabled ? "DHCP_MODE_UNCONFIRMED" : "DHCP_MODE_PRESET");
+        return id;
+    }
+    function enableClient(a, d, p) {
+        check(step === 0 && typeof d.setDhcpFlag === "function", "ENDPOINT_UNSUPPORTED");
+        var id = clientPort(d, p, false);
+        submitted++;
+        var result = d.setDhcpFlag(true);
+        check(result === undefined || result === null || result === true, "ENDPOINT_REJECTED");
+        var after = exact(a.name);
+        check(clientPort(after, port(after, a.port), true) === id, "ENDPOINT_CHANGED");
+        return true; // Mode only. hostRead measures addressing independently.
+    }
+    function staticStep(a, p) {
+        check(typeof p.setDhcpClientFlag === "function" &&
+            typeof p.setIpSubnetMask === "function" && typeof p.setDefaultGateway === "function" &&
+            (!a.dns || typeof p.setDnsServerIp === "function"), "ENDPOINT_UNSUPPORTED");
         submitted++;
         var result;
-        if (step === 0) result = p.setDhcpClientFlag(dhcp);
+        if (step === 0) result = p.setDhcpClientFlag(false);
         else if (step === 1) result = p.setIpSubnetMask(a.address, a.mask);
         else if (step === 2) result = p.setDefaultGateway(a.gateway);
         else result = p.setDnsServerIp(a.dns);
         check(result !== false, "ENDPOINT_REJECTED");
         port(exact(a.name), a.port);
-        return dhcp || step === (a.dns ? 3 : 2);
+        return step === (a.dns ? 3 : 2);
     }
     function progress(done, code) {
         var result = {done: done, code: code, accepted: step, verified: false};
@@ -340,7 +375,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
                     check(step === 0, "ENDPOINT_CHANGED");
                     return progress(true, "AP_NO_ADDRESS_CHANNEL");
                 }
-                done = hostStep(a, p);
+                done = a.kind === "set_endpoint_dhcp" ? enableClient(a, d, p) : staticStep(a, p);
             } else {
                 if (booting(d)) {
                     check(!step, "IOS_REBOOTED");
@@ -439,18 +474,31 @@ function cmClosedConfiguration(ipc, plan, owns) {
         check(/^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.getModel()) &&
             !booting(d), "IOS_UNAVAILABLE");
         var host = idle(d), identity;
-        if (command === "show ip route rip") {
-            check((plan.profile === "routing-core" || plan.profile === "full") &&
-                /^Router[034]$/.test(name) && host === name && d.getModel() === "2811", "IOS_IDENTITY");
+        var profile = plan.profile === "routing-core" || plan.profile === "full";
+        if (profile && (command === "show ip interface brief" || command === "show ephone")) {
+            check(host === name, "IOS_IDENTITY");
+        }
+        if (command === "show ip route rip" || command === "show startup-config") {
+            check(profile && host === name, "IOS_IDENTITY");
+            if (command === "show ip route rip") {
+                check(/^Router[034]$/.test(name) && d.getModel() === "2811", "IOS_IDENTITY");
+            } else {
+                check(plan === CM_PLAN && iosByName["@" + name], "IOS_TARGET");
+            }
             identity = d.getObjectUuid();
             check(typeof identity === "string" &&
                 /^\{[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\}$/i.test(identity) &&
                 /[1-9a-f]/i.test(identity), "IOS_IDENTITY");
         }
         readings[name + ":" + command] = true;
-        var text = submit(d, command, "enable", 262144);
-        var after = exact(name), line = terminal(after);
-        if (identity) check(after.getObjectUuid() === identity, "IOS_IDENTITY");
+        var text, after;
+        try { text = submit(d, command, "enable", 262144); }
+        finally {
+            // Do not hide loss of ownership behind an incomplete reply.
+            after = exact(name);
+            if (identity) check(after.getObjectUuid() === identity, "IOS_IDENTITY");
+        }
+        var line = terminal(after);
         check(line.host === host, "IOS_IDENTITY");
         check(line.mode === "enable" && line.prompt === host + "#" &&
             /\S/.test(text), "IOS_INCOMPLETE");
@@ -536,6 +584,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
         _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
         _rip: function (name) { return protectedCall(function () { return query(name, "show ip route rip"); }); },
+        _startup: function (name) { return protectedCall(function () { return query(name, "show startup-config"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
         apply: apply, observe: observe, serial: serial, wire: wire,
         running: running

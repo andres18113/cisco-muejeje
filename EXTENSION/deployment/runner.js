@@ -102,6 +102,18 @@ function cmClosedAdvance(a, r) {
                 slot:observed.slot, supply:supply ? p.supplyIdentity(observed) : null});
             return completed("module.inspect");
         }
+        if (r.role === "reopen" && plan.profile === "full" && !r.reopenSettled) {
+            cmRequire(r.filename === r.target && r.filename !== "", "DOCUMENT_MISMATCH");
+            if (!r.reopenSettle) r.reopenSettle = cmClosedReopenSettle(ipc, plan, r.role);
+            var sample = r.reopenSettle.poll(now);
+            cmClosedLease(a, r);
+            cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
+            if (!sample) return 400;
+            cmClosedRecord(a, "settle", sample);
+            r.reopenSettled = true;
+            r.reopenSettle = null;
+            return 20;
+        }
         graph = p.snapshot();
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
@@ -170,6 +182,28 @@ function cmClosedAdvance(a, r) {
         return completed("link.create");
     }
     if (r.step === "apply") {
+        if (plan.profile === "full") {
+            // A wait yields between reads. Never queue a second action or
+            // treat the address counts as authority to change the workspace.
+            var key = "";
+            if (i === r.steps.length) key = "settle-after";
+            else if (i && r.steps[i - 1].kind === "voice_signal" &&
+                    r.steps[i].phase === "control") key = "settle-before";
+            else if (i && r.steps[i - 1].kind !== "voice_signal" &&
+                    r.steps[i].kind === "voice_signal") key = "settle-wired";
+            if (key && r.settled !== key) {
+                if (!r.settling) r.settling = cmClosedSettle(ipc, plan, p.owns, key === "settle-wired");
+                var windowResult = r.settling.poll(now);
+                cmClosedLease(a, r);
+                cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+                if (!windowResult) return 400;
+                cmClosedRecord(a, key, windowResult);
+                r.settling = null;
+                r.settled = key;
+                r.since = Date.now();
+                return 20;
+            }
+        }
         if (i === r.steps.length) {
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);
             r.ios = r.memory.names();

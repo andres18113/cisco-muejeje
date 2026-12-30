@@ -148,26 +148,27 @@ function inspection(m) {
     const memory = {names: () => ["Router0"], read: i => {
         assert.equal(i, 0);
         return {name:"Router0",result:{code:"UNOBSERVABLE",verified:false,
-            reason:"STARTUP_VECTOR",shape:{operation:"STARTUP",stage:"VECTOR"}}};
+            reason:"IOS_INCOMPLETE",shape:{operation:"STARTUP",stage:"EXEC"}}};
     }};
     const checks = scope.cmClosedInspection(m.ipc,plan,reader,memory);
     assert.equal(checks.count, 3);
-    assert.equal(checks.read(0).record.result.reason,"STARTUP_VECTOR");
     assert.equal(m.log.length,0);
     return checks;
 }
 for (const [text,code] of [["--More--", "UNOBSERVABLE"], ["unparseable", "INCOMPLETE_TABLE"]]) {
     const m = simulate(demo), checks = inspection(m);
     m.texts.Router0["show ip interface brief"] = text;
-    assert.equal(checks.read(1).record.result.code,code);
+    assert.equal(checks.read(0).record.result.code,code);
+    assert.equal(checks.read(1).record.result.reason,"TERMINAL_BLOCKED");
     assert.equal(checks.read(2).record.result.reason,"TERMINAL_BLOCKED");
     assert.deepEqual(m.log,["show ip interface brief"]);
 }
 {
     const m = simulate(demo), checks = inspection(m);
     m.texts.Router0["show ephone"] = "private-value";
-    assert.equal(checks.read(1).record.result.up,2);
-    const res = checks.read(2).record.result;
+    assert.equal(checks.read(0).record.result.up,2);
+    const res = checks.read(1).record.result;
+    assert.equal(checks.read(2).record.result.reason,"TERMINAL_BLOCKED");
     assert.equal(res.code,"UNOBSERVABLE");
     assert.equal(res.reason,"TERMINAL_TABLE");
     assert.deepEqual(m.log,["show ip interface brief","show ephone"]);
@@ -179,10 +180,10 @@ for (const kind of ["owner","host","exception","phone"]) {
     if (kind === "host") d.getHostName = () => m.log.length ? "Other" : "Router0";
     if (kind === "exception") d.enterCommand = () => { throw Error("IOS_INCOMPLETE"); };
     if (kind === "phone") {
-        assert.equal(checks.read(1).record.result.up,2);
+        assert.equal(checks.read(0).record.result.up,2);
         m.network.get("phone1").getName = () => "other";
     }
-    assert.throws(()=>checks.read(kind === "phone" ? 2 : 1), /TELEMETRY_(INCOMPLETE|PHONE)/);
+    assert.throws(()=>checks.read(kind === "phone" ? 1 : 0), /TELEMETRY_(INCOMPLETE|PHONE)/);
 }
 const ripCommand = "show ip route rip";
 // Same CP-SCALE Router0 rows as the captured PT 9.0.1 regression fixture,
@@ -204,7 +205,14 @@ function passive(plan, reply) {
     for (const name of Object.keys(routes)) m.texts[name][ripCommand] = routes[name];
     if (reply !== undefined) m.texts.Router0[ripCommand] = reply;
     const reader = scope.cmClosedConfiguration(m.ipc,profile);
-    const checks = scope.cmClosedInspection(m.ipc,profile,reader,{names:()=>[]});
+    const ios=plan.devices.filter(d=>plan.actions.some(a=>a.commands.length && a.name===d.name));
+    const checks = scope.cmClosedInspection(m.ipc,profile,reader,{
+        names:()=>ios.map(d=>d.name),
+        read:i=>{
+            assert.equal(m.log.length,plan.profile==="full"?9:6);
+            return {name:ios[i].name,result:{code:"STARTUP_LINES",verified:false}};
+        }
+    });
     const records = {};
     for (let i=0; i<checks.count; ++i) {
         const row = checks.read(i);
@@ -215,6 +223,7 @@ function passive(plan, reply) {
 function testRip(plan) {
     const {records,log} = passive(plan);
     const voice = plan.profile === "full";
+    assert.equal(records[voice?"startup-17":"startup-2"].code,"STARTUP_LINES");
     const brief = Array(3).fill("show ip interface brief");
     assert.deepEqual(log, [...brief, ...Array(3).fill(ripCommand), ...Array(voice?3:0).fill("show ephone")]);
     assert.equal(records["rip-0"].paths.length,1);
@@ -242,6 +251,7 @@ function testRip(plan) {
         assert.deepEqual(failed.log,[...brief,ripCommand,ripCommand]);
         assert.equal(failed.records["rip-1"].code,"UNOBSERVABLE");
         assert.equal(failed.records["rip-2"].reason,"TERMINAL_BLOCKED");
+        assert.equal(failed.records["startup-0"].reason,"TERMINAL_BLOCKED");
         for (let i=0; i<3; i++) assert.equal(failed.records["registration-"+i].reason,"TERMINAL_BLOCKED");
         assert.doesNotMatch(JSON.stringify(failed.records),/private-value|--More--|120\/1/);
     }

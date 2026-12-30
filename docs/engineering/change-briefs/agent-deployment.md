@@ -604,3 +604,41 @@ explicit final [OK]. Require the original status, command ownership and
 pre/post terminal checks. Preserve the previous grammar on other models.
 No raw terminal output goes in the diagnostics. A matching acknowledgement
 does not prove startup content, project persistence or working service.
+
+### Third native full deployment and next closed run
+
+At fc10dde1 the native panel module created 314 devices, installed the
+six modules, cabled all 219 links with matching types and recorded 112
+antenna endpoints. The 18 startup writes returned acknowledgements.
+All six serial lines were up and each 2811 learned its remote transit
+network by RIP. The 408374-byte file was saved once. On that run 107
+wired clients had no lease and zero of 69 phone bindings registered.
+The startup getter supplied an opaque object for all 18 devices.
+Opening a separate copy restored the graph and added Vlan20 to 69
+phones. Its supervisor withheld the next lease during loading and the
+agent stopped after 107 action observations. Do not grant persistence
+or service credit for this incomplete reading.
+
+High risk, new disposable full plan only. Enable DHCP once on each
+measured single-interface stock client via Pc.setDhcpFlag. Check the
+receiver, port identity and mode independently. Keep static addressing
+and the 17 unsupported AP management reservations separate. Observe
+address acquisition in bounded windows before the voice signals,
+before control, after control
+and in a freshly opened copy. Make no additional configuration attempts.
+Do not treat elapsed time as success. Compare startup using one fixed
+show startup-config per planned IOS device after existing diagnostics.
+Reject identity changes and stop sending terminal commands on incomplete
+output. Require new export, readback, process supervision, separate
+roles and unchanged saved bytes. A graph alone cannot establish service.
+
+During the third reopen the original deployment remained intact. The
+module stopped and the registration inventory matched the initial list
+before the copy's exit dialog stopped responding. The simulator had
+over 93 GB of private committed memory. The operator authorized forced
+exit only for that blocked process. It exited with code -1, its helper
+with zero and custody failed. Preserve this as a failed reopen. Require
+an independent private job with a memory ceiling from process creation
+and monitor it to exit before running further native tests. Do not
+issue a new watch lease until the original process, private desktop
+and window identities have been checked during loading.

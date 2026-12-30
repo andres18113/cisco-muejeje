@@ -1,0 +1,126 @@
+"use strict";
+const fs=require("node:fs"), vm=require("node:vm"), assert=require("node:assert/strict");
+const {simulation}=require("./closed_physical.js");
+const plan=JSON.parse(fs.readFileSync(0,"utf8"));
+const source=fs.readFileSync("EXTENSION/deployment/settle.js","ascii");
+assert.doesNotMatch(source,/enterCommand|getProcess|getEnable|setDhcp|setPower|setTimeout|setInterval|write|fileExists|\.getMacAddress|eval\(|new Function/i);
+const scope=vm.createContext({}, {codeGeneration:{strings:false,wasm:false}});
+vm.runInContext(source,scope,{timeout:1000});
+const make=scope.cmClosedSettle;
+const clone=o=>JSON.parse(JSON.stringify(o));
+const f=simulation(plan);
+plan.devices.forEach(d=>f.api.create(d));
+const x=f.api.owns, poller=(p=plan)=>make(f.ipc,p,x);
+const pcs=[], phones=[];
+const hits={};
+let reads=0;
+function attach(p,gateway,rows) {
+    const host=hits[gateway]=(hits[gateway]||1)+1;
+    const ip=gateway.slice(0,-1)+host;
+    rows.push(Object.assign(p,{ip,dhcp:true,getIpAddress(){reads++;return p.ip;},isDhcpClientOn:()=>p.dhcp}));
+}
+for(const a of plan.actions) if(a.kind==="set_endpoint_dhcp") attach(f.net.getDevice(a.name).getPort(a.port),a.gateway,pcs);
+for(const b of plan.verification.extensions) {
+    const d=f.net.getDevice(b.phone);
+    const g=plan.verification.l3.find(s=>s.name===b.name&&s.port==="FastEthernet0/0.20").address;
+    const p={getName:()=>"Vlan20",getOwnerDevice:()=>d};
+    attach(p,g,phones);d.ports.push(p);
+}
+const expected={sim_ms:null,svi:69,phones_dhcp:69,phones_ipv4:69,wired_dhcp:107,wired_ipv4:107,link_local:0,duplicates:0,unavailable:0};
+function safe(result) {
+    assert.equal(result.verified,false);
+    const text=JSON.stringify(result);
+    assert.doesNotMatch(text,/\d+\.\d+\.\d+\.\d+|phone\d|Router|FastEthernet|secret|[0-9a-f]{8}-[0-9a-f]{4}/i);
+    assert.deepEqual(Object.keys(result).sort(),["code","elapsed_ms","first","last","samples","verified"]);
+}
+{
+    const w=poller(),r=w.poll(1000);safe(r);
+    assert.equal(r.code,"OBSERVED");
+    assert.deepEqual(clone(r.last),expected);
+    assert.equal(reads,176);
+    assert.throws(()=>w.poll(2000),/SETTLE_CLOSED/);
+}
+function delayed(change, expectedDelta) {
+    const undo=change(), w=poller(), origin=reads;
+    for(let t=0;t<120000;t+=1000) assert.equal(w.poll(t),null);
+    const readCount=reads-origin;
+    const r=w.poll(120000);safe(r);
+    assert.equal(r.code,"TIMEOUT");
+    assert.equal(r.elapsed_ms,120000);
+    assert.equal(r.samples,12);
+    assert.equal(reads-origin,readCount);
+    assert.deepEqual(clone(r.first),{...expected,...expectedDelta});
+    assert.deepEqual(clone(r.last),clone(r.first));
+    undo();
+}
+function swap(obj,k,v) {
+    const saved=obj[k];obj[k]=v;return ()=>obj[k]=saved;
+}
+const phone=phones[0], pc=pcs[0], d=phone.getOwnerDevice();
+for(const suffix of ["0","1","255","01","256","8.0","3\n"]) {
+    delayed(()=>swap(phone,"ip",phone.ip.slice(0,-1)+suffix),
+        {phones_ipv4:68,unavailable:['0','1','255'].includes(suffix)?0:1});
+}
+delayed(()=>swap(phone,"ip","169.254.4.2"),{phones_ipv4:68,link_local:1});
+delayed(()=>swap(pc,"ip","0.0.0.0"),{wired_ipv4:106});
+delayed(()=>swap(phone,"ip",pc.ip),{phones_ipv4:68,wired_ipv4:106,duplicates:2});
+delayed(()=>swap(pc,"ip",pcs[1].ip),{wired_ipv4:105,duplicates:2});
+delayed(()=>swap(phone,"ip","172.19.20.2"),{phones_ipv4:68});
+delayed(()=>swap(phone,"isDhcpClientOn",null),{phones_dhcp:68,unavailable:1});
+delayed(()=>swap(pc,"dhcp",1),{wired_dhcp:106,unavailable:1});
+delayed(()=>swap(phone,"dhcp",false),{phones_dhcp:68});
+delayed(()=>swap(pc,"getIpAddress",null),{wired_ipv4:106,unavailable:1});
+{
+    const remove=phones.map(p=>swap(p,"getName",()=>"Other"));
+    const restore=pcs.map(p=>swap(p,"ip","0.0.0.0"));
+    const w=poller();assert.equal(w.poll(10),null);
+    [...remove,...restore].forEach(fn=>fn());
+    const start=reads;
+    assert.equal(w.poll(10009),null);
+    assert.equal(reads,start);
+    const r=w.poll(10010);safe(r);
+    assert.equal(r.code,"OBSERVED"); assert.equal(r.samples,2);
+    assert.deepEqual(clone(r.first),{...expected,svi:0,phones_dhcp:0,phones_ipv4:0,wired_ipv4:0,unavailable:69});
+    assert.deepEqual(clone(r.last),expected);
+}
+for (const [change,reason] of [
+    [()=>swap(d,"getObjectUuid",()=>"foreign"),/SETTLE_OWNER_CHANGED/],
+    [()=>swap(phone,"getOwnerDevice",()=>pc.getOwnerDevice()),/SETTLE_OWNER_CHANGED/],
+    [()=>swap(pc,"getOwnerDevice",()=>d),/SETTLE_OWNER_CHANGED/],
+    [()=>swap(phone,"getIpAddress",()=>{throw Error("secret");}),/^Error: SETTLE_IPC$/],
+    [()=>swap(d.getPort("Vlan1"),"getName",()=>"Vlan20"),/SETTLE_PORTS/],
+    [()=>swap(d.getPort("Switch"),"getName",()=>"PC"),/SETTLE_PORTS/]
+]) {
+    const undo=change(),w=poller();
+    assert.throws(()=>w.poll(0),reason);
+    undo();
+    assert.throws(()=>w.poll(10000),/SETTLE_CLOSED/);
+}
+for (const t of [NaN,Infinity,0.1,-1,true,"1",null]) assert.throws(()=>poller().poll(t),/SETTLE_CLOCK/);
+{
+    const undo=swap(pc,"dhcp",false),w=poller();
+    assert.equal(w.poll(1000),null);
+    assert.throws(()=>w.poll(999),/SETTLE_CLOCK/);
+    undo();
+}
+assert.throws(()=>make(f.ipc,plan),/SETTLE_PLAN/);
+for (const fn of [
+    p=>p.profile="hardware",
+    p=>p.verification.extensions.pop(),
+    p=>p.verification.extensions[0].name="other",
+    p=>p.verification.extensions[0].directory_index=0,
+    p=>p.actions.find(a=>a.kind==="set_endpoint_dhcp").port="Wireless0",
+    p=>p.actions.find(a=>a.kind==="set_endpoint_dhcp").network="bad"
+]) {const p=clone(plan);fn(p);assert.throws(()=>poller(p),/SETTLE_PLAN/);}
+assert.equal(f.writes.length,314);assert.deepEqual(f.toggles,[]);
+console.log("settle OK, 69 voice and 107 wired, original 314 creations only");
+{
+    const undo=swap(phone,"ip","0.0.0.0");
+    f.ipc.simulation=()=>({getCurrentSimTime:()=>13000,isSimulationMode:()=>false});
+    const window=make(f.ipc,plan,x,true);
+    const data=window.poll(0);
+    assert.equal(data.code,"OBSERVED");
+    assert.equal(data.last.sim_ms,13000);
+    assert.equal(data.last.phones_ipv4,68);
+    undo();
+}

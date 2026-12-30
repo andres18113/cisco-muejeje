@@ -278,7 +278,51 @@ def _session(plan, m, role):
     data["result"] = dict(
         common, attempts=index, bytes=4321, count=count, verified=False
     )
+    if "deployment/settle.js" in inputs:
+        for key in (
+            ("settle-wired", "settle-before", "settle-after") if deploy else ("settle",)
+        ):
+            view = dict(
+                sim_ms=None,
+                svi=69,
+                phones_dhcp=69,
+                phones_ipv4=69,
+                wired_dhcp=107,
+                wired_ipv4=107,
+                link_local=0,
+                duplicates=0,
+                unavailable=0,
+            )
+            data[key] = dict(
+                code="OBSERVED",
+                samples=1,
+                elapsed_ms=0,
+                verified=False,
+                first=view,
+                last=dict(view),
+            )
     return data
+
+
+def test_address_waits_are_advisory_and_bounded(profiles):
+    """No credit for missing, fabricated or unbounded address windows."""
+    p, m = profiles["full"]
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    del d["settle-before"]
+    d["settle-after"]["verified"] = True
+    r["settle"]["samples"] = 13
+    report = _audit(p, m, d, r)
+    assert "settle-before" in report["deploy"]["errors"]["missing"]
+    assert "settle-after" in report["deploy"]["errors"]["invalid"]
+    assert "settle" in report["reopen"]["errors"]["invalid"]
+    d = _session(p, m, "deploy")
+    sample = d["settle-before"]
+    for key in ("first", "last"):
+        sample[key]["wired_ipv4"] = 0
+    sample.update(samples=12, code="TIMEOUT", elapsed_ms=120001)
+    assert _audit(p, m, d)["records_consistent"]
+    sample["last"]["wired_ipv4"] = True
+    assert not _audit(p, m, d)["records_consistent"]
 
 
 @pytest.mark.parametrize("profile", PROFILES)

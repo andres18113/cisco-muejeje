@@ -11,17 +11,19 @@ module.exports = (ctx, mock, finish, compiled) => {
     function fixture(role="deploy", applied=true, model="2811") {
         const plan = {profile:"routing-core", devices:[{name:"R1",model,type:model==="2811" ? 0 : model==="2960-24TT" ? 1 : 16}],
             actions:[{id:"host",phase:"configuration",name:"R1",
-                kind:"configure_hostname",commands:["hostname Core"]}],links:[],voice_signals:[]};
+                kind:"configure_hostname",commands:["hostname R1"]}],links:[],voice_signals:[]};
         const env = mock(plan), d = env.all.get("R1");
         if (role==="deploy" && applied) finish(env,plan.actions[0]);
-        else d.host="Core";
+        else d.host="R1";
         const calls = [];
-        d.getStartupFile = () => {
-            calls.push("read");
-            return ["!", "hostname Core", "description private-value", "!", "end"];
-        };
+        d.getStartupFile = () => { throw Error("unexpected vector access"); };
         d.enterCommand = (cmd,mode) => {
             calls.push([cmd,mode]);
+            if (cmd==="show startup-config") {
+                d.mode="enable";
+                d.suffix="#";
+                return d.startup ? d.startup() : [0, "!\nhostname R1\ndescription private-value\n!\nend"];
+            }
             return d.response ? d.response() : [0, ok];
         };
         const api = attach(plan,env,role);
@@ -68,13 +70,22 @@ module.exports = (ctx, mock, finish, compiled) => {
             }
             lines.push("end");
             copy.host=entry.host;
-            entry.getStartupFile=()=>{ reads++; return lines; };
-            copy.getStartupFile=()=>{
+            entry.getStartupFile=copy.getStartupFile=()=>{ throw Error("unexpected vector access"); };
+            copy.enterCommand=(cmd,mode)=>{
                 reads++;
-                return i%2 ? lines.join("\r\n") :
-                    {length:2,0:lines.slice(0,-1).join("\r"),1:"end\r"};
+                assert.equal(cmd,"show startup-config");
+                assert.equal(mode,"enable");
+                copy.mode="enable";
+                copy.suffix="#";
+                return {first:0,second:name+"#"+cmd+"\r\nUsing 5234 out of 65536 bytes\r\n"+
+                    lines.join("\r\n")+"\r\n"+name+"#"};
             };
             entry.enterCommand=(cmd,mode)=>{
+                if (cmd==="show startup-config") {
+                    reads++;
+                    assert.equal(mode,"enable");
+                    return [0,lines.join("\n")];
+                }
                 writes++;
                 assert.equal(cmd,"write memory");
                 assert.equal(mode,"enable");
@@ -114,7 +125,7 @@ module.exports = (ctx, mock, finish, compiled) => {
         d.response=()=>({first:0,second:text});
         assert.equal(api.write(0).result.code, "WRITE_ACCEPTED");
         assert.equal(api.read(0).result.code,"STARTUP_LINES");
-        assert.deepEqual(calls,[["write memory","enable"],"read"]);
+        assert.deepEqual(calls,[["write memory","enable"],["show startup-config","enable"]]);
     }
     for (const [model,status,text] of [
         ["2811",0,compact], ["3560-24PS",0,compact], ["2960-24TT",0,compact],
@@ -131,7 +142,7 @@ module.exports = (ctx, mock, finish, compiled) => {
         assert.doesNotMatch(JSON.stringify(api.evidence()),/private-value|4200/);
         assert.equal(calls.length,1);
     }
-    for (const response of [[0,ok], {first:0,second:"Core#write memory\n"+ok+"\r\nCore#"}]) {
+    for (const response of [[0,ok], {first:0,second:"R1#write memory\n"+ok+"\r\nR1#"}]) {
         const {d,api,calls}=fixture();
         d.response=()=>response;
         api.names()[0]="foreign";
@@ -143,7 +154,7 @@ module.exports = (ctx, mock, finish, compiled) => {
         assert.equal(record.result.actions[0].state,"MATCH");
         assert.doesNotMatch(JSON.stringify(record),/private-value|Core/);
         assert.throws(()=>api.write(0),/PERSISTENCE_ORDER/);
-        assert.deepEqual(calls,[["write memory","enable"],"read"]);
+        assert.deepEqual(calls,[["write memory","enable"],["show startup-config","enable"]]);
     }
     {
         const {env,plan,api,calls}=fixture();
@@ -201,56 +212,46 @@ module.exports = (ctx, mock, finish, compiled) => {
             assert.equal(api.evidence().stage,before?"PREFLIGHT":"POSTCHECK");
         }
     }
-    const indexed = items => Object.assign({length:items.length},items);
-    const trap = () => { throw Error("private-value"); };
-    for (const vector of ["hostname Core,end", [],{}, null, ["end",false],
-        ["hostname Core","end","Core#"],["hostname Core", "x".repeat(4097), "end"],
-        Array(8193).fill("!"), Array(66).fill("x".repeat(4096)), Array(5),
-        indexed(["hostname Core", {toString:trap},"end"]),
-        {length:3,0:"hostname Core",2:"end"}, {length:"2",0:"hostname Core",1:"end"},
-        {length:Infinity}, {length:1.5}, {length:-1}, {length:1, get 0(){return trap();}},
-        {get length(){return trap();}}, {toString:trap,valueOf:trap},
-        Object.assign(Object.create({1:"end"}),{length:2,0:"hostname Core"}),
-        "hostname Core\n"+"\n".repeat(8192)+"end","hostname Core\n"+"!".repeat(262145)]) {
-        const {d,api,calls}=fixture("reopen");
-        d.getStartupFile=()=>{calls.push("read");return vector;};
-        const result=api.read(0).result;
-        assert.equal(result.code,"UNOBSERVABLE");
-        assert.equal(result.reason,"STARTUP_VECTOR");
-        assert.equal(result.verified,false);
-        assert.equal(result.actions,undefined);
-        assert.equal(result.shape.operation,"STARTUP");
-        assert.equal(result.shape.stage,"VECTOR");
-        assert.doesNotMatch(JSON.stringify(result),/Core|R1|private-value/);
-        assert.throws(()=>api.read(0),/PERSISTENCE_ORDER/);
-        assert.deepEqual(calls,["read"]);
-    }
-    for (const vector of [["hostname Core","end"],["hostname Core\r","!\r","end\r"],
-        ["hostname Core\nend"],["hostname Core\r\n!\r\n","end\n"],
-        "hostname Core\n!\nend\n","hostname Core\r!\rend","!\r\nhostname Core\r\nend\r\n",
-        indexed(["hostname Core","end"]),indexed(["hostname Core\n!\nend"]),
-        Object.assign(Object.create(null),indexed(["hostname Core\r","end\r"]))]) {
+    const body="!\nversion 15.1\nhostname R1\n!\nend";
+    for (const text of [body, body.replace(/\n/g,"\r\n"), "hostname R1\nend",
+        "show startup-config\n"+body+"\nR1#","R1#show startup-config\n"+body+"\nR1#",
+        "Using 200 bytes out of 400 bytes\n"+body, "Using 200 out of 400 bytes\n"+body+"\nR1#"]) {
         const {api,d,calls}=fixture("reopen");
-        d.getStartupFile=()=>vector;
+        d.startup=()=>[0,text];
         assert.equal(api.read(0).result.actions[0].state,"MATCH");
         assert.throws(()=>api.write(0),/PERSISTENCE_READ_ONLY/);
-        assert.deepEqual(calls,[]);
+        assert.deepEqual(calls,[["show startup-config","enable"]]);
     }
-    for (const vector of [["hostname Core"],["hostname Core","--More--","end"],
-        ["hostname Core","end","end"], "hostname Core\rend\rforeign",
-        "hostname Core\nhostname Core\nend","!\nend", indexed(["hostname Other","end"]),["hostname Other",false]]) {
-        const {d,api}=fixture("reopen");
-        d.getStartupFile=()=>vector;
-        assert.throws(()=>api.read(0),/IOS_/);
-        assert.ok(["VECTOR","COMPARE"].includes(api.evidence().stage));
+    for (const reply of [null,["0",body],[2,body],[0,""],[0,{}], ...[
+        "hostname R1","hostname R1\n--More--\nend", "hostname R1\nend\nend",
+        "show startup-config\n"+body, "show running-config\n"+body, "Current configuration : 123 bytes\n"+body,
+        "Using 500 out of 400 bytes\n"+body,"!\nend",body+"\nOther#",body+"\nprivate-value",
+        "!\n% Invalid input\n"+body,"[confirm]\n"+body,"\x1b"+body,
+        "!\n"+"x".repeat(4097)+"\n"+body,"\n".repeat(8193)+body,"!".repeat(262145)
+    ].map(text=>[0,text])]) {
+        const {d,api,calls}=fixture("reopen");
+        d.startup=()=>reply;
+        const result=api.read(0).result;
+        assert.equal(result.code,"UNOBSERVABLE");
+        assert.equal(result.verified,false);
+        assert.equal(result.actions,undefined);
+        assert.doesNotMatch(JSON.stringify(result),/R1|private-value|hostname R1|--More--/);
         assert.throws(()=>api.read(0),/PERSISTENCE_BLOCKED/);
+        assert.deepEqual(calls,[["show startup-config","enable"]]);
     }
-    for (const native of [false,true]) {
-        const {api,d}=fixture("reopen");
-        d.getStartupFile=()=>{ if (native) trap(); d.host="Changed"; return null; };
-        assert.throws(()=>api.read(0),native?/PERSISTENCE_UNCERTAIN/:/PERSISTENCE_DEVICE/);
-        assert.equal(api.evidence().stage,native?"CALL":"POSTCHECK");
+    for (const mode of ["target","changed","during-error","foreign","duplicate","native"]) {
+        const {d,api,calls}=fixture("reopen");
+        if (mode==="target") d.host="Other";
+        d.startup=()=>{
+            if (mode==="native") throw Error("private-value");
+            if (mode==="foreign") return [0,"hostname Other\nend"];
+            if (mode==="duplicate") return [0,"hostname R1\nhostname R1\nend"];
+            d.getObjectUuid=()=>"{00000002-0000-0000-0000-000000000002}";
+            return [0,mode==="during-error"?"--More--":body];
+        };
+        assert.throws(()=>api.read(0),/PERSISTENCE_DEVICE|PERSISTENCE_UNCERTAIN|IOS_HOST_CHANGED/);
         assert.throws(()=>api.read(0),/PERSISTENCE_BLOCKED/);
+        assert.equal(calls.length,mode==="target"?0:1);
     }
     for (const mode of ["reopen","pending","changed","read-first","index","exception","plan","role"]) {
         const {api,plan,d,calls,env}=fixture(mode==="reopen"?"reopen":"deploy",mode!=="pending");

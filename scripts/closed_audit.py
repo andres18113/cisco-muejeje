@@ -410,6 +410,61 @@ def _summary(graph):
     } | {"differences": {k: len(v) for k, v in graph["drift"].items() if v}}
 
 
+_ACQUIRED = dict(
+    svi=69,
+    phones_dhcp=69,
+    phones_ipv4=69,
+    wired_dhcp=107,
+    wired_ipv4=107,
+    link_local=0,
+    duplicates=0,
+    unavailable=0,
+)
+
+
+def _valid_settle(row, wired_only=False):
+    if set(row) != {"code", "verified", "elapsed_ms", "samples", "first", "last"}:
+        return False
+    n, elapsed = row["samples"], row["elapsed_ms"]
+    if not (
+        row["verified"] is False
+        and _natural(n)
+        and 1 <= n <= 12
+        and _natural(elapsed)
+        and 10000 * (n - 1) <= elapsed < 10800000
+    ):
+        return False
+    for view in (row["first"], row["last"]):
+        if not isinstance(view, dict) or set(view) != set(_ACQUIRED) | {"sim_ms"}:
+            return False
+        if view["sim_ms"] is not None and not _natural(view["sim_ms"]):
+            return False
+        if not all(
+            _natural(view[k]) and view[k] <= (v or 176) for k, v in _ACQUIRED.items()
+        ):
+            return False
+        if max(view["phones_ipv4"], view["phones_dhcp"]) > view["svi"]:
+            return False
+        if (
+            view["duplicates"] == 1
+            or view["wired_ipv4"] + view["phones_ipv4"] + view["duplicates"] > 176
+        ):
+            return False
+    if n == 1 and row["first"] != row["last"]:
+        return False
+
+    def acquired(view):
+        if wired_only:
+            return view["wired_dhcp"] == view["wired_ipv4"] == 107
+        return all(view[key] == expected for key, expected in _ACQUIRED.items())
+
+    if n > 1 and acquired(row["first"]):
+        return False
+    if acquired(row["last"]):
+        return row["code"] == "OBSERVED" and elapsed < 120000
+    return row["code"] == "TIMEOUT" and elapsed >= 120000
+
+
 class _Session:
     def __init__(self, plan, manifest, records, role):
         self.plan = plan
@@ -763,6 +818,19 @@ class _Session:
         self.identity()
         self.graph()
         self.modules()
+        if "deployment/settle.js" in self.inputs:
+            windows = (
+                ("settle-wired", "settle-before", "settle-after")
+                if self.deploy
+                else ("settle",)
+            )
+            self.report["settling"] = {}
+            for key in windows:
+                sample = self.require(key)
+                if _valid_settle(sample, key == "settle-wired"):
+                    self.report["settling"][key] = sample
+                else:
+                    self.check(False, key)
         attempts = self.attempts(self.actions())
         self.observations()
         expected = (

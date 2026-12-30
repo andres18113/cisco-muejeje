@@ -28,6 +28,24 @@ def _run(plan: dict | None = None) -> str:
     ).stdout.strip()
 
 
+@pytest.mark.parametrize("probe", ["closed_settle", "closed_reopen_settle"])
+def test_address_windows(probe: str) -> None:
+    """Exercise the closed timing windows with synthetic receivers only."""
+    from scripts.closed_plan import compile_plan
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required for synthetic IPC")
+    subprocess.run(
+        [node, f"tests/{probe}.js"],
+        cwd=ROOT,
+        input=json.dumps(compile_plan(ROOT, "full")),
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
 def test_sequencer_without_native_access() -> None:
     """Stop changed commands and partial writes without automatic replay."""
     assert _run() == "closed configuration checks passed"

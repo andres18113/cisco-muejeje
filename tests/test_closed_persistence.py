@@ -37,7 +37,7 @@ def test_persistence_guards() -> None:
     [("hardware", 0, 0), ("routing-core", 3, 21), ("full", 18, 749)],
 )
 def test_persistence_compiled(profile: str, devices: int, actions: int) -> None:
-    """Save once after all steps and read each startup vector once in each role."""
+    """Save once after all steps and read each startup reply once in each role."""
     assert json.loads(_run(compile_plan(ROOT, profile))) == {
         "writes": devices,
         "reads": 2 * devices,

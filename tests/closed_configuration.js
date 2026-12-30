@@ -20,7 +20,7 @@ function mock(plan) {
             host: "Stock", mode: "logout", suffix: "", boot: false, input: "",
             mac: "0200.0000." + (i + 1).toString(16).padStart(4, "0"),
             ip: "0.0.0.0", mask: "0.0.0.0", gateway: "0.0.0.0", dhcp: false,
-            getObjectUuid: () => "created-" + i,
+            getObjectUuid: () => "{00000001-0000-0000-0000-"+String(i).padStart(12,"0")+"}",
             getName: () => model.name, getModel: () => model.model, getType: () => model.type,
             getHostName: () => d.host, getPower: () => true, isBooting: () => d.boot,
             getEnableSecret: () => "", getEnablePassword: () => "",
@@ -29,8 +29,13 @@ function mock(plan) {
                 getOwnerDevice: () => d, getCommandInput: () => d.input,
                 getMode: () => d.mode, getPrompt: () => d.suffix ? d.host + d.suffix : ""
             }),
+            getPortCount: () => 2,
+            getPortAt: index => d.getPort(["Bluetooth", "FastEthernet0"][index]),
+            setDhcpFlag(x) { events.push("device-dhcp:" + model.name); d.dhcp=x; },
             getPort(name) {
                 const p = {getOwnerDevice: () => d, getName: () => name, getMacAddress: () => d.mac};
+                p.getObjectUuid = () => "{12345678-0000-1111-2222-" +
+                    String(2*i+(name==="FastEthernet0"?1:0)).padStart(12,"0") + "}";
                 if (d.getModel() === "AccessPoint-PT") return p;
                 return Object.assign(p, {
                     getAdminOpMode: () => 3, getAccessVlan: () => 10,
@@ -86,7 +91,7 @@ const fixed = {name:"P1", kind:"set_endpoint_static", phase:"configuration", id:
     gateway:"10.0.0.1", dns:"10.0.0.5", commands:[]};
 const dhcp = {...fixed, id:"client", kind:"set_endpoint_dhcp", name:"L1", network:"10.0.0.0", prefix:24, dns:""};
 const ap = {...fixed, name:"A1", id:"ap", port:"Port 0"};
-const single = a => ({devices, actions:[a], links:[]});
+const single = a => ({profile:"full", devices, actions:[a], links:[]});
 const finish = (env, a) => {
     for (let n=0; n<40; n++) {
         const before = env.events.length;
@@ -171,7 +176,11 @@ for (const change of [d=>d.mode="intG",d=>d.input="pending",d=>d.host="Wrong",
     assert.throws(()=>lost.api.apply(fixed), /CONFIG_PORT/);
     assert.throws(()=>lost.api.apply(fixed), /CONFIG_BLOCKED/);
     const client=mock(single(dhcp));
+    const enableClient = client.all.get("L1").setDhcpFlag;
+    client.all.get("L1").setDhcpFlag = flag => { enableClient(flag); return null; };
     assert.equal(finish(client,dhcp).accepted,1);
+    assert.deepEqual(client.events,["device-dhcp:L1"]);
+    assert.equal(client.api.observe(dhcp).verified,false);
     const laptop=client.all.get("L1");
     Object.assign(laptop,{ip:"10.0.0.14",mask:dhcp.mask,gateway:dhcp.gateway});
     assert.equal(client.api.observe(dhcp).verified,true);
@@ -274,7 +283,7 @@ for (const [a, name] of [[hostname,"R1"],[fixed,"P1"],[dhcp,"L1"],[binding,"T1"]
     assert.throws(() => env.api.apply(a), /CONFIG_BLOCKED/);
     assert.equal(env.events.length, 0);
 }
-for (const [a,name,getter] of [[fixed,"P1","getPort"], [binding,"T1","getPort"],
+for (const [a,name,getter] of [[fixed,"P1","getPort"], [dhcp,"L1","getPort"], [binding,"T1","getPort"],
     [hostname,"R1","getConsoleLine"],[hostname,"R1","getIpcTerminalLine"]]) {
     const env = mock(single(a)), d = env.all.get(name), original = d[getter];
     d[getter] = (...args) => ({...original.apply(d,args),
@@ -290,16 +299,55 @@ for (const [a,name,getter] of [[fixed,"P1","getPort"], [binding,"T1","getPort"],
     assert.equal(env.events.length, 1);
 }
 {
-    const env = mock(single(dhcp)), d = env.all.get("L1"), port = d.getPort(dhcp.port);
-    const set = port.setDhcpClientFlag;
-    d.getPort = () => port;
-    port.setDhcpClientFlag = flag => {
+    const env = mock(single(dhcp)), d = env.all.get("L1"), set = d.setDhcpFlag;
+    d.setDhcpFlag = flag => {
         set(flag);
         d.getObjectUuid = () => "changed-after-dispatch";
     };
     assert.throws(() => env.api.apply(dhcp), /CONFIG_OWNER_CHANGED/);
     assert.throws(() => env.api.apply(dhcp), /CONFIG_BLOCKED/);
-    assert.deepEqual(env.events, ["dhcp"]);
+    assert.deepEqual(env.events, ["device-dhcp:L1"]);
+}
+for (const profile of ["hardware", "routing-core", undefined]) {
+    assert.throws(()=>mock({...single(dhcp),profile}), /ENDPOINT_TARGET/);
+}
+assert.throws(()=>mock(single({...dhcp,name:"P1"})), /ENDPOINT_TARGET/);
+assert.throws(()=>mock(single({...dhcp,port:"Bluetooth"})), /ENDPOINT_TARGET/);
+assert.throws(()=>mock({...single(dhcp),actions:[dhcp,{...dhcp,id:"duplicate"}]}), /ENDPOINT_TARGET/);
+for (const fault of ["no-setter","no-getter","already-on","ambiguous","extra","renamed",
+        "no-address","rejected","thrown","unchanged","replaced","wrong-owner"]) {
+    const env=mock(single(dhcp)), d=env.all.get("L1");
+    const get=d.getPort, set=d.setDhcpFlag;
+    if (fault==="no-setter") delete d.setDhcpFlag;
+    if (fault==="already-on") d.dhcp=true;
+    if (fault==="ambiguous") d.getPortAt=()=>get("FastEthernet0");
+    if (fault==="extra") d.getPortCount=()=>3;
+    if (fault==="renamed") d.getPortAt=i=>get(i?"FastEthernet0":"Wireless0");
+    d.getPort=name=>{
+        const p=get(name);
+        if (fault==="no-getter") delete p.isDhcpClientOn;
+        if (fault==="no-address") delete p.getIpAddress;
+        if (fault==="replaced" && d.dhcp) p.getObjectUuid=()=>"{12345678-aaaa-bbbb-cccc-000000000001}";
+        if (fault==="wrong-owner" && d.dhcp) p.getOwnerDevice=()=>env.all.get("S1");
+        return p;
+    };
+    const after=["rejected","thrown","unchanged","replaced","wrong-owner"].includes(fault);
+    if (after) d.setDhcpFlag=flag=>{
+        set(flag);
+        if (fault==="rejected") return false;
+        if (fault==="thrown") throw Error("private");
+        if (fault==="unchanged") d.dhcp=false;
+    };
+    assert.throws(()=>env.api.apply(dhcp),fault==="already-on"?/DHCP_MODE_PRESET/:
+        fault==="unchanged"?/DHCP_MODE_UNCONFIRMED/:/ENDPOINT_|CONFIG_/,fault);
+    assert.throws(()=>env.api.apply(dhcp),/CONFIG_BLOCKED/);
+    assert.deepEqual(env.events,after?["device-dhcp:L1"]:[],fault);
+    assert.equal(env.api.status().accepted,0);
+}
+{
+    const plan=single(dhcp), env=mock(plan);
+    assert.throws(()=>make(env.ipc,plan).apply(dhcp),/CONFIG_READ_ONLY/);
+    assert.deepEqual(env.events,[]);
 }
 {
     const plan = single(hostname), env = mock(plan);
@@ -330,6 +378,15 @@ if (process.argv.includes("--persistence")) {
         assert.equal(actions[idx-1].phase,"voice");
         assert.equal(actions[idx+plan.voice_signals.length].phase,"control");
     }
+    const requests=env.events.filter(e=>e.startsWith("device-dhcp:")).map(e=>e.slice(12));
+    const planned=plan.actions.filter(a=>a.kind==="set_endpoint_dhcp");
+    assert.deepEqual(requests,planned.map(a=>a.name));
+    assert.equal(new Set(requests).size,plan.profile==="full"?107:0);
+    for (const [model,n] of [["PC-PT",104],["Laptop-PT",3]]) {
+        assert.equal(requests.filter(name=>env.all.get(name).getModel()===model).length,
+            plan.profile==="full"?n:0);
+    }
+    assert.equal(env.events.filter(e=>e==="dhcp").length,plan.profile==="full"?8:0);
     assert.equal(env.events.length,env.api.status().accepted);
     console.log(JSON.stringify({steps:actions.length,calls:env.events.length,statuses}));
 } else console.log("closed configuration checks passed");
