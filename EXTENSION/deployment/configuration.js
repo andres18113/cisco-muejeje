@@ -488,6 +488,9 @@ function cmClosedConfiguration(ipc, plan) {
             return {index: position, step: step, submitted: submitted, accepted: accepted,
                 queries: queries, blocked: failed};
         },
+        // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
+        _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
+        _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
         apply: apply, observe: observe, serial: serial, running: running
     };
 }
