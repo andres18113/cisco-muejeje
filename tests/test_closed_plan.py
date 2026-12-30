@@ -313,7 +313,8 @@ def test_native_trunks_request_encapsulation_only_where_configurable(full):
         prefix = (
             ["switchport trunk encapsulation dot1q"] if model == "3560-24PS" else []
         )
-        assert commands[1:] == prefix + [
+        assert commands[1:] == [
+            *prefix,
             "switchport mode trunk",
             "switchport trunk allowed vlan 10,20,30",
             "exit",
