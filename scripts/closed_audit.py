@@ -104,12 +104,35 @@ def _same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
+def _phone_cables(plan):
+    """Return the late uplink positions and the clients cabled through a phone."""
+    phones = {d["name"] for d in plan["devices"] if d["model"] == "7960"}
+    late, behind = set(), set()
+    for i, e in enumerate(plan["links"]):
+        for name, port, other in (
+            (e["a"], e["pa"], e["b"]),
+            (e["b"], e["pb"], e["a"]),
+        ):
+            if name in phones and port == "Switch":
+                late.add(i)
+            elif name in phones:
+                behind.add(other)
+    return late, behind
+
+
 def _steps(plan):
     actions = plan["actions"]
     cut = next(
         (i for i, a in enumerate(actions) if a["phase"] == "control"), len(actions)
     )
-    return actions[:cut] + plan["voice_signals"] + actions[cut:]
+    behind = _phone_cables(plan)[1]
+    held = [
+        a
+        for a in actions[:cut]
+        if a["kind"] == "set_endpoint_dhcp" and a["name"] in behind
+    ]
+    first = [a for a in actions[:cut] if a not in held]
+    return first + plan["voice_signals"] + held + actions[cut:]
 
 
 def _ios_actions(plan):
@@ -457,7 +480,8 @@ def _valid_settle(row, wired_only=False):
 
     def acquired(view):
         if wired_only:
-            return view["wired_dhcp"] == view["wired_ipv4"] == 107
+            # The two clients behind phones start after this window.
+            return view["wired_dhcp"] == view["wired_ipv4"] == 105
         return all(view[key] == expected for key, expected in _ACQUIRED.items())
 
     if n > 1 and acquired(row["first"]):
@@ -719,13 +743,21 @@ class _Session:
         return rows
 
     def attempts(self, rows):
+        late = _phone_cables(self.plan)[0]
         sequence = [
             (k, i, 1, False)
             for k in ("devices", "modules", "links")
             for i in range(len(self.plan[k]))
+            if k != "links" or i not in late
         ]
+        # Every phone uplink follows the last voice signal and nothing else.
+        cut = max(
+            (i + 1 for i, a in enumerate(self.steps) if a["kind"] == "voice_signal"),
+            default=0,
+        )
+        cables = [("cables", i, 1, False) for i in sorted(late)]
         sequence = (
-            sequence + rows + [("save", 0, 1, False)]
+            sequence + rows[:cut] + cables + rows[cut:] + [("save", 0, 1, False)]
             if self.deploy
             else [("entry", 0, 1, False)]
         )

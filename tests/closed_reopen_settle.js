@@ -27,7 +27,8 @@ function simulation() {
             getObjectUuid:()=>"{abcd0000-0000-0000-0000-"+String(i+1).padStart(12,"0")+"}"};
         const ports=(phone?["Switch","Vlan20"]:["FastEthernet0"]).map(label=>({
             getName:()=>label,getOwnerDevice:()=>state.foreign?{...d,getObjectUuid:()=>"changed"}:d,
-            isDhcpClientOn:()=>true,getIpAddress:()=>state.ready?ip:"0.0.0.0"}));
+            isDhcpClientOn:()=>!(state.held||[]).includes(t.name),
+            getIpAddress:()=>state.ready && !(state.held||[]).includes(t.name)?ip:"0.0.0.0"}));
         d.getPortCount=()=>ports.length;
         d.getPortAt=i=>ports[i];
         d.getPort=label=>ports.find(p=>p.getName()===label);
@@ -141,13 +142,14 @@ for (const end of [10000, 120000]) {
     ctx.cmClosedRecord=(_,label,body)=>log.push([label,body.code]);
     ctx.cmClosedPersistence=()=>({names:()=>[]});
     const a={files:{},panel:{count:0,events:[]}}, r={step:"apply",position:0,seq:0,
-        role:"deploy",filename:"",context:"bound",steps,
+        role:"deploy",filename:"",context:"bound",steps,cabled:true,
         physical:{owns:(name,d)=>net.get(name)===d},
         config:{apply:()=>({done:true}), observe:()=>({code:"MATCH"})}};
     const tick=()=>ctx.cmClosedAdvance(a,r);
     for (const [i,label] of [[0,null],[1,"settle-wired"],[2,null],[3,"settle-before"],[4,"settle-after"]]) {
         if (label) {
             state.ready=false;
+            state.held=label==="settle-wired"?plan.links.filter(e=>e.pa==="PC").map(e=>e.b):[];
             const size=log.length;
             assert.equal(tick(),400);
             assert.equal(log.length,size);

@@ -29,7 +29,13 @@ def _run(plan: dict | None = None) -> str:
 
 
 @pytest.mark.parametrize(
-    "probe", ["closed_settle", "closed_reopen_settle", "closed_voice_ports"]
+    "probe",
+    [
+        "closed_settle",
+        "closed_reopen_settle",
+        "closed_voice_ports",
+        "closed_late_cables",
+    ],
 )
 def test_address_windows(probe: str) -> None:
     """Exercise the closed timing windows with synthetic receivers only."""

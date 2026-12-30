@@ -5,9 +5,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
     var position = 0, step = 0, failed = false, busy = false, boot = null;
     var expected = null, boundMac = null, claimed = {}, readings = {};
     var submitted = 0, accepted = 0, queries = 0, last = null;
-    var iosByName = {}, readPhones = {}, clients = {};
+    var iosByName = {}, readPhones = {}, clients = {}, behind = {}, held = [], bound = {};
 
-    var fault;
+    var fault, uncabled = null;
     function check(ok, code) {
         if (!ok) {
             fault = new Error(code);
@@ -46,7 +46,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
         var d = exact(a.phone);
         check(d.getModel() === "7960" && a.phone_port === "Switch", "PHONE_TARGET");
         var raw = port(d, a.phone_port).getMacAddress();
-        check(typeof raw === "string", "PHONE_MAC");
+        check(typeof raw === "string" &&
+            /^([a-f\d]{12}|[a-f\d]{4}(\.[a-f\d]{4}){2}|[a-f\d]{2}(:[a-f\d]{2}){5}|[a-f\d]{2}(-[a-f\d]{2}){5})$/i.test(raw),
+            "PHONE_MAC");
         var mac = raw.toLowerCase().replace(/[.:-]/g, "");
         check(/^[0-9a-f]{12}$/.test(mac) && !/^(000000000000|ffffffffffff)$/.test(mac) &&
               !(parseInt(mac.slice(0, 2), 16) & 1), "PHONE_MAC");
@@ -141,6 +143,12 @@ function cmClosedConfiguration(ipc, plan, owns) {
         check(!item(d.name), "CONFIG_DEVICE");
         devices["@" + d.name] = {model: d.model, type: d.type};
     });
+    // A client cabled through a phone has no path before the late phone cable.
+    // Hold its single DHCP start until after the voice signals.
+    plan.links.forEach(function (edge) {
+        if (item(edge.a) && item(edge.a).model === "7960" && edge.pa === "PC") behind["@" + edge.b] = true;
+        if (item(edge.b) && item(edge.b).model === "7960" && edge.pb === "PC") behind["@" + edge.a] = true;
+    });
     var inserted = false, stage = 0;
     plan.actions.forEach(function (a) {
         var index = ["configuration", "voice", "control"].indexOf(a.phase);
@@ -151,11 +159,13 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 check(signal.kind === "voice_signal" && stage === 2, "VOICE_SIGNAL_PLAN");
                 admit(signal);
             });
+            held.forEach(admit);
             inserted = true;
         }
-        admit(a);
+        if (a.kind === "set_endpoint_dhcp" && behind["@" + a.name]) held.push(a);
+        else admit(a);
     });
-    check(inserted || !(plan.voice_signals || []).length, "VOICE_SIGNAL_ORDER");
+    check(inserted || !(held.length || (plan.voice_signals || []).length), "VOICE_SIGNAL_ORDER");
 
     function pinned(a) {
         var key = "@" + a.id;
@@ -284,6 +294,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         var c = a.commands[step] || "end";
         if (a.kind === "bind_phone_to_extension") {
             var mac = phone(a);
+            if (uncabled) check(uncabled["@" + a.phone] === mac, "PHONE_CHANGED");
             if (!step) {
                 check(!claimed[mac], "PHONE_DUPLICATE");
                 claimed[mac] = true;
@@ -295,7 +306,10 @@ function cmClosedConfiguration(ipc, plan, owns) {
         if (c.indexOf("interface ") === 0) port(d, c.slice(10).split(".")[0]);
         submit(d, c, step ? "" : "global", 4096);
         postcondition(terminal(exact(a.name)), c, host);
-        if (a.kind === "bind_phone_to_extension") check(phone(a) === boundMac, "PHONE_CHANGED");
+        if (a.kind === "bind_phone_to_extension") {
+            check(phone(a) === boundMac, "PHONE_CHANGED");
+            if (c === "end") bound["@" + a.phone] = {action: a, mac: boundMac};
+        }
         return c === "end";
     }
 
@@ -600,6 +614,32 @@ function cmClosedConfiguration(ipc, plan, owns) {
             return protectedCall(function () { return !booting(exact(name)); });
         },
         owns: owns,
+        // The bindings need each phone MAC before its only cable exists. Read
+        // them all before the first command. An unreadable MAC stops the run.
+        phones: function () {
+            return protectedCall(function () {
+                check(!uncabled && !position && !step && owns, "PHONE_PREFLIGHT");
+                uncabled = {};
+                var seen = {}, total = 0;
+                sequence.forEach(function (a) {
+                    if (a.kind !== "bind_phone_to_extension") return;
+                    var mac = phone(a);
+                    check(!seen[mac] && !uncabled["@" + a.phone], "PHONE_DUPLICATE");
+                    uncabled["@" + a.phone] = mac;
+                    seen[mac] = true;
+                    total++;
+                });
+                return total;
+            });
+        },
+        // A phone must keep the MAC already sent to CME when it is cabled.
+        linked: function (name) {
+            return protectedCall(function () {
+                var row = bound["@" + name];
+                check(row && phone(row.action) === row.mac, "PHONE_CHANGED");
+                return true;
+            });
+        },
         steps: function () { return sequence.slice(); },
         status: function () {
             return {index: position, step: step, submitted: submitted, accepted: accepted,

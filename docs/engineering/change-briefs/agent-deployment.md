@@ -694,3 +694,19 @@ only. Recalculate every code and total from the observations offline.
 The switch result cannot establish telephone power, VLAN receipt,
 address negotiation or registration. An unsupported getter withholds
 evidence. Do not retry a write or issue new terminal commands.
+
+### Bringing up phone uplinks on preconfigured ports
+
+Risk L, experimental full build. The preceding reopen acquired 69
+Vlan20 interfaces on phones with preconfigured links. Test that order
+in a new document. Keep the same sealed commands, grant and plan
+scope. Check all 150 early cables and reject unexpected endpoints.
+Read the 69 phone MACs before any configuration. Reject an absent,
+invalid or shared address. The stock uncabled 7960 MAC has not yet
+been measured. Only proceed on direct proof in this new session.
+Bind CME, send the full 69 access blocks, then make each phone
+uplink once and compare its MAC with the binding. Start the two
+passthrough clients only after all 219 cables have been confirmed.
+Cross-check this order independently in the audit. Exercise the
+ordering with synthetic receivers before spending any new grant.
+No phone resets, DHCP reassertions or speculative writes.

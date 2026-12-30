@@ -376,11 +376,16 @@ if (process.argv.includes("--persistence")) {
     if (plan.voice_signals.length) {
         const idx=actions.findIndex(a=>a.kind==="voice_signal");
         assert.equal(actions[idx-1].phase,"voice");
-        assert.equal(actions[idx+plan.voice_signals.length].phase,"control");
+        const after=actions.slice(idx+plan.voice_signals.length);
+        assert.ok(after.length>2 && [0,1].every(i=>after[i].kind==="set_endpoint_dhcp"));
+        assert.ok(after.slice(2).every(a=>a.phase==="control"));
     }
     const requests=env.events.filter(e=>e.startsWith("device-dhcp:")).map(e=>e.slice(12));
     const planned=plan.actions.filter(a=>a.kind==="set_endpoint_dhcp");
-    assert.deepEqual(requests,planned.map(a=>a.name));
+    const through=plan.links.filter(e=>/-PHONE-/.test(e.a) && e.pa==="PC").map(e=>e.b);
+    assert.equal(through.length,plan.profile==="full"?2:0);
+    const names=planned.map(a=>a.name);
+    assert.deepEqual(requests,[...names.filter(n=>!through.includes(n)),...names.filter(n=>through.includes(n))]);
     assert.equal(new Set(requests).size,plan.profile==="full"?107:0);
     for (const [model,n] of [["PC-PT",104],["Laptop-PT",3]]) {
         assert.equal(requests.filter(name=>env.all.get(name).getModel()===model).length,

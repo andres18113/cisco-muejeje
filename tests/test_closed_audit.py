@@ -164,9 +164,15 @@ def _session(plan, m, role):
     actions = plan["actions"]
     inputs = {x["file"] for x in m["inputs"]}
     persistent = "deployment/persistence.js" in inputs
+    uplinks = [i for i, e in enumerate(plan["links"]) if "Switch" in (e["pa"], e["pb"])]
+    behind = [e["b"] for e in plan["links"] if e["pa"] == "PC"]
+    held = [
+        a for a in actions if a["kind"] == "set_endpoint_dhcp" and a["name"] in behind
+    ]
     steps = (
-        [a for a in actions if a["phase"] != "control"]
+        [a for a in actions if a["phase"] != "control" and a not in held]
         + plan["voice_signals"]
+        + held
         + [a for a in actions if a["phase"] == "control"]
     )
     ios = [
@@ -192,8 +198,10 @@ def _session(plan, m, role):
             data[f"module-{i}"] = dict(mod)
             count += 1
         for i in range(len(plan["links"])):
-            attempt("links", i)
+            if i not in uplinks:
+                attempt("links", i)
             count += 1
+        signals = [i for i, a in enumerate(steps) if a["kind"] == "voice_signal"]
         for i, a in enumerate(steps):
             code, n = "ACCEPTED", len(a["commands"]) + 1
             if ap(a):
@@ -209,6 +217,9 @@ def _session(plan, m, role):
                 result=dict(done=True, code=code, accepted=n, verified=False),
             )
             count += 1
+            if signals and i == signals[-1]:
+                for k in uplinks:
+                    attempt("cables", k)
         if persistent:
             for i, name in enumerate(ios):
                 attempt("persist", i)
@@ -293,6 +304,9 @@ def _session(plan, m, role):
                 duplicates=0,
                 unavailable=0,
             )
+            if key == "settle-wired":
+                view.update(wired_dhcp=105, wired_ipv4=105, svi=0)
+                view.update(phones_dhcp=0, phones_ipv4=0)
             data[key] = dict(
                 code="OBSERVED",
                 samples=1,
@@ -540,6 +554,52 @@ def test_voice_signal_order_and_dhcp(profiles):
         "observed-1",
         f"observed-{j}",
     ]
+
+
+def test_phone_cables_follow_every_voice_signal_once(profiles):
+    """Reject an early, missing, repeated or misplaced phone cable or client."""
+    p, m = profiles["full"]
+    base = _session(p, m, "deploy")
+    assert _audit(p, m, base)["records_consistent"]
+    total = base["result"]["attempts"]
+    steps = [base[f"attempt-{n}"]["step"] for n in range(1, total + 1)]
+    first, last = steps.index("cables"), total - 1 - steps[::-1].index("cables")
+    assert last - first == 68 and steps.count("links") == 150
+    signals = [
+        i
+        for i in range(884)
+        if base[f"action-{i}"]["id"].endswith("/voice")
+        and base[f"action-{i}"]["result"]["accepted"] == 6
+    ]
+    assert len(signals) == 69
+    assert base[f"attempt-{first}"]["index"] == signals[-1]
+    held = [base[f"attempt-{last + n}"]["index"] for n in (2, 3)]
+    assert held == [signals[-1] + 1, signals[-1] + 2]
+
+    def moved(source, target):
+        d = deepcopy(base)
+        rows = [d[f"attempt-{n}"] for n in range(1, total + 1)]
+        times = [row["time"] for row in rows]
+        rows.insert(target, rows.pop(source))
+        for n, (row, time) in enumerate(zip(rows, times, strict=True), 1):
+            d[f"attempt-{n}"] = dict(row, time=time)
+        return d
+
+    early = moved(first, first - 1)
+    before_all = moved(first, steps.index("apply"))
+    client_first = moved(last + 1, first)
+    renamed = deepcopy(base)
+    renamed[f"attempt-{first + 1}"]["step"] = "links"
+    for d in (early, before_all, client_first, renamed):
+        report = _audit(p, m, d)["deploy"]
+        assert report["errors"]["attempt_order"] == ["sequence"]
+    repeated = deepcopy(base)
+    repeated[f"attempt-{first + 2}"]["index"] = base[f"attempt-{first + 1}"]["index"]
+    assert not _audit(p, m, repeated)["records_consistent"]
+    window = deepcopy(base)
+    for key in ("first", "last"):
+        window["settle-wired"][key].update(wired_dhcp=107, wired_ipv4=107)
+    assert "settle-wired" in _audit(p, m, window)["deploy"]["errors"]["invalid"]
 
 
 def test_diagnostic_envelopes(profiles):

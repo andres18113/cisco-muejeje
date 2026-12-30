@@ -1,5 +1,24 @@
 // One step per timer turn. Re-enter only read waits or the next command.
-function cmClosedGraph(graph) {
+// Index the phone uplinks by plan position. Their only cable is created once,
+// after the switch port has its complete access and voice configuration.
+function cmClosedUplinks(plan) {
+    var phones = {}, late = {}, used = {}, total = 0;
+    plan.devices.forEach(function (d) { if (d.model === "7960") phones["#" + d.name] = true; });
+    plan.links.forEach(function (e, i) {
+        var name = phones["#" + e.a] && e.pa === "Switch" ? e.a :
+            phones["#" + e.b] && e.pb === "Switch" ? e.b : "";
+        if (!name) return;
+        cmRequire(!used["#" + name], "PHONE_CABLE_PLAN");
+        used["#" + name] = true;
+        late[i] = name;
+        total++;
+    });
+    cmRequire(total === (plan.profile === "full" ? 69 : 0), "PHONE_CABLE_PLAN");
+    return late;
+}
+
+// With late uplinks supplied, any of them already present is an extra link.
+function cmClosedGraph(graph, late) {
     var devices = {}, wires = {}, i, item, count = 0;
     function key(a, pa, b, pb) {
         return JSON.stringify([JSON.stringify([a, pa]), JSON.stringify([b, pb])].sort());
@@ -18,6 +37,7 @@ function cmClosedGraph(graph) {
     cmRequire(!Object.keys(devices).length, "MISSING_DEVICES");
     for (i = 0; i < CM_PLAN.links.length; ++i) {
         item = CM_PLAN.links[i];
+        if (late && late[i]) continue;
         wires[key(item.a, item.pa, item.b, item.pb)] = item.type;
     }
     for (i = 0; i < graph.links.length; ++i) {
@@ -170,24 +190,54 @@ function cmClosedAdvance(a, r) {
         return 400;
     }
     if (r.step === "links") {
+        if (!r.late) r.late = cmClosedUplinks(plan);
         if (i === plan.links.length) {
-            cmClosedGraph(p.snapshot());
+            cmClosedGraph(p.snapshot(), r.late);
             if (!plan.actions.length) return transition("save");
             r.config = cmClosedConfiguration(ipc, plan, p.owns);
             r.steps = r.config.steps();
+            cmRequire(r.config.phones() === Object.keys(r.late).length, "PHONE_COUNT");
             return transition("apply");
+        }
+        if (r.late[i]) {
+            r.position++;
+            return 20;
         }
         before();
         cmRequire(p.link(plan.links[i]).created === true, "LINK_UNCERTAIN");
         return completed("link.create");
     }
+    if (r.step === "cables") {
+        if (i === plan.links.length) {
+            cmClosedGraph(p.snapshot());
+            cmRequire(p.custody() === true, "INVENTORY_CHANGED");
+            r.cabled = true;
+            transition("apply");
+            r.position = r.resume;
+            return 20;
+        }
+        if (!r.late[i]) {
+            r.position++;
+            return 20;
+        }
+        before();
+        cmRequire(p.link(plan.links[i]).created === true, "LINK_UNCERTAIN");
+        cmRequire(r.config.linked(r.late[i]) === true, "PHONE_CHANGED");
+        return completed("link.create");
+    }
     if (r.step === "apply") {
+        if (!r.cabled && i && r.steps[i - 1].kind === "voice_signal" &&
+                (i === r.steps.length || r.steps[i].kind !== "voice_signal")) {
+            cmRequire(p.custody() === true, "INVENTORY_CHANGED");
+            r.resume = i;
+            return transition("cables");
+        }
         if (plan.profile === "full") {
             // A wait yields between reads. Never queue a second action or
             // treat the address counts as authority to change the workspace.
             var key = "";
             if (i === r.steps.length) key = "settle-after";
-            else if (i && r.steps[i - 1].kind === "voice_signal" &&
+            else if (i && r.steps[i - 1].phase !== "control" &&
                     r.steps[i].phase === "control") key = "settle-before";
             else if (i && r.steps[i - 1].kind !== "voice_signal" &&
                     r.steps[i].kind === "voice_signal") key = "settle-wired";

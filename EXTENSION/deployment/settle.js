@@ -53,6 +53,14 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
         target(a.name, a.gateway, false);
     });
     check(targets.length === 176, "SETTLE_PLAN");
+    // Clients behind a phone start after the phone cables. The first window
+    // precedes both, so it cannot include them.
+    var held = plan.links.filter(function (e) {
+        return (models["@" + e.a] === "7960" && e.pa === "PC") ||
+            (models["@" + e.b] === "7960" && e.pb === "PC");
+    }).length;
+    check(held === 2, "SETTLE_PLAN");
+    var wired = wiredOnly ? 107 - held : 107;
 
     function owned(t, d) {
         check(d && owns(t.name, d) === true && d.getModel() === t.model, "SETTLE_OWNER_CHANGED");
@@ -142,7 +150,7 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
                 next = now + 10000;
                 last = snapshot();
                 if (!samples++) first = last;
-                if (last.wired_dhcp !== 107 || last.wired_ipv4 !== 107) return null;
+                if (last.wired_dhcp !== wired || last.wired_ipv4 !== wired) return null;
                 if (!wiredOnly && (last.svi !== 69 || last.phones_dhcp !== 69 ||
                         last.phones_ipv4 !== 69)) return null;
                 code = "OBSERVED";

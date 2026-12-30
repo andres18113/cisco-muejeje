@@ -107,6 +107,7 @@ assert.throws(()=>make(f.ipc,plan),/SETTLE_PLAN/);
 for (const fn of [
     p=>p.profile="hardware",
     p=>p.verification.extensions.pop(),
+    p=>p.links.splice(p.links.findIndex(e=>e.pa==="PC"),1),
     p=>p.verification.extensions[0].name="other",
     p=>p.verification.extensions[0].directory_index=0,
     p=>p.actions.find(a=>a.kind==="set_endpoint_dhcp").port="Wireless0",
@@ -117,9 +118,17 @@ console.log("settle OK, 69 voice and 107 wired, original 314 creations only");
 {
     const undo=swap(phone,"ip","0.0.0.0");
     f.ipc.simulation=()=>({getCurrentSimTime:()=>13000,isSimulationMode:()=>false});
+    // Two clients are still off. A third one missing keeps the window open.
+    const off=pcs.slice(0,2).map(p=>swap(p,"dhcp",false)), gone=pcs.slice(0,2).map(p=>swap(p,"ip","0.0.0.0"));
+    const early=swap(pcs[2],"ip","0.0.0.0");
+    assert.equal(make(f.ipc,plan,x,true).poll(0),null);
+    early();
+    assert.equal(make(f.ipc,plan,x).poll(0),null);
     const window=make(f.ipc,plan,x,true);
     const data=window.poll(0);
+    [...off,...gone].forEach(fn=>fn());
     assert.equal(data.code,"OBSERVED");
+    assert.equal(data.last.wired_ipv4,105);
     assert.equal(data.last.sim_ms,13000);
     assert.equal(data.last.phones_ipv4,68);
     undo();
