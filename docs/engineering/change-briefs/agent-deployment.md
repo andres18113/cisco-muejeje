@@ -572,3 +572,17 @@ on every trunk. Preserve the selector on the 15 ports of the 3560s.
 The compiler still pins the original topology and action hashes. The
 new digest identifies the seven removed commands before the trial.
 Require native acceptance and separate readback before claiming support.
+
+The first full failure snapshot matched all 314 devices, four managed
+PDUs, 219 typed cable bindings and 112 antenna bindings. Both processes
+exited with zero status under continuous supervision. The seven previous
+registrations matched and the saved partial hash was unchanged. The
+independent comparison of the next plan found exactly seven omitted
+selectors and no other changes to the configuration plan.
+
+Read the RIP table once on each of the three 2811s after startup and
+interface checks, before the optional registration queries. Authorize
+only the literal show ip route rip and require the same router identity.
+Compare the remote /30 to a measured peer, serial port and metric.
+This does not measure end-to-end forwarding. Keep the existing block
+on subsequent commands after an uncertain terminal response.
