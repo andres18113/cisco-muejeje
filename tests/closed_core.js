@@ -151,6 +151,30 @@ for (const [name, o] of variants) {
         }
     }
 }
+for (const reply of [
+    {first: 0, second: "--More-- private-value"},
+    {first: 1, second: "private-value"},
+    {first: 0, second: "% private-value"}
+]) {
+    const r = run({reply: c => c === "show ip interface brief" ? reply : null});
+    assert.equal(r.failure, null);
+    assert.equal(r.result.verified, false);
+    assert.equal(r.result.count, 71);
+    assert.equal(r.log.filter(x => x[1] === "write memory").length, 3);
+    assert.equal(r.log.filter(x => x[1].startsWith("show ")).length, 1);
+    assert.ok(r.f.a.panel.events.slice(0, 3).every(e => e.outcome === "UNOBSERVABLE"));
+    assert.equal(r.f.saves.length, 1);
+    const keys = [...r.f.files.keys()];
+    assert.ok(keys.indexOf(r.f.path("serial-5.json")) < keys.indexOf(r.f.path("startup-0.json")));
+    assert.ok(keys.indexOf(r.f.path("startup-2.json")) < keys.indexOf(r.f.path("interfaces-0.json")));
+    for (let i = 0; i < 3; ++i) {
+        assert.equal(r.get("startup-" + i + ".json").result.code, "STARTUP_LINES");
+        assert.deepEqual(r.get("interfaces-" + i + ".json").result, {
+            code: "UNOBSERVABLE", verified: false, reason: i ? "TERMINAL_BLOCKED" : "TERMINAL_REPLY"
+        });
+    }
+    assert.doesNotMatch(JSON.stringify([...r.f.files.values()]), /private-value/);
+}
 {   // A line that stays down is evidence after a bounded wait, not a failed run.
     const r = run({up: false});
     assert.equal(r.failure, null);
@@ -185,7 +209,7 @@ for (const [reply, code, reason] of [
     assert.equal(r.get("observed-3.json").result.code, "DRIFT");
     assert.equal(r.get("observed-18.json").result.code, "UNOBSERVABLE");
     assert.equal(r.get("serial-0.json").result.code, "LINE_UP");
-    assert.ok(log.length === 3 && log.every(x => x[1] === "show ip interface brief"));
+    assert.equal(log.length, 0); // Failed startup identity precedes every terminal read.
 }
 for (const diagnosticFailure of [null, "formatter", "storage"]) {
     // An uncertain second save is final, even when the optional diagnostic fails.

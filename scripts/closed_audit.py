@@ -57,7 +57,7 @@ def load_records(folder: Path) -> dict[str, dict]:
     root = folder.absolute()
     if root.resolve(strict=True) != root or not root.is_dir():
         raise ValueError("Invalid directory")
-    records = {}
+    records: dict[str, dict] = {}
     budget = 32_000_000
     for file in root.iterdir():
         info = file.lstat()
@@ -211,6 +211,94 @@ def _serial(result):
     code = "LINE_UP" if up and protocol else "LINE_DOWN"
     expected = dict(code=code, verified=False, up=up, protocol=protocol, clock=clock)
     return code if _same(result, expected) else None
+
+
+def _interfaces(plan, name, result):
+    rows = [
+        dict(port=target["port"], code="UP_UP", verified=False)
+        for target in plan["verification"]["l3"]
+        if target["name"] == name
+    ]
+    return _same(
+        result,
+        dict(
+            code="INTERFACE_STATE",
+            verified=False,
+            expected=len(rows),
+            scope="INTERFACE_STATE",
+            forwardingVerified=False,
+            up=len(rows),
+            unobserved=0,
+            contradictions=0,
+            rows=rows,
+        ),
+    )
+
+
+def _registration(plan, name, result):
+    phones = {
+        a["phone"]: a["id"]
+        for a in plan["actions"]
+        if a["kind"] == "bind_phone_to_extension" and a["name"] == name
+    }
+    ids = [
+        phones[x["phone"]]
+        for x in plan["verification"]["extensions"]
+        if x["name"] == name
+    ]
+    rows = result.get("rows")
+    if not isinstance(rows, list) or len(rows) != len(ids) or not ids:
+        return False
+    matched = 0
+    for identifier, row in zip(ids, rows, strict=True):
+        if not isinstance(row, dict):
+            return False
+        # Device-side getters may be absent. A contradictory address cannot
+        # support a positive registration even with a matching aggregate.
+        flags = ("sviPresent", "sviMatches", "deviceMatches", "sviDhcp", "deviceDhcp")
+        if any(
+            k not in row or (row[k] is not None and type(row[k]) is not bool)
+            for k in flags
+        ):
+            return False
+        if (
+            row["sviPresent"] is None
+            or row["sviMatches"] is False
+            or row["deviceMatches"] is False
+        ):
+            return False
+        if not row["sviPresent"] and (
+            row["sviMatches"] is not None or row["sviDhcp"] is not None
+        ):
+            return False
+        if not _same(
+            row,
+            dict(
+                id=identifier,
+                code="REGISTERED",
+                verified=True,
+                binding=True,
+                **{k: row[k] for k in flags},
+            ),
+        ):
+            return False
+        matched += row["sviMatches"] is True
+    return _same(
+        result,
+        dict(
+            code="REGISTERED",
+            verified=True,
+            expected=len(ids),
+            scope="CME_REGISTRATION",
+            callsVerified=False,
+            sviMatched=matched,
+            registered=len(ids),
+            unregistered=0,
+            unobserved=0,
+            contradictions=0,
+            rows=rows,
+        ),
+    )
 
 
 def _accepted(row, code, ap):
@@ -428,7 +516,7 @@ class _Session:
         self.report["inspections"] = self.supplies
 
     def actions(self):
-        accepted = Counter()
+        accepted: Counter[str] = Counter()
         rows = []
         for i, row in enumerate(self.steps):
             key = f"action-{i}"
@@ -526,7 +614,7 @@ class _Session:
             for a in self.plan["verification"]["l3"] + self.plan["actions"]
             if "address" in a
         }
-        summary = defaultdict(Counter)
+        summary: defaultdict[str, Counter[str]] = defaultdict(Counter)
         for i, a in enumerate(self.plan["actions"]):
             key = f"observed-{i}"
             rec = self.require(key)
@@ -566,8 +654,8 @@ class _Session:
     def inspect(self):
         counts = {}
         unverified = []
-        states = Counter()
-        serial = Counter()
+        states: Counter[str] = Counter()
+        serial: Counter[str] = Counter()
         for prefix, targets in self.extras.items():
             for i, target in enumerate(targets):
                 key = f"{prefix}-{i}"
@@ -578,7 +666,18 @@ class _Session:
                     and bool(result)
                     and _same(rec, dict(target, result=result))
                 )
-                if valid and prefix == "startup":
+                if (
+                    valid
+                    and prefix in ("startup", "interfaces", "registration")
+                    and result.get("code") in ("UNOBSERVABLE", "INCOMPLETE_TABLE")
+                ):
+                    self.errors["diagnostic_unobservable"].append(key)
+                    continue
+                if valid and prefix == "interfaces":
+                    valid = _interfaces(self.plan, target["name"], result)
+                elif valid and prefix == "registration":
+                    valid = _registration(self.plan, target["name"], result)
+                elif valid and prefix == "startup":
                     outcomes = _startup(result, self.ios[target["name"]])
                     valid = outcomes is not None
                     if valid:
@@ -592,6 +691,9 @@ class _Session:
                     if valid:
                         serial[code] += 1
                         self.check(code != "LINE_DOWN", key, "diagnostic_drift")
+                        self.check(
+                            code != "UNOBSERVABLE", key, "diagnostic_unobservable"
+                        )
                 self.check(valid, key)
                 if valid:
                     unverified.append(key)

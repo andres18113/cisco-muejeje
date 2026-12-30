@@ -50,10 +50,10 @@ function cmClosedAdvance(a, r) {
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
     }
-    function completed(name) {
+    function completed(name, outcome) {
         var panel = a.panel;
         panel.count++;
-        panel.events.unshift({seq:panel.count, name:name, outcome:"COMPLETED",
+        panel.events.unshift({seq:panel.count, name:name, outcome:outcome || "COMPLETED",
             ms:Math.max(0, Date.now() - now)});
         if (panel.events.length > 12) panel.events.pop();
         r.position++;
@@ -121,7 +121,9 @@ function cmClosedAdvance(a, r) {
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
         cmClosedRecord(a, resultRow.label, resultRow.record);
-        return completed(resultRow.kind + ".observe");
+        var code = resultRow.record.result.code;
+        var unavailable = code === "UNOBSERVABLE" || code === "INCOMPLETE_TABLE";
+        return completed(resultRow.kind + ".observe", unavailable ? "UNOBSERVABLE" : null);
     }
     if (r.step === "finish") {
         cmClosedRecord(a, "result", {role:r.role, session:a.session, trial:CM_TRIAL,

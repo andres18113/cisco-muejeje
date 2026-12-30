@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const scope = vm.createContext({}, {codeGeneration: {strings:false, wasm:false}});
-for (const file of ["configuration","telemetry"]) {
+for (const file of ["session","configuration","telemetry","inspection"]) {
     vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+file+".js", "utf8"),scope);
 }
 const make=scope.cmClosedTelemetry;
@@ -23,7 +23,8 @@ const demo={devices:[{name:"Router0",model:"2811",type:0},
     actions:entries.map(binding),links:[],verification:{extensions:entries,l3}};
 function simulate(plan) {
     const network = new Map(), log = [], texts = {};
-    const code = make({network:()=>({getDevice:n=>network.get(n)})},plan);
+    const ipc = {network:()=>({getDevice:n=>network.get(n)})};
+    const code = make(ipc,plan);
     for (const name of code.hosts()) {
         const interfaces=plan.verification.l3.filter(x=>x.name===name);
         const gateway=interfaces.find(x=>x.port.endsWith(".20")).address;
@@ -65,7 +66,7 @@ function simulate(plan) {
         };
         network.set(name,router);
     }
-    return {network,log,texts,code};
+    return {network,log,texts,code,ipc};
 }
 
 {
@@ -139,6 +140,48 @@ for (const [src,edit,code] of [
     const result=m.code.connectivity("Router0");
     assert.equal(result.code,code);
     assert.equal(result.verified,false);
+}
+function inspection(m) {
+    const plan = {...demo, verification: {...demo.verification, serial: []}};
+    const reader = scope.cmClosedConfiguration(m.ipc,plan);
+    const memory = {names: () => ["Router0"], read: i => {
+        assert.equal(i, 0);
+        return {name:"Router0",result:{code:"UNOBSERVABLE",verified:false,
+            reason:"STARTUP_VECTOR",shape:{operation:"STARTUP",stage:"VECTOR"}}};
+    }};
+    const checks = scope.cmClosedInspection(m.ipc,plan,reader,memory);
+    assert.equal(checks.count, 3);
+    assert.equal(checks.read(0).record.result.reason,"STARTUP_VECTOR");
+    assert.equal(m.log.length,0);
+    return checks;
+}
+for (const [text,code] of [["--More--", "UNOBSERVABLE"], ["unparseable", "INCOMPLETE_TABLE"]]) {
+    const m = simulate(demo), checks = inspection(m);
+    m.texts.Router0["show ip interface brief"] = text;
+    assert.equal(checks.read(1).record.result.code,code);
+    assert.equal(checks.read(2).record.result.reason,"TERMINAL_BLOCKED");
+    assert.deepEqual(m.log,["show ip interface brief"]);
+}
+{
+    const m = simulate(demo), checks = inspection(m);
+    m.texts.Router0["show ephone"] = "private-value";
+    assert.equal(checks.read(1).record.result.up,2);
+    const res = checks.read(2).record.result;
+    assert.equal(res.code,"UNOBSERVABLE");
+    assert.equal(res.reason,"TERMINAL_TABLE");
+    assert.deepEqual(m.log,["show ip interface brief","show ephone"]);
+}
+for (const kind of ["owner","host","exception","phone"]) {
+    const m = simulate(demo), checks = inspection(m);
+    const d = m.network.get("Router0");
+    if (kind === "owner") d.getConsoleLine = () => ({getOwnerDevice:()=>m.network.get("phone1")});
+    if (kind === "host") d.getHostName = () => m.log.length ? "Other" : "Router0";
+    if (kind === "exception") d.enterCommand = () => { throw Error("IOS_INCOMPLETE"); };
+    if (kind === "phone") {
+        assert.equal(checks.read(1).record.result.up,2);
+        m.network.get("phone1").getName = () => "other";
+    }
+    assert.throws(()=>checks.read(kind === "phone" ? 2 : 1), /TELEMETRY_(INCOMPLETE|PHONE)/);
 }
 if (process.argv.includes("--compiled")) {
     const plan=JSON.parse(fs.readFileSync(0,"utf8"));

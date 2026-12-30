@@ -70,6 +70,18 @@ function cmClosedTelemetry(ipc, plan) {
             throw new Error("TELEMETRY_INCOMPLETE");
         }
     }
+    // Only fixed query reply errors and local table parsing failures are
+    // recoverable. Device, line ownership and phone checks remain fatal.
+    function table(t, parse) {
+        try { return parse(t); }
+        catch (e) {
+            if (e && e === fault) requireFact(false, "TELEMETRY_TABLE");
+            if (e && /^(IOS_INCOMPLETE|IOS_REJECTED|IOS_HISTORY|IOS_NOT_IDLE|IOS_STATE)$/.test(e.message)) {
+                requireFact(false, "TELEMETRY_REPLY");
+            }
+            throw e;
+        }
+    }
     function lines(text, t, command) {
         var rows = text.split(/\r\n?|\n/).map(function (s) { return s.trim(); }).filter(Boolean);
         if (rows[0] === command || rows[0] === t.name + "#" + command) rows.shift();
@@ -167,9 +179,9 @@ function cmClosedTelemetry(ipc, plan) {
             scope: "CME_REGISTRATION", callsVerified: false, sviMatched: 0,
             registered: 0, unregistered: 0, unobserved: 0, contradictions: 0, rows: []};
         if (!result.expected) { result.code = "NOT_PLANNED"; return result; }
-        var table = ephones(t);
+        var entries = table(t, ephones);
         var complete = t.bindings.every(function (a) {
-            var r = table[a.index];
+            var r = entries[a.index];
             return !!(r && r.extension && r.ip && r.state);
         });
         if (!complete) {
@@ -178,7 +190,7 @@ function cmClosedTelemetry(ipc, plan) {
             return result;
         }
         t.bindings.forEach(function (a) {
-            var row = table[a.index], evidence = endpoint(a, row);
+            var row = entries[a.index], evidence = endpoint(a, row);
             if (evidence.sviMatches === true && row.ip !== "0.0.0.0") result.sviMatched++;
             var ip = row.ip.split("."), local = t.gateway.split(".");
             var usable = ip.slice(0, 3).join(".") === local.slice(0, 3).join(".") &&
@@ -241,6 +253,6 @@ function cmClosedTelemetry(ipc, plan) {
     return {
         hosts: function () { return hosts.slice(); },
         registrations: function (name) { return guarded(name, registrations); },
-        connectivity: function (name) { return guarded(name, connectivity); }
+        connectivity: function (name) { return guarded(name, function (t) { return table(t, connectivity); }); }
     };
 }

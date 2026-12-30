@@ -3,16 +3,36 @@
 function cmClosedInspection(ipc, plan, reader, memory) {
     var telemetry = cmClosedTelemetry(ipc, plan), todo = [], next = 0;
     var routers = telemetry.hosts(), serial = plan.verification.serial;
-    var ios = memory.names();
+    var ios = memory.names(), terminalBlocked = false;
     function enqueue(label, name, port) {
         todo.push({label:label, name:name, port:port});
     }
     serial.forEach(function (s, i) { enqueue("serial-" + i, s.name, s.port); });
+    ios.forEach(function (n, i) { enqueue("startup-" + i, n); });
     routers.forEach(function (n, i) { enqueue("interfaces-" + i, n); });
     if (plan.verification.extensions.length) {
         routers.forEach(function (n, i) { enqueue("registration-" + i, n); });
     }
-    ios.forEach(function (n, i) { enqueue("startup-" + i, n); });
+    function unavailable(reason) {
+        return {code:"UNOBSERVABLE", verified:false, reason:reason};
+    }
+    function terminal(kind, name) {
+        if (terminalBlocked) return unavailable("TERMINAL_BLOCKED");
+        var result;
+        try {
+            result = kind === "interfaces" ? telemetry.connectivity(name) : telemetry.registrations(name);
+        } catch (error) {
+            terminalBlocked = true;
+            if (error.message === "TELEMETRY_REPLY") return unavailable("TERMINAL_REPLY");
+            if (error.message === "TELEMETRY_TABLE") return unavailable("TERMINAL_TABLE");
+            throw error;
+        }
+        // Keep any partial rows already measured but never issue another
+        // command after a partial table, even on a different router.
+        if (result.unobserved || result.code === "UNOBSERVABLE" ||
+            result.code === "INCOMPLETE_TABLE") terminalBlocked = true;
+        return result;
+    }
     return {
         count: todo.length,
         ready: function (i) {
@@ -28,12 +48,10 @@ function cmClosedInspection(ipc, plan, reader, memory) {
                 record.result = reader.wire(n, task.port);
                 if (record.result.code === "WAIT_BOOT") return null;
                 if (record.result.code === "LINE_DOWN" && elapsed < 20000) return null;
-            } else if (kind === "interfaces") record.result = telemetry.connectivity(n);
-            else if (kind === "registration") record.result = telemetry.registrations(n);
-            else {
-                record = memory.read(i - todo.length + ios.length);
+            } else if (kind === "startup") {
+                record = memory.read(i - serial.length);
                 cmRequire(record.name === n, "STARTUP_TARGET");
-            }
+            } else record.result = terminal(kind, n);
             next++;
             return {label:task.label, kind:kind, record:record};
         }

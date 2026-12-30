@@ -44,6 +44,61 @@ def _startup(a):
     )
 
 
+def _interfaces(plan, name):
+    rows = [
+        dict(port=x["port"], code="UP_UP", verified=False)
+        for x in plan["verification"]["l3"]
+        if x["name"] == name
+    ]
+    return dict(
+        code="INTERFACE_STATE",
+        scope="INTERFACE_STATE",
+        expected=len(rows),
+        verified=False,
+        forwardingVerified=False,
+        rows=rows,
+        up=len(rows),
+        contradictions=0,
+        unobserved=0,
+    )
+
+
+def _registration(plan, name):
+    ids = {
+        a["phone"]: a["id"]
+        for a in plan["actions"]
+        if a["kind"] == "bind_phone_to_extension"
+    }
+    rows = [
+        dict(
+            id=ids[x["phone"]],
+            code="REGISTERED",
+            verified=True,
+            binding=True,
+            sviPresent=True,
+            sviMatches=True,
+            deviceMatches=None,
+            sviDhcp=True,
+            deviceDhcp=None,
+        )
+        for x in plan["verification"]["extensions"]
+        if x["name"] == name
+    ]
+    return dict(
+        code="REGISTERED",
+        scope="CME_REGISTRATION",
+        expected=len(rows),
+        verified=True,
+        callsVerified=False,
+        rows=rows,
+        registered=len(rows),
+        sviMatched=len(rows),
+        unregistered=0,
+        contradictions=0,
+        unobserved=0,
+    )
+
+
 def _session(plan, m, role):
     deploy = role == "deploy"
     session = ("a" if deploy else "b") * 32
@@ -179,10 +234,12 @@ def _session(plan, m, role):
             data[f"serial-{i}"] = dict(serial, result=result)
             count += 1
         for i, name in enumerate(hosts):
-            data[f"interfaces-{i}"] = dict(name=name, result={"placeholder": 1})
+            data[f"interfaces-{i}"] = dict(name=name, result=_interfaces(plan, name))
             count += 1
             if plan["verification"]["extensions"]:
-                data[f"registration-{i}"] = dict(name=name, result={"placeholder": 1})
+                data[f"registration-{i}"] = dict(
+                    name=name, result=_registration(plan, name)
+                )
                 count += 1
         for i, name in enumerate(ios):
             rows = [_startup(a) for a in steps if a["name"] == name and a["commands"]]
@@ -497,3 +554,62 @@ def test_lost_startup_lines_on_reopening(profiles):
     assert not report["records_consistent"]
     assert not report["reopen"]["errors"]
     assert report["persistence"]["changed_startup_ids"] == [row["id"]]
+
+
+def test_incomplete_diagnostics_are_not_success(profiles):
+    """A normal result record cannot grant credit for omitted or blocked evidence."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    for prefix, reason in [
+        ("startup", "STARTUP_VECTOR"),
+        ("interfaces", "TERMINAL_REPLY"),
+        ("registration", "TERMINAL_BLOCKED"),
+    ]:
+        result = dict(code="UNOBSERVABLE", verified=False, reason=reason)
+        if prefix == "startup":
+            result["shape"] = {
+                "operation": "STARTUP",
+                "stage": "VECTOR",
+                "form": "STRING",
+            }
+        d[f"{prefix}-0"]["result"] = result
+    d["interfaces-1"]["result"].update(code="INCOMPLETE_TABLE", unobserved=1)
+    del d["registration-1"]
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    errors = report["deploy"]["errors"]
+    assert set(errors["diagnostic_unobservable"]) == {
+        "startup-0",
+        "interfaces-0",
+        "interfaces-1",
+        "registration-0",
+    }
+    assert errors["missing"] == ["registration-1"]
+    assert "result" not in errors.get("invalid", [])
+
+
+def test_terminal_summary_needs_each_planned_row(profiles):
+    """Reject counters at odds with their rows, even with matching summary codes."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    d["interfaces-0"]["result"]["rows"].pop()
+    d["interfaces-1"]["result"]["rows"][0]["code"] = "UNOBSERVABLE"
+    d["interfaces-2"]["result"] = {"placeholder": 1}
+    d["registration-0"]["result"]["rows"].reverse()
+    d["registration-1"]["result"]["rows"][0]["binding"] = 1
+    d["registration-2"]["result"]["rows"][0]["deviceMatches"] = False
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    assert set(report["deploy"]["errors"]["invalid"]) == {
+        f"{prefix}-{i}" for prefix in ("interfaces", "registration") for i in range(3)
+    }
+
+
+def test_terminal_readings_still_allow_absent_phone_getters(profiles):
+    """Missing optional endpoint getters carry no device-side proof."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    result = d["registration-0"]["result"]
+    result["rows"][0].update(sviPresent=False, sviMatches=None, sviDhcp=None)
+    result["sviMatched"] -= 1
+    assert _audit(p, m, d)["records_consistent"]

@@ -442,7 +442,8 @@ function cmClosedConfiguration(ipc, plan, owns) {
         readings[name + ":" + command] = true;
         var text = submit(d, command, "enable", 262144);
         var line = terminal(exact(name));
-        check(line.mode === "enable" && line.host === host && line.prompt === host + "#" &&
+        check(line.host === host, "IOS_IDENTITY");
+        check(line.mode === "enable" && line.prompt === host + "#" &&
             /\S/.test(text), "IOS_INCOMPLETE");
         return text;
     }
