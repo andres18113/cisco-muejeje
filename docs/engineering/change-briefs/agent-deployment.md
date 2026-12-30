@@ -748,3 +748,9 @@ Do not poll the UI during the save. Wait for the stable document
 record or the bounded remainder of the existing lease, then use
 the unchanged strict check. No renewal, arbitrary file choice or
 unattended approval is granted by the acknowledgement.
+
+Keep the 5 GiB process and 6 GiB job limits. Waiting for clients
+individually adds time. End the early 105-client observation after
+two minutes, the pre-control observation after three minutes, and
+the final and reopen observations after five minutes each at most.
+Missing a deadline never establishes a working service.

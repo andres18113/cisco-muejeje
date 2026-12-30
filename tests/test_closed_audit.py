@@ -457,7 +457,13 @@ def test_address_waits_are_advisory_and_bounded(profiles):
     sample["last"]["sim_ms"] = 91000
     assert _audit(p, m, d)["records_consistent"]
     sample["last"]["sim_ms"] = 37000
-    sample.update(samples=36, elapsed_ms=360000)
+    sample.update(samples=19, elapsed_ms=180000)
+    assert not _audit(p, m, d)["records_consistent"]
+    sample.update(samples=18, elapsed_ms=180000)
+    assert _audit(p, m, d)["records_consistent"]
+    sample = d["settle-after"] = deepcopy(sample)
+    assert not _audit(p, m, d)["records_consistent"]
+    sample.update(samples=30, elapsed_ms=300000)
     assert _audit(p, m, d)["records_consistent"]
     sample["last"]["wired_ipv4"] = True
     assert not _audit(p, m, d)["records_consistent"]

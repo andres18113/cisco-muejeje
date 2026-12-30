@@ -1,6 +1,6 @@
 // One advisory observation window in an owned full deployment. Never use
 // these counts as proof of leases, forwarding, power, or registration.
-function cmClosedSettle(ipc, plan, owns, wiredOnly) {
+function cmClosedSettle(ipc, plan, owns, wiredOnly, beforeControl) {
     var models = {}, phones = {}, gateways = {}, targets = [], seen = {};
     var started = null, previous = null, next = null, first = null, last = null;
     var samples = 0, busy = false, done = false, fault;
@@ -135,12 +135,12 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
         });
         return view;
     }
-    // A large canvas can run at a third of real time. After two minutes keep
-    // reading until 90 simulated seconds have passed, or six real minutes.
-    // Without a simulator clock the original two minute limit applies.
+    // The final survey and the read-only reopen get more time to converge.
+    // Bound earlier waits separately to limit peak simulator memory.
+    var limit = wiredOnly ? 120000 : beforeControl ? 180000 : 300000;
     function expired(elapsed) {
         if (elapsed < 120000) return false;
-        if (elapsed >= 360000 || !last || first.sim_ms === null || last.sim_ms === null) return true;
+        if (elapsed >= limit || !last || first.sim_ms === null || last.sim_ms === null) return true;
         return last.sim_ms - first.sim_ms >= 90000;
     }
     function poll(now) {

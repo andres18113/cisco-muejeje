@@ -144,8 +144,19 @@ console.log("settle OK, 69 voice and 107 wired, original 314 creations only");
     assert.equal(data.last.phones_ipv4,68);
     undo();
 }
+// A stalled simulator clock cannot exhaust the budget for later work.
+for (const [early,limit] of [[true,120000],[false,180000]]) {
+    f.ipc.simulation=()=>({getCurrentSimTime:()=>1000,isSimulationMode:()=>false});
+    const quiet=pcs.map(p=>swap(p,"ip","0.0.0.0"));
+    const w=make(f.ipc,plan,x,early,!early);
+    for(let t=0;t<limit;t+=10000) assert.equal(w.poll(t),null);
+    const r=w.poll(limit);
+    assert.equal(r.code,"TIMEOUT");
+    assert.equal(r.samples,limit/10000);
+    quiet.forEach(fn=>fn());
+}
 // Simulated time decides after two minutes. Real time still bounds the window.
-for (const [rate,limit,samples] of [[1,120000,12],[0.5,181000,19],[0.3,301000,31],[0.1,360000,36],[0,360000,36]]) {
+for (const [rate,limit,samples] of [[1,120000,12],[0.5,181000,19],[0.3,300000,30],[0.1,300000,30],[0,300000,30]]) {
     let now=0;
     f.ipc.simulation=()=>({getCurrentSimTime:()=>1000+Math.round(now*rate),isSimulationMode:()=>false});
     const undo=swap(phone,"ip","0.0.0.0"), w=poller(), origin=reads;
