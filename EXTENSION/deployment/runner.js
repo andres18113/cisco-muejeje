@@ -115,7 +115,8 @@ function cmClosedAdvance(a, r) {
     if (r.step === "diagnose") {
         if (i === r.inspection.count) return transition("finish");
         if (!r.inspection.ready(i)) return wait(150000);
-        var resultRow = r.inspection.read(i);
+        var resultRow = r.inspection.read(i, Date.now() - r.since);
+        if (!resultRow) return wait(150000);
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
         cmClosedRecord(a, resultRow.label, resultRow.record);
@@ -166,7 +167,11 @@ function cmClosedAdvance(a, r) {
         return completed("link.create");
     }
     if (r.step === "apply") {
-        if (i === r.steps.length) return transition("save");
+        if (i === r.steps.length) {
+            r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);
+            r.ios = r.memory.names();
+            return transition("persist");
+        }
         step = r.steps[i];
         before();
         result = r.config.apply(step);
@@ -174,6 +179,16 @@ function cmClosedAdvance(a, r) {
         if (!result.done) return result.code === "WAIT_BOOT" ? wait(150000) : 20;
         cmClosedRecord(a, "action-" + i, {id:step.id, result:result});
         return completed(step.kind);
+    }
+    if (r.step === "persist") {
+        if (i === r.ios.length) return transition("save");
+        cmRequire(r.config.available(r.ios[i]), "IOS_REBOOTED");
+        before();
+        var written = r.memory.write(i);
+        cmRequire(written.name === r.ios[i] && written.result.code === "WRITE_ACCEPTED",
+            "IOS_WRITE_UNCONFIRMED");
+        cmClosedRecord(a, "persist-" + i, written);
+        return completed("startup.write");
     }
     cmRequire(r.step === "save", "INVALID_PHASE");
     cmRequire(p.custody() === true, "INVENTORY_CHANGED");
@@ -203,6 +218,10 @@ function cmClosedObserve(a, r, transition, completed) {
         cmClosedRecord(a, "observed-" + i, {id:row.id, result:result});
         return completed("action.observe");
     }
-    r.inspection = cmClosedInspection(ipc, CM_PLAN, r.reader);
+    if (!r.memory) {
+        cmRequire(r.role === "reopen", "PERSISTENCE_MISSING");
+        r.memory = cmClosedPersistence(ipc, CM_PLAN, r.reader, r.role);
+    }
+    r.inspection = cmClosedInspection(ipc, CM_PLAN, r.reader, r.memory);
     return transition("diagnose");
 }

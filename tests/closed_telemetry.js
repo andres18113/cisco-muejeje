@@ -83,6 +83,11 @@ function simulate(plan) {
     assert.throws(()=>code.registrations("Router0"),/TELEMETRY_INCOMPLETE/);
     assert.deepEqual(log,["show ephone","show ip interface brief"]);
 }
+{
+    const m = simulate(demo);
+    m.texts.Router0["show ephone"] += "\r\nRouter0#";
+    assert.equal(m.code.registrations("Router0").registered, 2);
+}
 for(const [src,edit,code] of [
     ["REGISTERED in SCCP ver 12 and Server in ver 8","UNREGISTERED","UNREGISTERED"],
     ["0001.4218.0001","0001.4218.0099","DRIFT"],

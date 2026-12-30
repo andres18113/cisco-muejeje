@@ -132,6 +132,9 @@ function cmClosedPreserve(a, r, code) {
         var creation = r.physical.creationEvidence();
         if (creation) cmClosedRecord(a, "creation-evidence", creation);
     }
+    if (r.step === "apply" && r.config && /^(IOS|CONFIG)_/.test(code)) {
+        cmClosedRecord(a, "ios-state", r.config.status());
+    }
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
         !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|_CHANGED/.test(code)) return;
     function checkOwner() {

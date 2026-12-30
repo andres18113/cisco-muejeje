@@ -4,7 +4,7 @@ function cmClosedConfiguration(ipc, plan) {
     var devices = {}, originals = {}, pins = {}, sequence = [];
     var position = 0, step = 0, failed = false, busy = false, boot = null;
     var expected = null, boundMac = null, claimed = {}, readings = {};
-    var submitted = 0, accepted = 0, queries = 0;
+    var submitted = 0, accepted = 0, queries = 0, last = null;
     var iosByName = {}, readPhones = {};
 
     var fault;
@@ -200,8 +200,11 @@ function cmClosedConfiguration(ipc, plan) {
     function submit(d, command, mode, limit) {
         if (mode === "enable") queries++;
         else submitted++;
+        last = {stage: "submit", status: null, reason: null, mode: null, suffix: null};
         var reply = d.enterCommand(command, mode);
         var pair = Array.isArray(reply), text = pair ? reply[1] : reply && reply.second;
+        var status = pair ? reply[0] : reply && reply.first;
+        last.status = typeof status === "number" && status % 1 === 0 && status >= 0 && status <= 4 ? status : null;
         check((pair ? reply.length === 2 && reply[0] === 0 : reply && reply.first === 0) &&
             typeof text === "string" && text.length <= limit &&
             !/--\s*more\s*--|password\s*:|username\s*:|\[confirm\]|\[yes\/no\]|[\x00\x08\x1b]/i.test(text),
@@ -212,8 +215,11 @@ function cmClosedConfiguration(ipc, plan) {
             output = output.replace(/^%Warning: portfast should only be enabled on ports connected to a single host[. ]*/im, "")
                 .replace(/^%Portfast has been configured on [A-Za-z0-9/]+ but will only/im, "");
         }
-        check(!/%|invalid input|ambiguous command|incomplete command|command rejected/i.test(output),
-            "IOS_REJECTED");
+        // Keep a fixed word for diagnosis, never the terminal text.
+        var why = /invalid input|ambiguous command|incomplete command|command rejected|overlaps/i.exec(output) ||
+            /%/.exec(output);
+        last.reason = why ? why[0].toLowerCase() : null;
+        check(!why, "IOS_REJECTED");
         return text;
     }
     function postcondition(state, c, host) {
@@ -231,13 +237,19 @@ function cmClosedConfiguration(ipc, plan) {
         else if (c.indexOf("ephone-dn ") === 0) suffix = "(config-ephone-dn)#";
         else if (c.indexOf("ephone ") === 0) suffix = "(config-ephone)#";
         else if (c.indexOf("hostname ") === 0) host = c.slice(9);
-        var mode = state.mode;
+        var mode = state.mode, tail = state.prompt.slice(state.host.length);
+        last.stage = "prompt";
+        last.mode = mode;
+        last.suffix = state.prompt.indexOf(state.host) === 0 &&
+            /^(\([a-z-]{1,24}\))?[#>]$/.test(tail) ? tail : "OTHER";
         check(state.host === host && state.prompt === host + suffix, "IOS_PROMPT");
         if (suffix === "#") check(mode === "enable", "IOS_MODE");
         else if (suffix === "(config)#") check(/^(global|config)$/.test(mode), "IOS_MODE");
         else if (suffix === "(config-if)#" || suffix === "(config-subif)#") {
-            check(/^(global|config|interface|config-if|config-subif)$/.test(mode) ||
-                mode === "int" + family, "IOS_MODE");
+            // Only intG is recorded as measured. Serial and subinterface names are
+            // not measured. The exact prompt decides. Refuse EXEC and other families.
+            check(!/^(logout|user|enable)$/.test(mode) &&
+                (!/^int[A-Z]/.test(mode) || mode.charAt(3) === family), "IOS_MODE");
         } else {
             check(!/^(logout|user|enable|int[A-Z])$/.test(mode), "IOS_MODE");
         }
@@ -445,6 +457,31 @@ function cmClosedConfiguration(ipc, plan) {
         });
     }
 
+    // Typed reads only. On this build show controllers stops at a pager and
+    // would leave the IPC line busy. A down line can still be negotiating.
+    function wire(name, label) {
+        return protectedCall(function () {
+            check(step === 0 && boot === null, "CONFIG_PENDING");
+            check(plan.links.some(function (edge) {
+                return edge.type === 8106 && ((edge.a === name && edge.pa === label) ||
+                    (edge.b === name && edge.pb === label));
+            }), "SERIAL_PORT");
+            var d = exact(name), p = port(d, label);
+            if (booting(d)) return reading("WAIT_BOOT");
+            if (typeof p.isPortUp !== "function" || typeof p.isProtocolUp !== "function") {
+                return reading("UNOBSERVABLE");
+            }
+            var up = p.isPortUp(), protocol = p.isProtocolUp();
+            if (typeof up !== "boolean" || typeof protocol !== "boolean") return reading("UNOBSERVABLE");
+            var clock = typeof p.getClockRate === "function" ? p.getClockRate() : null;
+            var result = reading(up && protocol ? "LINE_UP" : "LINE_DOWN");
+            result.up = up;
+            result.protocol = protocol;
+            result.clock = clock % 1 === 0 && clock >= 0 && typeof clock === "number" ? clock : null;
+            return result;
+        });
+    }
+
     // One independent EXEC query per device. Match complete lines inside the
     // correct parent only. IOS may omit defaults or canonicalize the text.
     // Never expose the configuration or infer registration/forwarding from it.
@@ -474,11 +511,12 @@ function cmClosedConfiguration(ipc, plan) {
         steps: function () { return sequence.slice(); },
         status: function () {
             return {index: position, step: step, submitted: submitted, accepted: accepted,
-                queries: queries, blocked: failed};
+                queries: queries, blocked: failed, last: last};
         },
         // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
         _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
-        apply: apply, observe: observe, serial: serial, running: running
+        apply: apply, observe: observe, serial: serial, wire: wire,
+        running: running
     };
 }

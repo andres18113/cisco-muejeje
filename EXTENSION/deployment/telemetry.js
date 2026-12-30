@@ -73,7 +73,7 @@ function cmClosedTelemetry(ipc, plan) {
     function lines(text, t, command) {
         var rows = text.split(/\r\n?|\n/).map(function (s) { return s.trim(); }).filter(Boolean);
         if (rows[0] === command || rows[0] === t.name + "#" + command) rows.shift();
-        if (rows[rows.length - 1] === t.name + "#") rows.pop();
+        while (rows[rows.length - 1] === t.name + "#") rows.pop();
         requireFact(rows.length && rows.every(function (s) {
             return s.indexOf("#") < 0 && s !== command;
         }), "TELEMETRY_WINDOW");

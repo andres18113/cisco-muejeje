@@ -65,7 +65,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
     if plan["actions"]:
         pieces.extend(
             load(f"deployment/{source}.js")
-            for source in ("running", "configuration", "telemetry", "inspection")
+            for source in ("running", "configuration", "telemetry", "persistence", "inspection")
         )
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)

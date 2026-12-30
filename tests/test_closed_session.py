@@ -43,3 +43,13 @@ def test_invalid_trial(trial: str) -> None:
     """Reject trial IDs that cannot denote a fixed slot."""
     with pytest.raises(ValueError):
         render("hardware", trial)
+
+
+def test_core_session(tmp_path: Path) -> None:
+    """Exercise all phases of a compiled three-router module in synthetic IPC."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to run the compiled engine")
+    script = tmp_path / "main.js"
+    script.write_bytes(render("routing-core", "2" * 32)["main.js"])
+    subprocess.run([node, "tests/closed_core.js", str(script)], check=True, timeout=20)

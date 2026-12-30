@@ -473,3 +473,27 @@ a separate hardware run. Do not import third-party source, call the
 device factory, or retry a submission. Confirm actual model, type,
 identity, position and ports independently. Retain a mismatched
 observation without granting permission to configure that device.
+
+### Persistence and the routing trial
+
+The 666b484f hardware run created one of each planned model. Each of
+the five IoT names returned 39. The printer returned 10 and the laptop
+18. Four serial ports appeared on the 2811, and a type 4 supply occupied
+the expected 3650 bay. Its model label was unavailable. The two snapshots
+agreed on 14 targets, one PDU, 111 ports and six antennas. The saved file
+was 73,173 bytes. The deployment process and its helper exited normally
+under supervision and restored the seven registrations. This does not
+establish power delivery, full scale or persistence after opening.
+
+For the three-router and full profiles, the deployment may issue one
+write memory per configured, owned IOS target after the sealed actions.
+Require an unambiguous response on the owned IPC terminal. After saving
+and on reopen compare getStartupFile lines with expected fields. A fresh
+engine has no write authority over reopened devices. Use passive serial
+line and protocol flags in place of a paginated controller command.
+A frequency reading cannot identify DCE. Treat show ip interface brief
+as interface evidence only. Registration is separate from call service.
+The Opus review identified uncertain native submode names, controller
+paging and startup persistence. Preserve exact host and prompt checks,
+reject wrong families and retain a bounded failure category. No pager
+key, generic terminal, new file location or user desktop is allowed.
