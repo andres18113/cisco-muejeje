@@ -7,12 +7,15 @@ from ipaddress import IPv4Address, IPv4Network
 from ..domain.catalog.agent_devices import QUALIFIED_AGENT_TYPES
 from ..domain.enterprise.models.configuration import (
     ConfigurationPlan,
-    ConfigureRoutedInterface,
     SetEndpointDhcp,
     SetEndpointStaticAddress,
 )
 from ..domain.enterprise.services.configuration_compiler import (
     configuration_plan_semantic_hash,
+)
+from ..domain.enterprise.services.control_plane_planning import (
+    L3_ACTIONS,
+    interface_of,
 )
 from ..domain.enterprise.services.topology_identity import compute_topology_hashes
 from ..domain.models.plans import TopologyPlan
@@ -119,9 +122,10 @@ def _physical_differences(
     compared = 0
     # Report contradictions only. A missing suffix gives no L3 evidence.
     for action in config.actions:
-        if not isinstance(action, ConfigureRoutedInterface):
+        if not isinstance(action, L3_ACTIONS):
             continue
-        suffix = addressed.get((action.device_name, action.interface))
+        interface = interface_of(action)
+        suffix = addressed.get((action.device_name, interface))
         if suffix is None:
             continue
         compared += 1
@@ -136,7 +140,7 @@ def _physical_differences(
                 {
                     "id": action.id,
                     "name": action.device_name,
-                    "port": action.interface,
+                    "port": interface,
                     "fields": fields,
                 }
             )
@@ -212,7 +216,7 @@ def reconcile_plan(
     if targets and not valid_targets(targets, 1024):
         return result("NOT_SUBMITTED", "INVALID_TARGETS")
     eligible = len(targets) + sum(
-        isinstance(a, ConfigureRoutedInterface) for a in configuration.actions
+        isinstance(a, L3_ACTIONS) for a in configuration.actions
     )
     report.update(
         physical_hash=topology.physical_topology_hash,

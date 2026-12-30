@@ -51,7 +51,7 @@ Run these with Node available to exercise the isolated agent, real
 mailbox format and synthetic Packet Tracer getters.
 
 ```bash
-python -m pytest -q tests/test_agent_preview.py tests/test_agent_observed_types.py tests/test_agent_radio.py tests/test_agent_reconcile_evidence.py tests/test_agent_enterprise.py tests/test_agent_parity.py
+python -m pytest -q tests/test_agent_preview.py tests/test_agent_observed_types.py tests/test_agent_radio.py tests/test_agent_reconcile_evidence.py tests/test_agent_enterprise.py tests/test_agent_layer3.py tests/test_agent_parity.py
 python -m tests.agent_deviceplan
 ```
 

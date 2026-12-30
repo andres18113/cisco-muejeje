@@ -350,3 +350,11 @@ visible samples against the receipts, stop, removal, restored inventory
 and both process exits. Preserve an inconclusive result on disagreement.
 The temporary permission profile is specific to this trial. Never include
 that registration or an authorized binary in the source kit.
+
+A routing-core control with incorrect IPv4 addresses on all nine
+subinterfaces previously returned `MATCH`. Reuse the compiler's exact
+device and IOS interface identity for routed ports, subinterfaces and
+switch virtual interfaces. Count a Layer 3 action only when its own
+IPv4 and dotted netmask are present. Check swapped gateways, an address
+on another switch, missing fields and a contradictory mask. This adds
+no request and grants no configuration capability.

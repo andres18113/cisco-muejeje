@@ -156,20 +156,32 @@ The write guards have separate limits.
 `pt_agent_reconcile_plan` reports `verified=false` even on `MATCH`.
 Its `scope` counts supplied configuration actions. At the final stage,
 132 endpoint actions can be compared after a complete address sweep.
-Six routed interfaces can contribute IPv4 and mask comparisons if
-their port descriptions include both. That leaves 313 of 445 actions
-unexamined when all six descriptions lack addresses, or 307 when all
-six are present. Physical drift can end the comparison earlier.
+The six serial interfaces and nine router subinterfaces can each
+contribute an IPv4 address and mask when reported for that exact device
+and interface. If no addresses are available on those interfaces, 313
+of 445 actions remain unexamined. With all six serial addresses the gap
+falls to 307 and with all fifteen addresses it falls to 298. Other
+topologies can also include switch virtual interfaces. Physical drift
+can end the comparison earlier.
 A contradiction counts as a comparison. The legacy `other_actions`
 field still counts all non-endpoint actions.
 
 Separate reads can observe different instants. Cable medium and serial
-clock direction, installed cards, placement, router subinterfaces,
+clock direction, installed cards, placement, 802.1Q encapsulation,
 wireless association and power delivery remain outside this comparison.
 The 217 control-plane actions and 153 voice actions are separate plans.
 Neither synthetic matches nor the empty-workspace trial qualify a
-314-device deployment. Production composition still requires evidence
-of simultaneous PoE delivery to 69 phones across eight switches.
+314-device deployment.
+
+A fresh store lacks the PoE evidence required by the production compiler.
+In an isolated offline check, `restore_cp_scale_poe` verified the archived
+3560-24PS and 3650-24PS measurements and the promotion record. With those
+two stable snapshots the production adapter composed all eight stages.
+The 314 device labels and models and the 219 pairs of cable ends matched
+the two recorded December workspace inventories. The historical reader
+deduplicated port names. The archive lacks numeric device types, positions
+and interface addresses. These historical inputs cannot prove current
+delivery of power to the 69 phones or substitute for a fresh agent read.
 
 ## CP-SCALE prerequisites at fe75aed6
 

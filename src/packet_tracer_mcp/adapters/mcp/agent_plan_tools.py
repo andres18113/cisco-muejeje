@@ -18,9 +18,10 @@ def register_plan_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         """Compare E4/E5 models, cable ends and observed IPv4 fields.
 
         Pass the complete compiled topology and configuration for the same stage.
-        For valid plans, scope counts configuration actions. Endpoint IPv4 and
-        routed interface IPv4 actions are eligible. A comparison counts even on
-        drift and covers only returned fields. Missing interface addresses and
+        For valid plans, scope counts configuration actions. IPv4 fields on
+        endpoints, routed ports, subinterfaces and switch virtual interfaces
+        are eligible. A comparison counts even on drift and covers only the
+        returned fields. Missing interface addresses and
         incomplete endpoint sweeps leave those actions uncompared.
         MATCH cannot verify cable media, serial roles, IOS, DHCP lease origin,
         services, voice, forwarding, PoE or deployment readiness.

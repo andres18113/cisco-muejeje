@@ -192,7 +192,7 @@ def test_cp_live_stage_readback(
     assert report["scope"] == {
         "observed_fields_only": True,
         "configuration_actions": total,
-        "eligible_actions": target_count + 6,
+        "eligible_actions": target_count + 15,
         "compared_actions": target_count,
         "uncompared_actions": total - target_count,
     }
@@ -377,7 +377,7 @@ def test_routed_contradictions_only_use_observed_fields(
     assert result["scope"] == {
         "observed_fields_only": True,
         "configuration_actions": 445,
-        "eligible_actions": 138,
+        "eligible_actions": 147,
         "compared_actions": 2 if fields else 133,
         "uncompared_actions": 443 if fields else 312,
     }
