@@ -6,16 +6,24 @@ function cmRadioPilot(ipc, r, a) {
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
     var six = plan.profile === "radio-six";
-    var align = six || plan.profile === "radio-align";
+    // One zone of the full plan: the same single writer and readers, one AP.
+    var zone = plan.profile === "radio-zone";
+    var align = zone || six || plan.profile === "radio-align";
     var stock = align || plan.profile === "radio-stock";
     var joined = stock || plan.profile === "radio-profile-only";
     var discovery = joined || plan.profile === "radio-discovery";
-    var cross = discovery || plan.profile === "radio-cross";
+    var cross = !zone && (discovery || plan.profile === "radio-cross");
     if (cross) {
         names.splice(1, 0, "AP-02");
         models.splice(1, 0, "AccessPoint-PT");
         xs.splice(1, 0, 600);
         ys.splice(1, 0, 400);
+    }
+    if (zone) {
+        names = ["AP-01","MOTION-01","MOTION-02","TEMP-01","WEBCAM-01"];
+        models = ["AccessPoint-PT","Motion Detector","Motion Detector","Temperature Monitor","Webcam"];
+        xs = [3205,3205,3205,3205,3205];
+        ys = [515,1607,1685,1763,1841];
     }
     var size = names.length;
     function client(i) { return i >= (cross ? 2 : 1); }
@@ -29,7 +37,9 @@ function cmRadioPilot(ipc, r, a) {
         if (cross) return i === 1 || i === 7 ? "PT-PILOT-B" : "PT-PILOT-A";
         return i === 6 ? "PT-PILOT-OUT" : "PT-PILOT-A";
     }
-    function name(i) { return "PILOT-ZONE-A-" + names[i]; }
+    function name(i) {
+        return (zone ? "MULTILAYER-BRANCH-MULTILAYER-CAMPUS-ACCESS-MLS3-" : "PILOT-ZONE-A-") + names[i];
+    }
     function guard() {
         cmClosedLease(a, r);
         requireRadio(r === a.run && r.role === "deploy" && r.step === "radio" &&
@@ -247,10 +257,10 @@ function cmRadioPilot(ipc, r, a) {
             }
             rows.push({name:name(i), model:models[i], auth:x.auth, ssidMatch:x.current === ssid(i),
                 current:at, receivers:0, portType:x.port.getType(), wireless:x.port.isWirelessPort()});
-            if (cross) rows[i].diagnostics = diagnostics(x, client(i));
+            if (cross || zone) rows[i].diagnostics = diagnostics(x, client(i));
             if (discovery && !joined && client(i)) cmDiscoveryProfile(x.proc, ssid(i), rows[i].diagnostics);
-            if (joined) cmProfileOnlyRow(x, client(i), ap.address, i ? second.address : "",
-                [ssid(0), ssid(1)], plan.experiment, rows[i].diagnostics);
+            if (joined) cmProfileOnlyRow(x, client(i), ap.address, i && cross ? second.address : "",
+                [ssid(0), cross ? ssid(1) : null], plan.experiment, rows[i].diagnostics);
             if (stock) {
                 delete rows[i].auth;
                 var diag = rows[i].diagnostics;
@@ -332,8 +342,9 @@ function cmRadioPilot(ipc, r, a) {
     }
     function tick() {
         var i, d, t;
-        requireRadio((cross || plan.profile === "radio-sample") && plan.devices.length === size + (joined ? 1 : 0) &&
-            !plan.modules.length && (joined || (!plan.links.length && !plan.actions.length)), "PLAN");
+        requireRadio((cross || zone || plan.profile === "radio-sample") &&
+            plan.devices.length === size + (zone ? 3 : joined ? 1 : 0) &&
+            plan.modules.length === (zone ? 3 : 0) && (joined || (!plan.links.length && !plan.actions.length)), "PLAN");
         for (i = 0; i < size; i++) {
             d = plan.devices[i];
             requireRadio(d.name === name(i) && d.model === models[i] && d.type === (client(i) ? 27 : 7) &&
@@ -343,7 +354,7 @@ function cmRadioPilot(ipc, r, a) {
         t = time();
         var experiment;
         if (discovery) {
-            experiment = (six ? cmRadioSix : align ? cmRadioAlign : stock ? cmRadioStock : joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
+            experiment = (zone ? cmRadioZone : six ? cmRadioSix : align ? cmRadioAlign : stock ? cmRadioStock : joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
                 observe, time, requireRadio,
                 function (key, value) { cmClosedRecord(a, key, value); }, ipc, r,
                 function (i, value, validate) { assign(i, value, validate, time(), experiment.pin); });

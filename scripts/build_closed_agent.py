@@ -32,6 +32,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         "radio-stock",
         "radio-align",
         "radio-six",
+        "radio-zone",
     ) or not re.fullmatch("[0-9a-f]{32}", trial):
         raise ValueError("Invalid closed profile or trial")
     # Run as an isolated CLI too, without adding scripts or the checkout to sys.path.
@@ -71,7 +72,13 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         load("deployment/session.js"),
         load("deployment/physical.js"),
     ]
-    if profile in ("radio-profile-only", "radio-stock", "radio-align", "radio-six"):
+    if profile in (
+        "radio-profile-only",
+        "radio-stock",
+        "radio-align",
+        "radio-six",
+        "radio-zone",
+    ):
         pieces.append(load("deployment/configuration.js"))
     elif plan["actions"]:
         pieces.extend(
@@ -99,7 +106,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         pieces.append(load("deployment/radio-discovery.js"))
     if profile == "radio-profile-only":
         pieces.append(load("deployment/radio-profile-only.js"))
-    if profile in ("radio-stock", "radio-align", "radio-six"):
+    if profile in ("radio-stock", "radio-align", "radio-six", "radio-zone"):
         # Share only scalar diagnostics and the DHCP parser.
         ref = load("deployment/radio-profile-only.js")
         a, b, c = b"function cmRadioMac(", b"function cmRadioFactory(", b"function cmProfileOnlyRow("
@@ -111,7 +118,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         pieces.append(load(f"deployment/{profile}.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
-    if profile in ("radio-stock", "radio-align", "radio-six") and (
+    if profile in ("radio-stock", "radio-align", "radio-six", "radio-zone") and (
         b"setCurrentProfile" in body
         or b"addProfile" in body
         or body.count(b".moveByInPhysicalWS(") != 1
@@ -176,6 +183,7 @@ def main() -> None:
             "radio-stock",
             "radio-align",
             "radio-six",
+            "radio-zone",
         ),
         required=True,
     )

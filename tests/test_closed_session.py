@@ -200,3 +200,27 @@ def test_closed_radio_six(tmp_path: Path) -> None:
         ([node, "tests/closed_radio_align.js", str(script)], None),
     ):
         subprocess.run(command, input=data, check=True, timeout=30)
+
+
+def test_closed_radio_zone(tmp_path: Path) -> None:
+    """Gate the wired path, then write one AP SSID and ask each station once."""
+    bundle = render("radio-zone", "9" * 32)["main.js"]
+    assert b"function cmRadioZone(" in bundle and b"function cmClosedZone(" in bundle
+    for name in (b"cmRadioStock", b"cmRadioAlign", b"cmRadioSix", b"cmClosedSettle"):
+        assert b"function " + name + b"(" not in bundle
+    radio = bundle.split(b"function cmRadioPilot(")[1]
+    assert not re.search(rb"\.(password|userID|key|authenType|dhcpRun)\b", radio)
+    effects = re.findall(rb"\.((?:set|reset|move|add|remove|delete)\w+)\(", radio)
+    assert sorted(effects) == [b"moveByInPhysicalWS", b"setSsid"]
+    assert bundle.count(b".moveByInPhysicalWS(0, 0)") == 1
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-zone")
+    script = tmp_path / "zone.js"
+    script.write_bytes(bundle)
+    plan = json.dumps(compile_plan(ROOT, "radio-zone")).encode()
+    for command, data in (
+        ([node, "tests/radio-zone.test.js"], plan),
+        ([node, "tests/closed_radio_zone.js", str(script)], None),
+    ):
+        subprocess.run(command, input=data, check=True, timeout=60)

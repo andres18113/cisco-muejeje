@@ -1,6 +1,7 @@
 """Compile reviewed CP-SCALE workloads from the archived Packet Tracer measurements."""
 
 import hashlib
+import ipaddress
 import json
 import runpy
 from pathlib import Path
@@ -88,6 +89,8 @@ _RENDERED = {
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
+# The MLS3 zone cut from the full plan above, with its experiment.
+_ZONE = "7c71a9cfb70d279cef6d04b01f672e935c9d64b6f9b1188fc3bf71dda08b6dd1"
 
 
 def _require(condition: bool) -> None:
@@ -324,6 +327,76 @@ def _actions(plan, devices, signals, extensions):
     return rows
 
 
+def _radio_zone(full: dict) -> dict:
+    """Cut the MLS3 zone from the full plan without editing one retained row."""
+    prefix = "MULTILAYER-BRANCH-MULTILAYER-CAMPUS-ACCESS-MLS3-"
+    network = {"Router0", "MLS7", "MLS3"}
+    devices = [
+        d
+        for d in full["devices"]
+        if d["name"] in network
+        or (d["name"].startswith(prefix) and d["type"] in (7, 27))
+    ]
+    names = {d["name"] for d in devices}
+    links = [e for e in full["links"] if e["a"] in names and e["b"] in names]
+    ports = {(e[k], f"interface {e['p' + k]}") for e in links for k in ("a", "b")}
+    whole = {"configure_hostname", "create_vlan", "configure_subinterface"}
+    cabled = {"configure_access_port", "configure_trunk", "configure_stp_edge_port"}
+    actions = [
+        a
+        for a in full["actions"]
+        if a["name"] in network
+        and (
+            a["kind"] in whole | {"configure_stp"}
+            or (a["kind"] in cabled and (a["name"], a["commands"][0]) in ports)
+            or (
+                a["kind"] == "configure_dhcp_pool"
+                and a["commands"][1].endswith("_CCTV")
+            )
+        )
+    ]
+    # The first exclusion holds the gateway and the three reserved AP addresses.
+    pool = next(a["commands"] for a in actions if a["kind"] == "configure_dhcp_pool")
+    low, high = map(ipaddress.ip_address, pool[0].split()[3:])
+    subnet = ipaddress.ip_network("/".join(pool[2].split()[1:]))
+    gateway = pool[3].split()[1]
+    _require(str(low) == gateway == str(subnet[1]) and high in subnet)
+    l3 = [t for t in full["verification"]["l3"] if t["port"].startswith("Fast")]
+    l3 = [t for t in l3 if t["name"] == "Router0"]
+    entry = next(t for t in l3 if t["address"] == gateway)
+    plan = dict(
+        full,
+        profile="radio-zone",
+        devices=devices,
+        modules=[m for m in full["modules"] if m["name"] in names],
+        links=links,
+        actions=actions,
+        voice_signals=[],
+        verification=dict(serial=[], l3=l3, extensions=[]),
+        experiment=dict(
+            access_point=0,
+            requested=[1, 2, 3, 4],
+            written=[0],
+            zero_delta=[0, 0],
+            stp_ms=60000,
+            pre_ms=[15000, 30000],
+            aligned_ms=30000,
+            post_ms=[30000, 60000, 120000],
+            router=entry["name"],
+            port=entry["port"],
+            address=gateway,
+            mask=entry["mask"],
+            first=str(high + 1),
+            last=str(subnet[-2]),
+        ),
+    )
+    _require([len(plan[k]) for k in ("devices", "links", "modules")] == [8, 3, 3])
+    _require(len(actions) == 20 and [d["type"] for d in devices[:5]] == [7] + [27] * 4)
+    wire = json.dumps(plan, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    _require(hashlib.sha256(wire.encode("ascii")).hexdigest() == _ZONE)
+    return plan
+
+
 def compile_plan(root: Path, profile: str) -> dict:
     """Return the pinned JSON workload or raise ValueError on profile or plan drift.
 
@@ -331,6 +404,8 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-zone":
+        return _radio_zone(compile_plan(root, "full"))
     if type(profile) is str and profile == "radio-six":
         base = compile_plan(root, "radio-align")
         spec = dict(base["experiment"], requested=[2, 3, 4, 5, 6, 7])

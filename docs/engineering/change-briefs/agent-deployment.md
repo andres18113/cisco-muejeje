@@ -1247,3 +1247,41 @@ AP-02 is never written or moved. No station, profile, security, channel or
 power write exists. There is no unasked station left as a control here, so
 elapsed time is only bounded by the radio-align trial. Never award
 verification, retry or open a file. Discard the project after any failure.
+
+### Run the same radio flow in one zone of the full plan
+
+Risk L. The six-station bench joins one AP cabled straight to a router. Test
+whether four stations also join and lease when that AP sits behind MLS3 and
+MLS7 in VLAN 30, as in the full plan. Start only after radio-six ends with
+ALL_SIX.
+
+Cut the MLS3 zone from the pinned full plan: one AP, four stations, MLS3,
+MLS7 and Router0, with three cables and three modules. Keep each retained row
+and its order. Leave out phones, PCs, serial links, RIP, voice and the other
+pools. Also leave out the AP address action, which has no channel on this
+build. The pool still reserves the three AP addresses of the site.
+
+Before any radio is read, require both ends of the three cables up with line
+protocol and the VLAN 30 gateway address on Router0. An amber or dark switch
+port is not ready. The path must hold for 60 simulated seconds without a
+break, enough for two forward delays and one maximum age. Then compare the
+hostnames, VLANs, access port, trunk modes and subinterface addresses with
+typed getters. The pool, trunk VLAN lists and STP lines have no typed getter
+here. IOS accepted them, and the receipt says only that. No getter gives the
+STP state of a port in one VLAN, so the wait is time and light, not proof of
+forwarding. After five minutes of real time without a ready path, end with no
+radio reading or write.
+
+Then follow the radio-six flow: baseline, equal stations, one AP SSID write
+and one zero request per station. Repeat the settings check before the write
+and before the only lease query. Every radio reading also reads the wired
+path. ALL_FOUR needs service and three equal cuts for every station, an
+complete table with no foreign leases and a ready path at every sample.
+A path or AP fault immediately after either operation counts even if it
+clears by the next timed sample. Other codes are SOME,
+NO_SERVICE, HELD, CONTROL_CHANGED, INCONCLUSIVE and NOT_APPLIED.
+
+There is no second AP, so nothing here tests how a station picks one. It does
+not test 17 APs, 95 stations, distance or distinct SSIDs. Startup is never
+written. Never award verification, retry or open a file. Discard the project
+after any failure.

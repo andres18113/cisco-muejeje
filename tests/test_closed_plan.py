@@ -349,3 +349,63 @@ def test_native_trunks_request_encapsulation_only_where_configurable(full):
             "switchport trunk allowed vlan 10,20,30",
             "exit",
         ]
+
+
+def test_radio_zone_is_an_unedited_cut(full):
+    """Keep every retained row of the full plan equal and in the same order."""
+    zone = closed_plan.compile_plan(ROOT, "radio-zone")
+    prefix = "MULTILAYER-BRANCH-MULTILAYER-CAMPUS-ACCESS-MLS3-"
+    radios = ("AP-01", "MOTION-01", "MOTION-02", "TEMP-01", "WEBCAM-01")
+    assert [d["name"] for d in zone["devices"]] == [
+        *(prefix + name for name in radios),
+        "Router0",
+        "MLS3",
+        "MLS7",
+    ]
+    for key in ("devices", "modules", "links", "actions"):
+        assert zone[key] == [row for row in full[key] if row in zone[key]]
+    # All stations and access points of the zone are present.
+    names = {d["name"] for d in zone["devices"]}
+    assert names >= {
+        d["name"]
+        for d in full["devices"]
+        if d["type"] in (7, 27) and d["name"].startswith(prefix)
+    }
+    assert zone["source"] == full["source"] and not zone["voice_signals"]
+    assert [(e["a"], e["pa"], e["b"], e["pb"], e["type"]) for e in zone["links"]] == [
+        ("MLS7", "GigabitEthernet1/0/1", "MLS3", "GigabitEthernet1/0/1", 8101),
+        ("Router0", "FastEthernet0/0", "MLS7", "GigabitEthernet1/0/5", 8100),
+        ("MLS3", "GigabitEthernet1/0/4", prefix + "AP-01", "Port 0", 8100),
+    ]
+    assert [(m["name"], m["model"]) for m in zone["modules"]] == [
+        ("Router0", "NM-4A/S"),
+        ("MLS3", "AC-POWER-SUPPLY"),
+        ("MLS7", "AC-POWER-SUPPLY"),
+    ]
+    assert Counter(a["kind"] for a in zone["actions"]) == {
+        "configure_hostname": 3,
+        "create_vlan": 6,
+        "configure_access_port": 1,
+        "configure_trunk": 3,
+        "configure_subinterface": 3,
+        "configure_dhcp_pool": 1,
+        "configure_stp": 2,
+        "configure_stp_edge_port": 1,
+    }
+    lines = [c for a in zone["actions"] for c in a["commands"]]
+    assert "switchport access vlan 30" in lines and "interface Serial1/0" not in lines
+    assert "ip dhcp excluded-address 172.18.30.1 172.18.30.4" in lines
+    spec = zone["experiment"]
+    assert (spec["router"], spec["port"], spec["address"], spec["mask"]) == (
+        "Router0",
+        "FastEthernet0/0.30",
+        "172.18.30.1",
+        "255.255.255.0",
+    )
+    assert (spec["first"], spec["last"]) == ("172.18.30.5", "172.18.30.254")
+    reserved = [
+        a["address"]
+        for a in full["actions"]
+        if a["kind"] == "set_endpoint_static" and a["gateway"] == spec["address"]
+    ]
+    assert sorted(reserved) == ["172.18.30.2", "172.18.30.3", "172.18.30.4"]

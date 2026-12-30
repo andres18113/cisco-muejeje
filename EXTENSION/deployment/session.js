@@ -52,7 +52,8 @@ function cmClosedBegin(a, raw) {
         (ticket.role === "deploy" || (CM_PLAN.profile !== "radio-sample" &&
             CM_PLAN.profile !== "radio-cross" && CM_PLAN.profile !== "radio-discovery" &&
             CM_PLAN.profile !== "radio-profile-only" && CM_PLAN.profile !== "radio-stock" &&
-            CM_PLAN.profile !== "radio-align" && CM_PLAN.profile !== "radio-six" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
+            CM_PLAN.profile !== "radio-align" && CM_PLAN.profile !== "radio-six" &&
+            CM_PLAN.profile !== "radio-zone" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
         Date.now() - ticket.issued <= 10000, "PERMIT_INVALID");
     var folder = cmRoot(a.app).slice(0, -3) + "/trials/" + CM_TRIAL;
     var state = {
@@ -146,6 +147,8 @@ function cmClosedPreserve(a, r, code) {
     if (r.step === "apply" && r.config && /^(IOS|CONFIG)_/.test(code)) {
         cmClosedRecord(a, "ios-state", r.config.status());
     }
+    // Keep the two scalar records above, never a partial project of the zone.
+    if (CM_PLAN.profile === "radio-zone") return;
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
         !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|_CHANGED/.test(code)) return;
     function checkOwner() {

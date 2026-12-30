@@ -57,7 +57,7 @@ function cmClosedAdvance(a, r) {
     var f = a.files, result, step, graph;
     var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross" ||
         plan.profile === "radio-discovery" || plan.profile === "radio-profile-only" || plan.profile === "radio-stock" ||
-        plan.profile === "radio-align" || plan.profile === "radio-six";
+        plan.profile === "radio-align" || plan.profile === "radio-six" || plan.profile === "radio-zone";
     function transition(name) {
         r.step = name;
         r.position = 0;
@@ -274,7 +274,8 @@ function cmClosedAdvance(a, r) {
                 return 20;
             }
         }
-        if (radio && i === r.steps.length) return transition("radio");
+        if (radio && i === r.steps.length)
+            return transition(plan.profile === "radio-zone" ? "network" : "radio");
         if (i === r.steps.length) {
             cmClosedVoicePorts(a, r, r.config);
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);
@@ -304,6 +305,17 @@ function cmClosedAdvance(a, r) {
             "IOS_WRITE_UNCONFIRMED");
         cmClosedRecord(a, "persist-" + i, written);
         return completed("startup.write");
+    }
+    if (r.step === "network") {
+        cmRequire(plan.profile === "radio-zone" && p.custody() === true, "RADIO_INVENTORY");
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+        var gate = cmClosedZone(ipc, plan, a, r, now);
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+        if (!gate) return 400;
+        // Without a ready path the radios stay untouched and the session ends.
+        return transition(gate.ready === true ? "radio" : "save");
     }
     if (r.step === "radio") {
         cmRequire(radio && p.custody() === true, "RADIO_INVENTORY");
