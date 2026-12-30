@@ -8,6 +8,7 @@ function cmClosedPhysical(ipc, plan) {
         "Temperature Monitor": 27, "Humiture Monitor": 27
     };
     var devices = {}, modules = {}, cables = {}, owned = {}, used = {};
+    var distribution = {}, connected = {};
     var blocked = false, busy = false, fault = null, owner = null, total = 0;
     var stock2811 = ["FastEthernet0/0", "FastEthernet0/1", "Vlan1"];
     var stock2911 = ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"];
@@ -110,6 +111,10 @@ function cmClosedPhysical(ipc, plan) {
         return d;
     }
 
+    function managed(d) {
+        return d.getType() === 45 && d.getModel() === "Power Distribution Device" &&
+            d.getPortCount() === 0;
+    }
     function create(arg) {
         var s = devices["#" + arg.name], net = ipc.network(), j;
         check(s && s.model === arg.model && s.type === arg.type && s.x === arg.x &&
@@ -137,8 +142,9 @@ function cmClosedPhysical(ipc, plan) {
             } else if (name === auto && !seen && uuid(candidate) === id) {
                 seen = true;
             } else {
-                check(candidate.getModel() === "Power Distribution Device" &&
-                    candidate.getPortCount() === 0, "UNEXPECTED_DEVICE");
+                check(managed(candidate) && !distribution["#" + name] &&
+                    !devices["#" + name], "UNEXPECTED_DEVICE");
+                distribution["#" + name] = uuid(candidate);
             }
         }
         check(seen && Object.keys(before).length === 0, "ADD_COUNT_MISMATCH");
@@ -331,7 +337,67 @@ function cmClosedPhysical(ipc, plan) {
             "LINK_READBACK_MISMATCH");
         var p = uuid(cable.getPort1()), q = uuid(cable.getPort2());
         check((p === left && q === right) || (p === right && q === left), "LINK_ENDPOINT_MISMATCH");
+        var id = uuid(cable);
+        check(!connected[id], "DUPLICATE_CABLE");
+        connected[id] = {step: k, left: left, right: right};
         return {created: true};
+    }
+
+    // A name in the plan is not proof of ownership. Include only confirmed
+    // cable receipts, not attempted steps, even when preserving partial work.
+    function custody() {
+        var net = ipc.network(), seen = {}, bound = {}, n, i, wires = 0;
+        check(owner && uuid(net) === owner && total > 0 && net.getDeviceCount() === total &&
+            Object.keys(owned).length + Object.keys(distribution).length === total,
+            "CUSTODY_INVENTORY_CHANGED");
+        function unique(id) {
+            check(!seen[id], "CUSTODY_DUPLICATE");
+            seen[id] = true;
+        }
+        for (i = 0; i < total; ++i) {
+            var d = net.getDeviceAt(i), name = text(d.getName()), id = uuid(d);
+            unique(id);
+            if (distribution["#" + name]) {
+                check(managed(d) && id === distribution["#" + name] &&
+                    id === uuid(net.getDevice(name)), "CUSTODY_PDU_CHANGED");
+            } else {
+                check(id === uuid(target(name, true)), "CUSTODY_DEVICE_CHANGED");
+            }
+        }
+        function bind(port, expected) {
+            var pid = uuid(port);
+            check(!bound[pid] && pid === expected, "CUSTODY_PORT_CHANGED");
+            bound[pid] = true;
+        }
+        n = count(net.getLinkCount(), 1024);
+        for (i = 0; i < n; ++i) {
+            var c = net.getLinkAt(i), cid = uuid(c), receipt = connected[cid];
+            unique(cid);
+            if (!receipt) {
+                check(typeof c.getPort1 !== "function" && typeof c.getPort2 !== "function" &&
+                    typeof c.getPort === "function", "CUSTODY_FOREIGN_LINK");
+                var antenna = c.getPort(), host = antenna.getOwnerDevice();
+                var hostName = text(host.getName()), spec = devices["#" + hostName];
+                check(spec && (spec.type === 7 || spec.type === 27) &&
+                    uuid(host) === uuid(target(hostName, true)), "CUSTODY_SIGNAL_OWNER");
+                var radio = endpoint(hostName, text(antenna.getName()));
+                bind(antenna, uuid(radio));
+                check(cid === uuid(radio.getLink()), "CUSTODY_SIGNAL_CHANGED");
+                continue;
+            }
+            var e = cables[receipt.step], left = endpoint(e.a, e.pa), right = endpoint(e.b, e.pb);
+            bind(left, receipt.left);
+            bind(right, receipt.right);
+            var p = uuid(c.getPort1()), q = uuid(c.getPort2());
+            check(cid === uuid(left.getLink()) && cid === uuid(right.getLink()) &&
+                c.getConnectionType() === e.type &&
+                ((p === receipt.left && q === receipt.right) ||
+                 (p === receipt.right && q === receipt.left)), "CUSTODY_CABLE_CHANGED");
+            ++wires;
+        }
+        check(wires === Object.keys(connected).length && n === net.getLinkCount() &&
+            total === net.getDeviceCount() && owner === uuid(ipc.network()), "CUSTODY_CHANGED");
+        return true;
     }
 
     function snapshot() {
@@ -355,5 +421,6 @@ function cmClosedPhysical(ipc, plan) {
     }
     return {create: call(create, true), install: call(install, true), link: call(link, true),
         ready: call(ready, false), complete: call(complete, false), observed: call(observed, false),
-        supplyIdentity: call(supplyIdentity, false), snapshot: call(snapshot, false)};
+        supplyIdentity: call(supplyIdentity, false), custody: call(custody, false),
+        snapshot: call(snapshot, false)};
 }

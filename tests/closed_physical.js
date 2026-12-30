@@ -121,6 +121,7 @@ function run() {
         assert.ok(f.api.complete(m));
     }
     for (const e of plan.links) assert.ok(f.api.link(e).created);
+    assert.equal(f.api.custody(), true);
     const reopened = physical(f.ipc, clone(plan));
     for (const m of plan.modules) {
         assert.ok(reopened.observed(m));
@@ -134,6 +135,7 @@ function run() {
     })));
     assert.equal(f.writes.length, plan.devices.length + plan.modules.length + plan.links.length);
     assert.throws(() => reopened.link(plan.links[0]), /INVENTORY_CHANGED/);
+    assert.throws(() => reopened.custody(), /CUSTODY_INVENTORY_CHANGED/);
     return {devices: snap.devices.length, models: new Set(snap.devices.map(d => d.model)).size,
         modules: plan.modules.length, links: snap.links.length, serial: f.writes.filter(x => x === 8106).length};
 }
@@ -248,6 +250,51 @@ function exercise() {
         assert.throws(() => f.api.link(arg), err => err.message === reason[fault]);
         assert.throws(() => f.api.link(e), /PHYSICAL_BLOCKED/);
         assert.equal(f.links.length, Number(!["occupied", "reversed"].includes(fault)));
+    }
+    for (const change of ["replace", "extra", "pdu", "signal", "signal_owner", "duplicate"]) {
+        const f = simulation(plan), add = f.ws.addDevice;
+        const ap = plan.devices.find(d => d.type === 7);
+        const pdu = {getName: () => "PD-1", getPortCount: () => 0, getType: () => 45,
+            getModel: () => "Power Distribution Device",
+            getObjectUuid: () => "{00000000-1000-0000-0000-000000001111}"};
+        f.ws.addDevice = (...args) => {
+            const auto = add(...args);
+            f.devices.push(pdu);
+            return auto;
+        };
+        f.api.create(ap);
+        const port = f.devices[0].getPort("Port 1");
+        const radio = {getPort: () => port, getObjectUuid: () => "{00000000-1000-0000-0000-000000001112}"};
+        port.link = radio;
+        f.links.push(radio);
+        assert.equal(f.api.custody(), true);
+        if (change === "replace") f.devices[0].getObjectUuid = () => "{00000000-1000-0000-0000-000000001113}";
+        if (change === "extra") add(0, "2811", 10, 20);
+        if (change === "pdu") pdu.getPortCount = () => 1;
+        if (change === "signal") port.link = null;
+        if (change === "signal_owner") port.getOwnerDevice = () => pdu;
+        if (change === "duplicate") f.links.push(radio);
+        assert.throws(() => f.api.custody());
+        assert.equal(f.writes.length, change === "extra" ? 2 : 1);
+    }
+    for (const fault of ["foreign", "missing", "type", "port", "endpoint", "id"]) {
+        const e = plan.links.find(item => item.type === 8100);
+        const subset = plan.devices.filter(d => [e.a, e.b].includes(d.name));
+        const f = simulation({devices: subset, modules: [], links: [e]});
+        subset.forEach(d => f.api.create(d));
+        if (fault === "foreign") {
+            f.ws.createLink(e.a, e.pa, e.b, e.pb, e.type);
+        } else {
+            f.api.link(e);
+            assert.equal(f.api.custody(), true);
+        }
+        if (fault === "missing") f.links.pop();
+        if (fault === "type") f.links[0].getConnectionType = () => 8101;
+        if (fault === "port") f.net.getDevice(e.a).getPort(e.pa).link = null;
+        if (fault === "endpoint") f.links[0].getPort2 = f.links[0].getPort1;
+        if (fault === "id") f.links[0].getObjectUuid = () => "{00000000-1000-0000-0000-000000001115}";
+        assert.throws(() => f.api.custody());
+        assert.equal(f.writes.length, 3);
     }
     return run();
 }
