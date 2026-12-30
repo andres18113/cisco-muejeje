@@ -145,7 +145,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
             if (row.current === "UNKNOWN") gap(i, "current");
             if (d.ipKnown !== true) gap(i, "ipState");
             if (i > 2) {
-                if (signal(row)) t.control = true;
+                if (signal(row) || d.getCurrentNetworkCount !== 0) t.control = true;
                 same(["profileSsid", "getProfileCount"],
                     s.zeroBaseline ? s.zeroBaseline.rows[i].diagnostics : d, "control");
             }
@@ -242,6 +242,11 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
     function stationary() {
         check(JSON.stringify(position()) === JSON.stringify(s.origin), "ZERO_DRIFT");
     }
+    function priorNetwork() {
+        return s.reading.rows.some(function (row, i) {
+            return i >= 2 && row.diagnostics.getCurrentNetworkCount !== 0;
+        });
+    }
     function zero() {
         guard();
         check(!s.zeroIssued && !s.called && s.index === 8, "ZERO_ORDER");
@@ -253,12 +258,14 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         stationary();
         guard();
         if (positive()) return confirm();
+        if (priorNetwork()) return finish("PRIOR_NETWORK");
         var reason = objection();
         if (reason) return finish(reason);
         look("zero-recheck", true);
         stationary();
         guard();
         if (positive()) return confirm();
+        if (priorNetwork()) return finish("PRIOR_NETWORK");
         reason = objection();
         if (reason) return finish(reason);
         var camera = endpoint(2).device;
@@ -268,6 +275,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         s.zeroIssued = true;
         var result = camera.moveByInPhysicalWS(0, 0);
         guard();
+        s.since = time();
         var after = position();
         log("zero-returned", {returned:typeof result === "boolean" ? result : null, after:after});
         check(JSON.stringify(after) === JSON.stringify(s.origin), "ZERO_DRIFT");
@@ -282,7 +290,8 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
     }
     function detected() {
         var d = s.reading.rows[2].diagnostics;
-        return d.networks.some(function (row) { return row.ssid === "A" && row.bssid === "A"; });
+        return d.getCurrentNetworkCount === 1 && d.networks.length === 1 &&
+            d.networks[0].ssid === "A" && d.networks[0].bssid === "A";
     }
     function gate() {
         if (!s.zeroObserved || !detected()) return "NO_DETECTION_A";

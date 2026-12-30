@@ -319,7 +319,15 @@ assert(next(f));stopped(f,"CONTROL_UNCERTAIN");
 f=applied();f.nodes[2].getGlobalXPhysicalWS=()=>1224.51001;
 assert.throws(()=>next(f),/ZERO_DRIFT/);assert.throws(f.tick,/SPENT/);
 assert.deepEqual([f.moves,f.effects],[1,[]]);
-for(const nets of [[],[null],[{ssid:"PT-PILOT-A",macAddress:mac(1)},{ssid:"PT-PILOT-B",macAddress:mac(0)}]]){
+const entryA = {ssid:"PT-PILOT-A",macAddress:mac(0)};
+for(const who of [2,7])for(const key of ["profile-zero-intent","radio-zero-gate"]){
+    f=fixture();for(let j=0;j<8;j++)f.tick();
+    f.after=k=>{if(k===key)f.networks[who]=[entryA];};
+    assert(f.tick().done);assert.equal(f.moves,0);stopped(f,"PRIOR_NETWORK");
+}
+f=applied();f.networks[7]=[entryA];next(f);f.networks[7]=[];
+assert(next(f));stopped(f,"CONTROL_UNCERTAIN");
+for(const nets of [[],[null],[entryA,entryA],[{ssid:"PT-PILOT-A",macAddress:mac(1)},{ssid:"PT-PILOT-B",macAddress:mac(0)}]]){
     f=applied();next(f);f.networks[2]=nets;assert(next(f));stopped(f,"NO_DETECTION_A");
 }
 f=applied();next(f);f.after=k=>{if(k==="profile-call-intent")f.networks[2]=[];};

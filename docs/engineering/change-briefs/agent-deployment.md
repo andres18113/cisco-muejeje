@@ -1157,3 +1157,11 @@ module, authority loss and negative controls. Withhold a conclusion if the
 profile cannot be applied. After application require independently matched
 automatic lease, receiver, path and control observations before claiming
 service. A comparison of two sessions does not isolate all sources of delay.
+
+Before the zero request require a known empty network list for each
+station, including the final in-memory recheck. Start the two 15-second
+windows at the return of that request. Require exactly one network entry
+on CAM-01 matching both A fields and none on the controls at every cut
+through the conditional write. Record subsequent control drift. This is a
+test of profile application after detection. It does not establish why
+a network was detected.
