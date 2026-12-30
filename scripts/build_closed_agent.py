@@ -29,6 +29,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         "radio-cross",
         "radio-discovery",
         "radio-profile-only",
+        "radio-stock",
     ) or not re.fullmatch("[0-9a-f]{32}", trial):
         raise ValueError("Invalid closed profile or trial")
     # Run as an isolated CLI too, without adding scripts or the checkout to sys.path.
@@ -68,7 +69,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         load("deployment/session.js"),
         load("deployment/physical.js"),
     ]
-    if profile == "radio-profile-only":
+    if profile in ("radio-profile-only", "radio-stock"):
         pieces.append(load("deployment/configuration.js"))
     elif plan["actions"]:
         pieces.extend(
@@ -96,8 +97,23 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         pieces.append(load("deployment/radio-discovery.js"))
     if profile == "radio-profile-only":
         pieces.append(load("deployment/radio-profile-only.js"))
+    if profile == "radio-stock":
+        # Share only scalar diagnostics and the DHCP parser.
+        ref = load("deployment/radio-profile-only.js")
+        a, b, c = b"function cmRadioMac(", b"function cmRadioFactory(", b"function cmProfileOnlyRow("
+        if any(ref.count(k) != 1 for k in (a, b, c)):
+            raise ValueError("Review radio helper boundaries")
+        pieces.extend([ref[ref.index(a) : ref.index(b)], ref[ref.index(c) :]])
+        pieces.append(load("deployment/radio-stock.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
+    if profile == "radio-stock" and (
+        b"setCurrentProfile" in body
+        or b"addProfile" in body
+        or body.count(b".moveByInPhysicalWS(") != 1
+        or body.count(b".setSsid(") != 1
+    ):
+        raise ValueError("Unexpected stock radio effects")
     build = _sha(body)
     bundle = _constant("CM_BUILD", build) + b"\n" + body
     if not bundle.isascii() or len(bundle) > 950_000:
@@ -153,6 +169,7 @@ def main() -> None:
             "radio-cross",
             "radio-discovery",
             "radio-profile-only",
+            "radio-stock",
         ),
         required=True,
     )

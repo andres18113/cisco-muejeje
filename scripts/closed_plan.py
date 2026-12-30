@@ -331,6 +331,16 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-stock":
+        base = compile_plan(root, "radio-profile-only")
+        spec = dict(base["experiment"], untouched=[0, 2], post_ms=[30000, 60000, 120000])
+        stock = dict(base, profile=profile, experiment=spec)
+        wire = json.dumps(stock, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        _require(
+            hashlib.sha256(wire.encode("ascii")).hexdigest()
+            == "2aeff6f0a0e75582daa96543f0d2f3b1318484f1b59b2bd2495f105b0650d057"
+        )
+        return stock
     if type(profile) is str and profile == "radio-profile-only":
         cross = compile_plan(root, "radio-cross")
         router, access = "PILOT-ZONE-A-RTR-01", cross["devices"][0]["name"]

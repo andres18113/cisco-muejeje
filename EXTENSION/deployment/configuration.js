@@ -85,7 +85,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
     }
     // Narrow the renderer's vocabulary further to the canonical deployment.
     // The plan itself is authenticated by the enclosing one-use controller.
-    var joined = plan.profile === "radio-profile-only";
+    var joined = plan.profile === "radio-profile-only" || plan.profile === "radio-stock";
     var grammar = {
         configure_hostname: /^hostname [A-Za-z][A-Za-z0-9-]{0,62}$/,
         create_vlan: /^vlan \d+;name [A-Za-z0-9-]+;exit$/,

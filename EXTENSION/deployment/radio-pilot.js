@@ -5,7 +5,8 @@ function cmRadioPilot(ipc, r, a) {
     var models = ["AccessPoint-PT","Webcam","Motion Detector","Smoke Detector",
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
-    var joined = plan.profile === "radio-profile-only";
+    var stock = plan.profile === "radio-stock";
+    var joined = stock || plan.profile === "radio-profile-only";
     var discovery = joined || plan.profile === "radio-discovery";
     var cross = discovery || plan.profile === "radio-cross";
     if (cross) {
@@ -19,7 +20,9 @@ function cmRadioPilot(ipc, r, a) {
     function requireRadio(ok, code) {
         if (!ok) throw new Error("RADIO_" + code + "_CONFLICT");
     }
+    function fixed(i) { return stock && (i === 0 || i === 2); }
     function ssid(i) {
+        if (fixed(i)) return state.factory;
         if (cross) return i === 1 || i === 7 ? "PT-PILOT-B" : "PT-PILOT-A";
         return i === 6 ? "PT-PILOT-OUT" : "PT-PILOT-A";
     }
@@ -111,7 +114,7 @@ function cmRadioPilot(ipc, r, a) {
             row.enc = number(read("enc", function () { return proc.getEncryptType(); }));
             var s = read("ssid", function () { return proc.getSsid(); });
             row.setter = !!proc && typeof proc.setSsid === "function";
-            row.preset = s === ssid(i);
+            row.preset = !fixed(i) && s === ssid(i);
             if (client(i)) {
                 var current = read("currentAp", function () { return proc.getCurrentApMac(); });
                 row.currentFormat = emptyAssociation(current) ? "EMPTY" :
@@ -123,14 +126,14 @@ function cmRadioPilot(ipc, r, a) {
                 row.portType !== null && row.wireless === true &&
                 (cross || client(i) || (row.count !== null && row.count < size && row.receiverAt)) &&
                 (row.auth === 0 || row.auth === 6) && row.enc === 0 &&
-                typeof s === "string" && !row.preset && row.setter &&
+                typeof s === "string" && !row.preset && (fixed(i) || row.setter) &&
                 (!client(i) || (row.getters.currentAp !== "ERROR" && row.currentFormat !== "INVALID")));
             if (!row.ready) ready = false;
             if (row.ready) state.pins[i] = [id(port), id(ant), addr, row.auth].join("/");
         }
         for (var k = 0; k < size; k++) inspect(k);
         guard();
-        cmClosedRecord(a, "radio-probe", {rows:rows, ready:ready, verified:false});
+        if (!stock) cmClosedRecord(a, "radio-probe", {rows:rows, ready:ready, verified:false});
         if (discovery && rows.some(function (row) { return row.count > 0; })) state.probeSignal = true;
         return ready;
     }
@@ -244,6 +247,23 @@ function cmRadioPilot(ipc, r, a) {
             if (discovery && !joined && client(i)) cmDiscoveryProfile(x.proc, ssid(i), rows[i].diagnostics);
             if (joined) cmProfileOnlyRow(x, client(i), ap.address, i ? second.address : "",
                 [ssid(0), ssid(1)], plan.experiment, rows[i].diagnostics);
+            if (stock) {
+                delete rows[i].auth;
+                var diag = rows[i].diagnostics;
+                if (client(i)) {
+                    diag.factoryProfile = null;
+                    try {
+                        var profileLabel = x.proc.getCurrentProfile().ssid;
+                        if (typeof profileLabel === "string") diag.factoryProfile = profileLabel === state.factory;
+                    } catch (ignored) {}
+                } else {
+                    if (diag.ssidBroadcast !== true || diag.macFilter !== false) state.veto = true;
+                    delete diag.ssidBroadcast;
+                    delete diag.macFilter;
+                    delete diag.macFilterAllows;
+                    delete diag.macFilterCount;
+                }
+            }
         }
         var side = receivers(ap.ant, ports, 0), known = side.getter === null;
         var other = cross ? receivers(second.ant, ports, 1) : null;
@@ -297,7 +317,7 @@ function cmRadioPilot(ipc, r, a) {
         t = time();
         var experiment;
         if (discovery) {
-            experiment = (joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
+            experiment = (stock ? cmRadioStock : joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
                 observe, time, requireRadio,
                 function (key, value) { cmClosedRecord(a, key, value); }, ipc, r);
         }
@@ -307,10 +327,12 @@ function cmRadioPilot(ipc, r, a) {
             if (expired("baseline", 120000)) return {done:true,waitMs:20};
             if (t - state.since < 10000) return {done:false,waitMs:500};
             if (!probe()) {
+                if (stock) return experiment.stop(null);
                 state.index = size + 2;
                 cmClosedRecord(a, "radio-baseline", {stage:"baseline", code:"INCONCLUSIVE", verified:false});
                 return {done:true,waitMs:20};
             }
+            if (stock) return experiment.begin();
             if (!observe("baseline")) {
                 state.index = size + 2;
                 return {done:true,waitMs:20};
@@ -319,22 +341,31 @@ function cmRadioPilot(ipc, r, a) {
             state.index = 0;
         } else if (state.index < size) {
             i = state.index++;
+            if (stock) {
+                requireRadio(!fixed(i), "STOCK_TARGET");
+                experiment.validate();
+                if (state.index === 2) state.index++;
+            }
             var intent = {name:name(i), ssid:ssid(i), sim:t};
+            if (stock) delete intent.ssid;
             if (discovery) intent.experiment = experiment.pin;
             cmClosedRecord(a, "radio-intent-" + i, intent);
             guard();
+            if (stock) experiment.validate();
             x = endpoint(i);
             requireRadio(x.current !== ssid(i), "PRESET");
             cmClosedLease(a,r);
             requireRadio(r.context === cmClosedContext("") && !state.poison &&
                 p.owns(name(i), x.proc.getOwnerDevice()) === true, "OWNER");
             cmClosedLease(a,r);
+            if (stock) guard();
             x.proc.setSsid(ssid(i));
             guard();
             requireRadio(endpoint(i).current === ssid(i), "READBACK_" + i);
             state.since = time();
             state.wall = Date.now();
             cmClosedRecord(a, "radio-applied-" + i, {name:name(i), sim:state.since});
+            if (stock && i === size - 1) return experiment.start();
             if (joined && i === size - 1) return experiment.zero();
         } else if (discovery) {
             return experiment.advance(t);

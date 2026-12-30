@@ -1165,3 +1165,22 @@ on CAM-01 matching both A fields and none on the controls at every cut
 through the conditional write. Record subsequent control drift. This is a
 test of profile application after detection. It does not establish why
 a network was detected.
+
+### Compare a factory SSID path without writing a station profile
+
+Risk L. In PQ, changing the common SSID left six station profiles on a
+different SSID. PE failed near a profile call. Avoid that method entirely
+in the factory control. Require AP-01, CAM-01 and its current profile to
+agree at baseline and leave both devices on their original SSID. Never
+record the SSID or security parameters. Withhold all radio changes if
+baseline does not match. Keep the other six assignments, five controls,
+router uplink and isolated DHCP pool. Observe before and after a single
+zero displacement request on CAM-01. No power, channel or security
+changes, no file opening or retry.
+
+A matching automatic lease and independent receiver reading on A with
+stable controls would support service on the factory path. Treat a prior
+signal, unreadable field or divergent control separately. The experiment
+alone cannot separate SSID choice from avoiding profile writes. Check
+the assembled agent for excluded setters, then run the radio tests and
+the full closed suite before a fresh export.

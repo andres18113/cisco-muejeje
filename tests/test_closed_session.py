@@ -136,3 +136,21 @@ def test_radio_profile_only(tmp_path: Path) -> None:
         ([node, "tests/closed_radio_profile_only.js", str(script)], None),
     ):
         subprocess.run(command, input=data, check=True, timeout=30)
+
+
+def test_closed_radio_stock() -> None:
+    """Keep the factory pair untouched and exclude profile writes from the build."""
+    bundle = render("radio-stock", "6" * 32)["main.js"]
+    assert b"function cmRadioStock(" in bundle
+    assert b"setCurrentProfile" not in bundle and b"addProfile" not in bundle
+    assert bundle.count(b".moveByInPhysicalWS(0, 0)") == 1
+    assert bundle.count(b".setSsid(") == 1
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-stock")
+    subprocess.run(
+        [node, "tests/radio-stock.test.js"],
+        input=json.dumps(compile_plan(ROOT, "radio-stock")).encode(),
+        check=True,
+        timeout=30,
+    )
