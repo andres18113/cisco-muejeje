@@ -331,6 +331,16 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-six":
+        base = compile_plan(root, "radio-align")
+        spec = dict(base["experiment"], requested=[2, 3, 4, 5, 6, 7])
+        six = dict(base, profile=profile, experiment=spec)
+        wire = json.dumps(six, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        _require(
+            hashlib.sha256(wire.encode("ascii")).hexdigest()
+            == "193e6e9230c61b99e787ee2e628c46ad14105c2d9f481262b4b0d534f8362b33"
+        )
+        return six
     if type(profile) is str and profile == "radio-align":
         base = compile_plan(root, "radio-profile-only")
         spec = dict(

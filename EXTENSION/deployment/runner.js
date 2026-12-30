@@ -57,7 +57,7 @@ function cmClosedAdvance(a, r) {
     var f = a.files, result, step, graph;
     var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross" ||
         plan.profile === "radio-discovery" || plan.profile === "radio-profile-only" || plan.profile === "radio-stock" ||
-        plan.profile === "radio-align";
+        plan.profile === "radio-align" || plan.profile === "radio-six";
     function transition(name) {
         r.step = name;
         r.position = 0;

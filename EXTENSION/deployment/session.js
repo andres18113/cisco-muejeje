@@ -52,7 +52,7 @@ function cmClosedBegin(a, raw) {
         (ticket.role === "deploy" || (CM_PLAN.profile !== "radio-sample" &&
             CM_PLAN.profile !== "radio-cross" && CM_PLAN.profile !== "radio-discovery" &&
             CM_PLAN.profile !== "radio-profile-only" && CM_PLAN.profile !== "radio-stock" &&
-            CM_PLAN.profile !== "radio-align" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
+            CM_PLAN.profile !== "radio-align" && CM_PLAN.profile !== "radio-six" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
         Date.now() - ticket.issued <= 10000, "PERMIT_INVALID");
     var folder = cmRoot(a.app).slice(0, -3) + "/trials/" + CM_TRIAL;
     var state = {
@@ -137,7 +137,8 @@ function cmSchedule(a) {
 // Require the same blank-origin document, live supervisor and known inventory.
 // No preservation after ownership loss, I/O ambiguity, or a prior save attempt.
 function cmClosedPreserve(a, r, code) {
-    if (CM_PLAN.profile === "radio-stock" || CM_PLAN.profile === "radio-align") return;
+    if (CM_PLAN.profile === "radio-stock" || CM_PLAN.profile === "radio-align" ||
+        CM_PLAN.profile === "radio-six") return;
     if (r.step === "devices") {
         var creation = r.physical.creationEvidence();
         if (creation) cmClosedRecord(a, "creation-evidence", creation);

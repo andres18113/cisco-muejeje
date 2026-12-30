@@ -31,6 +31,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         "radio-profile-only",
         "radio-stock",
         "radio-align",
+        "radio-six",
     ) or not re.fullmatch("[0-9a-f]{32}", trial):
         raise ValueError("Invalid closed profile or trial")
     # Run as an isolated CLI too, without adding scripts or the checkout to sys.path.
@@ -70,7 +71,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         load("deployment/session.js"),
         load("deployment/physical.js"),
     ]
-    if profile in ("radio-profile-only", "radio-stock", "radio-align"):
+    if profile in ("radio-profile-only", "radio-stock", "radio-align", "radio-six"):
         pieces.append(load("deployment/configuration.js"))
     elif plan["actions"]:
         pieces.extend(
@@ -98,17 +99,19 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         pieces.append(load("deployment/radio-discovery.js"))
     if profile == "radio-profile-only":
         pieces.append(load("deployment/radio-profile-only.js"))
-    if profile in ("radio-stock", "radio-align"):
+    if profile in ("radio-stock", "radio-align", "radio-six"):
         # Share only scalar diagnostics and the DHCP parser.
         ref = load("deployment/radio-profile-only.js")
         a, b, c = b"function cmRadioMac(", b"function cmRadioFactory(", b"function cmProfileOnlyRow("
         if any(ref.count(k) != 1 for k in (a, b, c)):
             raise ValueError("Review radio helper boundaries")
         pieces.extend([ref[ref.index(a) : ref.index(b)], ref[ref.index(c) :]])
+        if profile == "radio-six":
+            pieces.append(load("deployment/radio-align.js"))
         pieces.append(load(f"deployment/{profile}.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
-    if profile in ("radio-stock", "radio-align") and (
+    if profile in ("radio-stock", "radio-align", "radio-six") and (
         b"setCurrentProfile" in body
         or b"addProfile" in body
         or body.count(b".moveByInPhysicalWS(") != 1
@@ -172,6 +175,7 @@ def main() -> None:
             "radio-profile-only",
             "radio-stock",
             "radio-align",
+            "radio-six",
         ),
         required=True,
     )

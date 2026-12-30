@@ -1,19 +1,21 @@
 "use strict";
-// Whole session of the compiled radio-align module, with a synthetic router.
+// Whole session of the compiled radio-align or radio-six module, with a synthetic router.
 const assert = require("node:assert/strict"), {fixture} = require("./closed_fixture.js");
 const HEAD = "IP address       Client-ID/              Lease expiration        Type\n" +
     "                 Hardware address\n";
-const LEASE = HEAD + "10.250.77.11     0200.0000.0002           --                     Automatic\n";
+const lease = i => "10.250.77.1" + (i-1) + "     0200.0000.000" + i + "           --                     Automatic\n";
 const uuid = (k, i) => "{abcd1234-1234-1234-" + k + "-00000000000" + i + "}";
 function run(mode) {
     const f = fixture(undefined,1798000000000), add = f.ws.addDevice, commands = [], sent = [];
+    const six = f.plan.profile === "radio-six", prefix = six ? "six-" : "align-", order = six ? [2,3,4,5,6,7] : [2];
     const read = k => JSON.parse(f.files.get(f.path(k+".json")) || "null");
     const io = f.a.files, exists = io.fileExists, contents = io.getFileContents, size = io.getFileSize;
     const watch = p => /\/watch-\d+\.txt$/.test(p);
     io.fileExists = p => watch(p) || exists(p);
     io.getFileContents = p => watch(p) ? f.a.session : contents(p);
     io.getFileSize = p => watch(p) ? f.a.session.length : size(p);
-    let moves = 0, tick = 0, joined = false;
+    let tick = 0;
+    const moves = [], joined = [];
     f.ipc.simulation = () => ({isSimulationMode:()=>false,getCurrentSimTime:()=>tick+=1000});
     function router(d) {
         const s = {host:"Router",mode:"logout",suffix:"",ip:"0.0.0.0",mask:"0.0.0.0"};
@@ -28,7 +30,7 @@ function run(mode) {
                 if(start==="global")[s.mode,s.suffix]=["global","(config)#"];
                 if(c==="show ip dhcp binding"){
                     [s.mode,s.suffix]=["enable","#"];
-                    return {first:0,second:joined?LEASE:HEAD};
+                    return {first:0,second:HEAD+joined.map(lease).join("")};
                 }
                 if(c==="end")[s.mode,s.suffix]=["enable","#"];
                 else if(c==="exit")[s.mode,s.suffix]=["global","(config)#"];
@@ -47,13 +49,13 @@ function run(mode) {
         const port = d.getPort(station ? "Wireless0" : "Port 1");
         let ssid = station || mode === "aligned" ? "StockStation" : "StockAccess";
         const link = {getPort:()=>port,getObjectUuid:()=>uuid("1234",i),
-            getReceiverCount:()=>joined&&!i?1:0,getReceiverAt:()=>radios[2]};
+            getReceiverCount:()=>i?0:joined.length,getReceiverAt:j=>radios[joined[j]]};
         f.host.links.push(link);
         radios.push(link);
         Object.assign(port,{link,getType:()=>station?13:9,isWirelessPort:()=>true,isPowerOn:()=>true,
             isPortUp:()=>true,isProtocolUp:()=>true,isDhcpClientOn:()=>true,getMacAddress:()=>"0200.0000.000"+i});
         if(station)Object.assign(port,{getSubnetMask:()=>"255.255.255.0",
-            getIpAddress:()=>joined&&i===2?"10.250.77.11":"0.0.0.0"});
+            getIpAddress:()=>joined.includes(i)?"10.250.77.1"+(i-1):"0.0.0.0"});
         else Object.assign(d.getPort("Port 0"),{isPortUp:()=>true,isProtocolUp:()=>true});
         const profile = {ssid:"StockStation",networkType:7,strength:0,macAddress:"0000.0000.0000",
             isDhcpEnabled:true,get key(){throw Error("secret");},get authenType(){throw Error("security");}};
@@ -61,10 +63,11 @@ function run(mode) {
             getSsid:()=>ssid,getNetworkType:()=>station?7:3,getCurrentNetworkCount:()=>0,getRadioBand:()=>0,getStandardChannel:()=>0,
             isSsidBrdCastEnabled:()=>true,isMacFilterEnabled:()=>false,isAccessAllowed:()=>false,getMacAddressCount:()=>0,
             getProfileCount:()=>1,getCurrentProfile:()=>mode==="unreadable"&&i===2?undefined:profile,
-            getCurrentApMac:()=>joined&&i===2?"0200.0000.0000":undefined,
+            getCurrentApMac:()=>joined.includes(i)?"0200.0000.0000":undefined,
             setSsid:s=>{if(mode==="throw")throw Error("native");sent.push([i,s]);ssid=s;}};
         Object.assign(d,{getGlobalXPhysicalWS:()=>i ? 1224 : 1260,getGlobalYPhysicalWS:()=>1230,
-            moveByInPhysicalWS:(x,y)=>{assert.deepEqual([i,x,y,sent.length,moves++],[2,0,0,1,0]);joined=mode==="complete";return false;},
+            moveByInPhysicalWS:(x,y)=>{assert.deepEqual([i,x,y,sent.length],[order[moves.length],0,0,1]);
+                moves.push(i);if(mode==="complete")joined.push(i);return false;},
             getProcess:n=>n===(station?"WirelessClient":"WirelessServer")?process:null});
         return name;
     };
@@ -78,27 +81,28 @@ function run(mode) {
     const shows = commands.filter(([c])=>/^(show|write|copy)/.test(c));
     if(mode==="reopen"||mode==="throw"){
         assert.equal(result.code,mode==="reopen"?"PERMIT_INVALID":"RADIO_IPC_CONFLICT");
-        assert.deepEqual([sent,shows,moves,f.saves.length],[[],[],0,0]);
+        assert.deepEqual([sent,shows,moves,f.saves.length],[[],[],[],0]);
         return;
     }
     assert.equal(result.role,"deploy",JSON.stringify(result));
     assert.equal(f.saves.length,1);
     assert.deepEqual(f.host.toggles,[]);
     assert.equal(read("startup"),null);
-    const code = read("align-baseline").code, end = read("align-end");
-    for(const [path,text] of f.files)if(path.startsWith(f.a.dir)&&/\/(align|radio)-/.test(path))
+    const code = read(prefix+"baseline").code, end = read(prefix+"end");
+    for(const [path,text] of f.files)if(path.startsWith(f.a.dir)&&/\/(align|six|radio)-/.test(path))
         assert(!/Automatic|Lease exp|10\.250|0200\.0000|Stock(Station|Access)|"auth"/.test(text),path);
     if(mode==="aligned"||mode==="unreadable"||mode==="down"){
         assert.equal(code,{aligned:"ALIGNED",unreadable:"CLIENT_UNREADABLE",down:"AP_DIFFERENT"}[mode]);
-        assert.deepEqual([sent,shows,moves],[[],[],0]);
+        assert.deepEqual([sent,shows,moves],[[],[],[]]);
         assert.equal(end&&end.reason,mode==="down"?"NOT_APPLIED":null);
         return;
     }
     assert.equal(code,"AP_DIFFERENT");
-    assert.deepEqual([sent,moves,shows],[[[0,"StockStation"]],1,[["show ip dhcp binding","enable"]]]);
-    assert.deepEqual([end.written,end.zero,end.clients[0].associatedAfterZero],[true,true,mode==="complete"]);
-    assert.deepEqual(read("align-leases").rows.map(v=>v.lease),[mode==="complete"?"MATCH":"NONE",...Array(5).fill("NONE")]);
-    assert(read("radio-late").start-read("align-zero-returned").appliedAt>=120000);
+    assert.deepEqual([sent,moves,shows],[[[0,"StockStation"]],order,[["show ip dhcp binding","enable"]]]);
+    if(six)assert.deepEqual([end.written,end.requests,end.code,end.services],mode==="complete"?[true,6,"ALL_SIX",6]:[true,6,"NO_SERVICE",0]);
+    else assert.deepEqual([end.written,end.zero,end.clients[0].associatedAfterZero],[true,true,mode==="complete"]);
+    assert.deepEqual(read(prefix+"leases").rows.map(v=>v.lease),[2,3,4,5,6,7].map(i=>joined.includes(i)?"MATCH":"NONE"));
+    assert(read("radio-late").start-read(six?"six-request-returned-7":"align-zero-returned").appliedAt>=120000);
 }
 for(const mode of ["complete","echo","aligned","unreadable","down","throw","reopen"])run(mode);
 console.log("Align session checks passed");

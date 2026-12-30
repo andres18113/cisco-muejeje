@@ -1212,3 +1212,36 @@ Keep detection and association apart. Require an AP-01 receiver, an
 automatic lease for the station MAC and the same address on the station.
 No activity at all is inconclusive. One session cannot separate the match
 from elapsed time. Never award verification, retry or open a file.
+
+### Ask all six stations once after the AP-01 match
+
+Risk L. In the radio-align trial no station detected A in the 30 seconds after the
+AP-01 write. After one zero displacement request only CAM-01 joined A and
+got a pool address. The other five held the same profile and got nothing.
+Test whether one request per station is enough for all six.
+
+Keep the radio-align plan, baseline, waits, single AP-01 write and cut at 30
+seconds. Before the write also require every station to hold the measured
+label, one profile and the AP-01 authentication mode. A difference or an
+unread part ends the trial without a write.
+
+Then send one zero request to each station in plan order, one per turn.
+Before each, commit the intent, read all eight radios twice and check
+ownership, positions, profiles, the router path and both APs. A station that
+was already asked may join A or be between states without holding the next one.
+An association of a station not yet asked, any contact outside A, a changed
+control or an unread fact holds all later requests. Drift or lost authority
+ends the session. A request is spent before its call and never repeated.
+
+Judge each station alone 30, 60 and 120 seconds after the last request. JOINED_A
+needs the A receiver, the current AP, no AP-02 receiver and a pool address.
+SERVICE adds a matching automatic lease from the single table query. ALL_SIX
+needs service and three equal cuts for every station and stable controls.
+A foreign lease or loss of the router path at any of the three readings
+or after the query prevents ALL_SIX, even if all six leases match.
+Other codes are SOME, NO_SERVICE, HELD, CONTROL_CHANGED and INCONCLUSIVE.
+
+AP-02 is never written or moved. No station, profile, security, channel or
+power write exists. There is no unasked station left as a control here, so
+elapsed time is only bounded by the radio-align trial. Never award
+verification, retry or open a file. Discard the project after any failure.

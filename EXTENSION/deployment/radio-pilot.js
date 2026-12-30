@@ -5,7 +5,8 @@ function cmRadioPilot(ipc, r, a) {
     var models = ["AccessPoint-PT","Webcam","Motion Detector","Smoke Detector",
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
-    var align = plan.profile === "radio-align";
+    var six = plan.profile === "radio-six";
+    var align = six || plan.profile === "radio-align";
     var stock = align || plan.profile === "radio-stock";
     var joined = stock || plan.profile === "radio-profile-only";
     var discovery = joined || plan.profile === "radio-discovery";
@@ -342,7 +343,7 @@ function cmRadioPilot(ipc, r, a) {
         t = time();
         var experiment;
         if (discovery) {
-            experiment = (align ? cmRadioAlign : stock ? cmRadioStock : joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
+            experiment = (six ? cmRadioSix : align ? cmRadioAlign : stock ? cmRadioStock : joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
                 observe, time, requireRadio,
                 function (key, value) { cmClosedRecord(a, key, value); }, ipc, r,
                 function (i, value, validate) { assign(i, value, validate, time(), experiment.pin); });

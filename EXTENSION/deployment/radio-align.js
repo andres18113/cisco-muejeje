@@ -1,7 +1,7 @@
-// Loaded only for the pinned radio-align plan. AP-01 takes the factory profile
+// Loaded only for the pinned radio-align and radio-six plans. AP-01 takes the factory profile
 // SSID that CAM-01 already holds. No station, AP-02 or profile write exists here.
-function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ipc, r, assign) {
-    var pin = "3a5ca8f7af8e784274523636e76110df663ed2fca46621dad8f8587b69bf0510";
+function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ipc, r, assign, pinned) {
+    var pin = pinned || "3a5ca8f7af8e784274523636e76110df663ed2fca46621dad8f8587b69bf0510";
     var spec = plan.experiment, router = plan.devices[8], wire = plan.links[0];
     check(spec && spec.subject === 2 && spec.access_point === 0 && spec.control_ap === 1 &&
         JSON.stringify(spec.written) === "[0]" && JSON.stringify(spec.pre_ms) === "[15000,30000]" &&
@@ -16,7 +16,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
         data.experiment = pin;
         data.sim = time();
         data.verified = false;
-        record("align-" + label, data);
+        record((pinned ? "six-" : "align-") + label, data);
         // The write can outlast the lease or the document. Never rely on the
         // authority read before it.
         guard();
@@ -134,17 +134,21 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
     }
     function validate() {
         guard();
-        var a = endpoint(0), b = endpoint(1), c = endpoint(2);
-        var label = sample(function () { return c.proc.getCurrentProfile().ssid; });
-        var count = sample(function () { return c.proc.getProfileCount(); });
-        check(label.type === "string" && label.value === s.factory && c.current === s.factory &&
-            count.value === 1, "ALIGN_CLIENT");
+        var a = endpoint(0), b = endpoint(1);
+        // Every station that can be asked has to keep the measured profile.
+        for (var k = 2; k < (pinned ? 8 : 3); k++) {
+            var c = endpoint(k);
+            var label = sample(function () { return c.proc.getCurrentProfile().ssid; });
+            var count = sample(function () { return c.proc.getProfileCount(); });
+            check(label.type === "string" && label.value === s.factory && c.current === s.factory &&
+                count.value === 1, "ALIGN_CLIENT");
+        }
         check(a.current === s.expected[0] && b.current === s.expected[1] && b.current !== s.factory &&
             (a.current === s.factory) === !!s.written, "ALIGN_ACCESS_POINT");
         guard();
     }
-    function position() {
-        var d = endpoint(2).device, xy = [d.getGlobalXPhysicalWS(),d.getGlobalYPhysicalWS()];
+    function position(i) {
+        var d = endpoint(i).device, xy = [d.getGlobalXPhysicalWS(),d.getGlobalYPhysicalWS()];
         check(xy.every(function (n) { return typeof n === "number" && isFinite(n) &&
             n >= 0 && n < 100000000; }), "ALIGN_POSITION");
         return xy;
@@ -157,6 +161,22 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
             m.code = "MODE_MISMATCH";
         log("baseline", {code:m.code, rows:m.rows});
         if (m.code !== "AP_DIFFERENT") return done();
+        if (pinned) {
+            // All six must hold what the subject holds. Null is not a match.
+            var six = m.rows.slice(2).map(function (row, k) {
+                var mode = endpoint(k + 2).auth === endpoint(0).auth;
+                return {name:row.name, mode:mode, equal:row.oneProfile === null || row.ssidEqualsProfile === null ||
+                    row.profileEqualsSubject === null ? null :
+                    mode && row.oneProfile && row.ssidEqualsProfile && row.profileEqualsSubject};
+            });
+            var match = six.every(function (row) { return row.equal === true; });
+            log("match", {equal:match, rows:six});
+            if (!match) {
+                log("end", {written:false, requests:0, code:"NOT_APPLIED",
+                    reason:six.some(function (row) { return row.equal === false; }) ? "STATION_DIFFERENT" : "STATION_UNREAD"});
+                return done();
+            }
+        }
         s.factory = m.label;
         s.expected = m.ssids;
         s.veto = !!s.probeSignal;
@@ -164,7 +184,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
             return {name:d.name, detectedBeforeZero:false, associatedBeforeZero:false,
                 detectedAfterZero:false, associatedAfterZero:false};
         });
-        s.origin = position();
+        s.origin = position(2);
         read("baseline");
         s.index = 8;
         s.stage = "first";
@@ -196,7 +216,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
                     d.getProfileCount !== 1 || d.factoryProfile === null || d.profileStrength === null;
                 joined = joined || !/^(EMPTY|UNKNOWN)$/.test(row.current) || /^(POOL|OTHER)$/.test(d.ipState);
                 seen = d.getCurrentNetworkCount > 0 || (d.profileStrength !== null && d.profileStrength !== 0);
-                var t = s.trace[i-2], when = s.refreshed ? "AfterZero" : "BeforeZero";
+                var t = s.trace[i-2], when = (s.asked ? s.asked[i] : s.refreshed) ? "AfterZero" : "BeforeZero";
                 if (joined) t["associated" + when] = true;
                 if (seen) t["detected" + when] = true;
                 clients.push({name:row.name, associated:joined, detected:seen, unknown:gap,
@@ -211,6 +231,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
         if (!s.written && (now.associated || now.detected || now.unknown || !now.route)) s.veto = true;
         if (now.associated) s.joined = true;
         s.now = now;
+        s.clients = clients;
         if (!silent) log(stage === "baseline" ? "initial" : stage,
             {path:path, clients:clients, controlAp:controlAp, now:now});
     }
@@ -238,6 +259,22 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
     function held() {
         return s.joined ? "ASSOCIATION" : s.veto || s.now.unknown || !s.now.route ? "UNCERTAINTY" : "";
     }
+    // The only displacement call. It always asks for zero.
+    function request(i, origin, label) {
+        check(JSON.stringify(position(i)) === JSON.stringify(origin), "ALIGN_DRIFT");
+        var station = endpoint(i).device;
+        check(typeof station.moveByInPhysicalWS === "function", "ALIGN_API");
+        validate();
+        s.issued = true;
+        var answer = station.moveByInPhysicalWS(0, 0);
+        guard();
+        s.since = time();
+        var after = position(i);
+        answer = typeof answer === "boolean" ? answer : null;
+        log(label, {returned:answer, after:after, appliedAt:s.since});
+        check(JSON.stringify(after) === JSON.stringify(origin), "ALIGN_DRIFT");
+        return answer;
+    }
     function refresh() {
         check(s.written && !s.refreshed && !s.issued, "ALIGN_SPENT");
         if (!held()) {
@@ -247,18 +284,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
         }
         var reason = held();
         if (!reason) {
-            check(JSON.stringify(position()) === JSON.stringify(s.origin), "ALIGN_DRIFT");
-            var camera = endpoint(2).device;
-            check(typeof camera.moveByInPhysicalWS === "function", "ALIGN_API");
-            validate();
-            s.issued = true;
-            var answer = camera.moveByInPhysicalWS(0, 0);
-            guard();
-            s.since = time();
-            var after = position();
-            log("zero-returned", {returned:typeof answer === "boolean" ? answer : null,
-                after:after, appliedAt:s.since});
-            check(JSON.stringify(after) === JSON.stringify(s.origin), "ALIGN_DRIFT");
+            request(2, s.origin, "zero-returned");
         } else {
             s.since = time();
             log("zero-skipped", {reason:reason, anchor:s.since});
@@ -274,7 +300,7 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
         check(due[stage] && Date.now()-s.wall < 180000, "ALIGN_TIMEOUT");
         if (t-s.since < due[stage] || (stage === "second" && t-s.first < 15000))
             return {done:false,waitMs:500};
-        check(JSON.stringify(position()) === JSON.stringify(s.origin), "ALIGN_DRIFT");
+        check(JSON.stringify(position(2)) === JSON.stringify(s.origin), "ALIGN_DRIFT");
         read(stage);
         if (stage === "second") return align();
         if (stage === "aligned") return refresh();
@@ -290,5 +316,6 @@ function cmRadioAlign(s, plan, guard, endpoint, observe, time, check, record, ip
         s.stage = stage === "first" ? "second" : stage === "early" ? "middle" : "late";
         return {done:false,waitMs:500};
     }
-    return {pin:pin, begin:begin, stop:stop, advance:advance};
+    return {pin:pin, begin:begin, stop:stop, advance:advance, log:log, read:read, leases:leases,
+        validate:validate, position:position, request:request, gateway:gateway};
 }

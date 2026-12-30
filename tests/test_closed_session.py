@@ -177,3 +177,26 @@ def test_closed_radio_align(tmp_path: Path) -> None:
         ([node, "tests/closed_radio_align.js", str(script)], None),
     ):
         subprocess.run(command, input=data, check=True, timeout=30)
+
+
+def test_closed_radio_six(tmp_path: Path) -> None:
+    """Ask each station once at most, with no station, profile or power write."""
+    bundle = render("radio-six", "8" * 32)["main.js"]
+    assert b"function cmRadioSix(" in bundle
+    assert b"function cmRadioStock(" not in bundle
+    radio = bundle.split(b"function cmRadioPilot(")[1]
+    assert not re.search(rb"\.(password|userID|key|authenType|dhcpRun)\b", radio)
+    effects = re.findall(rb"\.((?:set|reset|move|add|remove|delete)\w+)\(", radio)
+    assert sorted(effects) == [b"moveByInPhysicalWS", b"setSsid"]
+    assert bundle.count(b".moveByInPhysicalWS(0, 0)") == 1
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-six")
+    script = tmp_path / "six.js"
+    script.write_bytes(bundle)
+    plan = json.dumps(compile_plan(ROOT, "radio-six")).encode()
+    for command, data in (
+        ([node, "tests/radio-six.test.js"], plan),
+        ([node, "tests/closed_radio_align.js", str(script)], None),
+    ):
+        subprocess.run(command, input=data, check=True, timeout=30)
