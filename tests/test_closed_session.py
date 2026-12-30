@@ -1,0 +1,45 @@
+"""Exercise the sealed hardware bundle without reaching the native application."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts.build_closed_agent import check_exports, render
+
+
+def test_closed_session(tmp_path: Path) -> None:
+    """Require one execution per grant and a fresh, strictly read-only reopen."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to run the compiled engine")
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    assets = render("hardware", "1" * 32)
+    for name, data in assets.items():
+        (kit / name).write_bytes(data)
+    script = tmp_path / "independent.js"
+    page = tmp_path / "independent.htm"
+    for target, name in ((script, "main.js"), (page, "Interface0.htm")):
+        target.write_bytes(assets[name].replace(b"\n", b"\r\n"))
+    check_exports(assets, kit, script, page)
+    with pytest.raises(ValueError):
+        check_exports(assets, kit, kit / "main.js", page)
+    with pytest.raises(ValueError):
+        check_exports(render("hardware", "2" * 32), kit, script, page)
+    page.write_bytes(page.read_bytes() + b" ")
+    with pytest.raises(ValueError):
+        check_exports(assets, kit, script, page)
+    for excluded in (b"cmPoll(", b"cmAdmit(", b"cmEnvelope(", b"executeCode("):
+        assert excluded not in assets["main.js"]
+    subprocess.run(
+        [node, "tests/closed_session.js", str(kit / "main.js")], check=True, timeout=20
+    )
+
+
+@pytest.mark.parametrize("trial", ["", "x" * 32, "../trial", "f" * 32 + "\n"])
+def test_invalid_trial(trial: str) -> None:
+    """Reject trial IDs that cannot denote a fixed slot."""
+    with pytest.raises(ValueError):
+        render("hardware", trial)

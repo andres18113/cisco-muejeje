@@ -1,0 +1,185 @@
+// One step per timer turn. Re-enter only read waits or the next command.
+function cmClosedGraph(graph) {
+    var devices = {}, wires = {}, i, item, count = 0;
+    function key(a, pa, b, pb) {
+        return JSON.stringify([JSON.stringify([a, pa]), JSON.stringify([b, pb])].sort());
+    }
+    for (i = 0; i < CM_PLAN.devices.length; ++i) {
+        item = CM_PLAN.devices[i];
+        devices["#" + item.name] = item.model;
+    }
+    for (i = 0; i < graph.devices.length; ++i) {
+        item = graph.devices[i];
+        if (item.type === 45 && item.model === "Power Distribution Device" && !item.ports.length) continue;
+        cmRequire(devices["#" + item.name] === item.model, "UNEXPECTED_MODEL");
+        delete devices["#" + item.name];
+        count += item.ports.length;
+    }
+    cmRequire(!Object.keys(devices).length, "MISSING_DEVICES");
+    for (i = 0; i < CM_PLAN.links.length; ++i) {
+        item = CM_PLAN.links[i];
+        wires[key(item.a, item.pa, item.b, item.pb)] = true;
+    }
+    for (i = 0; i < graph.links.length; ++i) {
+        item = graph.links[i];
+        if (item.device_b === null && item.port_b === null) continue;
+        var k = key(item.device_a, item.port_a, item.device_b, item.port_b);
+        cmRequire(wires[k] === true, "EXTRA_LINK");
+        delete wires[k];
+    }
+    cmRequire(!Object.keys(wires).length, "MISSING_LINKS");
+    return count;
+}
+
+function cmClosedAdvance(a, r) {
+    var plan = CM_PLAN, now = Date.now(), i = r.position, p = r.physical;
+    var f = a.files, result, step, graph;
+    function transition(name) {
+        r.step = name;
+        r.position = 0;
+        r.since = Date.now();
+        return 20;
+    }
+    function wait(limit) {
+        cmRequire(Date.now() - r.since < limit, "WAIT_EXPIRED");
+        return 400;
+    }
+    function before() {
+        cmClosedRecord(a, "attempt-" + (++r.seq), {step:r.step, index:i, time:Date.now()});
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+    }
+    function completed(name) {
+        var panel = a.panel;
+        panel.count++;
+        panel.events.unshift({seq:panel.count, name:name, outcome:"COMPLETED",
+            ms:Math.max(0, Date.now() - now)});
+        if (panel.events.length > 12) panel.events.pop();
+        r.position++;
+        r.since = Date.now();
+        return 35;
+    }
+    if (r.step === "file") {
+        var current = a.app.getActiveFile().getSavedFilename();
+        if (current === "" || f.fileExists(r.target) === false) return wait(90000);
+        var bound = cmClosedContext(r.target);
+        cmRequire(r.role === "reopen" || bound === r.context, "SAVED_CONTEXT_CHANGED");
+        var bytes = f.getFileSize(r.target);
+        if (!cmInteger(bytes) || !bytes || bytes !== r.bytes || bound !== r.bound) {
+            r.bytes = bytes;
+            r.bound = bound;
+            return wait(90000);
+        }
+        r.context = bound;
+        r.filename = r.target;
+        cmClosedRecord(a, "document", {role:r.role, size:bytes, returned:r.returned});
+        completed(r.role === "deploy" ? "project.save" : "project.open");
+        return transition("inspect");
+    }
+    cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
+    if (r.step === "entry") {
+        if (r.role === "reopen") {
+            before();
+            cmRequire(f.fileExists(r.target) === true && f.getFileSize(r.target) > 0 &&
+                f.directoryExists(r.target) === false, "NO_COPY");
+            var opened = a.app.fileOpen(r.target);
+            r.returned = cmInteger(opened) ? opened : null;
+            return transition("file");
+        }
+        cmRequire(r.role === "deploy" && f.fileExists(r.target) === false &&
+            f.directoryExists(r.target) === false, "SAVE_CONFLICT");
+        return transition("devices");
+    }
+    if (r.step === "inspect") {
+        if (i < plan.modules.length) {
+            var observed = plan.modules[i];
+            if (!p.observed(observed)) return wait(150000);
+            var supply = observed.model === "AC-POWER-SUPPLY";
+            cmClosedRecord(a, "inspected-" + i, {name:observed.name,
+                slot:observed.slot, supply:supply ? p.supplyIdentity(observed) : null});
+            return completed("module.inspect");
+        }
+        graph = p.snapshot();
+        cmClosedRecord(a, "topology", graph);
+        a.panel.ports = cmClosedGraph(graph);
+        a.panel.devices = graph.devices.length;
+        a.panel.links = graph.links.length;
+        completed("topology.observe");
+        return transition(plan.actions.length ? "observe" : "finish");
+    }
+    if (r.step === "observe") return cmClosedObserve(a, r, transition, completed);
+    if (r.step === "finish") {
+        cmClosedRecord(a, "result", {role:r.role, session:a.session, trial:CM_TRIAL,
+            build:CM_BUILD, attempts:r.seq, bytes:r.bytes, count:a.panel.count, verified:false});
+        a.finished = true;
+        return 250;
+    }
+    cmRequire(r.role === "deploy" && r.filename === "", "WRONG_ROLE");
+    if (r.step === "devices") {
+        if (i === plan.devices.length) return transition("modules");
+        before();
+        result = p.create(plan.devices[i]);
+        cmRequire(result.created === true, "CREATE_UNCERTAIN");
+        cmClosedRecord(a, "device-" + i, result);
+        return completed("device.create");
+    }
+    if (r.step === "modules") {
+        if (i === plan.modules.length) return transition("links");
+        step = plan.modules[i];
+        if (r.modulePending) {
+            if (!p.complete(step)) return wait(150000);
+            r.modulePending = false;
+            cmClosedRecord(a, "module-" + i, step);
+            return completed("module.install");
+        }
+        if (!p.ready(step)) return wait(150000);
+        before();
+        result = p.install(step);
+        cmRequire(result.applied && result.power_restored, "INSTALL_UNCERTAIN");
+        r.modulePending = true;
+        r.since = Date.now();
+        return 400;
+    }
+    if (r.step === "links") {
+        if (i === plan.links.length) {
+            cmClosedGraph(p.snapshot());
+            if (!plan.actions.length) return transition("save");
+            r.config = cmClosedConfiguration(ipc, plan);
+            r.steps = r.config.steps();
+            return transition("apply");
+        }
+        before();
+        cmRequire(p.link(plan.links[i]).created === true, "LINK_UNCERTAIN");
+        return completed("link.create");
+    }
+    if (r.step === "apply") {
+        if (i === r.steps.length) return transition("save");
+        step = r.steps[i];
+        before();
+        result = r.config.apply(step);
+        cmRequire(result && typeof result.done === "boolean", "COMMAND_UNCERTAIN");
+        if (!result.done) return result.code === "WAIT_BOOT" ? wait(150000) : 20;
+        cmClosedRecord(a, "action-" + i, {id:step.id, result:result});
+        return completed(step.kind);
+    }
+    cmRequire(r.step === "save", "INVALID_PHASE");
+    graph = p.snapshot();
+    cmClosedRecord(a, "before-save", graph);
+    cmClosedGraph(graph);
+    before();
+    cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
+    r.fileAttempt = true;
+    a.app.fileSaveAsAsync(r.target);
+    return transition("file");
+}
+
+function cmClosedObserve(a, r, transition, completed) {
+    if (!r.reader) r.reader = cmClosedConfiguration(ipc, CM_PLAN);
+    var steps = CM_PLAN.actions, i = r.position;
+    if (i < steps.length) {
+        var row = steps[i];
+        cmClosedRecord(a, "observed-" + i, {id:row.id, result:r.reader.observe(row)});
+        return completed("action.observe");
+    }
+    return transition("finish");
+}

@@ -409,3 +409,11 @@ receipts. A single save may target a new absent private .pkt only.
 Hash it, close the owned process, reopen an isolated copy, inspect again,
 restore prior registrations and keep V5's original artifact intact.
 Independent review is required before each materially new native effect.
+
+The fixed trial slot permits one deployment and a separate read-only
+reopen of a hashed copy. A failed deployment with known partial inventory
+may preserve evidence once under a distinct, absent partial.pkt in the
+same slot. Require an active supervisor, the same blank-origin document,
+no prior save attempt and only in-plan devices or managed PDUs. Never use
+partial evidence as a deployment, open it as the scheduled copy or retry
+the effect. Do not answer a save dialog.
