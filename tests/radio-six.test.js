@@ -100,8 +100,17 @@ function written(before){
 }
 // The first request leaves in the turn of the 30 second cut. One more per turn.
 const first = before => { const f=written(before);assert(!next(f,30000));return f; };
-function turn(f){ const n=f.moves.length;f.sim+=700;assert(!f.tick().done);assert(f.moves.length<=n+1); }
-function asked(before,n=6){ const f=first(before);assert.deepEqual(f.moves,[2]);while(f.moves.length<n)turn(f);return f; }
+function poll(f,ms=700){f.sim+=ms;assert(!f.tick().done);}
+function turn(f){
+    const n=f.moves.length;
+    poll(f);
+    if(!end(f)&&!f.log["six-requests-held"]&&!f.log["six-response-"+(n+1)])poll(f);
+    assert(f.moves.length<=n+1);
+}
+function asked(before,n=6){ const f=first(before);assert.deepEqual(f.moves,[2]);for(let i=1;i<n;i++){turn(f);assert.equal(f.moves.length,i+1);}
+    if(n===6)turn(f);return f; }
+const earlyDelay=f=>f.log["six-request-returned-7"].appliedAt+30000-f.sim;
+const early=f=>next(f,earlyDelay(f));
 function finish(f,moves=[2,3,4,5,6,7]){
     // The windows count from the last request, even after a held turn.
     const from=moves.length?f.log["six-request-returned-"+(moves.length+1)].appliedAt:f.sim;
@@ -127,61 +136,86 @@ assert.equal(f.log["radio-aligned"].start,f.log["six-request-returned-2"].applie
 const pair=k=>["radio-"+k,"six-"+k];
 assert.deepEqual(f.order,["six-baseline","six-match","radio-baseline","six-initial",...pair("first"),...pair("second"),"six-write-intent",...pair("ready"),
     "radio-intent-0","radio-applied-0",...pair("immediate"),...pair("aligned"),
-    ...[2,3,4,5,6,7].flatMap(i=>["six-request-intent-"+i,...pair("gate-"+i),"six-request-returned-"+i]),
+    ...[2,3,4,5,6,7].flatMap(i=>["six-request-intent-"+i,...pair("gate-"+i),"six-request-returned-"+i,...pair("response-"+i)]),
     ...pair("after"),...pair("early"),...pair("middle"),...pair("late"),"six-query-intent","six-leases","six-end"]);
 for(let i=2;i<8;i++)assert.equal(f.log["six-gate-"+i].clients.filter(c=>c.associated).length,i-2);
 // 2. Link-local neighbours, DHCP flags and moving states of an asked station do not hold the rest.
-f=written(all);local(f);f.dhcp=6;next(f,30000);while(f.moves.length<6)turn(f);assert.equal(finish(f).code,"ALL_SIX");
-for(const odd of [g=>g.up[2]=false,g=>g.protocol=2,g=>g.nodes[2].proc.getCurrentApMac=()=>{throw Error("x");},g=>g.nodes[2].proc.getCurrentApMac=()=>zero,g=>g.selected[2]=undefined,g=>g.ips[2]="169.254.1.9"]){
-    f=asked(g=>{all(g);g.onZero=(h,i)=>{join(h,i);if(i===2)odd(h);};});e=finish(f);assert.deepEqual([e.requests,e.held,e.services],[6,null,5]);assert.match(e.clients[0].outcome,/^(UNKNOWN|PARTIAL)$/);
+f=written(all);local(f);next(f,30000);for(let i=0;i<6;i++)turn(f);assert.equal(finish(f).code,"ALL_SIX");
+// No timer alone releases a request. Late IP, unstable response and duplicate.
+f=first();poll(f,45000);assert.deepEqual(f.moves,[2]);seen(f,2);poll(f);
+assert.deepEqual(f.moves,[2]);join(f,2);poll(f);poll(f,499);assert.deepEqual(f.moves,[2]);
+poll(f,1);assert.deepEqual(f.moves,[2,3]);assert.equal(f.log["six-response-2"].ready,true);
+assert.equal(f.log["six-response-2"].firstSample.rows[2].current,"A");
+assert(f.log["six-response-2"].firstReady+500<=f.log["radio-response-2"].start);
+f=first(all);poll(f);f.ips[2]="10.250.77.91";poll(f);assert.deepEqual(f.moves,[2]);
+poll(f);assert.deepEqual(f.moves,[2,3]);
+for(const odd of [g=>g.up[2]=false,g=>g.protocol=2,g=>g.nodes[2].proc.getCurrentApMac=()=>{throw Error("x");},
+    g=>g.nodes[2].proc.getCurrentApMac=()=>zero,g=>g.selected[2]=undefined,g=>g.ips[2]="169.254.1.9",
+    g=>g.dhcp=2,g=>g.profiles[2].isDhcpEnabled=false,g=>g.rx[0]=[]]){
+    f=first(all);odd(f);turn(f);assert.deepEqual(f.moves,[2]);poll(f,90000);
+    assert.equal(f.log["six-requests-held"].reason,"RESPONSE_TIMEOUT");assert.deepEqual(f.moves,[2]);
 }
-f=asked();e=finish(f);assert.deepEqual([e.code,e.services,e.clients.map(c=>c.outcome)],["NO_SERVICE",0,Array(6).fill("NONE")]);
+f=first();f.wall+=120000;poll(f);stopped(f,"RESPONSE_TIMEOUT",[2]);
+f=asked(all,2);f.ips[3]=f.ips[2];poll(f);stopped(f,"DUPLICATE_IP",[2,3]);
+for(const k of ["six-response-2","six-request-intent-3","six-gate-3"]){
+    f=first(all);f.after=n=>{if(n===k)f.ips[2]="10.250.77.90";};turn(f);
+    stopped(f,"RESPONSE_CHANGED",[2]);
+}
+for(const action of [g=>g.dhcp=5,g=>g.profiles[5].isDhcpEnabled=false]){
+    f=first(all);f.after=n=>{if(n==="six-response-2")action(f);};turn(f);
+    assert(!f.log["six-request-intent-3"]);stopped(f,"UNCERTAINTY",[2]);
+}
+f=asked(g=>{all(g);g.after=k=>{if(k==="six-response-7")g.ips[3]="10.250.77.95";};});
+f.ips[3]="10.250.77.13";assert.equal(finish(f).code,"INCONCLUSIVE");
+f=asked(all);early(f);poll(f,90000);assert(f.tick().done);assert.equal(end(f).code,"INCONCLUSIVE");
+f=first(all);f.after=n=>{if(n==="six-response-2")f.custody=false;};
+assert.throws(()=>turn(f),/CONFLICT/);assert.deepEqual(f.moves,[2]);
 f=asked(g=>g.onZero=(h,i)=>{join(h,i);h.band[i]=1;});assert.equal(finish(f).code,"ALL_SIX");
 // 3. Each client is judged alone at each cut.
-f=asked(g=>g.onZero=(h,i)=>{if(i!==4)join(h,i);else seen(h,i);});e=finish(f);
-assert.deepEqual([e.code,e.services,e.clients[2].outcome,e.clients[2].lease],["SOME",5,"DETECTED","NONE"]);
-f=asked(g=>g.onZero=(h,i)=>{if(i!==5)join(h,i);});next(f,30000);join(f,5);next(f,30000);next(f,60000);e=end(f);
-assert.deepEqual([e.code,e.services,e.clients[3].cuts,e.clients[3].stable],["SOME",6,["NONE","JOINED_A","JOINED_A"],false]);
-f=asked(all);next(f,30000);next(f,30000);wipe(f,3);next(f,60000);e=end(f);
-assert.deepEqual([e.code,e.clients[1].cuts,e.clients[1].outcome,e.clients[1].lease],["SOME",["JOINED_A","JOINED_A","NONE"],"NONE","OTHER"]);
+f=asked(all);wipe(f,4);seen(f,4);e=finish(f);
+assert.deepEqual([e.code,e.services,e.clients[2].outcome],["INCONCLUSIVE",5,"DETECTED"]);
+f=asked(all);wipe(f,5);early(f);join(f,5);next(f,30000);next(f,60000);e=end(f);
+assert.deepEqual([e.code,e.clients[3].cuts,e.clients[3].stable],["INCONCLUSIVE",["NONE","JOINED_A","JOINED_A"],false]);
+f=asked(all);early(f);next(f,30000);wipe(f,3);next(f,60000);e=end(f);
+assert.deepEqual([e.code,e.clients[1].cuts,e.clients[1].outcome,e.clients[1].lease],["INCONCLUSIVE",["JOINED_A","JOINED_A","NONE"],"NONE","OTHER"]);
 for(const [damage,cut] of [[g=>g.rx[0]=g.rx[0].filter(k=>k!==6),"PARTIAL"],[g=>g.ips[6]="169.254.1.1","PARTIAL"],[g=>g.selected[6]=undefined,"PARTIAL"],
     [g=>g.up[6]=false,"UNKNOWN"],[g=>g.nodes[6].proc.getCurrentNetworkCount=()=>null,"UNKNOWN"],[g=>g.profiles[6].strength=null,"UNKNOWN"],
     [g=>g.protocol=6,"UNKNOWN"],[g=>g.nodes[6].proc.getCurrentApMac=()=>{throw Error("x");},"UNKNOWN"]]){
-    f=asked(all);damage(f);e=finish(f);assert.deepEqual([e.clients[4].outcome,e.code],[cut,cut==="UNKNOWN"?"INCONCLUSIVE":"SOME"]);
+    f=asked(all);damage(f);e=finish(f);assert.deepEqual([e.clients[4].outcome,e.code],[cut,"INCONCLUSIVE"]);
 }
 for(const damage of [g=>g.nodes[0].antenna.getReceiverCount=()=>null,g=>g.nodes[1].antenna.getReceiverCount=()=>null]){
     f=asked(all);damage(f);e=finish(f);assert.deepEqual([e.code,e.services],["INCONCLUSIVE",0]);}
 f=asked(all);f.table=HEAD+f.table.split("\n").slice(3).join("\n");e=finish(f);assert.deepEqual([e.code,e.clients[0].outcome,e.clients[0].lease],["SOME","PARTIAL","NONE"]);
 f=asked(all);f.queryError="IOS_INCOMPLETE";e=finish(f);assert.deepEqual([e.code,e.services,e.clients[0].outcome,e.clients[0].lease],["INCONCLUSIVE",0,"UNKNOWN","UNKNOWN"]);
-f=asked(all);f.queryError="OTHER";next(f,30000);next(f,30000);assert.throws(()=>next(f,60000),/IPC_CONFLICT/);assert.equal(f.queries,1);spent(f);
-f=asked(all);next(f,30000);next(f,30000);f.route=false;next(f,60000);assert.equal(end(f).code,"INCONCLUSIVE");
+f=asked(all);f.queryError="OTHER";early(f);next(f,30000);assert.throws(()=>next(f,60000),/IPC_CONFLICT/);assert.equal(f.queries,1);spent(f);
+f=asked(all);early(f);next(f,30000);f.route=false;next(f,60000);assert.equal(end(f).code,"INCONCLUSIVE");
 f=asked(g=>{all(g);g.answers={2:true,3:undefined,4:"x"};});assert.deepEqual(finish(f).clients.map(c=>c.returned),[true,null,null,false,false,false]);
 // Full credit requires a complete, exclusive table and continuous observed routing.
 f=asked(all);f.table+=row("10.250.77.22",mac(9));assert.equal(finish(f).code,"INCONCLUSIVE");
 f=asked(all);f.after=k=>{if(k==="six-leases")f.route=false;};assert.equal(finish(f).code,"INCONCLUSIVE");
-f=asked(all);f.route=false;next(f,30000);f.route=true;next(f,30000);next(f,60000);
+f=asked(all);f.route=false;early(f);f.route=true;next(f,30000);next(f,60000);
 assert.equal(end(f).code,"INCONCLUSIVE");
 for(const ap of [0,1])for(const ms of [0,1,2]){
     f=asked(all);
-    [30000,30000,60000].forEach((t,i)=>{f.protocol=i===ms?ap:null;next(f,t);});
+    [earlyDelay(f),30000,60000].forEach((t,i)=>{f.protocol=i===ms?ap:null;next(f,t);});
     assert.equal(end(f).code,"INCONCLUSIVE");
 }
 // 4. AP-02 is the control. Any contact with it stops later requests and full credit.
 const other=[["OUTSIDE_A",g=>g.selected[2]=1],["OUTSIDE_A",g=>g.rx[1]=[2]],["OUTSIDE_A",g=>g.rx[1]=[7]],["OUTSIDE_A",g=>g.ips[2]="10.9.9.9"],
     ["OUTSIDE_A",g=>g.nodes[2].proc.getCurrentApMac=()=>"0200.0000.00ff"],["CONTROL_CHANGED",g=>g.band[1]=1],["CONTROL_CHANGED",g=>g.band[0]=1],["CONTROL_CHANGED",g=>g.band[7]=1],
     ["CONTROL_CHANGED",g=>g.nodes[1].proc.getStandardChannel=()=>3],["CONTROL_CHANGED",g=>g.nodes[1].proc.getNetworkType=()=>5]];
-const wait=[["UNCERTAINTY",g=>g.nodes[7].port.getIpAddress=()=>{throw Error("missing");}],["ASSOCIATION",g=>g.selected[7]=0],["ASSOCIATION",g=>g.rx[0]=[...g.rx[0],6]],["ASSOCIATION",g=>g.ips[7]="10.250.77.90"],["UNCERTAINTY",g=>g.route=false],["UNCERTAINTY",g=>g.filter=true],
+const wait=[["UNCERTAINTY",g=>g.dhcp=7],["UNCERTAINTY",g=>g.profiles[7].isDhcpEnabled=false],["UNCERTAINTY",g=>g.nodes[7].port.getIpAddress=()=>{throw Error("missing");}],["ASSOCIATION",g=>g.selected[7]=0],["ASSOCIATION",g=>g.rx[0]=[...g.rx[0],6]],["ASSOCIATION",g=>g.ips[7]="10.250.77.90"],["UNCERTAINTY",g=>g.route=false],["UNCERTAINTY",g=>g.filter=true],
     ["UNCERTAINTY",g=>g.up[7]=false],["UNCERTAINTY",g=>g.up[1]=false],["UNCERTAINTY",g=>g.protocol=0],["UNCERTAINTY",g=>g.nodes[6].proc.getCurrentNetworkCount=()=>null],
     ["UNCERTAINTY",g=>g.nodes[0].antenna.getReceiverCount=()=>null],["UNCERTAINTY",g=>g.nodes[1].antenna.getReceiverCount=()=>null],["UNCERTAINTY",g=>g.profiles[7].strength=null],["UNCERTAINTY",g=>g.nodes[7].proc.getCurrentApMac=()=>{throw Error("x");}]];
 for(const [reason,action] of [...other,...wait])for(const k of ["six-request-returned-3","six-request-intent-4","six-gate-4"]){
     f=first(all);f.after=n=>{if(n===k)action(f);};turn(f);turn(f);assert(!f.log["six-request-returned-4"]);
-    assert.equal(!!f.log["six-request-intent-4"],true);stopped(f,reason,[2,3]);
+    assert.equal(!!f.log["six-request-intent-4"],k!=="six-request-returned-3");stopped(f,reason,[2,3]);
 }
 // The hold is final even when its cause goes away.
 f=asked(all,2);f.up[7]=false;turn(f);f.up[7]=true;stopped(f,"UNCERTAINTY",[2,3]);
 f=asked(all);f.after=k=>{if(k==="six-early")f.selected[7]=1;if(k==="six-middle")f.selected[7]=0;};assert.equal(finish(f).code,"CONTROL_CHANGED");
 f=asked(all);f.band[1]=2;assert.equal(finish(f).code,"CONTROL_CHANGED");
-f=asked(all);next(f,30000);f.rx[1]=[3];next(f,30000);next(f,60000);e=end(f);assert.deepEqual([e.code,e.clients[1].outcome],["CONTROL_CHANGED","FOREIGN"]);
+f=asked(all);early(f);f.rx[1]=[3];next(f,30000);next(f,60000);e=end(f);assert.deepEqual([e.code,e.clients[1].outcome],["CONTROL_CHANGED","FOREIGN"]);
 // 5. A station that joins on the match alone withholds every request, as before.
 f=written(g=>g.onWrite=h=>join(h,5));next(f,30000);assert(!f.log["six-request-intent-2"]);
 assert.equal(f.log["six-requests-held"].anchor,f.log["radio-aligned"].start);e=stopped(f,"ASSOCIATION",[]);
@@ -191,7 +225,7 @@ for(const [reason,action] of [...wait,["CONTROL_CHANGED",g=>g.band[1]=1]])for(co
     f=written(all);if(k)f.after=n=>{if(n===k)action(f);};else action(f);next(f,30000);stopped(f,reason,[]);
 }
 // Detection alone does not withhold anything.
-f=written(all);seen(f,2);seen(f,6);next(f,30000);while(f.moves.length<6)turn(f);assert.equal(finish(f).code,"ALL_SIX");
+f=written(all);seen(f,2);seen(f,6);next(f,30000);for(let i=0;i<6;i++)turn(f);assert.equal(finish(f).code,"ALL_SIX");
 // 6. All six must hold the same usable profile and mode before any write.
 for(const [reason,action] of [["STATION_DIFFERENT",g=>g.ssids[4]=AP],["STATION_DIFFERENT",g=>g.profiles[7].ssid="Third"],["STATION_DIFFERENT",g=>g.ssids[3]=g.profiles[3].ssid="Third"],
     ["STATION_DIFFERENT",g=>g.auth[5]=6],["STATION_DIFFERENT",g=>g.counts[6]=2],["STATION_UNREAD",g=>g.profiles[5].ssid=null],
@@ -216,14 +250,14 @@ for(const action of damage)for(const [k,n] of [["six-request-intent-2",0],["six-
 }
 for(const action of [g=>g.live=false,g=>g.custody=false,(g,i)=>g.x[i]=1,()=>{throw Error("native");}])for(const at of [2,5,7]){
     f=written(g=>g.onZero=(h,i)=>{join(h,i);if(i===at)action(h,i);});
-    assert.throws(()=>{next(f,30000);while(f.moves.length<6)turn(f);},/CONFLICT/);spent(f);assert.equal(f.moves.length,at-1);
+    assert.throws(()=>{next(f,30000);for(let i=0;i<6;i++)turn(f);},/CONFLICT/);spent(f);assert.equal(f.moves.length,at-1);
 }
 f=written(g=>g.onZero=(h,i)=>{if(i===2)h.x[5]=1;});assert.throws(()=>{next(f,30000);turn(f);},/POSITION|DRIFT/);assert.deepEqual(f.moves,[2]);
 f=first(all);delete f.nodes[3].moveByInPhysicalWS;assert.throws(()=>turn(f),/ALIGN_API/);spent(f);assert.deepEqual(f.moves,[2]);
-f=first(all);f.wall+=179999;turn(f);assert.equal(f.moves.length,2);f.wall++;assert.throws(f.tick,/SIX_TIMEOUT/);spent(f);
+f=first(all);f.wall+=119999;turn(f);assert.equal(f.moves.length,2);f.wall++;turn(f);assert.equal(f.moves.length,3);
 f=written();f.wall+=180000;assert.throws(f.tick,/SIX_TIMEOUT/);f=asked(all);f.wall+=180000;assert.throws(f.tick,/SIX_TIMEOUT/);
-f=asked(all);next(f,30000);f.x[6]=1;assert.throws(()=>next(f,30000),/POSITION/);
-f=asked(all);f.after=k=>{if(k==="six-leases")f.ssids[1]="Drift";};next(f,30000);next(f,30000);assert.throws(()=>next(f,60000),/ALIGN_ACCESS_POINT/);assert(!end(f));
+f=asked(all);early(f);f.x[6]=1;assert.throws(()=>next(f,30000),/POSITION/);
+f=asked(all);f.after=k=>{if(k==="six-leases")f.ssids[1]="Drift";};early(f);next(f,30000);assert.throws(()=>next(f,60000),/ALIGN_ACCESS_POINT/);assert(!end(f));
 // 8. Only the reviewed plan is accepted.
 for(const edit of [p=>p.experiment.requested=[2,3,4,5,6],p=>p.experiment.requested=[7,6,5,4,3,2],p=>delete p.experiment.requested,p=>p.experiment.written=[0,1],p=>p.experiment.aligned_ms=1,
     p=>p.experiment.post_ms=[1],p=>p.experiment.zero_delta=[1,0],p=>p.experiment.control_ap=2]){

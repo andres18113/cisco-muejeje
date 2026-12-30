@@ -33,16 +33,21 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
             check(JSON.stringify(base.position(i)) === JSON.stringify(s.origins[i]), "SIX_POSITION");
         base.read(stage, silent);
         s.seen = s.reading.rows.map(function (row, k) { return station(k); });
+        if (!s.now.route || s.seen[0].gap || s.seen[1].gap) s.pathGap = true;
         if (s.seen.some(function (row) { return row.foreign; })) s.foreign = true;
         if (changed()) s.changed = true;
     }
-    // A station that was already asked may join A or be between states. That
-    // never withholds the request of the next one. Anything else does.
+    // The active station may still be joining. Control failures hold the queue.
     function held() {
         if (!s.issued && s.joined) return "ASSOCIATION";
         if (s.foreign) return "OUTSIDE_A";
         if (s.changed) return "CONTROL_CHANGED";
-        for (var i = 2; i < 8; i++) if (!s.asked[i] && s.seen[i].joined) return "ASSOCIATION";
+        for (var i = 2; i < 8; i++) {
+            if (s.asked[i]) continue;
+            if (s.seen[i].joined) return "ASSOCIATION";
+            var d = s.reading.rows[i].diagnostics;
+            if (d.dhcpPort !== true || d.dhcpProfile !== true) return "UNCERTAINTY";
+        }
         if (s.veto || !s.now.route) return "UNCERTAINTY";
         return s.seen.some(function (row, k) { return row.gap && !s.asked[k]; }) ? "UNCERTAINTY" : "";
     }
@@ -50,10 +55,11 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
         if (reason) {
             // With nothing issued the windows still need an anchor.
             if (!s.issued) s.since = time();
-            log("requests-held", {reason:reason, next:plan.devices[s.next].name, issued:s.next - 2, anchor:s.since});
+            log("requests-held", {reason:reason, next:s.next < 8 ? plan.devices[s.next].name : null, issued:s.next - 2, anchor:s.since});
             s.held = reason;
         }
         look("after");
+        if (prior()) s.pathGap = true;
         s.stage = "early";
         s.wall = Date.now();
         return {done:false,waitMs:500};
@@ -62,22 +68,84 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
     function ask() {
         var i = s.next;
         check(s.written && i >= 2 && i < 8 && !s.asked[i] && s.answers.length === i - 2, "SIX_SPENT");
-        var reason = held();
+        var reason = held() || prior();
         if (!reason) {
             log("request-intent-" + i, {name:plan.devices[i].name, delta:[0,0], before:s.origins[i]});
             look("gate-" + i);
-            reason = held();
+            reason = held() || prior();
         }
         if (!reason) {
             look("recheck-" + i, true);
-            reason = held();
+            reason = held() || prior();
         }
         if (reason) return settle(reason);
         s.asked[i] = true;
         s.answers.push(base.request(i, s.origins[i], "request-returned-" + i));
         s.next++;
-        if (s.next === 8) return settle("");
-        s.stage = "asking";
+        s.waiting = {wall:Date.now(), polls:0, first:null, ip:""};
+        s.stage = "response";
+        return {done:false,waitMs:500};
+    }
+    // Retain only scalar addresses in the run. Never keep a device proxy or
+    // include addresses in a response record.
+    function address(i) {
+        var port = endpoint(i).port;
+        try { return cmRadioIp(String(port.getIpAddress())); }
+        catch (unavailable) { return ""; }
+    }
+    function confirmed(i) {
+        var d = s.reading.rows[i].diagnostics;
+        return verdict(i) === "JOINED_A" && d.dhcpPort === true && d.dhcpProfile === true;
+    }
+    function prior() {
+        for (var i = 2; i < s.accepted.length; i++) {
+            var ip = address(i);
+            if (ip && !cmRadioPool(ip, spec) && ip !== "0.0.0.0" && !/^169[.]254[.]/.test(ip))
+                return "OUTSIDE_A";
+            if (!confirmed(i) || ip !== s.accepted[i]) return "RESPONSE_CHANGED";
+        }
+        return "";
+    }
+    function response() {
+        var i = s.next - 1, label = "response-" + i, w = s.waiting;
+        function expired() {
+            return time() - s.since >= 90000 || Date.now() - w.wall >= 120000;
+        }
+        function finish(reason) {
+            var ready = reason === "READY";
+            if (ready) {
+                guard();
+                record("radio-" + label, s.reading);
+                guard();
+            }
+            log(label, {name:plan.devices[i].name, appliedAt:s.since, polls:w.polls,
+                firstSample:ready ? w.sample : null, firstReady:w.first, ready:ready, reason:reason, unique:ready ? true : null,
+                prefix:s.accepted.length - 2});
+            if (!ready) return settle(reason);
+            if (s.next === 8) return settle("");
+            if (expired()) return settle("RESPONSE_TIMEOUT");
+            look("handoff", true);
+            return ask();
+        }
+        if (expired()) return finish("RESPONSE_TIMEOUT");
+        w.polls++;
+        look(label, true);
+        var reason = held() || prior();
+        if (reason) return finish(reason);
+        var ip = address(i);
+        if (ip && s.accepted.indexOf(ip) !== -1) return finish("DUPLICATE_IP");
+        if (expired()) return finish("RESPONSE_TIMEOUT");
+        if (s.now.unknown || !confirmed(i) || !cmRadioPool(ip, spec)) {
+            w.ip = "";
+            w.first = null;
+        } else if (ip !== w.ip) {
+            w.ip = ip;
+            w.first = time();
+            w.sample = s.reading;
+        } else if (s.reading.start - w.first >= 500) {
+            s.accepted.push(ip);
+            return finish("READY");
+        }
         return {done:false,waitMs:500};
     }
     function verdict(i) {
@@ -122,6 +190,7 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
         if (next.done) return next;
         s.origins = [null, null];
         for (var i = 2; i < 8; i++) s.origins[i] = base.position(i);
+        s.accepted = [null, null];
         s.asked = [];
         s.answers = [];
         s.next = 2;
@@ -132,15 +201,17 @@ function cmRadioSix(s, plan, guard, endpoint, observe, time, check, record, ipc,
         var stage = s.stage, due = {aligned:spec.aligned_ms, early:spec.post_ms[0],
             middle:spec.post_ms[1], late:spec.post_ms[2]};
         if (stage === "first" || stage === "second") return base.advance(t);
-        check((stage === "asking" || due[stage]) && Date.now()-s.wall < 180000, "SIX_TIMEOUT");
-        if (stage === "asking") return ask();
+        if (stage === "response") return response();
+        check(due[stage] && Date.now()-s.wall < 180000, "SIX_TIMEOUT");
         if (t-s.since < due[stage]) return {done:false,waitMs:500};
         look(stage);
         if (stage === "aligned") {
             s.wall = Date.now();
             return ask();
         }
-        if (!s.now.route || s.seen[0].gap || s.seen[1].gap) s.pathGap = true;
+        var elapsed = s.reading.start - s.since;
+        if (prior() || (stage === "early" && elapsed >= spec.post_ms[1]) ||
+            (stage === "middle" && elapsed >= spec.post_ms[2])) s.pathGap = true;
         s.cuts.forEach(function (cuts, k) { cuts.push(verdict(k + 2)); });
         if (stage === "late") return conclude();
         s.stage = stage === "early" ? "middle" : "late";

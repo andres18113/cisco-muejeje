@@ -98,6 +98,17 @@ function run(mode) {
         return;
     }
     assert.equal(code,"AP_DIFFERENT");
+    if(six && mode==="echo"){
+        assert.deepEqual([moves,end.code,end.requests,end.held,shows],[[2],"HELD",1,"RESPONSE_TIMEOUT",[["show ip dhcp binding","enable"]]]);
+        assert(!read("six-request-intent-3"));
+        return;
+    }
+    if(six)for(const i of order){
+        const v=read("six-response-"+i);
+        assert(v.ready && v.unique && v.prefix===i-1 && v.firstSample.end<=v.firstReady);
+        assert(read("radio-response-"+i).start>=v.firstReady+500);
+        if(i<7)assert(read("six-request-intent-"+(i+1)).sim>=v.sim);
+    }
     assert.deepEqual([sent,moves,shows],[[[0,"StockStation"]],order,[["show ip dhcp binding","enable"]]]);
     if(six)assert.deepEqual([end.written,end.requests,end.code,end.services],mode==="complete"?[true,6,"ALL_SIX",6]:[true,6,"NO_SERVICE",0]);
     else assert.deepEqual([end.written,end.zero,end.clients[0].associatedAfterZero],[true,true,mode==="complete"]);

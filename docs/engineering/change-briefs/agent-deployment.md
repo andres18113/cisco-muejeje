@@ -1247,3 +1247,19 @@ AP-02 is never written or moved. No station, profile, security, channel or
 power write exists. There is no unasked station left as a control here, so
 elapsed time is only bounded by the radio-align trial. Never award
 verification, retry or open a file. Discard the project after any failure.
+
+### Release each request on the previous station's response
+
+Risk L. The first six-client deployment had six associations but two
+stations shared an IP. The fixed-spacing alternative was exported only.
+Compare directly with the original six-client schedule. Keep its topology,
+order, single AP write, single request per station and final lease query.
+Use the existing nonblocking scheduler. A local response requires two
+consistent readings at least 500 simulated milliseconds apart with the
+expected AP, receiver, DHCP and a unique pool address. Recheck the whole
+confirmed group before each new effect. Do not store addresses in response
+receipts. Hold remaining requests on conflict, drift or a missing response
+after 90 simulated or 120 real seconds per client. The global deadline
+still applies. Report actual final sample times relative to the last
+request. A response releases work only. Service requires three final
+cuts, six distinct addresses before saving and a complete router table.
