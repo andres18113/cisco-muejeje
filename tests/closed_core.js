@@ -98,6 +98,28 @@ function run(o) {
     }
     return drive(f, "deploy", log);
 }
+for (const stage of ["apply", "persist"]) {
+    const f=make(), log=[], add=f.ws.addDevice, step=f.step;
+    f.ws.addDevice=(...args)=>{
+        const name=add(...args);
+        decorate(f.host.devices.at(-1),{},log);
+        return name;
+    };
+    f.step=()=>{
+        if (f.a.run && f.a.run.step===stage) {
+            // Keep model, type, hostname, console and workspace unchanged.
+            for (const d of f.host.devices) {
+                d.getObjectUuid=()=>"{99999999-aaaa-bbbb-cccc-000000000000}";
+            }
+        }
+        step();
+    };
+    const r=drive(f,"deploy",log);
+    // The persist preflight also checks availability through the bound sequencer.
+    assert.equal(r.failure.code,"CONFIG_OWNER_CHANGED");
+    assert.equal(log.length,stage==="apply"?0:120);
+    assert.equal(f.saves.length,0);
+}
 const variants = [
     ["expected names", {}], ["syslog in every reply", {syslog: true}],
     ["subinterface subintF", {sub: "subintF"}], ["subinterface subif", {sub: "subif"}],

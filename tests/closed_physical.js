@@ -150,6 +150,12 @@ function run() {
         assert.equal(receipt.input_type, expected);
         assert.equal(receipt.type, expected);
         assert.equal(receipt.x, d.x - 23);
+        const actual = f.net.getDevice(d.name);
+        assert.equal(f.api.owns(d.name, {...actual}), true);
+        for (const id of ["", null, "{00000000-0000-0000-0000-000000000000}",
+            "{11111111-1111-1111-1111-111111111111}"]) {
+            assert.equal(f.api.owns(d.name, {...actual,getObjectUuid:()=>id}), false);
+        }
     }
     for (const m of plan.modules) {
         assert.ok(f.api.ready(m));
@@ -161,6 +167,7 @@ function run() {
     for (const e of plan.links) assert.ok(f.api.link(e).created);
     assert.equal(f.api.custody(), true);
     const reopened = physical(f.ipc, clone(plan));
+    assert.equal(reopened.owns(plan.devices[0].name,f.devices[0]), false);
     for (const m of plan.modules) {
         assert.ok(reopened.observed(m));
         if (m.model === "AC-POWER-SUPPLY") assert.equal(reopened.supplyIdentity(m), "MATCH");

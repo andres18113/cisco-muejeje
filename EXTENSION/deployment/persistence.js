@@ -80,9 +80,17 @@ function cmClosedPersistence(ipc, plan, config, role) {
             throw new Error("PERSISTENCE_UNCERTAIN");
         } finally { busy = false; }
     }
+    function matches(name, d) {
+        if (!d || d.getName() !== name) return false;
+        if (role === "deploy") {
+            check(typeof config.owns === "function" && config.owns(name, d) === true,
+                "PERSISTENCE_OWNER_CHANGED");
+        }
+        return true;
+    }
     function device(entry) {
         var d = ipc.network().getDevice(entry.name);
-        check(d && d.getName() === entry.name && d.getModel() === entry.model &&
+        check(matches(entry.name, d) && d.getModel() === entry.model &&
             d.getType() === entry.type && d.getHostName() === entry.host &&
             d.getPower() === true && d.isBooting() === false &&
             typeof d.getStartupFile === "function", "PERSISTENCE_DEVICE");
@@ -92,8 +100,8 @@ function cmClosedPersistence(ipc, plan, config, role) {
         var d = device(entry), line = d.getIpcTerminalLine(), consoleLine = d.getConsoleLine();
         var prompt = entry.host + "#";
         check(d.getEnablePassword() === "" && d.getEnableSecret() === "" &&
-            line.getOwnerDevice().getName() === entry.name &&
-            consoleLine.getOwnerDevice().getName() === entry.name &&
+            matches(entry.name, line.getOwnerDevice()) &&
+            matches(entry.name, consoleLine.getOwnerDevice()) &&
             line.getCommandInput() === "" && consoleLine.getCommandInput() === "" &&
             line.getMode() === "enable" && line.getPrompt() === prompt, "PERSISTENCE_BUSY");
         if (typeof line.getOutput === "function") {
@@ -179,11 +187,11 @@ function cmClosedPersistence(ipc, plan, config, role) {
     }
     function mac(a) {
         var phone = ipc.network().getDevice(a.phone);
-        check(phone && phone.getName() === a.phone && phone.getModel() === "7960" &&
+        check(matches(a.phone, phone) && phone.getModel() === "7960" &&
             phone.getType() === 12 && a.phone_port === "Switch", "STARTUP_PHONE");
         var port = phone.getPort(a.phone_port);
         check(port && port.getName() === a.phone_port &&
-            port.getOwnerDevice().getName() === a.phone, "STARTUP_PHONE");
+            matches(a.phone, port.getOwnerDevice()), "STARTUP_PHONE");
         var value = port.getMacAddress();
         check(typeof value === "string" &&
             /^([a-f\d]{12}|[a-f\d]{4}(\.[a-f\d]{4}){2}|[a-f\d]{2}([:-][a-f\d]{2}){5})$/i.test(value),

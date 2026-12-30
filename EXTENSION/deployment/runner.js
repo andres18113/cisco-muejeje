@@ -159,7 +159,7 @@ function cmClosedAdvance(a, r) {
         if (i === plan.links.length) {
             cmClosedGraph(p.snapshot());
             if (!plan.actions.length) return transition("save");
-            r.config = cmClosedConfiguration(ipc, plan);
+            r.config = cmClosedConfiguration(ipc, plan, p.owns);
             r.steps = r.config.steps();
             return transition("apply");
         }
@@ -207,7 +207,9 @@ function cmClosedAdvance(a, r) {
 }
 
 function cmClosedObserve(a, r, transition, completed) {
-    if (!r.reader) r.reader = cmClosedConfiguration(ipc, CM_PLAN);
+    if (!r.reader) {
+        r.reader = cmClosedConfiguration(ipc, CM_PLAN, r.role === "deploy" ? r.physical.owns : null);
+    }
     var steps = CM_PLAN.actions, i = r.position;
     if (i < steps.length) {
         var row = steps[i];

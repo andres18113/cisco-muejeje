@@ -101,6 +101,15 @@ function cmClosedPhysical(ipc, plan) {
             "DEVICE_TYPE_MISMATCH");
         return kind;
     }
+    // Compare the actual receiver (including a port or line owner) against
+    // creation receipts. Never retain a device wrapper or adopt a reopened one.
+    function owns(name, d) {
+        var receipt = owned["#" + name];
+        if (!receipt || blocked || !d) return false;
+        try {
+            return d.getName() === name && d.getType() === receipt.kind && uuid(d) === receipt.id;
+        } catch (unavailable) { return false; }
+    }
     function target(name, requireOwned) {
         var d = ipc.network().getDevice(name), s = devices["#" + name];
         check(s && d && d.getName() === name && d.getModel() === s.model, "TARGET_MISMATCH");
@@ -466,7 +475,7 @@ function cmClosedPhysical(ipc, plan) {
         check(n === net.getDeviceCount() && l === net.getLinkCount(), "TOPOLOGY_CHANGED");
         return result;
     }
-    return {create: call(create, true), creationEvidence: creationEvidence,
+    return {create: call(create, true), creationEvidence: creationEvidence, owns: owns,
         install: call(install, true), link: call(link, true),
         ready: call(ready, false), complete: call(complete, false), observed: call(observed, false),
         supplyIdentity: call(supplyIdentity, false), custody: call(custody, false),

@@ -150,6 +150,9 @@ module.exports = (ctx, mock, finish, compiled) => {
         assert.equal(calls.length,1);
     }
     for (const change of [
+        d=>d.getObjectUuid=()=>"replacement",
+        d=>{const line=d.getIpcTerminalLine();d.getIpcTerminalLine=()=>({...line,
+            getOwnerDevice:()=>({...d,getObjectUuid:()=>"replacement"})});},
         d=>d.mode="user",d=>d.suffix=">",d=>d.input="pending",d=>d.host="Wrong",
         d=>d.boot=true,d=>d.getPower=()=>false,d=>d.getName=()=>"foreign",
         d=>d.getModel=()=>"2911",d=>d.getType=()=>"0",d=>d.getEnableSecret=()=>"set",

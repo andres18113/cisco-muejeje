@@ -14,12 +14,13 @@ const devices = [
 ].map(([name, model, type]) => ({name, model, type}));
 
 function mock(plan) {
-    const events = [], all = new Map();
+    const events = [], all = new Map(), created = new Map();
     for (const [i, model] of plan.devices.entries()) {
         const d = {
             host: "Stock", mode: "logout", suffix: "", boot: false, input: "",
             mac: "0200.0000." + (i + 1).toString(16).padStart(4, "0"),
             ip: "0.0.0.0", mask: "0.0.0.0", gateway: "0.0.0.0", dhcp: false,
+            getObjectUuid: () => "created-" + i,
             getName: () => model.name, getModel: () => model.model, getType: () => model.type,
             getHostName: () => d.host, getPower: () => true, isBooting: () => d.boot,
             getEnableSecret: () => "", getEnablePassword: () => "",
@@ -65,10 +66,12 @@ function mock(plan) {
                 return {first: 0, second: d.output || ""};
             }
         };
+        created.set(model.name, d.getObjectUuid());
         all.set(model.name, d);
     }
     const ipc = {network: () => ({getDevice: name => all.get(name)})};
-    return {events, all, ipc, api: make(ipc, plan)};
+    const owns = (name, d) => created.has(name) && created.get(name) === d.getObjectUuid();
+    return {events, all, ipc, api: make(ipc, plan, owns)};
 }
 
 const hostname = {name:"R1", kind:"configure_hostname", phase:"configuration",
@@ -243,6 +246,48 @@ for (const [action,alias] of [[fixed,10],[dhcp,18]]) {
     });
     assert.throws(()=>busy.api.apply(hostname), /IOS_BUSY/);
     assert.equal(busy.events.length,0);
+}
+// Keep name, type, model and phone MAC unchanged throughout replacement.
+for (const [a, name] of [[hostname,"R1"],[fixed,"P1"],[dhcp,"L1"],[binding,"T1"]]) {
+    const env = mock(single(a)), d = env.all.get(name);
+    env.all.set(name, {...d, getObjectUuid: () => "replacement"});
+    assert.throws(() => env.api.apply(a), /CONFIG_OWNER_CHANGED/);
+    assert.throws(() => env.api.apply(a), /CONFIG_BLOCKED/);
+    assert.equal(env.events.length, 0);
+}
+for (const [a,name,getter] of [[fixed,"P1","getPort"], [binding,"T1","getPort"],
+    [hostname,"R1","getConsoleLine"],[hostname,"R1","getIpcTerminalLine"]]) {
+    const env = mock(single(a)), d = env.all.get(name), original = d[getter];
+    d[getter] = (...args) => ({...original.apply(d,args),
+        getOwnerDevice: () => ({...d, getObjectUuid: () => "replacement"})});
+    assert.throws(() => env.api.apply(a), /CONFIG_OWNER_CHANGED/);
+    assert.equal(env.events.length, 0);
+}
+{
+    const env = mock(single(binding));
+    env.api.apply(binding);
+    env.all.get("T1").getObjectUuid = () => "replacement";
+    assert.throws(() => env.api.apply(binding), /CONFIG_OWNER_CHANGED/);
+    assert.equal(env.events.length, 1);
+}
+{
+    const env = mock(single(dhcp)), d = env.all.get("L1"), port = d.getPort(dhcp.port);
+    const set = port.setDhcpClientFlag;
+    d.getPort = () => port;
+    port.setDhcpClientFlag = flag => {
+        set(flag);
+        d.getObjectUuid = () => "changed-after-dispatch";
+    };
+    assert.throws(() => env.api.apply(dhcp), /CONFIG_OWNER_CHANGED/);
+    assert.throws(() => env.api.apply(dhcp), /CONFIG_BLOCKED/);
+    assert.deepEqual(env.events, ["dhcp"]);
+}
+{
+    const plan = single(hostname), env = mock(plan);
+    const reopened = make(env.ipc, plan);
+    assert.equal(reopened.observe(hostname).code, "DRIFT");
+    assert.throws(() => reopened.apply(hostname), /CONFIG_READ_ONLY/);
+    assert.equal(env.events.length, 0);
 }
 if (process.argv.includes("--persistence")) {
     vm.runInContext(fs.readFileSync("EXTENSION/deployment/persistence.js","utf8"),context);

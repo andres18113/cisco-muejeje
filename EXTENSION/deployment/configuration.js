@@ -1,6 +1,6 @@
 // The only input is the compiler's sealed, in-memory plan. No mailbox,
 // console automation, dynamically evaluated code or retained IPC objects.
-function cmClosedConfiguration(ipc, plan) {
+function cmClosedConfiguration(ipc, plan, owns) {
     var devices = {}, originals = {}, pins = {}, sequence = [];
     var position = 0, step = 0, failed = false, busy = false, boot = null;
     var expected = null, boundMac = null, claimed = {}, readings = {};
@@ -17,9 +17,16 @@ function cmClosedConfiguration(ipc, plan) {
     function item(name) {
         return devices["@" + name];
     }
+    // Only the deployment sequencer receives physical creation authority.
+    // The reader on a reopened copy has no such receipts and cannot apply.
+    function matches(name, d) {
+        if (!d || d.getName() !== name) return false;
+        if (owns) check(owns(name, d) === true, "CONFIG_OWNER_CHANGED");
+        return true;
+    }
     function exact(name) {
         var target = item(name), d = ipc.network().getDevice(name);
-        check(target && d && d.getName() === name && d.getModel() === target.model, "CONFIG_DEVICE");
+        check(target && matches(name, d) && d.getModel() === target.model, "CONFIG_DEVICE");
         var actual = d.getType();
         check(actual === target.type ||
             (target.model === "Printer-PT" && target.type === 8 && actual === 10) ||
@@ -31,7 +38,7 @@ function cmClosedConfiguration(ipc, plan) {
     }
     function port(d, name) {
         var p = d.getPort(name);
-        check(p && p.getName() === name && p.getOwnerDevice().getName() === d.getName(),
+        check(p && p.getName() === name && matches(d.getName(), p.getOwnerDevice()),
               "CONFIG_PORT");
         return p;
     }
@@ -170,8 +177,8 @@ function cmClosedConfiguration(ipc, plan) {
         check(typeof hostname === "string" && /^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(hostname) &&
             d.getEnablePassword() === "" && d.getEnableSecret() === "", "IOS_IDENTITY");
         var consoleLine = d.getConsoleLine(), line = d.getIpcTerminalLine();
-        check(consoleLine.getOwnerDevice().getName() === name &&
-            consoleLine.getCommandInput() === "" && line.getOwnerDevice().getName() === name &&
+        check(matches(name, consoleLine.getOwnerDevice()) &&
+            consoleLine.getCommandInput() === "" && matches(name, line.getOwnerDevice()) &&
             line.getCommandInput() === "", "IOS_BUSY");
         var mode = line.getMode(), prompt = line.getPrompt();
         check(typeof mode === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(mode) &&
@@ -304,6 +311,7 @@ function cmClosedConfiguration(ipc, plan) {
         else if (step === 2) result = p.setDefaultGateway(a.gateway);
         else result = p.setDnsServerIp(a.dns);
         check(result !== false, "ENDPOINT_REJECTED");
+        port(exact(a.name), a.port);
         return dhcp || step === (a.dns ? 3 : 2);
     }
     function progress(done, code) {
@@ -317,6 +325,7 @@ function cmClosedConfiguration(ipc, plan) {
     }
     function apply(a) {
         return protectedCall(function () {
+            check(typeof owns === "function", "CONFIG_READ_ONLY");
             check(a && a === sequence[position], "CONFIG_ORDER");
             pinned(a);
             var d = exact(a.name), done;
@@ -359,7 +368,7 @@ function cmClosedConfiguration(ipc, plan) {
         var p = port(d, a.port);
         if (noAddress(d, p)) return reading("AP_NO_ADDRESS_CHANNEL");
         var ip = d.getProcess("HostIpProcess");
-        if (!ip || ip.getOwnerDevice().getName() !== a.name ||
+        if (!ip || !matches(a.name, ip.getOwnerDevice()) ||
             typeof p.getIpAddress !== "function" || typeof p.getSubnetMask !== "function" ||
             typeof p.isDhcpClientOn !== "function") return reading("UNOBSERVABLE");
         var address = String(p.getIpAddress()), mask = String(p.getSubnetMask());
@@ -370,7 +379,7 @@ function cmClosedConfiguration(ipc, plan) {
         var ok = mask === a.mask && gateway === a.gateway;
         if (a.dns) {
             var dns = d.getProcess("DnsClient");
-            if (!dns || dns.getOwnerDevice().getName() !== a.name) return reading("UNOBSERVABLE");
+            if (!dns || !matches(a.name, dns.getOwnerDevice())) return reading("UNOBSERVABLE");
             ok = ok && String(dns.getServerIp()) === a.dns;
         }
         if (a.kind === "set_endpoint_dhcp") {
@@ -415,7 +424,7 @@ function cmClosedConfiguration(ipc, plan) {
                 var iface = d.getPort(name);
                 if (!iface || typeof iface.getIpAddress !== "function" ||
                     typeof iface.getSubnetMask !== "function") return reading("UNOBSERVABLE");
-                check(iface.getName() === name && iface.getOwnerDevice().getName() === a.name,
+                check(iface.getName() === name && matches(a.name, iface.getOwnerDevice()),
                     "CONFIG_PORT");
                 return reading(String(iface.getIpAddress()) === addr[2] &&
                     String(iface.getSubnetMask()) === addr[3] ? "IP_MASK_ONLY" : "DRIFT");
@@ -508,6 +517,7 @@ function cmClosedConfiguration(ipc, plan) {
         available: function (name) {
             return protectedCall(function () { return !booting(exact(name)); });
         },
+        owns: owns,
         steps: function () { return sequence.slice(); },
         status: function () {
             return {index: position, step: step, submitted: submitted, accepted: accepted,
