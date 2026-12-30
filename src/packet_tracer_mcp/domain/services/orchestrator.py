@@ -28,6 +28,7 @@ from ..models.errors import ValidationResult
 from ..models.plans import DevicePlan, LinkPlan, TopologyPlan, ValidationCheck
 from ..models.requests import TopologyRequest
 from ..models.vlans import AccessPortConfig, TrunkConfig, VLANConfig
+from ..rules.cable_rules import MISSING_UPLINK
 from .ip_planner import IPPlanner
 from .validator import validate_plan
 
@@ -283,13 +284,20 @@ def _create_links(
     def _gig(name: str, model: str) -> str | None:
         return _next_port(name, model, PortSpeed.GIGABIT_ETHERNET)
 
+    def _uplink(router: DevicePlan, peer: DevicePlan) -> str | None:
+        port = _gig(router.name, router.model)
+        if port is None:
+            # Preserve the attempted edge for validation after a JSON round trip.
+            plan.metadata[MISSING_UPLINK + peer.name] = router.name
+        return port
+
     def _fast(name: str, model: str) -> str | None:
         return _next_port(name, model, PortSpeed.FAST_ETHERNET)
 
     # Router ↔ Router — la FORMA depende del template (antes siempre era cadena, lo
     # que hacía que three_router_triangle quedara sin el cierre R3↔R1 = sin redundancia).
     def _link_routers(ra, rb):
-        p1, p2 = _gig(ra.name, ra.model), _gig(rb.name, rb.model)
+        p1, p2 = _uplink(ra, rb), _gig(rb.name, rb.model)
         if p1 and p2:
             plan.links.append(
                 LinkPlan(
@@ -318,7 +326,7 @@ def _create_links(
     spr = req.switches_per_router
     for i, router in enumerate(routers):
         for sw in switches[i * spr : (i + 1) * spr]:
-            rp, sp = _gig(router.name, router.model), _gig(sw.name, sw.model)
+            rp, sp = _uplink(router, sw), _gig(sw.name, sw.model)
             if rp and sp:
                 plan.links.append(
                     LinkPlan(
@@ -418,7 +426,7 @@ def _create_links(
     # Router ↔ Cloud
     if cloud and routers:
         last = routers[-1]
-        rp, cp = _gig(last.name, last.model), _fast(cloud.name, cloud.model)
+        rp, cp = _uplink(last, cloud), _fast(cloud.name, cloud.model)
         if rp and cp:
             plan.links.append(
                 LinkPlan(

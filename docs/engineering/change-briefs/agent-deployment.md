@@ -358,3 +358,13 @@ switch virtual interfaces. Count a Layer 3 action only when its own
 IPv4 and dotted netmask are present. Check swapped gateways, an address
 on another switch, missing fields and a contradictory mask. This adds
 no request and grants no configuration capability.
+
+### Template port exhaustion
+
+Five offline inputs yielded disconnected plans without a warning. Preserve
+the existing graph and validation contract. Record the specific uplink a
+template could not allocate and issue an `INSUFFICIENT_PORTS` warning if
+the connection is still missing and the router has no spare gigabit port.
+Check the round trip through both planning and validation, repaired plans,
+wireless devices and partial plans. No changes to topology defaults or
+device admission are required.

@@ -2,10 +2,50 @@
 
 from __future__ import annotations
 
+from ...shared.enums import PortSpeed
 from ..catalog.cables import CABLE_TYPES, infer_cable
-from ..catalog.devices import get_valid_ports
+from ..catalog.devices import get_ports_by_speed, get_valid_ports, resolve_model
 from ..models.errors import ErrorCode, PlanError
 from ..models.plans import TopologyPlan
+
+MISSING_UPLINK = "planner.missing_uplink."
+
+
+def _missing_uplinks(plan: TopologyPlan, used: dict[str, str]) -> list[PlanError]:
+    """Recheck only attempted links. Unconnected devices may be intentional."""
+    if not plan.metadata:
+        return []
+    issues = []
+    for peer in plan.devices:
+        source = plan.metadata.get(MISSING_UPLINK + peer.name)
+        if (
+            not source
+            or peer.wireless
+            or peer.category not in {"router", "switch", "cloud"}
+        ):
+            continue
+        router = plan.device_by_name(source)
+        if router is None or router.category != "router" or source == peer.name:
+            continue
+        if any(
+            {link.device_a, link.device_b} == {source, peer.name} for link in plan.links
+        ):
+            continue
+        model = resolve_model(router.model)
+        if model is None:
+            continue
+        ports = get_ports_by_speed(model, PortSpeed.GIGABIT_ETHERNET)
+        if any(f"{source}:{p.full_name}" not in used for p in ports):
+            continue
+        issues.append(
+            PlanError(
+                code=ErrorCode.INSUFFICIENT_PORTS,
+                device=source,
+                message=f"Falta el enlace a {peer.name}. No hay puertos GigabitEthernet libres.",
+                suggestion="Revisar el modelo del router o reducir los enlaces solicitados.",
+            )
+        )
+    return issues
 
 
 def validate_links(plan: TopologyPlan) -> tuple[list[PlanError], list[PlanError]]:
@@ -81,6 +121,7 @@ def validate_links(plan: TopologyPlan) -> tuple[list[PlanError], list[PlanError]
                 )
             )
 
+    warnings.extend(_missing_uplinks(plan, port_usage))
     return errors, warnings
 
 
