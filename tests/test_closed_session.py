@@ -154,3 +154,26 @@ def test_closed_radio_stock() -> None:
         check=True,
         timeout=30,
     )
+
+
+def test_closed_radio_align(tmp_path: Path) -> None:
+    """Write one AP SSID at most and leave every station and profile alone."""
+    bundle = render("radio-align", "7" * 32)["main.js"]
+    assert b"function cmRadioAlign(" in bundle
+    assert b"function cmRadioStock(" not in bundle
+    radio = bundle.split(b"function cmRadioPilot(")[1]
+    assert not re.search(rb"\.(password|userID|key|authenType|dhcpRun)\b", radio)
+    effects = re.findall(rb"\.((?:set|reset|move|add|remove|delete)\w+)\(", radio)
+    assert sorted(effects) == [b"moveByInPhysicalWS", b"setSsid"]
+    assert bundle.count(b".moveByInPhysicalWS(0, 0)") == 1
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-align")
+    script = tmp_path / "align.js"
+    script.write_bytes(bundle)
+    plan = json.dumps(compile_plan(ROOT, "radio-align")).encode()
+    for command, data in (
+        ([node, "tests/radio-align.test.js"], plan),
+        ([node, "tests/closed_radio_align.js", str(script)], None),
+    ):
+        subprocess.run(command, input=data, check=True, timeout=30)

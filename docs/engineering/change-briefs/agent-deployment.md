@@ -1184,3 +1184,31 @@ signal, unreadable field or divergent control separately. The experiment
 alone cannot separate SSID choice from avoiding profile writes. Check
 the assembled agent for excluded setters, then run the radio tests and
 the full closed suite before a fresh export.
+
+### Match AP-01 to the factory station profile
+
+Risk L. Use radio-align only if radio-stock stops with a failed joint
+comparison of the AP, client and profile labels. It asks whether AP-01 can adopt the
+label that CAM-01 already holds, without any station or profile write.
+
+Record a baseline matrix with the type of each component and its
+equalities. Null means that one side was unreadable, never an inequality.
+Never record a label. Continue only for one usable profile whose label
+equals the CAM-01 SSID while both APs differ from it. Every other code ends
+without a radio write. Stop codes include MODE_MISMATCH, ALIGNED, PROBE, CLIENT_UNREADABLE, AP_UNREADABLE,
+CONTROL_UNREADABLE, PROFILE_COUNT, PROFILE_UNUSABLE,
+CLIENT_PROFILE_DIFFERENT, CONTROL_NOT_DISTINCT and NO_SETTER.
+
+Require the pinned authentication modes on AP-01 and CAM-01 to agree.
+Observe 15 and 30 simulated seconds first. Any activity, gap or router path
+fault withholds the write. Set the AP-01 SSID once and wait 30 seconds. If
+no station joined, send one zero displacement request to CAM-01. Observe 30,
+60 and 120 seconds later and read the automatic leases once. AP-02 keeps its
+factory SSID and is the negative control. The other five stations are never
+written. They may hold the same profile, so their joining A supports the
+match and is not a failed control.
+
+Keep detection and association apart. Require an AP-01 receiver, an
+automatic lease for the station MAC and the same address on the station.
+No activity at all is inconclusive. One session cannot separate the match
+from elapsed time. Never award verification, retry or open a file.

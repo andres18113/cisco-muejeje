@@ -331,6 +331,25 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-align":
+        base = compile_plan(root, "radio-profile-only")
+        spec = dict(
+            base["experiment"],
+            written=[0],
+            control_ap=1,
+            pre_ms=[15000, 30000],
+            aligned_ms=30000,
+            post_ms=[30000, 60000, 120000],
+        )
+        aligned = dict(base, profile=profile, experiment=spec)
+        wire = json.dumps(
+            aligned, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        _require(
+            hashlib.sha256(wire.encode("ascii")).hexdigest()
+            == "3a5ca8f7af8e784274523636e76110df663ed2fca46621dad8f8587b69bf0510"
+        )
+        return aligned
     if type(profile) is str and profile == "radio-stock":
         base = compile_plan(root, "radio-profile-only")
         spec = dict(base["experiment"], untouched=[0, 2], post_ms=[30000, 60000, 120000])
