@@ -331,6 +331,71 @@ def compile_plan(root: Path, profile: str) -> dict:
     voice signals finish the matching access actions after the voice bootstrap
     and before control. Serial verification targets make no DCE assumption.
     """
+    if type(profile) is str and profile == "radio-profile-only":
+        cross = compile_plan(root, "radio-cross")
+        router, access = "PILOT-ZONE-A-RTR-01", cross["devices"][0]["name"]
+        gateway, mask, reserved = "10.250.77.1", "255.255.255.0", "10.250.77.10"
+        commands = dict(
+            configure_hostname=[f"hostname {router}"],
+            configure_radio_gateway=[
+                "interface FastEthernet0/0",
+                f"ip address {gateway} {mask}",
+                "no shutdown",
+                "exit",
+            ],
+            configure_dhcp_pool=[
+                f"ip dhcp excluded-address {gateway} {reserved}",
+                "ip dhcp pool PILOT-RADIO",
+                f"network 10.250.77.0 {mask}",
+                f"default-router {gateway}",
+                "exit",
+            ],
+        )
+        joined = dict(
+            cross,
+            profile=profile,
+            devices=[
+                *cross["devices"],
+                dict(name=router, model="2811", type=0, x=700, y=400),
+            ],
+            links=[
+                dict(
+                    a=router,
+                    pa="FastEthernet0/0",
+                    b=access,
+                    pb="Port 0",
+                    type=PT_CONNECT_TYPE["cross"],
+                )
+            ],
+            actions=[
+                dict(
+                    id=f"{router}/{kind}",
+                    phase="configuration",
+                    kind=kind,
+                    name=router,
+                    commands=lines,
+                )
+                for kind, lines in commands.items()
+            ],
+            experiment=dict(
+                subject=2,
+                reference=7,
+                access_point=0,
+                settle_ms=30000,
+                router=router,
+                address=gateway,
+                first="10.250.77.11",
+                last="10.250.77.254",
+            ),
+        )
+        wire = json.dumps(
+            joined, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        _require(
+            hashlib.sha256(wire.encode("ascii")).hexdigest()
+            == "38fd7570399459dc2f74181347590bc909b633ccd36845ecfd652cd39ab540ab"
+        )
+        return joined
     if type(profile) is str and profile == "radio-discovery":
         experiment = dict(
             channel_index=5,

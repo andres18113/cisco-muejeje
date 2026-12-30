@@ -1068,3 +1068,41 @@ Record intent and recheck ownership before each effect, never replay a write.
 Record actual movement return, coordinates and channel readback. Reobserve all
 eight after each phase. Retain unknown readings and never award verification.
 The supervisor controls the disposable project and release after any failure.
+
+#### Fixed-position radio-profile-only (L, proposed for independent review)
+
+Question. With position, channel, power and both APs unchanged, does replacing
+the factory current profile of CAM-01 make it join AP-01.
+
+Variable. The current profile of CAM-01, written at most once after matching
+readings 30 and 60 simulated seconds from the last SSID change. The planned
+SSID and the measured AP-01 Port 1 MAC replace the factory ones. Every other
+argument repeats the factory value. The key, user and password go empty.
+
+Constants. Positions, device and port power, radio band, channel, network
+type, AP broadcast and MAC filter, and the DHCP flags of all six clients. The
+other five clients are controls. CAM-02 is also the factory reference. The
+2811 has one pool and one cable, to Port 0 of AP-01. AP-02 has no uplink.
+
+Falsifiers. NO_EFFECT after 120 simulated seconds with a working router path
+rejects a sufficient profile change at this position only. It cannot reject
+one that also needs closer placement, because no network was visible there.
+CONTROL_CHANGED or a signal before the call denies that the profile was the
+cause. NOT_ISOLATED reports a constant or a DHCP flag that did not hold.
+
+Evidence. The return value, the SSID, the profile MAC and the current AP of
+CAM-01 may repeat the write and give no credit. SUBJECT_LEASE requires the same
+pool address on CAM-01 and in the lease for its MAC, with every control
+unchanged. SUBJECT_RADIO_ONLY is a receiver without a lease. Anything unread is
+INCONCLUSIVE. Never award verification. Compare each client's current profile
+with the SSID read from that client in both cuts and record fixed labels only.
+
+Signature. The IpcAPI help lists parameter types for
+setCurrentProfileStringIPs without names. The Java reference installed with
+the simulator (pt-cep-java-framework-9.0.0.0-docs.zip, WirelessClientProcess)
+names all fifteen in the order of setCurrentProfile. The typed variant takes a
+native MAC, and no script call with one has been measured here.
+
+Authority. Recheck lease, document, custody and role after each journal write
+and before the call and the single EXEC read. A receipt never authorizes an
+effect. No fallback, retry, startup write, second open or second EXEC read.

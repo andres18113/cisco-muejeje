@@ -85,12 +85,14 @@ function cmClosedConfiguration(ipc, plan, owns) {
     }
     // Narrow the renderer's vocabulary further to the canonical deployment.
     // The plan itself is authenticated by the enclosing one-use controller.
+    var joined = plan.profile === "radio-profile-only";
     var grammar = {
         configure_hostname: /^hostname [A-Za-z][A-Za-z0-9-]{0,62}$/,
         create_vlan: /^vlan \d+;name [A-Za-z0-9-]+;exit$/,
         configure_access_port: /^interface (Fast|Gigabit)Ethernet[\d/]+;switchport mode access;switchport access vlan \d+;exit$/,
         configure_trunk: /^interface (Fast|Gigabit)Ethernet[\d/]+;(switchport trunk encapsulation dot1q;)?switchport mode trunk;switchport trunk allowed vlan [\d,]+;exit$/,
         configure_routed_interface: /^interface Serial\d+\/\d+;ip address [\d.]+ [\d.]+;no shutdown;exit$/,
+        configure_radio_gateway: /^interface FastEthernet0\/0;ip address [\d.]+ [\d.]+;no shutdown;exit$/,
         configure_subinterface: /^(interface FastEthernet[\d/]+;no shutdown;exit;)?interface FastEthernet[\d/]+\.\d+;encapsulation dot1Q \d+;ip address [\d.]+ [\d.]+;exit$/,
         configure_dhcp_pool: /^ip dhcp excluded-address [\d.]+( [\d.]+)?;ip dhcp pool [A-Z_-]+;network [\d.]+ [\d.]+;default-router [\d.]+;exit$/,
         configure_stp: /^spanning-tree mode pvst(;spanning-tree vlan \d+ priority \d+)*$/,
@@ -134,7 +136,8 @@ function cmClosedConfiguration(ipc, plan, owns) {
         } else {
             var control = /^(configure_stp|configure_stp_edge_port|configure_ripv2)$/.test(a.kind);
             var voice = /^(enable_call_control|configure_call_control_source|create_extension|bind_phone_to_extension|configure_voice_dhcp_option|generate_phone_configuration_files|voice_signal)$/.test(a.kind);
-            var router = /^(configure_routed_interface|configure_subinterface|configure_dhcp_pool|configure_ripv2)$/.test(a.kind) ||
+            check(a.kind !== "configure_radio_gateway" || joined, "IOS_PLAN");
+            var router = /^(configure_radio_gateway|configure_routed_interface|configure_subinterface|configure_dhcp_pool|configure_ripv2)$/.test(a.kind) ||
                 (voice && a.kind !== "voice_signal");
             check(a.phase === (control ? "control" : voice ? "voice" : "configuration") &&
                 (a.kind === "configure_hostname" || (d.model === "2811") === router) &&
@@ -543,6 +546,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
         if (profile && (command === "show ip interface brief" || command === "show ephone")) {
             check(host === name, "IOS_IDENTITY");
         }
+        if (command === "show ip dhcp binding") {
+            check(joined && host === name && d.getModel() === "2811", "IOS_IDENTITY");
+        }
         if (command === "show ip route rip" || command === "show startup-config") {
             check(profile && host === name, "IOS_IDENTITY");
             if (command === "show ip route rip") {
@@ -557,7 +563,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         }
         readings[name + ":" + command] = true;
         var text, after;
-        try { text = submit(d, command, "enable", 262144); }
+        try { text = submit(d, command, "enable", command === "show ip dhcp binding" ? 4096 : 262144); }
         finally {
             // Do not hide loss of ownership behind an incomplete reply.
             after = exact(name);
@@ -679,6 +685,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
         _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
         _rip: function (name) { return protectedCall(function () { return query(name, "show ip route rip"); }); },
+        _leases: function (name) { return protectedCall(function () { return query(name, "show ip dhcp binding"); }); },
         _startup: function (name) { return protectedCall(function () { return query(name, "show startup-config"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
         apply: apply, observe: observe, serial: serial, wire: wire,

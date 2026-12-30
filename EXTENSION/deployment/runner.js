@@ -56,7 +56,7 @@ function cmClosedAdvance(a, r) {
     var plan = CM_PLAN, now = Date.now(), i = r.position, p = r.physical;
     var f = a.files, result, step, graph;
     var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross" ||
-        plan.profile === "radio-discovery";
+        plan.profile === "radio-discovery" || plan.profile === "radio-profile-only";
     function transition(name) {
         r.step = name;
         r.position = 0;
@@ -144,7 +144,7 @@ function cmClosedAdvance(a, r) {
         a.panel.devices = graph.devices.length;
         a.panel.links = graph.links.length;
         completed("topology.observe");
-        return transition(plan.actions.length ? "observe" : "finish");
+        return transition(plan.actions.length && !radio ? "observe" : "finish");
     }
     if (r.step === "observe") return cmClosedObserve(a, r, transition, completed);
     if (r.step === "diagnose") {
@@ -195,7 +195,7 @@ function cmClosedAdvance(a, r) {
         if (!r.late) r.late = cmClosedUplinks(plan);
         if (i === plan.links.length) {
             cmClosedGraph(p.snapshot(), r.late);
-            if (radio) return transition("radio");
+            if (radio && !plan.actions.length) return transition("radio");
             if (!plan.actions.length) return transition("save");
             r.config = cmClosedConfiguration(ipc, plan, p.owns);
             r.steps = r.config.steps();
@@ -273,6 +273,7 @@ function cmClosedAdvance(a, r) {
                 return 20;
             }
         }
+        if (radio && i === r.steps.length) return transition("radio");
         if (i === r.steps.length) {
             cmClosedVoicePorts(a, r, r.config);
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);

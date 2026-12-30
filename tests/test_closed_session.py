@@ -1,6 +1,7 @@
 """Exercise the sealed hardware bundle without reaching the native application."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -105,3 +106,32 @@ def test_radio_discovery() -> None:
         check=True,
         timeout=15,
     )
+
+
+def test_radio_profile_only(tmp_path: Path) -> None:
+    """Allow one profile call and one EXEC read, and refuse any reopening."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-profile-only")
+    bundle = render("radio-profile-only", "5" * 32)["main.js"]
+    for call in (
+        b".setSsid(",
+        b".setCurrentProfileStringIPs(",
+        b'query(name, "show ip dhcp binding")',
+    ):
+        assert bundle.count(call) == 1
+    radio = bundle.split(b"function cmRadioPilot(")[1]
+    assert not re.search(rb"\.(password|userID|key|setDhcp\w*|dhcpRun)\b", radio)
+    effects = set(re.findall(rb"\.((?:set|reset|move|add|remove|delete)\w+)\(", radio))
+    assert effects == {b"setSsid", b"setCurrentProfileStringIPs"}
+    script = tmp_path / "profile.js"
+    script.write_bytes(bundle)
+    for name in ("hardware", "routing-core", "full", "radio-cross", "radio-discovery"):
+        other = render(name, "5" * 32)["main.js"]
+        assert b".setCurrentProfileStringIPs(" not in other
+    plan = json.dumps(compile_plan(ROOT, "radio-profile-only")).encode()
+    for command, data in (
+        ([node, "tests/radio-profile-only.test.js"], plan),
+        ([node, "tests/closed_radio_profile_only.js", str(script)], None),
+    ):
+        subprocess.run(command, input=data, check=True, timeout=30)

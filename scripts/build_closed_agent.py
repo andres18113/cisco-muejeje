@@ -28,6 +28,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         "radio-sample",
         "radio-cross",
         "radio-discovery",
+        "radio-profile-only",
     ) or not re.fullmatch("[0-9a-f]{32}", trial):
         raise ValueError("Invalid closed profile or trial")
     # Run as an isolated CLI too, without adding scripts or the checkout to sys.path.
@@ -67,7 +68,9 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         load("deployment/session.js"),
         load("deployment/physical.js"),
     ]
-    if plan["actions"]:
+    if profile == "radio-profile-only":
+        pieces.append(load("deployment/configuration.js"))
+    elif plan["actions"]:
         pieces.extend(
             load(f"deployment/{source}.js")
             for source in (
@@ -87,10 +90,12 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
                 load("deployment/clients.js"),
             ]
         )
-    if profile in ("radio-sample", "radio-cross", "radio-discovery"):
+    if profile.startswith("radio-"):
         pieces.append(load("deployment/radio-pilot.js"))
     if profile == "radio-discovery":
         pieces.append(load("deployment/radio-discovery.js"))
+    if profile == "radio-profile-only":
+        pieces.append(load("deployment/radio-profile-only.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
     build = _sha(body)
@@ -142,7 +147,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--profile",
-        choices=(*PROFILES, "radio-sample", "radio-cross", "radio-discovery"),
+        choices=(
+            *PROFILES,
+            "radio-sample",
+            "radio-cross",
+            "radio-discovery",
+            "radio-profile-only",
+        ),
         required=True,
     )
     parser.add_argument("--trial", required=True)

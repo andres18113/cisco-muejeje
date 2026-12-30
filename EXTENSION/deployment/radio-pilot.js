@@ -5,7 +5,8 @@ function cmRadioPilot(ipc, r, a) {
     var models = ["AccessPoint-PT","Webcam","Motion Detector","Smoke Detector",
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
-    var discovery = plan.profile === "radio-discovery";
+    var joined = plan.profile === "radio-profile-only";
+    var discovery = joined || plan.profile === "radio-discovery";
     var cross = discovery || plan.profile === "radio-cross";
     if (cross) {
         names.splice(1, 0, "AP-02");
@@ -240,7 +241,9 @@ function cmRadioPilot(ipc, r, a) {
             rows.push({name:name(i), model:models[i], auth:x.auth, ssidMatch:x.current === ssid(i),
                 current:at, receivers:0, portType:x.port.getType(), wireless:x.port.isWirelessPort()});
             if (cross) rows[i].diagnostics = diagnostics(x, client(i));
-            if (discovery && client(i)) cmDiscoveryProfile(x.proc, ssid(i), rows[i].diagnostics);
+            if (discovery && !joined && client(i)) cmDiscoveryProfile(x.proc, ssid(i), rows[i].diagnostics);
+            if (joined) cmProfileOnlyRow(x, client(i), ap.address, i ? second.address : "",
+                [ssid(0), ssid(1)], plan.experiment, rows[i].diagnostics);
         }
         var side = receivers(ap.ant, ports, 0), known = side.getter === null;
         var other = cross ? receivers(second.ant, ports, 1) : null;
@@ -268,6 +271,7 @@ function cmRadioPilot(ipc, r, a) {
         cmClosedRecord(a, "radio-" + stage, result);
         requireRadio(!side.foreign && (!other || !other.foreign), "RECEIVER");
         if (discovery) state.reading = result;
+        if (joined && !state.baseline) state.baseline = result;
         return complete;
     }
     // Simulated time decides when to read. Real time only bounds the wait, and
@@ -282,8 +286,8 @@ function cmRadioPilot(ipc, r, a) {
     }
     function tick() {
         var i, d, x, t;
-        requireRadio((cross || plan.profile === "radio-sample") && plan.devices.length === size &&
-            !plan.modules.length && !plan.links.length && !plan.actions.length, "PLAN");
+        requireRadio((cross || plan.profile === "radio-sample") && plan.devices.length === size + (joined ? 1 : 0) &&
+            !plan.modules.length && (joined || (!plan.links.length && !plan.actions.length)), "PLAN");
         for (i = 0; i < size; i++) {
             d = plan.devices[i];
             requireRadio(d.name === name(i) && d.model === models[i] && d.type === (client(i) ? 27 : 7) &&
@@ -293,8 +297,9 @@ function cmRadioPilot(ipc, r, a) {
         t = time();
         var experiment;
         if (discovery) {
-            experiment = cmRadioDiscovery(state, plan, guard, endpoint, observe, time,
-                requireRadio, function (key, value) { cmClosedRecord(a, key, value); });
+            experiment = (joined ? cmRadioProfileOnly : cmRadioDiscovery)(state, plan, guard, endpoint,
+                observe, time, requireRadio,
+                function (key, value) { cmClosedRecord(a, key, value); }, ipc, r);
         }
         if (state.index === -1) {
             // New devices need time before their one probe.
