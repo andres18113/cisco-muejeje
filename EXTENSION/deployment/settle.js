@@ -55,12 +55,21 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
     check(targets.length === 176, "SETTLE_PLAN");
     // Clients behind a phone start after the phone cables. The first window
     // precedes both, so it cannot include them.
-    var held = plan.links.filter(function (e) {
-        return (models["@" + e.a] === "7960" && e.pa === "PC") ||
-            (models["@" + e.b] === "7960" && e.pb === "PC");
-    }).length;
-    check(held === 2, "SETTLE_PLAN");
-    var wired = wiredOnly ? 107 - held : 107;
+    var held = {}, cables = 0;
+    plan.links.forEach(function (e) {
+        var client = models["@" + e.a] === "7960" && e.pa === "PC" ? e.b :
+            models["@" + e.b] === "7960" && e.pb === "PC" ? e.a : null;
+        if (client !== null) {
+            held["@" + client] = true;
+            cables++;
+        }
+    });
+    check(cables === 2, "SETTLE_PLAN");
+    if (wiredOnly) {
+        targets = targets.filter(function (t) { return t.voice || !held["@" + t.name]; });
+        check(targets.length === 174, "SETTLE_PLAN");
+    }
+    var wired = wiredOnly ? 105 : 107;
 
     function owned(t, d) {
         check(d && owns(t.name, d) === true && d.getModel() === t.model, "SETTLE_OWNER_CHANGED");

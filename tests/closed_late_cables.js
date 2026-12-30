@@ -19,7 +19,7 @@ function deployment(options = {}) {
     let now = 1000000, seq = 0, commands = 0;
     const ctx = vm.createContext({CM_PLAN: plan, Date: {now: () => now}},
         {codeGeneration: {strings: false, wasm: false}});
-    for (const file of ["session", "running", "configuration", "settle", "runner"]) {
+    for (const file of ["session", "running", "configuration", "settle", "clients", "runner"]) {
         vm.runInContext(fs.readFileSync("EXTENSION/deployment/" + file + ".js", "ascii"), ctx);
     }
     const f = simulation(plan), log = [], records = [], cabled = new Map(), voice = new Set();
@@ -104,12 +104,14 @@ function deployment(options = {}) {
         }
         return ok;
     };
-    ctx.ipc = f.ipc;
+    ctx.ipc = {...f.ipc, simulation: () => ({isSimulationMode: () => false,
+        getCurrentSimTime: () => Math.floor(now / 5)})};
     ctx.cmClosedLease = () => {};
     ctx.cmClosedContext = () => "bound";
     ctx.cmClosedRecord = (_, label, body) => {
         records.push([label, body]);
         if (/^settle/.test(label)) log.push({kind: label, code: body.code, last: body.last});
+        if (/^client-/.test(label)) log.push({kind: "client", code: body.code});
         if (/^attempt/.test(label)) log.push({kind: "attempt", step: body.step, index: body.index});
     };
     ctx.cmClosedPersistence = () => ({names: () => []});
@@ -160,11 +162,15 @@ function deployment(options = {}) {
     const order = [last(x => x.kind === "link" && !x.phone), at(x => x.kind === "ios"),
         last(x => x.kind === "dhcp" && !behind(x)), last(x => /^mac-address/.test(x.command || "")),
         at(x => x.kind === "settle-wired"), at(signal), last(signal), at(isPhone), last(isPhone),
-        at(behind), last(behind), at(x => x.kind === "settle-before"),
+        at(behind), last(behind), last(x => x.kind === "client"), at(x => x.kind === "settle-before"),
         at(x => /^spanning-tree/.test(x.command || "")), at(x => x.kind === "settle-after")];
     assert.ok(order.every((n, i) => n >= 0 && (!i || n > order[i - 1])), String(order));
     assert.equal(log.filter(x => x.kind === "dhcp").length, 107);
     assert.ok(log.filter(x => x.kind === "dhcp").every(x => x.path));
+    // Every start, the two behind phones included, settles before the next.
+    const turns = log.filter(x => x.kind === "dhcp" || x.kind === "client");
+    assert.equal(turns.length, 214);
+    assert.ok(turns.every((x, n) => n % 2 ? x.code === "LEASED" : x.kind === "dhcp"));
     assert.ok([...cabled.values()].every(Boolean));
     const windows = Object.fromEntries(log.filter(x => /^settle/.test(x.kind)).map(x => [x.kind, x]));
     assert.deepEqual(Object.values(windows).map(w => w.code), ["OBSERVED", "OBSERVED", "OBSERVED"]);

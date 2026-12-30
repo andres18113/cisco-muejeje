@@ -7,7 +7,7 @@ import pytest
 from test_closed_evidence import _readback
 
 from scripts.build_closed_agent import PROFILES, ROOT, render
-from scripts.closed_audit import _audit, load_records, main
+from scripts.closed_audit import _audit, _valid_settle, load_records, main
 from scripts.closed_plan import compile_plan
 
 _TRIAL = "f" * 32
@@ -289,6 +289,23 @@ def _session(plan, m, role):
     data["result"] = dict(
         common, attempts=index, bytes=4321, count=count, verified=False
     )
+    if deploy and "deployment/clients.js" in inputs:
+        data["network-ready"] = dict(
+            code="NETWORK_QUIET", verified=False, sim_ms=50000, elapsed_ms=240000
+        )
+        started = 0
+        for i, a in enumerate(steps):
+            if a["kind"] == "set_endpoint_dhcp":
+                started += 1
+                data[f"client-{i}"] = dict(
+                    id=a["id"],
+                    code="LEASED",
+                    verified=False,
+                    sim_ms=500,
+                    elapsed_ms=3000,
+                    polls=2,
+                    held=started,
+                )
     if "deployment/settle.js" in inputs:
         for key in (
             ("settle-wired", "settle-before", "settle-after") if deploy else ("settle",)
@@ -600,6 +617,95 @@ def test_phone_cables_follow_every_voice_signal_once(profiles):
     for key in ("first", "last"):
         window["settle-wired"][key].update(wired_dhcp=107, wired_ipv4=107)
     assert "settle-wired" in _audit(p, m, window)["deploy"]["errors"]["invalid"]
+
+
+def test_each_client_settles_before_the_next(profiles):
+    """Require one bounded record per start and a proven path per network."""
+    p, m = profiles["full"]
+    base = _session(p, m, "deploy")
+    report = _audit(p, m, base)
+    assert report["records_consistent"]
+    total = 240000 + 107 * 3000
+    assert report["deploy"]["client_starts"] == dict(LEASED=107, elapsed_ms=total)
+    keys = [k for k in base if k.startswith("client-")]
+    assert len(keys) == 107
+
+    def coded(*changes):
+        d, held = deepcopy(base), 0
+        for n, code in changes:
+            d[keys[n]]["code"] = code
+        for k in keys:
+            held += d[k]["code"] == "LEASED"
+            d[k]["held"] = held
+        return _audit(p, m, d)
+
+    assert coded((5, "NO_LEASE"), (105, "PENDING"), (106, "PENDING"))["deploy"][
+        "client_starts"
+    ] == dict(LEASED=104, NO_LEASE=1, PENDING=2, elapsed_ms=total)
+    for change in ((0, "NO_LEASE"), (5, "PENDING"), (104, "PENDING"), (5, "OTHER")):
+        assert not coded(change)["records_consistent"]
+    slow = deepcopy(base)
+    slow["network-ready"].update(code="TIMEOUT", sim_ms=30000, elapsed_ms=360000)
+    assert _audit(p, m, slow)["records_consistent"]
+    for key, change in (
+        (keys[5], dict(sim_ms=499)),
+        (keys[5], dict(sim_ms=None)),
+        (keys[5], dict(elapsed_ms=10800000)),
+        (keys[5], dict(held=107)),
+        (keys[5], dict(id="other")),
+        (keys[5], dict(verified=True)),
+        (keys[5], dict(polls=1)),
+        (keys[5], dict(address="10.0.0.1")),
+        ("network-ready", dict(sim_ms=49999)),
+        ("network-ready", dict(code="TIMEOUT", elapsed_ms=360000)),
+        ("network-ready", dict(code="TIMEOUT", sim_ms=29999, elapsed_ms=360000)),
+        ("network-ready", dict(code="TIMEOUT", sim_ms=30000, elapsed_ms=359999)),
+        ("network-ready", dict(readings=241)),
+    ):
+        d = deepcopy(base)
+        d[key].update(change)
+        side = _audit(p, m, d)["deploy"]
+        assert side["client_starts"] is None
+        assert "network-ready" in side["errors"]["invalid"]
+    for key in (keys[5], "network-ready"):
+        d = deepcopy(base)
+        del d[key]
+        assert key in _audit(p, m, d)["deploy"]["errors"]["missing"]
+
+
+def test_early_window_bounds():
+    """Exclude both clients behind phones from both early samples."""
+    view = dict(
+        sim_ms=None,
+        svi=69,
+        phones_dhcp=69,
+        phones_ipv4=69,
+        wired_dhcp=104,
+        wired_ipv4=104,
+        link_local=0,
+        duplicates=0,
+        unavailable=0,
+    )
+    row = dict(
+        code="TIMEOUT",
+        verified=False,
+        elapsed_ms=120000,
+        samples=12,
+        first=view,
+        last=view,
+    )
+    assert _valid_settle(row, True)
+    for key in ("first", "last"):
+        for change in (
+            dict(wired_dhcp=106),
+            dict(wired_ipv4=106),
+            dict(unavailable=175),
+            dict(link_local=175),
+            dict(duplicates=2),
+        ):
+            bad = dict(row, **{key: dict(view, **change)})
+            assert not _valid_settle(bad, True)
+            assert _valid_settle(bad, False)
 
 
 def test_diagnostic_envelopes(profiles):

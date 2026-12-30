@@ -118,15 +118,26 @@ console.log("settle OK, 69 voice and 107 wired, original 314 creations only");
 {
     const undo=swap(phone,"ip","0.0.0.0");
     f.ipc.simulation=()=>({getCurrentSimTime:()=>13000,isSimulationMode:()=>false});
-    // Two clients are still off. A third one missing keeps the window open.
-    const off=pcs.slice(0,2).map(p=>swap(p,"dhcp",false)), gone=pcs.slice(0,2).map(p=>swap(p,"ip","0.0.0.0"));
-    const early=swap(pcs[2],"ip","0.0.0.0");
-    assert.equal(make(f.ipc,plan,x,true).poll(0),null);
-    early();
-    assert.equal(make(f.ipc,plan,x).poll(0),null);
+    // Both held clients already have valid leases. Never look them up early.
+    const held=new Set(plan.links.flatMap(e=>e.pa==="PC"?[e.b]:e.pb==="PC"?[e.a]:[]));
+    assert.equal(held.size,2);
+    const active=pcs.filter(p=>!held.has(p.getOwnerDevice().getName()));
+    assert.equal(active.length,105);
+    const lookup=f.net.getDevice;
+    const restore=swap(f.net,"getDevice",name=>{
+        assert.ok(!held.has(name),"held client read");
+        return lookup(name);
+    });
+    const recover=active.slice(0,2).flatMap(p=>[swap(p,"dhcp",false),swap(p,"ip","0.0.0.0")]);
     const window=make(f.ipc,plan,x,true);
-    const data=window.poll(0);
-    [...off,...gone].forEach(fn=>fn());
+    assert.equal(window.poll(0),null);
+    recover.forEach(fn=>fn());
+    const data=window.poll(10000);
+    restore();
+    assert.equal(data.first.wired_ipv4,103);
+    assert.equal(data.first.wired_dhcp,103);
+    assert.equal(data.last.wired_dhcp,105);
+    assert.equal(make(f.ipc,plan,x).poll(0),null);
     assert.equal(data.code,"OBSERVED");
     assert.equal(data.last.wired_ipv4,105);
     assert.equal(data.last.sim_ms,13000);

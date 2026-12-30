@@ -76,7 +76,11 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         )
     if profile == "full":
         pieces.extend(
-            [load("deployment/settle.js"), load("deployment/reopen-settle.js")]
+            [
+                load("deployment/settle.js"),
+                load("deployment/reopen-settle.js"),
+                load("deployment/clients.js"),
+            ]
         )
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)

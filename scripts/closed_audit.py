@@ -459,20 +459,23 @@ def _valid_settle(row, wired_only=False):
         and 10000 * (n - 1) <= elapsed < 10800000
     ):
         return False
+    total = 174 if wired_only else 176
     for view in (row["first"], row["last"]):
         if not isinstance(view, dict) or set(view) != set(_ACQUIRED) | {"sim_ms"}:
             return False
         if view["sim_ms"] is not None and not _natural(view["sim_ms"]):
             return False
         if not all(
-            _natural(view[k]) and view[k] <= (v or 176) for k, v in _ACQUIRED.items()
+            _natural(view[k]) and view[k] <= (v or total) for k, v in _ACQUIRED.items()
         ):
+            return False
+        if wired_only and max(view["wired_dhcp"], view["wired_ipv4"]) > 105:
             return False
         if max(view["phones_ipv4"], view["phones_dhcp"]) > view["svi"]:
             return False
         if (
             view["duplicates"] == 1
-            or view["wired_ipv4"] + view["phones_ipv4"] + view["duplicates"] > 176
+            or view["wired_ipv4"] + view["phones_ipv4"] + view["duplicates"] > total
         ):
             return False
     if n == 1 and row["first"] != row["last"]:
@@ -554,6 +557,60 @@ def _voice_ports(plan, record):
         return None
     links = {k: sum(row[k] is True for row in rows) for k in ("up", "protocol")}
     return dict(totals, voice_vlans=dict(vlans), **links)
+
+
+def _clients(plan, steps, take):
+    """Check that each client settled alone, or return None for a bad record."""
+    phones = {d["name"] for d in plan["devices"] if d["model"] == "7960"}
+    behind = {
+        far
+        for e in plan["links"]
+        for near, port, far in ((e["a"], e["pa"], e["b"]), (e["b"], e["pb"], e["a"]))
+        if near in phones and port == "PC"
+    }
+
+    def timed(row, **fields):
+        times = {k: row.get(k) for k in ("sim_ms", "elapsed_ms")}
+        return all(_natural(v) and v < 10800000 for v in times.values()) and _same(
+            row, dict(fields, verified=False, **times)
+        )
+
+    ready = take("network-ready")
+    code = ready.get("code")
+    valid = timed(ready, code=code) and (
+        (code == "NETWORK_QUIET" and ready["sim_ms"] >= 50000)
+        or (
+            code == "TIMEOUT"
+            and 30000 <= ready["sim_ms"] < 50000
+            and ready["elapsed_ms"] >= 360000
+        )
+    )
+    counts: Counter[str] = Counter()
+    proven = set()
+    elapsed = ready["elapsed_ms"] if valid else 0
+    for i, a in enumerate(steps):
+        if a["kind"] != "set_endpoint_dhcp":
+            continue
+        row = take(f"client-{i}")
+        code, polls = row.get("code"), row.get("polls")
+        if code not in ("LEASED", "NO_LEASE", "PENDING") or not _natural(polls):
+            valid = False
+            continue
+        counts[code] += 1
+        if code == "LEASED":
+            proven.add(a["network"])
+        fields = dict(id=a["id"], code=code, polls=polls, held=counts["LEASED"])
+        if not (
+            timed(row, **fields)
+            and polls >= (2 if code == "LEASED" else 1)
+            and (code != "LEASED" or row["sim_ms"] >= 500)
+            and a["network"] in proven
+            and (code != "PENDING" or a["name"] in behind)
+        ):
+            valid = False
+            continue
+        elapsed += row["elapsed_ms"]
+    return dict(counts, elapsed_ms=elapsed) if valid else None
 
 
 class _Session:
@@ -938,6 +995,10 @@ class _Session:
                 self.check(
                     not ports["unobserved"], "voice-ports", "diagnostic_unobservable"
                 )
+        if self.deploy and "deployment/clients.js" in self.inputs:
+            clients = _clients(self.plan, self.steps, self.require)
+            self.report["client_starts"] = clients
+            self.check(clients is not None, "network-ready")
         attempts = self.attempts(self.actions())
         self.observations()
         expected = (

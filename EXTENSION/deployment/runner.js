@@ -232,6 +232,21 @@ function cmClosedAdvance(a, r) {
             r.resume = i;
             return transition("cables");
         }
+        // One DHCP client is outstanding at a time. Both waits only read.
+        var next = r.steps[i], waiting = r.starting !== undefined && r.starting !== null;
+        if (plan.profile === "full" && (waiting ||
+                (next && next.kind === "set_endpoint_dhcp" && !r.quiet))) {
+            if (!r.clients) r.clients = cmClosedClients(ipc, plan, p.owns);
+            var reading = waiting ? r.clients.poll(now) : r.clients.ready(now);
+            cmClosedLease(a, r);
+            cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+            if (!reading) return waiting ? 500 : 1000;
+            cmClosedRecord(a, waiting ? "client-" + r.starting : "network-ready", reading);
+            r.starting = null;
+            r.quiet = true;
+            r.since = Date.now();
+            return 20;
+        }
         if (plan.profile === "full") {
             // A wait yields between reads. Never queue a second action or
             // treat the address counts as authority to change the workspace.
@@ -267,9 +282,12 @@ function cmClosedAdvance(a, r) {
         if (!result.done) return result.code === "WAIT_BOOT" ? wait(150000) : 20;
         cmClosedRecord(a, "action-" + i, {id:step.id, result:result});
         var delay = completed(step.kind);
-        // Starting a whole floor in one burst can leave individual clients
-        // at 0.0.0.0. Yield after the one recorded enable, never re-enable.
-        return step.kind === "set_endpoint_dhcp" ? 1000 : delay;
+        if (step.kind !== "set_endpoint_dhcp") return delay;
+        if (plan.profile !== "full") return 1000;
+        // Hold every later step until this one client has settled.
+        r.clients.started(Date.now(), step);
+        r.starting = i;
+        return 500;
     }
     if (r.step === "persist") {
         if (i === r.ios.length) return transition("save");

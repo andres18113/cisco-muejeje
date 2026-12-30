@@ -172,12 +172,15 @@ for (const end of [10000, 120000]) {
     assert.equal(log.at(-2)[0],"settle-after");
 }
 
-// Spread DHCP starts over distinct timer turns. The yield is after the
-// durable receipt, never a retry path or an extra simulator operation.
+// Each start is recorded, then every later step waits for that one client.
+// Nothing is applied while a wait returns no reading.
 {
     const clients=plan.actions.filter(a=>a.kind==="set_endpoint_dhcp");
     const end={id:"other",kind:"configure_hostname"};
-    const log=[], calls=[];
+    const log=[], calls=[], gate=[];
+    let settled=false;
+    const poll=()=>settled?{code:"LEASED"}:null;
+    ctx.cmClosedClients=()=>({ready:poll,poll,started:(_,item)=>gate.push(item.id)});
     const a={files:{},panel:{count:0,events:[]}};
     const r={role:"deploy",step:"apply",filename:"",context:"bound",position:0,seq:0,
         steps:clients.concat(end),physical:{},config:{
@@ -186,14 +189,29 @@ for (const end of [10000, 120000]) {
     ctx.cmClosedContext=()=>"bound";
     ctx.cmClosedLease=()=>{};
     ctx.cmClosedRecord=(_,label,body)=>log.push([label,body.id]);
+    const hold=(label,position,pause)=>{
+        const size=log.length;
+        settled=false;
+        for(let n=0;n<3;n++) assert.equal(ctx.cmClosedAdvance(a,r),pause);
+        assert.equal(log.length,size);
+        assert.equal(calls.length,position);
+        settled=true;
+        assert.equal(ctx.cmClosedAdvance(a,r),20);
+        assert.equal(log.at(-1)[0],label);
+        assert.equal(r.position,position);
+        assert.equal(a.panel.count,position);
+    };
     assert.equal(clients.length,107);
+    hold("network-ready",0,1000);
     for(const [index,client] of clients.entries()){
-        assert.equal(ctx.cmClosedAdvance(a,r),1000);
+        assert.equal(ctx.cmClosedAdvance(a,r),500);
         assert.deepEqual(log.at(-1),["action-"+index,client.id]);
         assert.equal(r.position,index+1);
+        hold("client-"+index,index+1,500);
     }
     assert.equal(ctx.cmClosedAdvance(a,r),35);
     assert.deepEqual(calls,r.steps.map(s=>s.id));
-    assert.equal(log.length,2*r.steps.length);
+    assert.deepEqual(gate,clients.map(c=>c.id));
     assert.equal(a.panel.count,r.steps.length);
+    assert.equal(log.length,1+3*clients.length+2);
 }

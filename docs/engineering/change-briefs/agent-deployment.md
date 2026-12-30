@@ -710,3 +710,26 @@ passthrough clients only after all 219 cables have been confirmed.
 Cross-check this order independently in the audit. Exercise the
 ordering with synthetic receivers before spending any new grant.
 No phone resets, DHCP reassertions or speculative writes.
+
+### Fifth native deployment and a bounded DHCP start sequence
+
+At 8543a985 the switch commands and 18 startup writes were accepted.
+The simulator advanced 73, 72 and 82 seconds in three six-minute
+windows. No phone showed Vlan20. The last window counted only 33
+unique in-pool wired addresses and 51 holders of duplicate addresses.
+The saved document was 409173 bytes. The controller withheld renewal
+during saving. The module stopped after 58 out of 815 observations.
+The saved graph had 83 addressed clients sharing 57 distinct addresses.
+No copy was reopened. Both processes exited normally and all seven
+registrations matched. The monitor lost custody at exit when its only
+observed PID was that of the retained progress helper. The job emptied,
+but the deployment remains unverified.
+
+Risk L, fresh trial. Enable each of the 107 original clients once and
+wait for its own address twice, at least half a simulated second apart.
+Separate missing and link-local leases from valid leases. Keep a set of
+assigned addresses and refuse duplicates. Cap the total initial window
+and bound the two starts behind the phone uplinks separately. Omit
+these two devices from the first 105-client check. Defer every further
+write on cancellation or uncertain ownership. Compare the full set
+again before saving and in the unmodified copy. No renewals or retries.
