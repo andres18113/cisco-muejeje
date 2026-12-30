@@ -44,7 +44,7 @@ def test_compiled_steps() -> None:
     for profile, counts in (
         ("hardware", (0, 0, 0)),
         ("routing-core", (21, 120, 21)),
-        ("full", (884, 3727, 864)),
+        ("full", (884, 3720, 864)),
     ):
         data = compile_plan(ROOT, profile)
         result = json.loads(_run(data))

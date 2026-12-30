@@ -293,3 +293,28 @@ def test_cme_directory_order_and_fresh_phone_files(full):
                 "exit",
             ]
         assert "create cnf-files" in actions[-2]["commands"]
+
+
+def test_native_trunks_request_encapsulation_only_where_configurable(full):
+    """Keep mode and allowed VLANs on all 27 trunks, including seven 3650 ports."""
+    models = {d["name"]: d["model"] for d in full["devices"]}
+    trunks = [a for a in full["actions"] if a["kind"] == "configure_trunk"]
+    assert Counter(models[a["name"]] for a in trunks) == {
+        "2960-24TT": 5,
+        "3560-24PS": 15,
+        "3650-24PS": 7,
+    }
+    for action in trunks:
+        model = models[action["name"]]
+        commands = action["commands"]
+        assert commands[0].startswith("interface ")
+        if model == "3650-24PS":
+            assert commands[0].startswith("interface GigabitEthernet1/0/")
+        prefix = (
+            ["switchport trunk encapsulation dot1q"] if model == "3560-24PS" else []
+        )
+        assert commands[1:] == prefix + [
+            "switchport mode trunk",
+            "switchport trunk allowed vlan 10,20,30",
+            "exit",
+        ]

@@ -554,3 +554,21 @@ when the advisory wraps between "single" and "host". Admit whitespace
 in that exact location for that one command. Preserve refusal of any
 additional error, other command, altered prompt or nonzero reply.
 This correction has no effect on plan contents or authority.
+
+### First native full deployment
+
+At e9c70938 all 314 creations returned their expected types and distinct
+coordinates. The expansion and power steps completed on all six targets.
+The agent verified 219 cable bindings before configuration. It completed
+235 actions and accepted 1,089 submissions. On MLS3 GigabitEthernet1/0/1
+the next command, switchport trunk encapsulation dot1q, returned status 2.
+It was never repeated. The module saved a separate 398,966-byte partial
+project. This checkpoint cannot serve as the scheduled reopen input.
+
+In the next fresh full trial omit only the encapsulation selector on
+the seven 3650 trunks. Validate the original renderer sequence before
+projecting it. Keep switchport mode trunk and the identical VLAN list
+on every trunk. Preserve the selector on the 15 ports of the 3560s.
+The compiler still pins the original topology and action hashes. The
+new digest identifies the seven removed commands before the trial.
+Require native acceptance and separate readback before claiming support.

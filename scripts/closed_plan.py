@@ -19,6 +19,7 @@ from packet_tracer_mcp.domain.catalog.devices import resolve_model
 from packet_tracer_mcp.domain.enterprise.models.configuration import (
     ConfigureAccessPort,
     ConfigureSubinterface,
+    ConfigureTrunk,
     SetEndpointDhcp,
     SetEndpointStaticAddress,
 )
@@ -83,7 +84,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "156a6da39d1a302abaf1ef9f0a6403668af48fb105422d5729b8001dd25b8993",
+    "full": "14512b57cde7b8c60f5162aa6145674882e683b125fe7f3009e77914b8660465",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -204,6 +205,20 @@ def _configuration(a, row, model, parents, signals):
         return _batch(batches, a.device_name, a.id)
 
     commands = render(a)
+    if isinstance(a, ConfigureTrunk) and model == "3650-24PS":
+        # PT 9.0.1.0858 returned status 2 on the 3650 encapsulation selector.
+        # Compile this fixed profile before dispatch. Never retry an IOS line.
+        _require(
+            commands
+            == [
+                f"interface {a.interface}",
+                "switchport trunk encapsulation dot1q",
+                "switchport mode trunk",
+                "switchport trunk allowed vlan 10,20,30",
+                "exit",
+            ]
+        )
+        commands = [commands[0], *commands[2:]]
     if isinstance(a, ConfigureAccessPort) and a.voice_vlan_id is not None:
         # E5 data first. Signal voice only after the complete CME bootstrap.
         data = render(a.model_copy(update={"voice_vlan_id": None}))
