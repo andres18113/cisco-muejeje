@@ -128,8 +128,33 @@ function cmRadioPilot(ipc, r, a) {
         requireRadio(typeof current === "string", "SSID_" + i);
         return {proc:proc, port:port, ant:ant, address:address, current:current, auth:auth};
     }
+    // Receivers corroborate the client readings and never replace them. A
+    // missing, failing or changing getter gives unknown, not zero. A resolved
+    // receiver outside the six owned clients is still a conflict.
+    function receivers(ant, ports) {
+        var out = {counts:[0,0,0,0,0,0,0], getter:"getReceiverCount", index:null, foreign:false};
+        try {
+            var count = ant.getReceiverCount();
+            if (typeof count !== "number" || count < 0 || count > 6 || count % 1 !== 0) return out;
+            for (var j = 0; j < count; j++) {
+                out.getter = "getReceiverAt.getPort";
+                out.index = j;
+                var rx = ant.getReceiverAt(j), peer = rx.getPort(), k = ports[id(peer)] - 1;
+                var link = id(rx), owner = peer.getOwnerDevice();
+                if (!(k > 0 && p.owns(name(k), owner) && link === state.pins[k].split("/")[1])) {
+                    out.foreign = true;
+                    return out;
+                }
+                out.counts[k]++;
+            }
+            out.getter = "getReceiverCount";
+            out.index = null;
+            if (ant.getReceiverCount() === count) out.getter = null;
+        } catch (unavailable) { /* The named getter stays in the result. */ }
+        return out;
+    }
     function observe(stage) {
-        var rows = [], seen = {}, ports = {}, i, x, ap, raw, at, count, rx, j;
+        var rows = [], seen = {}, ports = {}, i, x, ap, raw, at, unread = false;
         var start = time();
         for (i = 0; i < 7; i++) {
             x = endpoint(i);
@@ -139,40 +164,46 @@ function cmRadioPilot(ipc, r, a) {
             if (!i) ap = x;
             at = "AP";
             if (i) {
-                raw = x.proc.getCurrentApMac();
-                if (raw === null || raw === "") at = "EMPTY";
-                else {
-                    raw = mac(raw);
-                    at = raw === ap.address ? "MATCH" : raw === "000000000000" ? "ZERO" : "OTHER";
+                // One unusable reading must not discard those of other clients.
+                try {
+                    raw = x.proc.getCurrentApMac();
+                    if (raw === null || raw === "") at = "EMPTY";
+                    else {
+                        raw = mac(raw);
+                        at = raw === ap.address ? "MATCH" : raw === "000000000000" ? "ZERO" : "OTHER";
+                    }
+                } catch (unavailable) {
+                    at = "UNKNOWN";
+                    unread = true;
                 }
             }
             rows.push({name:name(i), model:models[i], auth:x.auth, ssidMatch:x.current === ssid(i),
                 current:at, receivers:0, portType:x.port.getType(), wireless:x.port.isWirelessPort()});
         }
-        count = ap.ant.getReceiverCount();
-        requireRadio(typeof count === "number" && count >= 0 && count <= 6 && count % 1 === 0, "COUNT");
-        for (j = 0; j < count; j++) {
-            var peer;
-            try {
-                rx = ap.ant.getReceiverAt(j);
-                peer = rx && rx.getPort();
-            } catch (unavailable) { peer = null; }
-            if (!peer && stage === "baseline") {
-                guard();
-                cmClosedRecord(a, "radio-baseline", {stage:stage, code:"INCONCLUSIVE",
-                    getter:"getReceiverAt.getPort", index:j, verified:false});
-                return false;
-            }
-            requireRadio(peer, "RECEIVER");
-            i = ports[id(peer)] - 1;
-            requireRadio(i > 0 && p.owns(name(i), peer.getOwnerDevice()) &&
-                id(rx) === state.pins[i].split("/")[1], "RECEIVER");
-            rows[i].receivers++;
-        }
-        requireRadio(count === ap.ant.getReceiverCount(), "UNSTABLE");
+        var side = receivers(ap.ant, ports), known = side.getter === null;
+        rows.forEach(function (row, k) { row.receivers = known ? side.counts[k] : null; });
         var result = {stage:stage, start:start, end:time(), rows:rows, verified:false};
+        if (!known) {
+            result.receivers = "UNKNOWN";
+            result.getter = side.getter;
+            result.index = side.index;
+        }
+        // Without a complete baseline no SSID is changed.
+        var complete = known && !unread;
+        if (stage === "baseline" && !complete) result.code = "INCONCLUSIVE";
         guard();
         cmClosedRecord(a, "radio-" + stage, result);
+        requireRadio(!side.foreign, "RECEIVER");
+        return complete;
+    }
+    // Simulated time decides when to read. Real time only bounds the wait, and
+    // an expired wait closes the pilot without a reading or another change.
+    function expired(stage, limit) {
+        if (Date.now() - state.wall < limit) return false;
+        state.index = 9;
+        guard();
+        cmClosedRecord(a, "radio-" + stage, {stage:stage, code:"INCONCLUSIVE",
+            reason:"TIMEOUT", verified:false});
         return true;
     }
     function tick() {
@@ -187,6 +218,10 @@ function cmRadioPilot(ipc, r, a) {
         guard();
         t = time();
         if (state.index === -1) {
+            // New devices need time before their one probe.
+            if (state.since === null) state.since = t;
+            if (expired("baseline", 120000)) return {done:true,waitMs:20};
+            if (t - state.since < 10000) return {done:false,waitMs:500};
             if (!probe()) {
                 state.index = 9;
                 cmClosedRecord(a, "radio-baseline", {stage:"baseline", code:"INCONCLUSIVE", verified:false});
@@ -211,17 +246,19 @@ function cmRadioPilot(ipc, r, a) {
             guard();
             requireRadio(endpoint(i).current === ssid(i), "READBACK_" + i);
             state.since = time();
+            state.wall = Date.now();
             cmClosedRecord(a, "radio-applied-" + i, {name:name(i), sim:state.since});
         } else {
-            requireRadio(Date.now() - state.wall < 60000, "TIMEOUT");
-            if (t - state.since < (state.index === 7 ? 8000 : 3000)) return {done:false,waitMs:250};
-            observe(state.index === 7 ? "first" : "second");
-            state.since = time();
+            // Both windows count from the last SSID change.
+            var stage = state.index === 7 ? "first" : "second";
+            if (expired(stage, 240000)) return {done:true,waitMs:20};
+            if (t - state.since < (stage === "first" ? 30000 : 60000)) return {done:false,waitMs:500};
+            observe(stage);
             if (++state.index === 9) return {done:true,waitMs:20};
         }
         return {done:false,waitMs:30};
     }
-    if (!state) state = r.radioPilot = {index:-1, pins:[], processes:[], wall:Date.now(), last:0};
+    if (!state) state = r.radioPilot = {index:-1, pins:[], processes:[], since:null, wall:Date.now(), last:0};
     if (state.busy || state.poison || state.index >= 9) {
         state.poison = true;
         requireRadio(false, "SPENT");

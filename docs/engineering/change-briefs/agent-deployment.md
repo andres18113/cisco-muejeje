@@ -1010,6 +1010,12 @@ qualification on missing readings, disagreement or an associated
 control. No conclusions on management IP, IoT application behaviour,
 traffic or the full topology. Preserve the documented default route.
 
+Wait ten simulated seconds before the single probe. Observe at 30 and 60
+simulated seconds after the last SSID change. Real time only bounds the
+waits, at 120 seconds before the probe and 240 after the last change. An
+expired wait is recorded as inconclusive. An unavailable AP receiver is
+recorded as unknown, never zero, and leaves the client readings intact.
+
 Check identity drift, control failure, missing getters, scope, builder
 pins, negative tests and deterministic assembly before native use.
 Use a private capped process, discard the isolated project on failure

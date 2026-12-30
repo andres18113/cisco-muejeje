@@ -4,13 +4,18 @@ function run(mode) {
     const f = fixture(undefined,1798000000000), sent = [], radios = [], add = f.ws.addDevice;
     const read = k => JSON.parse(f.files.get(f.path(k+".json")) || "null");
     let tick = 0;
-    f.ipc.simulation = () => ({isSimulationMode:()=>false,getCurrentSimTime:()=>tick+=300});
+    f.ipc.simulation = () => {
+        // The supervisor renews its lease while the windows are open.
+        const slot = Math.floor(f.a.run.lastClock/10000);
+        for (const n of [slot,slot+1]) f.files.set(f.path("watch-"+n+".txt"),f.a.session);
+        return {isSimulationMode:()=>false,getCurrentSimTime:()=>tick+=600};
+    };
     f.ws.addDevice = (...args) => {
         const i = radios.length, name = add(...args), d = f.host.devices[i];
         const port = d.getPort(i ? "Wireless0" : "Port 1");
         let ssid = "Factory";
         const link = {getPort:()=>port,getObjectUuid:()=>"{abcd1234-1234-1234-1234-00000000000"+i+"}",
-            getReceiverCount:()=>i||sent.length<7?0:5,getReceiverAt:j=>radios[j+1]};
+            getReceiverCount:()=>i||sent.length<7?0:5,getReceiverAt:j=>mode==="receiver"?null:radios[j+1]};
         f.host.links.push(link);
         radios.push(link);
         Object.assign(port,{link,getType:()=>i?35:9,isWirelessPort:()=>true,getMacAddress:()=>"0200.0000.000"+i});
@@ -40,9 +45,20 @@ function run(mode) {
         assert.deepEqual(sent,[]);assert.equal(read("radio-baseline").code,"INCONCLUSIVE");return;
     }
     assert.deepEqual(sent,[0,1,2,3,4,5,6]);
+    assert.ok(read("radio-first").start-read("radio-applied-6").sim>=30000);
+    assert.ok(read("radio-second").start-read("radio-applied-6").sim>=60000);
+    if(mode==="receiver"){
+        for (const stage of ["radio-first","radio-second"]) {
+            const v=read(stage);
+            assert.equal(v.receivers,"UNKNOWN");
+            assert.deepEqual(v.rows.slice(1).map(x=>x.current+x.receivers),
+                [...Array(5).fill("MATCHnull"),"ZEROnull"]);
+        }
+        return;
+    }
     for (const stage of ["radio-first","radio-second"]) {
         assert.deepEqual(read(stage).rows.slice(1).map(x=>x.current+x.receivers),
             ["MATCH1","MATCH1","MATCH1","MATCH1","MATCH1","ZERO0"]);
     }
 }
-for(const mode of ["complete","missing","cancel","reopen"])run(mode);
+for(const mode of ["complete","missing","receiver","cancel","reopen"])run(mode);
