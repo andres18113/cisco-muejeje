@@ -76,7 +76,7 @@ function applied(o){
     assert.equal(f.writes.length,8);
     return f;
 }
-function next(f,ms=30000){
+function next(f,ms=f.log["profile-call-returned"] ? 30000 : 15000){
     const seen=f.order.length;
     f.sim+=ms-1;assert.equal(f.tick().done,false);assert.equal(f.order.length,seen);
     f.sim++;return f.tick().done;
@@ -102,7 +102,7 @@ for(const cut of cuts){
     assert.deepEqual(f.log["radio-"+cut].rows.slice(2).map(v=>v.ssidMatch),Array(6).fill(true));
     assert(f.log["profile-gateway-"+cut]);
 }
-assert(f.log["radio-second"].start-f.log["radio-applied-7"].sim>=60000);
+assert(f.log["radio-second"].start-f.log["radio-applied-7"].sim===30000);
 assert.deepEqual(["profile-call-intent","radio-gate-call","profile-call-returned","radio-returned"]
     .map(k=>f.order.indexOf(k)).map((n,i,v)=>i?n>v[i-1]:n>f.order.indexOf("radio-second")),Array(4).fill(true));
 assert(last(f));stopped(f,"OBSERVED","SUBJECT_LEASE",["call"]);
@@ -273,13 +273,18 @@ for(const change of [g=>g.nodes[8].port.isPortUp=()=>false,g=>g.nodes[8].port.is
     f=applied();if(n)next(f);change(f);assert(next(f));stopped(f,"GATEWAY_NOT_READY");
     assert.equal(f.queries,0);assert.equal(f.log["profile-leases"].code,"SKIPPED");
 }
+// Two different automatic addresses after a matching first window must
+// still veto the intervention, even with DHCP enabled at both endpoints.
+f=applied();assert(!next(f));
+for(const i of [2,7])f.ips[i]=f.profiles[i].ipAddress="169.254.11."+i;
+assert(next(f));stopped(f,"NOT_FACTORY");assert(!f.log["profile-call-intent"]);
 // A signal before the call means the profile was not needed.
 for(const signal of [g=>g.selected[4]=0,g=>g.rx[0]=[3],g=>g.ips[6]="10.250.77.12"]){
     for(const n of [0,1]){
-        f=applied();if(n)next(f);signal(f);assert(!next(f));assert(next(f));stopped(f,"SIGNAL_WITHOUT_PROFILE");
+        f=applied();if(n)next(f);signal(f);assert(!next(f));assert(next(f,30000));stopped(f,"SIGNAL_WITHOUT_PROFILE");
     }
     f=applied();next(f);f.after=k=>{if(k==="profile-call-intent")signal(f);};
-    assert(!next(f));assert(next(f));stopped(f,"SIGNAL_WITHOUT_PROFILE");
+    assert(!next(f));assert(next(f,30000));stopped(f,"SIGNAL_WITHOUT_PROFILE");
 }
 // Authority must survive every journal write between the decision and the
 // effect. A receipt already on disk never replaces it.

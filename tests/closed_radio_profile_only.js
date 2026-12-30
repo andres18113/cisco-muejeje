@@ -96,7 +96,7 @@ function run(mode) {
     }
     assert.equal(end.reason,"OBSERVED");
     assert.equal(end.outcome,{complete:"SUBJECT_LEASE",echo:"NO_EFFECT",pager:"INCONCLUSIVE",blank:"INCONCLUSIVE",partial:"INCONCLUSIVE"}[mode]);
-    assert(read("radio-second").start-read("radio-applied-7").sim>=60000);
+    assert(read("radio-second").start-read("radio-applied-7").sim>=30000);
     assert.deepEqual(f.host.toggles,[]);
     assert.deepEqual(calls,[[2,15]]);
     assert.deepEqual(shows,[["show ip dhcp binding","enable"]]);

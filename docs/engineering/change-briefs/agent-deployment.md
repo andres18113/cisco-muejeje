@@ -1117,3 +1117,22 @@ native MAC, and no script call with one has been measured here.
 Authority. Recheck lease, document, custody and role after each journal write
 and before the call and the single EXEC read. A receipt never authorizes an
 effect. No fallback, retry, startup write, second open or second EXEC read.
+
+### Check the factory profile before automatic local addressing
+
+Risk L. Trial af749aea passed the profile comparison after 30 simulated
+seconds. At 60 seconds it reported NOT_FACTORY and did not call the
+setter. All clients went from no address to link-local addressing during
+that interval. We do not know which profile field diverged.
+
+Change only the two pre-intervention checkpoints to 15 and 30 seconds.
+Preserve full factory equivalence, the gateway, the two SSIDs, five
+controls, the single permitted profile write, all late observation times
+and the final automatic lease comparison. No change to radio geometry,
+security, port power or DHCP settings. No file open or replay.
+
+If the earlier windows are eligible, test for a matching automatic lease
+and AP receiver with stable controls. An echoed BSSID cannot establish
+association. A failed precondition is an untested intervention. Use a
+new build and trial. Exercise both exact deadlines and confirm that the
+post-intervention delays and hold conditions still apply.

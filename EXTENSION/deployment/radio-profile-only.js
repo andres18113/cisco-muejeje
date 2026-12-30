@@ -2,16 +2,16 @@
 // current profile of CAM-01. No position, channel, power or AP change is coded.
 // Security strings are always sent empty. Never read or record existing ones.
 function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, record, ipc, r) {
-    var pin = "38fd7570399459dc2f74181347590bc909b633ccd36845ecfd652cd39ab540ab";
+    var pin = "937ad2324f745095a368f77231e8d644e19326f13e3e641859c8c68aaa5eb030";
     var spec = plan.experiment, router = plan.devices[8], wire = plan.links[0];
     check(spec && spec.subject === 2 && spec.reference === 7 && spec.access_point === 0 &&
-        spec.settle_ms === 30000 && router && wire && router.name === spec.router &&
+        spec.settle_ms === 15000 && router && wire && router.name === spec.router &&
         router.model === "2811" && router.type === 0 &&
         plan.links.length === 1 && plan.actions.length === 3 && wire.type === 8101 &&
         wire.a === router.name && wire.pa === "FastEthernet0/0" &&
         wire.b === plan.devices[0].name && wire.pb === "Port 0", "PROFILE_PLAN");
     // Simulated time since the call. These three stages only observe.
-    var due = {early:30000, middle:60000, late:120000};
+    var due = {confirm:30000, early:30000, middle:60000, late:120000};
 
     function log(label, data) {
         guard();

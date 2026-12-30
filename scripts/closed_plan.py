@@ -381,7 +381,7 @@ def compile_plan(root: Path, profile: str) -> dict:
                 subject=2,
                 reference=7,
                 access_point=0,
-                settle_ms=30000,
+                settle_ms=15000,
                 router=router,
                 address=gateway,
                 first="10.250.77.11",
@@ -393,7 +393,7 @@ def compile_plan(root: Path, profile: str) -> dict:
         )
         _require(
             hashlib.sha256(wire.encode("ascii")).hexdigest()
-            == "38fd7570399459dc2f74181347590bc909b633ccd36845ecfd652cd39ab540ab"
+            == "937ad2324f745095a368f77231e8d644e19326f13e3e641859c8c68aaa5eb030"
         )
         return joined
     if type(profile) is str and profile == "radio-discovery":
