@@ -49,7 +49,8 @@ function cmClosedBegin(a, raw) {
     cmRequire(cmRecord(ticket) &&
         Object.keys(ticket).sort().join(",") === "build,issued,role,session,trial" &&
         ticket.build === CM_BUILD && ticket.session === a.session && ticket.trial === CM_TRIAL &&
-        (ticket.role === "deploy" || (CM_PLAN.profile !== "radio-sample" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
+        (ticket.role === "deploy" || (CM_PLAN.profile !== "radio-sample" &&
+            CM_PLAN.profile !== "radio-cross" && ticket.role === "reopen")) && cmInteger(ticket.issued) &&
         Date.now() - ticket.issued <= 10000, "PERMIT_INVALID");
     var folder = cmRoot(a.app).slice(0, -3) + "/trials/" + CM_TRIAL;
     var state = {

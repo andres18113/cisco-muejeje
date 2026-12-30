@@ -55,6 +55,7 @@ function cmClosedGraph(graph, late) {
 function cmClosedAdvance(a, r) {
     var plan = CM_PLAN, now = Date.now(), i = r.position, p = r.physical;
     var f = a.files, result, step, graph;
+    var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross";
     function transition(name) {
         r.step = name;
         r.position = 0;
@@ -193,7 +194,7 @@ function cmClosedAdvance(a, r) {
         if (!r.late) r.late = cmClosedUplinks(plan);
         if (i === plan.links.length) {
             cmClosedGraph(p.snapshot(), r.late);
-            if (plan.profile === "radio-sample") return transition("radio");
+            if (radio) return transition("radio");
             if (!plan.actions.length) return transition("save");
             r.config = cmClosedConfiguration(ipc, plan, p.owns);
             r.steps = r.config.steps();
@@ -302,7 +303,7 @@ function cmClosedAdvance(a, r) {
         return completed("startup.write");
     }
     if (r.step === "radio") {
-        cmRequire(plan.profile === "radio-sample" && p.custody() === true, "RADIO_INVENTORY");
+        cmRequire(radio && p.custody() === true, "RADIO_INVENTORY");
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
         var outcome = cmRadioPilot(ipc, r, a);
@@ -323,14 +324,14 @@ function cmClosedAdvance(a, r) {
         cmClosedLease(a, r);
         cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
         cmClosedGraph(graph);
-        if (plan.profile === "full" || plan.profile === "radio-sample") {
+        if (plan.profile === "full" || radio) {
             cmRequire(f.fileExists(windowPath) === false, "SAVE_WINDOW_CONFLICT");
             r.savePending = Date.now();
         }
         cmClosedRecord(a, "before-save", graph);
-        if (plan.profile === "full" || plan.profile === "radio-sample") return 100;
+        if (plan.profile === "full" || radio) return 100;
     }
-    if (plan.profile === "full" || plan.profile === "radio-sample") {
+    if (plan.profile === "full" || radio) {
         cmRequire(now >= r.savePending, "SAVE_WINDOW_CONFLICT");
         cmRequire(now - r.savePending < 35000, "SAVE_ACK_EXPIRED");
         if (f.fileExists(windowPath) === false) return 100;
@@ -344,7 +345,7 @@ function cmClosedAdvance(a, r) {
     cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     before();
     cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
-    if (plan.profile === "full") {
+    if (plan.profile === "full" || radio) {
         now = Date.now();
         cmRequire(now >= sent && now - sent < 5000, "SAVE_ACK_EXPIRED");
     }

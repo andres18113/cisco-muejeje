@@ -5,10 +5,22 @@ function cmRadioPilot(ipc, r, a) {
     var models = ["AccessPoint-PT","Webcam","Motion Detector","Smoke Detector",
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
+    var cross = plan.profile === "radio-cross";
+    if (cross) {
+        names.splice(1, 0, "AP-02");
+        models.splice(1, 0, "AccessPoint-PT");
+        xs.splice(1, 0, 600);
+        ys.splice(1, 0, 400);
+    }
+    var size = names.length;
+    function client(i) { return i >= (cross ? 2 : 1); }
     function requireRadio(ok, code) {
         if (!ok) throw new Error("RADIO_" + code + "_CONFLICT");
     }
-    function ssid(i) { return i === 6 ? "PT-PILOT-OUT" : "PT-PILOT-A"; }
+    function ssid(i) {
+        if (cross) return i === 1 || i === 7 ? "PT-PILOT-B" : "PT-PILOT-A";
+        return i === 6 ? "PT-PILOT-OUT" : "PT-PILOT-A";
+    }
     function name(i) { return "PILOT-ZONE-A-" + names[i]; }
     function guard() {
         cmClosedLease(a, r);
@@ -45,8 +57,8 @@ function cmRadioPilot(ipc, r, a) {
         var rows = [], ready = true, seen = {};
         function inspect(i) {
             guard();
-            var d = ipc.network().getDevice(name(i)), label = i ? "Wireless0" : "Port 1";
-            requireRadio(p.owns(name(i), d) && d.getType() === (i ? 39 : 7) &&
+            var d = ipc.network().getDevice(name(i)), label = client(i) ? "Wireless0" : "Port 1";
+            requireRadio(p.owns(name(i), d) && d.getType() === (client(i) ? 39 : 7) &&
                 d.getModel() === models[i], "DEVICE_" + i);
             var row = {name:name(i), type:d.getType(), port:label, getters:{}};
             rows.push(row);
@@ -79,7 +91,7 @@ function cmRadioPilot(ipc, r, a) {
             row.antenna = !!back;
             row.count = number(read("receiverCount", function () { return ant.getReceiverCount(); }));
             row.receiverAt = !!ant && typeof ant.getReceiverAt === "function";
-            var base = i ? "WirelessClient" : "WirelessServer";
+            var base = client(i) ? "WirelessClient" : "WirelessServer";
             var one = read(base, function () { return d.getProcess(base); });
             var two = read(base + "Process", function () { return d.getProcess(base + "Process"); });
             var proc = one || two;
@@ -94,29 +106,29 @@ function cmRadioPilot(ipc, r, a) {
             var s = read("ssid", function () { return proc.getSsid(); });
             row.setter = !!proc && typeof proc.setSsid === "function";
             row.preset = s === ssid(i);
-            if (i) {
+            if (client(i)) {
                 var current = read("currentAp", function () { return proc.getCurrentApMac(); });
                 row.currentFormat = emptyAssociation(current) ? "EMPTY" :
                     address(current) ? "MAC" : "INVALID";
             }
             row.ready = !!(port && owner && bound && row.antenna && row.validMac && row.unique &&
                 row.portType !== null && row.wireless === true &&
-                (i || (row.count !== null && row.count <= 6 && row.receiverAt)) &&
+                (cross || client(i) || (row.count !== null && row.count < size && row.receiverAt)) &&
                 (row.auth === 0 || row.auth === 6) && row.enc === 0 &&
                 typeof s === "string" && !row.preset && row.setter &&
-                (!i || (row.getters.currentAp !== "ERROR" && row.currentFormat !== "INVALID")));
+                (!client(i) || (row.getters.currentAp !== "ERROR" && row.currentFormat !== "INVALID")));
             if (!row.ready) ready = false;
             if (row.ready) state.pins[i] = [id(port), id(ant), addr, row.auth].join("/");
         }
-        for (var k = 0; k < 7; k++) inspect(k);
+        for (var k = 0; k < size; k++) inspect(k);
         guard();
         cmClosedRecord(a, "radio-probe", {rows:rows, ready:ready, verified:false});
         return ready;
     }
     function endpoint(i) {
-        var d = ipc.network().getDevice(name(i)), label = i ? "Wireless0" : "Port 1";
+        var d = ipc.network().getDevice(name(i)), label = client(i) ? "Wireless0" : "Port 1";
         requireRadio(p.owns(name(i), d) === true && d.getModel() === models[i] &&
-            d.getType() === (i ? 39 : 7), "DEVICE_" + i);
+            d.getType() === (client(i) ? 39 : 7), "DEVICE_" + i);
         var port = d.getPort(label), proc = d.getProcess(state.processes[i]);
         requireRadio(proc && p.owns(name(i), proc.getOwnerDevice()) === true, "PROCESS_" + i);
         requireRadio(port && port.getName() === label && p.owns(name(i), port.getOwnerDevice()) &&
@@ -133,20 +145,21 @@ function cmRadioPilot(ipc, r, a) {
         requireRadio(typeof current === "string", "SSID_" + i);
         return {proc:proc, port:port, ant:ant, address:address, current:current, auth:auth};
     }
-    // Receivers corroborate the client readings and never replace them. A
+    // Receivers can corroborate the client readings and never replace them. A
     // missing, failing or changing getter gives unknown, not zero. A resolved
-    // receiver outside the six owned clients is still a conflict.
-    function receivers(ant, ports) {
+    // receiver outside the planned peers is still a conflict.
+    function receivers(ant, ports, source) {
         var out = {counts:[0,0,0,0,0,0,0], getter:"getReceiverCount", index:null, foreign:false};
         try {
+            if (cross) out.counts.push(0);
             var count = ant.getReceiverCount();
-            if (typeof count !== "number" || count < 0 || count > 6 || count % 1 !== 0) return out;
+            if (typeof count !== "number" || count < 0 || count >= size || count % 1 !== 0) return out;
             for (var j = 0; j < count; j++) {
                 out.getter = "getReceiverAt.getPort";
                 out.index = j;
                 var rx = ant.getReceiverAt(j), peer = rx.getPort(), k = ports[id(peer)] - 1;
                 var link = id(rx), owner = peer.getOwnerDevice();
-                if (!(k > 0 && p.owns(name(k), owner) && link === state.pins[k].split("/")[1])) {
+                if (!(k >= 0 && k !== source && p.owns(name(k), owner) && link === state.pins[k].split("/")[1])) {
                     out.foreign = true;
                     return out;
                 }
@@ -158,24 +171,58 @@ function cmRadioPilot(ipc, r, a) {
         } catch (unavailable) { /* The named getter stays in the result. */ }
         return out;
     }
+    // A missing optional method affects only its own scalar field.
+    function diagnostics(x, station) {
+        var device = x.port.getOwnerDevice();
+        function coordinate(fn) {
+            try {
+                var v = fn();
+                if (typeof v === "number" && isFinite(v) && Math.abs(v) <= 100000000)
+                    return Math.round(v * 1000) / 1000;
+            } catch (ignored) {}
+            return null;
+        }
+        function read(fn, flag) {
+            try {
+                var v = fn();
+                if (flag) return typeof v === "boolean" ? v : null;
+                return typeof v === "number" && v >= 0 && v <= 65535 && v % 1 === 0 ? v : null;
+            } catch (ignored) { return null; }
+        }
+        return {
+            powered:read(function () { return device.getPower(); }, true),
+            portPower:read(function () { return x.port.isPowerOn(); }, true),
+            x:coordinate(function () { return device.getGlobalXPhysicalWS(); }),
+            y:coordinate(function () { return device.getGlobalYPhysicalWS(); }),
+            isPortUp:read(function () { return x.port.isPortUp(); }, true),
+            isProtocolUp:read(function () { return x.port.isProtocolUp(); }, true),
+            getRadioBand:read(function () { return x.proc.getRadioBand(); }),
+            getStandardChannel:read(function () { return x.proc.getStandardChannel(); }),
+            getNetworkType:read(function () { return x.proc.getNetworkType(); }),
+            getCurrentNetworkCount:station ? read(function () { return x.proc.getCurrentNetworkCount(); }) : null
+        };
+    }
     function observe(stage) {
-        var rows = [], seen = {}, ports = {}, i, x, ap, raw, at, unread = false;
+        var rows = [], seen = {}, ports = {}, i, x, ap, second, raw, at, unread = false;
         var start = time();
-        for (i = 0; i < 7; i++) {
+        for (i = 0; i < size; i++) {
             x = endpoint(i);
             requireRadio(!seen[x.address] && !ports[id(x.port)], "DUPLICATE");
             seen[x.address] = true;
             ports[id(x.port)] = i + 1;
             if (!i) ap = x;
+            if (cross && i === 1) second = x;
             at = "AP";
-            if (i) {
+            if (client(i)) {
                 // One unusable reading must not discard those of other clients.
                 try {
                     raw = x.proc.getCurrentApMac();
                     if (emptyAssociation(raw)) at = "EMPTY";
                     else {
                         raw = mac(raw);
-                        at = raw === ap.address ? "MATCH" : raw === "000000000000" ? "ZERO" : "OTHER";
+                        at = raw === "000000000000" ? "ZERO" : "OTHER";
+                        if (raw === ap.address) at = cross ? "A" : "MATCH";
+                        if (cross && raw === second.address) at = "B";
                     }
                 } catch (unavailable) {
                     at = "UNKNOWN";
@@ -184,28 +231,40 @@ function cmRadioPilot(ipc, r, a) {
             }
             rows.push({name:name(i), model:models[i], auth:x.auth, ssidMatch:x.current === ssid(i),
                 current:at, receivers:0, portType:x.port.getType(), wireless:x.port.isWirelessPort()});
+            if (cross) rows[i].diagnostics = diagnostics(x, client(i));
         }
-        var side = receivers(ap.ant, ports), known = side.getter === null;
+        var side = receivers(ap.ant, ports, 0), known = side.getter === null;
+        var other = cross ? receivers(second.ant, ports, 1) : null;
         rows.forEach(function (row, k) { row.receivers = known ? side.counts[k] : null; });
         var result = {stage:stage, start:start, end:time(), rows:rows, verified:false};
-        if (!known) {
+        if (cross) {
+            rows.forEach(function (row, k) {
+                row.receiversA = row.receivers;
+                delete row.receivers;
+                row.receiversB = other.getter === null ? other.counts[k] : null;
+            });
+            result.receiverStatus = [
+                {ap:"A", getter:side.getter, index:side.index},
+                {ap:"B", getter:other.getter, index:other.index}
+            ];
+        } else if (!known) {
             result.receivers = "UNKNOWN";
             result.getter = side.getter;
             result.index = side.index;
         }
-        // Without a complete baseline no SSID is changed.
-        var complete = known && !unread;
+        // For cross, antenna membership is diagnostic. Client getters remain mandatory.
+        var complete = (cross || known) && !unread;
         if (stage === "baseline" && !complete) result.code = "INCONCLUSIVE";
         guard();
         cmClosedRecord(a, "radio-" + stage, result);
-        requireRadio(!side.foreign, "RECEIVER");
+        requireRadio(!side.foreign && (!other || !other.foreign), "RECEIVER");
         return complete;
     }
     // Simulated time decides when to read. Real time only bounds the wait, and
     // an expired wait closes the pilot without a reading or another change.
     function expired(stage, limit) {
         if (Date.now() - state.wall < limit) return false;
-        state.index = 9;
+        state.index = size + 2;
         guard();
         cmClosedRecord(a, "radio-" + stage, {stage:stage, code:"INCONCLUSIVE",
             reason:"TIMEOUT", verified:false});
@@ -213,11 +272,11 @@ function cmRadioPilot(ipc, r, a) {
     }
     function tick() {
         var i, d, x, t;
-        requireRadio(plan.profile === "radio-sample" && plan.devices.length === 7 &&
+        requireRadio((cross || plan.profile === "radio-sample") && plan.devices.length === size &&
             !plan.modules.length && !plan.links.length && !plan.actions.length, "PLAN");
-        for (i = 0; i < 7; i++) {
+        for (i = 0; i < size; i++) {
             d = plan.devices[i];
-            requireRadio(d.name === name(i) && d.model === models[i] && d.type === (i ? 27 : 7) &&
+            requireRadio(d.name === name(i) && d.model === models[i] && d.type === (client(i) ? 27 : 7) &&
                 d.x === xs[i] && d.y === ys[i], "PLAN");
         }
         guard();
@@ -228,16 +287,16 @@ function cmRadioPilot(ipc, r, a) {
             if (expired("baseline", 120000)) return {done:true,waitMs:20};
             if (t - state.since < 10000) return {done:false,waitMs:500};
             if (!probe()) {
-                state.index = 9;
+                state.index = size + 2;
                 cmClosedRecord(a, "radio-baseline", {stage:"baseline", code:"INCONCLUSIVE", verified:false});
                 return {done:true,waitMs:20};
             }
             if (!observe("baseline")) {
-                state.index = 9;
+                state.index = size + 2;
                 return {done:true,waitMs:20};
             }
             state.index = 0;
-        } else if (state.index < 7) {
+        } else if (state.index < size) {
             i = state.index++;
             cmClosedRecord(a, "radio-intent-" + i, {name:name(i), ssid:ssid(i), sim:t});
             guard();
@@ -255,16 +314,16 @@ function cmRadioPilot(ipc, r, a) {
             cmClosedRecord(a, "radio-applied-" + i, {name:name(i), sim:state.since});
         } else {
             // Both windows count from the last SSID change.
-            var stage = state.index === 7 ? "first" : "second";
+            var stage = state.index === size ? "first" : "second";
             if (expired(stage, 240000)) return {done:true,waitMs:20};
             if (t - state.since < (stage === "first" ? 30000 : 60000)) return {done:false,waitMs:500};
             observe(stage);
-            if (++state.index === 9) return {done:true,waitMs:20};
+            if (++state.index === size + 2) return {done:true,waitMs:20};
         }
         return {done:false,waitMs:30};
     }
     if (!state) state = r.radioPilot = {index:-1, pins:[], processes:[], since:null, wall:Date.now(), last:0};
-    if (state.busy || state.poison || state.index >= 9) {
+    if (state.busy || state.poison || state.index >= size + 2) {
         state.poison = true;
         requireRadio(false, "SPENT");
     }

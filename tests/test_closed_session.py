@@ -1,12 +1,14 @@
 """Exercise the sealed hardware bundle without reaching the native application."""
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from scripts.build_closed_agent import check_exports, render
+from scripts.build_closed_agent import ROOT, check_exports, render
+from scripts.closed_plan import compile_plan
 
 
 def test_closed_session(tmp_path: Path) -> None:
@@ -69,3 +71,23 @@ def test_private_radio_sample(tmp_path: Path) -> None:
     script.write_bytes(bundle)
     subprocess.run([node, "tests/radio-pilot.test.js"], check=True, timeout=15)
     subprocess.run([node, "tests/closed_radio.js", str(script)], check=True, timeout=15)
+
+
+def test_radio_cross(tmp_path: Path) -> None:
+    """Exercise the two observed BSSIDs without building a deployment kit."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-cross")
+    bundle = render("radio-cross", "4" * 32)["main.js"]
+    assert b"enterCommand(" not in bundle
+    assert bundle.count(b".setSsid(") == 1
+    script = tmp_path / "cross.js"
+    script.write_bytes(bundle)
+    subprocess.run([node, "tests/closed_radio.js", str(script)], check=True, timeout=15)
+    plan = compile_plan(ROOT, "radio-cross")
+    subprocess.run(
+        [node, "tests/radio-cross.test.js"],
+        input=json.dumps(plan).encode(),
+        check=True,
+        timeout=15,
+    )

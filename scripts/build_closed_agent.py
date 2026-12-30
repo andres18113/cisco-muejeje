@@ -23,7 +23,7 @@ def _constant(name: str, value: object) -> bytes:
 
 def render(profile: str, trial: str) -> dict[str, bytes]:
     """Bind one specific reviewed plan and private output slot to the engine."""
-    if profile not in (*PROFILES, "radio-sample") or not re.fullmatch(
+    if profile not in (*PROFILES, "radio-sample", "radio-cross") or not re.fullmatch(
         "[0-9a-f]{32}", trial
     ):
         raise ValueError("Invalid closed profile or trial")
@@ -84,7 +84,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
                 load("deployment/clients.js"),
             ]
         )
-    if profile == "radio-sample":
+    if profile in ("radio-sample", "radio-cross"):
         pieces.append(load("deployment/radio-pilot.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
@@ -135,7 +135,9 @@ def check_exports(
 def main() -> None:
     """Write to a new directory or compare both independent editor exports."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=(*PROFILES, "radio-sample"), required=True)
+    parser.add_argument(
+        "--profile", choices=(*PROFILES, "radio-sample", "radio-cross"), required=True
+    )
     parser.add_argument("--trial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-loaded", type=Path)
