@@ -1,0 +1,493 @@
+// The only input is the compiler's sealed, in-memory plan. No mailbox,
+// console automation, dynamically evaluated code or retained IPC objects.
+function cmClosedConfiguration(ipc, plan) {
+    var devices = {}, originals = {}, pins = {}, sequence = [];
+    var position = 0, step = 0, failed = false, busy = false, boot = null;
+    var expected = null, boundMac = null, claimed = {}, readings = {};
+    var submitted = 0, accepted = 0, queries = 0;
+
+    var fault;
+    function check(ok, code) {
+        if (!ok) {
+            fault = new Error(code);
+            throw fault;
+        }
+    }
+    function item(name) {
+        return devices["@" + name];
+    }
+    function exact(name) {
+        var target = item(name), d = ipc.network().getDevice(name);
+        check(target && d && d.getName() === name && d.getModel() === target.model, "CONFIG_DEVICE");
+        var actual = d.getType();
+        check(actual === target.type ||
+            (target.model === "Printer-PT" && target.type === 8 && actual === 10) ||
+            (target.model === "Laptop-PT" && target.type === 17 && actual === 18) ||
+            (target.type === 27 && actual === 28 &&
+                /^(Motion Detector|Smoke Detector|Webcam|Humiture Monitor|Temperature Monitor)$/.test(target.model)),
+            "CONFIG_DEVICE");
+        return d;
+    }
+    function port(d, name) {
+        var p = d.getPort(name);
+        check(p && p.getName() === name && p.getOwnerDevice().getName() === d.getName(),
+              "CONFIG_PORT");
+        return p;
+    }
+    function phone(a) {
+        var d = exact(a.phone);
+        check(d.getModel() === "7960" && a.phone_port === "Switch", "PHONE_TARGET");
+        var raw = port(d, a.phone_port).getMacAddress();
+        check(typeof raw === "string", "PHONE_MAC");
+        var mac = raw.toLowerCase().replace(/[.:-]/g, "");
+        check(/^[0-9a-f]{12}$/.test(mac) && !/^(000000000000|ffffffffffff)$/.test(mac) &&
+              !(parseInt(mac.slice(0, 2), 16) & 1), "PHONE_MAC");
+        return mac.slice(0, 4) + "." + mac.slice(4, 8) + "." + mac.slice(8);
+    }
+    function endpoint(a) {
+        return a.kind === "set_endpoint_static" || a.kind === "set_endpoint_dhcp";
+    }
+    // Narrow the renderer's vocabulary further to the canonical deployment.
+    // The plan itself is authenticated by the enclosing one-use controller.
+    var grammar = {
+        configure_hostname: /^hostname [A-Za-z][A-Za-z0-9-]{0,62}$/,
+        create_vlan: /^vlan \d+;name [A-Za-z0-9-]+;exit$/,
+        configure_access_port: /^interface (Fast|Gigabit)Ethernet[\d/]+;switchport mode access;switchport access vlan \d+;exit$/,
+        configure_trunk: /^interface (Fast|Gigabit)Ethernet[\d/]+;(switchport trunk encapsulation dot1q;)?switchport mode trunk;switchport trunk allowed vlan [\d,]+;exit$/,
+        configure_routed_interface: /^interface Serial\d+\/\d+;ip address [\d.]+ [\d.]+;no shutdown;exit$/,
+        configure_subinterface: /^(interface FastEthernet[\d/]+;no shutdown;exit;)?interface FastEthernet[\d/]+\.\d+;encapsulation dot1Q \d+;ip address [\d.]+ [\d.]+;exit$/,
+        configure_dhcp_pool: /^ip dhcp excluded-address [\d.]+( [\d.]+)?;ip dhcp pool [A-Z_-]+;network [\d.]+ [\d.]+;default-router [\d.]+;exit$/,
+        configure_stp: /^spanning-tree mode pvst(;spanning-tree vlan \d+ priority \d+)*$/,
+        configure_stp_edge_port: /^interface (Fast|Gigabit)Ethernet[\d/]+;spanning-tree portfast;spanning-tree bpduguard enable;exit$/,
+        configure_ripv2: /^router rip;version 2;no auto-summary(;network [\d.]+)+(;passive-interface FastEthernet[\d/]+\.\d+)+;exit$/,
+        enable_call_control: /^telephony-service;max-ephones \d+;max-dn \d+;no auto-reg-ephone;exit$/,
+        configure_call_control_source: /^telephony-service;ip source-address [\d.]+ port 2000;exit$/,
+        create_extension: /^ephone-dn \d+;number \d+;exit$/,
+        bind_phone_to_extension: /^ephone \d+;mac-address \{\{PHONE_MAC\}\};type 7960;button 1:\d+;exit$/,
+        configure_voice_dhcp_option: /^ip dhcp pool [A-Z_-]+;option 150 ip [\d.]+;exit$/,
+        generate_phone_configuration_files: /^telephony-service;create cnf-files;exit$/,
+        voice_signal: /^interface (Fast|Gigabit)Ethernet[\d/]+;switchport voice vlan 20;exit$/
+    };
+    function ipv4(s) {
+        return typeof s === "string" && /^\d{1,3}(\.\d{1,3}){3}$/.test(s) &&
+            s.split(".").every(function (n) { return String(+n) === n && +n < 256; });
+    }
+    function admit(a) {
+        var key = "@" + a.id, d = item(a.name), lines = a.commands;
+        check(typeof a.id === "string" && a.id && !pins[key] && d && Array.isArray(lines),
+              "CONFIG_PLAN");
+        if (endpoint(a)) {
+            check(a.phase === "configuration" && !lines.length && ipv4(a.mask) &&
+                ipv4(a.gateway) && (a.dns === "" || ipv4(a.dns)) &&
+                (a.kind === "set_endpoint_dhcp" ? ipv4(a.network) &&
+                    a.prefix > 0 && a.prefix <= 30 && a.prefix % 1 === 0 :
+                    ipv4(a.address)), "ENDPOINT_PLAN");
+            check(d.model === "AccessPoint-PT" ? a.port === "Port 0" &&
+                a.kind === "set_endpoint_static" :
+                /^(PC-PT|Laptop-PT|Printer-PT)$/.test(d.model) &&
+                a.port === "FastEthernet0", "ENDPOINT_TARGET");
+        } else if (a.kind === "configure_dial_rule") {
+            check(d.model === "2811" && a.phase === "voice" && !lines.length &&
+                a.local === true, "DIAL_PLAN");
+        } else {
+            var control = /^(configure_stp|configure_stp_edge_port|configure_ripv2)$/.test(a.kind);
+            var voice = /^(enable_call_control|configure_call_control_source|create_extension|bind_phone_to_extension|configure_voice_dhcp_option|generate_phone_configuration_files|voice_signal)$/.test(a.kind);
+            var router = /^(configure_routed_interface|configure_subinterface|configure_dhcp_pool|configure_ripv2)$/.test(a.kind) ||
+                (voice && a.kind !== "voice_signal");
+            check(a.phase === (control ? "control" : voice ? "voice" : "configuration") &&
+                (a.kind === "configure_hostname" || (d.model === "2811") === router) &&
+                /^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.model) &&
+                Object.prototype.hasOwnProperty.call(grammar, a.kind) &&
+                lines.length <= 32 && lines.every(function (s) {
+                    return typeof s === "string" && /^[ -~]{1,160}$/.test(s) && s.indexOf(";") < 0;
+                }) && grammar[a.kind].test(lines.join(";")), "IOS_PLAN");
+            if (a.kind === "bind_phone_to_extension") {
+                check(item(a.phone) && item(a.phone).model === "7960" && a.phone_port === "Switch" &&
+                    lines[0] === "ephone " + a.directory_index &&
+                    lines[3] === "button 1:" + a.directory_index, "PHONE_PLAN");
+            }
+            if (a.kind === "voice_signal") {
+                var parent = originals[key.slice(0, -6)];
+                check(a.id.slice(-6) === "/voice" && parent &&
+                    parent.kind === "configure_access_port" && parent.name === a.name &&
+                    parent.commands[0] === lines[0], "VOICE_SIGNAL_PLAN");
+            }
+        }
+        sequence.push(a);
+        originals[key] = a;
+        pins[key] = JSON.stringify(a);
+    }
+    plan.devices.forEach(function (d) {
+        check(!item(d.name), "CONFIG_DEVICE");
+        devices["@" + d.name] = {model: d.model, type: d.type};
+    });
+    var inserted = false, stage = 0;
+    plan.actions.forEach(function (a) {
+        var index = ["configuration", "voice", "control"].indexOf(a.phase);
+        check(index >= stage && a.kind !== "voice_signal", "CONFIG_PHASE");
+        stage = index;
+        if (!inserted && a.phase === "control") {
+            (plan.voice_signals || []).forEach(function (signal) {
+                check(signal.kind === "voice_signal" && stage === 2, "VOICE_SIGNAL_PLAN");
+                admit(signal);
+            });
+            inserted = true;
+        }
+        admit(a);
+    });
+    check(inserted || !(plan.voice_signals || []).length, "VOICE_SIGNAL_ORDER");
+
+    function pinned(a) {
+        var key = "@" + a.id;
+        check(originals[key] === a && JSON.stringify(a) === pins[key], "CONFIG_CHANGED");
+    }
+    function protectedCall(fn) {
+        check(!failed && !busy, "CONFIG_BLOCKED");
+        busy = true;
+        try { return fn(); }
+        catch (error) {
+            failed = true;
+            throw error === fault && fault ? fault : new Error("CONFIG_UNCERTAIN");
+        } finally { busy = false; }
+    }
+
+    function booting(d) {
+        check(d.getPower() === true, "CONFIG_POWER");
+        var value = d.isBooting();
+        check(typeof value === "boolean", "IOS_BOOT_STATE");
+        return value;
+    }
+    // A console setup message can coexist with a usable IPC line. Never
+    // answer it, change the console mode, or read terminal input as a command.
+    function terminal(d) {
+        var name = d.getName(), hostname = d.getHostName();
+        check(typeof hostname === "string" && /^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(hostname) &&
+            d.getEnablePassword() === "" && d.getEnableSecret() === "", "IOS_IDENTITY");
+        var consoleLine = d.getConsoleLine(), line = d.getIpcTerminalLine();
+        check(consoleLine.getOwnerDevice().getName() === name &&
+            consoleLine.getCommandInput() === "" && line.getOwnerDevice().getName() === name &&
+            line.getCommandInput() === "", "IOS_BUSY");
+        var mode = line.getMode(), prompt = line.getPrompt();
+        check(typeof mode === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(mode) &&
+            typeof prompt === "string", "IOS_STATE");
+        var history = typeof line.getOutput === "function";
+        if (history) {
+            var text = line.getOutput();
+            check(typeof text === "string" && text.length <= 262144, "IOS_HISTORY");
+            var rows = text.split(/[\r\n]/);
+            while (rows.length) {
+                var tail = rows.pop().trim();
+                if (!tail || /^%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:/.test(tail)) continue;
+                check(tail === prompt, "IOS_BUSY");
+                break;
+            }
+        }
+        return {mode: mode, host: hostname, prompt: prompt, history: history};
+    }
+    function idle(d) {
+        var state = terminal(d);
+        check((state.mode === "logout" && !state.history && state.prompt === "") ||
+              (state.mode === "enable" && state.prompt === state.host + "#") ||
+              (state.mode === "user" && state.prompt === state.host + ">"), "IOS_NOT_IDLE");
+        return state.host;
+    }
+    function submit(d, command, mode, limit) {
+        if (mode === "enable") queries++;
+        else submitted++;
+        var reply = d.enterCommand(command, mode);
+        var pair = Array.isArray(reply), text = pair ? reply[1] : reply && reply.second;
+        check((pair ? reply.length === 2 && reply[0] === 0 : reply && reply.first === 0) &&
+            typeof text === "string" && text.length <= limit &&
+            !/--\s*more\s*--|password\s*:|username\s*:|\[confirm\]|\[yes\/no\]|[\x00\x08\x1b]/i.test(text),
+            "IOS_INCOMPLETE");
+        // Permit only the PortFast advisory for the exact edge command.
+        var output = text.replace(/^%[A-Z][A-Z0-9_]*-\d+-[A-Z0-9_]+\s*:.*$/gm, "");
+        if (command === "spanning-tree portfast") {
+            output = output.replace(/^%Warning: portfast should only be enabled on ports connected to a single host[. ]*/im, "")
+                .replace(/^%Portfast has been configured on [A-Za-z0-9/]+ but will only/im, "");
+        }
+        check(!/%|invalid input|ambiguous command|incomplete command|command rejected/i.test(output),
+            "IOS_REJECTED");
+        return text;
+    }
+    function postcondition(state, c, host) {
+        var suffix = expected ? expected.suffix : "(config)#";
+        var family = expected ? expected.family : "";
+        if (c === "end") suffix = "#";
+        else if (c === "exit") suffix = "(config)#";
+        else if (c.indexOf("interface ") === 0) {
+            family = c.charAt(10);
+            suffix = c.indexOf(".") >= 0 ? "(config-subif)#" : "(config-if)#";
+        } else if (c.indexOf("vlan ") === 0) suffix = "(config-vlan)#";
+        else if (c.indexOf("ip dhcp pool ") === 0) suffix = "(dhcp-config)#";
+        else if (c === "router rip") suffix = "(config-router)#";
+        else if (c === "telephony-service") suffix = "(config-telephony)#";
+        else if (c.indexOf("ephone-dn ") === 0) suffix = "(config-ephone-dn)#";
+        else if (c.indexOf("ephone ") === 0) suffix = "(config-ephone)#";
+        else if (c.indexOf("hostname ") === 0) host = c.slice(9);
+        var mode = state.mode;
+        check(state.host === host && state.prompt === host + suffix, "IOS_PROMPT");
+        if (suffix === "#") check(mode === "enable", "IOS_MODE");
+        else if (suffix === "(config)#") check(/^(global|config)$/.test(mode), "IOS_MODE");
+        else if (suffix === "(config-if)#" || suffix === "(config-subif)#") {
+            check(/^(global|config|interface|config-if|config-subif)$/.test(mode) ||
+                mode === "int" + family, "IOS_MODE");
+        } else {
+            check(!/^(logout|user|enable|int[A-Z])$/.test(mode), "IOS_MODE");
+        }
+        if (expected && expected.suffix === suffix) {
+            check(mode === expected.mode, "IOS_MODE");
+        }
+        expected = {mode: mode, host: host, suffix: suffix, family: family};
+    }
+    function iosStep(a, d) {
+        var host;
+        if (step === 0) host = idle(d);
+        else {
+            var current = terminal(d);
+            host = current.host;
+            check(host === expected.host && current.mode === expected.mode &&
+                current.prompt === host + expected.suffix, "IOS_CHANGED");
+        }
+        var c = a.commands[step] || "end";
+        if (a.kind === "bind_phone_to_extension") {
+            var mac = phone(a);
+            if (!step) {
+                check(!claimed[mac], "PHONE_DUPLICATE");
+                claimed[mac] = true;
+                boundMac = mac;
+            }
+            check(mac === boundMac, "PHONE_CHANGED");
+            if (c === "mac-address {{PHONE_MAC}}") c = "mac-address " + mac;
+        }
+        if (c.indexOf("interface ") === 0) port(d, c.slice(10).split(".")[0]);
+        submit(d, c, step ? "" : "global", 4096);
+        postcondition(terminal(exact(a.name)), c, host);
+        if (a.kind === "bind_phone_to_extension") check(phone(a) === boundMac, "PHONE_CHANGED");
+        return c === "end";
+    }
+
+    // A bridge AP has a physical port, but no measured HostPort IPv4 API.
+    // An incomplete or new API surface is not the known absent-channel case.
+    function noAddress(d, p) {
+        return d.getModel() === "AccessPoint-PT" &&
+            typeof p.getIpAddress !== "function" && typeof p.setIpSubnetMask !== "function" &&
+            typeof d.getIpAddress !== "function" && typeof d.setIpSubnetMask !== "function";
+    }
+    function hostStep(a, p) {
+        var dhcp = a.kind === "set_endpoint_dhcp";
+        check(typeof p.setDhcpClientFlag === "function" && (dhcp ||
+            (typeof p.setIpSubnetMask === "function" && typeof p.setDefaultGateway === "function" &&
+            (!a.dns || typeof p.setDnsServerIp === "function"))), "ENDPOINT_UNSUPPORTED");
+        submitted++;
+        var result;
+        if (step === 0) result = p.setDhcpClientFlag(dhcp);
+        else if (step === 1) result = p.setIpSubnetMask(a.address, a.mask);
+        else if (step === 2) result = p.setDefaultGateway(a.gateway);
+        else result = p.setDnsServerIp(a.dns);
+        check(result !== false, "ENDPOINT_REJECTED");
+        return dhcp || step === (a.dns ? 3 : 2);
+    }
+    function progress(done, code) {
+        var result = {done: done, code: code, accepted: step, verified: false};
+        if (done) {
+            position++;
+            step = 0;
+            expected = boundMac = boot = null;
+        }
+        return result;
+    }
+    function apply(a) {
+        return protectedCall(function () {
+            check(a && a === sequence[position], "CONFIG_ORDER");
+            pinned(a);
+            var d = exact(a.name), done;
+            if (boot) {
+                var observed = Date.now();
+                check(observed >= boot.last && observed - boot.start < 180000, "IOS_BOOT_TIMEOUT");
+            }
+            if (a.kind === "configure_dial_rule") return progress(true, "LOCAL_DIAL_RULE");
+            if (endpoint(a)) {
+                var p = port(d, a.port);
+                if (noAddress(d, p)) {
+                    check(step === 0, "ENDPOINT_CHANGED");
+                    return progress(true, "AP_NO_ADDRESS_CHANNEL");
+                }
+                done = hostStep(a, p);
+            } else {
+                if (booting(d)) {
+                    check(!step, "IOS_REBOOTED");
+                    var now = boot ? observed : Date.now();
+                    if (!boot) boot = {start: now, last: now, polls: 0};
+                    check(++boot.polls <= 1200, "IOS_BOOT_TIMEOUT");
+                    boot.last = now;
+                    return progress(false, "WAIT_BOOT");
+                }
+                done = iosStep(a, d);
+            }
+            step++;
+            accepted++;
+            return progress(done, done ? "ACCEPTED" : "NEXT");
+        });
+    }
+
+    function reading(code, ok) {
+        return {code: code, verified: ok === true};
+    }
+    function match(ok) {
+        return reading(ok ? "MATCH" : "DRIFT", ok);
+    }
+    function hostRead(d, a) {
+        var p = port(d, a.port);
+        if (noAddress(d, p)) return reading("AP_NO_ADDRESS_CHANNEL");
+        var ip = d.getProcess("HostIpProcess");
+        if (!ip || ip.getOwnerDevice().getName() !== a.name ||
+            typeof p.getIpAddress !== "function" || typeof p.getSubnetMask !== "function" ||
+            typeof p.isDhcpClientOn !== "function") return reading("UNOBSERVABLE");
+        var address = String(p.getIpAddress()), mask = String(p.getSubnetMask());
+        var gateway = String(ip.getDefaultGateway()), dhcp = p.isDhcpClientOn();
+        if (!ipv4(address) || !ipv4(mask) || !ipv4(gateway) || typeof dhcp !== "boolean") {
+            return reading("UNOBSERVABLE");
+        }
+        var ok = mask === a.mask && gateway === a.gateway;
+        if (a.dns) {
+            var dns = d.getProcess("DnsClient");
+            if (!dns || dns.getOwnerDevice().getName() !== a.name) return reading("UNOBSERVABLE");
+            ok = ok && String(dns.getServerIp()) === a.dns;
+        }
+        if (a.kind === "set_endpoint_dhcp") {
+            var addr = bits(address), start = bits(a.network), size = Math.pow(2, 32 - a.prefix);
+            ok = ok && dhcp && address !== a.gateway && addr > start && addr < start + size - 1;
+        } else ok = ok && !dhcp && address === a.address;
+        var result = match(ok);
+        result.address = address; // The controller checks duplicate leases across actions.
+        return result;
+    }
+    function bits(s) {
+        return s.split(".").reduce(function (n, value) { return n * 256 + Number(value); }, 0);
+    }
+    function observe(a) {
+        return protectedCall(function () {
+            check(step === 0 && boot === null, "CONFIG_PENDING");
+            pinned(a);
+            var d = exact(a.name), kind = a.kind, lines = a.commands;
+            if (endpoint(a)) return hostRead(d, a);
+            if (kind === "configure_dial_rule") return reading("LOCAL_DIAL_RULE");
+            if (booting(d)) return reading("WAIT_BOOT");
+            if (kind === "configure_hostname") return match(d.getHostName() === lines[0].slice(9));
+            if (kind === "bind_phone_to_extension") {
+                phone(a); // MAC visibility alone says nothing about registration.
+                return reading("PHONE_MAC_ONLY");
+            }
+            if (kind === "configure_access_port" || kind === "configure_trunk") {
+                var p = port(d, lines[0].slice(10));
+                if (typeof p.getAdminOpMode !== "function") return reading("UNOBSERVABLE");
+                if (kind === "configure_trunk") {
+                    return reading(p.getAdminOpMode() === 2 ? "TRUNK_MODE_ONLY" : "DRIFT");
+                }
+                if (typeof p.getAccessVlan !== "function") return reading("UNOBSERVABLE");
+                return match(p.getAdminOpMode() === 3 && p.getAccessVlan() === +lines[2].split(" ").pop());
+            }
+            if (kind === "configure_routed_interface" || kind === "configure_subinterface") {
+                var name, addr;
+                lines.forEach(function (c) {
+                    if (c.indexOf("interface ") === 0) name = c.slice(10);
+                    if (c.indexOf("ip address ") === 0) addr = c.split(" ");
+                });
+                var iface = d.getPort(name);
+                if (!iface || typeof iface.getIpAddress !== "function" ||
+                    typeof iface.getSubnetMask !== "function") return reading("UNOBSERVABLE");
+                check(iface.getName() === name && iface.getOwnerDevice().getName() === a.name,
+                    "CONFIG_PORT");
+                return reading(String(iface.getIpAddress()) === addr[2] &&
+                    String(iface.getSubnetMask()) === addr[3] ? "IP_MASK_ONLY" : "DRIFT");
+            }
+            return reading("UNOBSERVABLE");
+        });
+    }
+
+    function query(name, command) {
+        check(step === 0 && boot === null && !readings[name + ":" + command], "IOS_READ_ORDER");
+        var d = exact(name);
+        check(/^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.getModel()) &&
+            !booting(d), "IOS_UNAVAILABLE");
+        var host = idle(d);
+        readings[name + ":" + command] = true;
+        var text = submit(d, command, "enable", 262144);
+        var line = terminal(exact(name));
+        check(line.mode === "enable" && line.host === host && line.prompt === host + "#" &&
+            /\S/.test(text), "IOS_INCOMPLETE");
+        return text;
+    }
+    function serial(name, label) {
+        return protectedCall(function () {
+            check(/^Serial\d+\/\d+$/.test(label) && plan.links.some(function (edge) {
+                return edge.type === 8106 && ((edge.a === name && edge.pa === label) ||
+                    (edge.b === name && edge.pb === label));
+            }), "SERIAL_PORT");
+            port(exact(name), label);
+            var text = query(name, "show controllers " + label);
+            var headers = text.match(/^Interface\s+\S+/gmi) || [];
+            var roles = text.match(/^(DCE|DTE)\b[^\r\n]*/gmi) || [];
+            check(headers.length === 1 && headers[0].split(/\s+/)[1] === label &&
+                roles.length === 1, "SERIAL_INCOMPLETE");
+            var dce = /^DCE /i.test(roles[0]);
+            var rate = /\bclock rate\s+([1-9][0-9]{0,8})\b/i.exec(roles[0]);
+            check(dce ? rate : !/clock rate/i.test(roles[0]), "SERIAL_CLOCK");
+            return {code: "CONTROLLER", verified: true, role: dce ? "DCE" : "DTE",
+                clock: dce ? Number(rate[1]) : null};
+        });
+    }
+
+    // One independent EXEC query per device. Match complete lines inside the
+    // correct parent only. IOS may omit defaults or canonicalize the text.
+    // Never expose the configuration or infer registration/forwarding from it.
+    function running(name) {
+        return protectedCall(function () {
+            var text = query(name, "show running-config");
+            var rows = text.split(/\r?\n/), context = "", index = {}, ended = false;
+            var host = exact(name).getHostName();
+            rows.forEach(function (raw) {
+                var line = raw.trim().toLowerCase();
+                if (!line) return;
+                if (ended) {
+                    check(line === host.toLowerCase() + "#", "IOS_TRAILING_OUTPUT");
+                    return;
+                }
+                if (line === "end") { ended = true; return; }
+                var nested = /^\s/.test(raw);
+                if (!nested) context = "";
+                index[context + "|" + line] = true;
+                if (!nested && line !== "!") context = line;
+            });
+            check(ended, "IOS_TRUNCATED");
+            var actions = [];
+            sequence.forEach(function (a) {
+                if (a.name !== name || !a.commands.length) return;
+                pinned(a);
+                var section = "", total = 0, matched = 0;
+                a.commands.forEach(function (command) {
+                    if (command === "exit") { section = ""; return; }
+                    var line = command.toLowerCase();
+                    if (command === "mac-address {{PHONE_MAC}}") line = "mac-address " + phone(a);
+                    total++;
+                    if (index[section + "|" + line]) matched++;
+                    if (/^(interface |vlan |ip dhcp pool |router rip$|telephony-service$|ephone(-dn)? )/.test(line)) {
+                        section = line;
+                    }
+                });
+                actions.push({id: a.id, matched: matched, total: total, verified: false,
+                    code: matched === total ? "LINES_PRESENT" : matched ? "PARTIAL" : "NOT_OBSERVED"});
+            });
+            return {code: "RUNNING_LINES", actions: actions, verified: false};
+        });
+    }
+    return {
+        steps: function () { return sequence.slice(); },
+        status: function () {
+            return {index: position, step: step, submitted: submitted, accepted: accepted,
+                queries: queries, blocked: failed};
+        },
+        apply: apply, observe: observe, serial: serial, running: running
+    };
+}

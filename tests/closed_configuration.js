@@ -1,0 +1,256 @@
+// Synthetic IPC for the sealed deployment. No script bytes from standard input.
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+let now = 1000;
+const context = vm.createContext({Date: {now: () => now}}, {codeGeneration: {strings: false, wasm: false}});
+vm.runInContext(fs.readFileSync("EXTENSION/deployment/configuration.js", "utf8"), context);
+const make = context.cmClosedConfiguration;
+const devices = [
+    ["R1", "2811", 0], ["S1", "3560-24PS", 16], ["P1", "Printer-PT", 8],
+    ["T1", "7960", 12], ["L1", "Laptop-PT", 17], ["A1", "AccessPoint-PT", 7]
+].map(([name, model, type]) => ({name, model, type}));
+
+function mock(plan) {
+    const events = [], all = new Map();
+    for (const [i, model] of plan.devices.entries()) {
+        const d = {
+            host: "Stock", mode: "logout", suffix: "", boot: false, input: "",
+            mac: "0200.0000." + (i + 1).toString(16).padStart(4, "0"),
+            ip: "0.0.0.0", mask: "0.0.0.0", gateway: "0.0.0.0", dhcp: false,
+            getName: () => model.name, getModel: () => model.model, getType: () => model.type,
+            getHostName: () => d.host, getPower: () => true, isBooting: () => d.boot,
+            getEnableSecret: () => "", getEnablePassword: () => "",
+            getConsoleLine: () => ({getOwnerDevice: () => d, getCommandInput: () => ""}),
+            getIpcTerminalLine: () => ({
+                getOwnerDevice: () => d, getCommandInput: () => d.input,
+                getMode: () => d.mode, getPrompt: () => d.suffix ? d.host + d.suffix : ""
+            }),
+            getPort(name) {
+                const p = {getOwnerDevice: () => d, getName: () => name, getMacAddress: () => d.mac};
+                if (d.getModel() === "AccessPoint-PT") return p;
+                return Object.assign(p, {
+                    getAdminOpMode: () => 3, getAccessVlan: () => 10,
+                    setDhcpClientFlag(x) { events.push("dhcp"); d.dhcp = x; },
+                    setIpSubnetMask(ip, mask) { events.push("ip"); d.ip = ip; d.mask = mask; },
+                    setDefaultGateway(gw) { events.push("gw"); d.gateway = gw; },
+                    setDnsServerIp(dns) { events.push("dns"); d.dns = dns; },
+                    isDhcpClientOn: () => d.dhcp,
+                    getIpAddress: () => d.ip, getSubnetMask: () => d.mask
+                });
+            },
+            getProcess: () => ({getOwnerDevice: () => d, getDefaultGateway: () => d.gateway,
+                getServerIp: () => d.dns}),
+            enterCommand(c, start) {
+                events.push(c);
+                assert.equal(start, /^show /.test(c) ? "enable" :
+                    ["logout", "enable"].includes(d.mode) ? "global" : "");
+                if (d.fail) return d.fail(c);
+                if (c === "end" || /^show /.test(c)) [d.mode, d.suffix] = ["enable", "#"];
+                else if (c === "exit" || start === "global") [d.mode, d.suffix] = ["global", "(config)#"];
+                if (c.startsWith("hostname ")) d.host = c.split(" ")[1];
+                if (c.startsWith("interface ")) {
+                    d.mode = "int" + c.charAt(10);
+                    d.suffix = c.includes(".") ? "(config-subif)#" : "(config-if)#";
+                }
+                for (const [cmd, suffix] of [
+                    ["ip dhcp pool ", "dhcp-config"], ["vlan ", "config-vlan"],
+                    ["router rip", "config-router"], ["telephony-service", "config-telephony"],
+                    ["ephone-dn ", "config-ephone-dn"], ["ephone ", "config-ephone"]
+                ]) {
+                    if (c.startsWith(cmd)) [d.mode, d.suffix] = [suffix, "(" + suffix + ")#"];
+                }
+                return {first: 0, second: d.output || ""};
+            }
+        };
+        all.set(model.name, d);
+    }
+    const ipc = {network: () => ({getDevice: name => all.get(name)})};
+    return {events, all, ipc, api: make(ipc, plan)};
+}
+
+const hostname = {name:"R1", kind:"configure_hostname", phase:"configuration",
+    id:"host", commands:["hostname Core"]};
+const access = {name:"S1", kind:"configure_access_port", phase:"configuration", id:"access",
+    commands:["interface FastEthernet0/1", "switchport mode access", "switchport access vlan 10", "exit"]};
+const binding = {name:"R1", kind:"bind_phone_to_extension", phase:"voice",
+    id:"phone", phone:"T1", phone_port:"Switch", directory_index:1, extension:"3001",
+    commands:["ephone 1", "mac-address {{PHONE_MAC}}", "type 7960", "button 1:1", "exit"]};
+const fixed = {name:"P1", kind:"set_endpoint_static", phase:"configuration", id:"printer",
+    port:"FastEthernet0", address:"10.0.0.14", mask:"255.255.255.0",
+    gateway:"10.0.0.1", dns:"10.0.0.5", commands:[]};
+const dhcp = {...fixed, id:"client", kind:"set_endpoint_dhcp", name:"L1", network:"10.0.0.0", prefix:24, dns:""};
+const ap = {...fixed, name:"A1", id:"ap", port:"Port 0"};
+const single = a => ({devices, actions:[a], links:[]});
+const finish = (env, a) => {
+    for (let n=0; n<40; n++) {
+        const before = env.events.length;
+        const r = env.api.apply(a);
+        assert.equal(r.verified, false);
+        assert.ok(env.events.length - before <= 1);
+        if (r.done) return r;
+        assert.equal(r.code,"NEXT");
+    }
+    assert.fail("action did not finish");
+};
+{
+    const env = mock(single(hostname));
+    const d = env.all.get("R1");
+    d.boot = true;
+    assert.equal(env.api.apply(hostname).code, "WAIT_BOOT");
+    assert.equal(env.events.length, 0);
+    d.boot = false;
+    assert.equal(finish(env, hostname).accepted,2);
+    assert.deepEqual(env.events, ["hostname Core","end"]);
+    assert.equal(env.api.observe(hostname).verified, true);
+    assert.throws(()=>env.api.apply(hostname), /CONFIG_ORDER/);
+}
+for (const attack of [
+    () => ({first:1,second:""}), () => [0,"--More--"], () => [0,"Username:"],
+    () => [0,"[confirm]"], () => [0,"% Invalid input"], () => [0,""],
+    () => { throw new Error("private terminal text"); }
+]) {
+    const env = mock(single(hostname));
+    env.all.get("R1").fail=attack;
+    assert.throws(()=>env.api.apply(hostname), /^(Error: )(IOS_|CONFIG_UNCERTAIN)/);
+    assert.throws(()=>env.api.apply(hostname), /CONFIG_BLOCKED/);
+    assert.equal(env.events.length,1);
+}
+for (const change of [d=>d.mode="intG",d=>d.input="pending",d=>d.host="Wrong",
+    d=>d.boot=true,d=>d.getEnableSecret=()=>"busy"]) {
+    const env = mock(single(access));
+    env.api.apply(access);
+    change(env.all.get("S1"));
+    assert.throws(()=>env.api.apply(access));
+    assert.equal(env.events.length,1);
+}
+{
+    const env = mock(single(binding));
+    assert.equal(finish(env,binding).accepted,6);
+    assert.equal(env.events[1],"mac-address 0200.0000.0004");
+    assert.equal(env.api.observe(binding).verified,false);
+    const other = mock(single(binding));
+    other.api.apply(binding);
+    other.all.get("T1").mac="0200.0000.0008";
+    assert.throws(()=>other.api.apply(binding), /PHONE_CHANGED/);
+    assert.equal(other.events.length,1);
+}
+{
+    const env = mock(single(fixed));
+    assert.equal(finish(env,fixed).accepted,4);
+    assert.equal(env.api.observe(fixed).verified,true);
+    env.all.get("P1").gateway="10.0.0.254";
+    assert.equal(env.api.observe(fixed).code,"DRIFT");
+    const lost = mock(single(fixed));
+    lost.api.apply(fixed);
+    lost.all.get("P1").getPort=()=>null;
+    assert.throws(()=>lost.api.apply(fixed), /CONFIG_PORT/);
+    assert.throws(()=>lost.api.apply(fixed), /CONFIG_BLOCKED/);
+    const client=mock(single(dhcp));
+    assert.equal(finish(client,dhcp).accepted,1);
+    const laptop=client.all.get("L1");
+    Object.assign(laptop,{ip:"10.0.0.14",mask:dhcp.mask,gateway:dhcp.gateway});
+    assert.equal(client.api.observe(dhcp).verified,true);
+    for (const ip of ["10.0.0.0","10.0.0.255","10.0.0.1","169.254.1.2"]) {
+        laptop.ip=ip;
+        assert.equal(client.api.observe(dhcp).verified,false);
+    }
+    const bridge=mock(single(ap));
+    assert.equal(finish(bridge,ap).code,"AP_NO_ADDRESS_CHANNEL");
+    assert.equal(bridge.events.length,0);
+    assert.equal(bridge.api.observe(ap).verified,false);
+}
+{
+    const env=mock(single(access));
+    env.all.get("S1").output="interface FastEthernet0/1\n switchport mode access\n!\n" +
+        "interface FastEthernet0/2\n switchport access vlan 10\n!\nend\n";
+    const row=env.api.running("S1").actions[0];
+    assert.equal(row.code,"PARTIAL");
+    assert.equal(row.matched,2);
+    assert.equal(row.verified,false);
+    assert.throws(()=>env.api.running("S1"), /IOS_READ_ORDER/);
+    const truncated=mock(single(access));
+    truncated.all.get("S1").output="interface FastEthernet0/1\n";
+    assert.throws(()=>truncated.api.running("S1"), /IOS_TRUNCATED/);
+}
+for (const [line,role] of [["DCE V.35, clock rate 2000000","DCE"],
+    ["DTE V.35 TX and RX clocks detected","DTE"],["DCE V.35",""],["DTE V.35, clock rate 5",""]]) {
+    const env=mock({devices, actions:[],links:[{a:"R1",pa:"Serial1/0",type:8106}]});
+    env.all.get("R1").output="Interface Serial1/0\nHardware is PowerQUICC MPC860\n"+line+"\n";
+    if (role) {
+        const result=env.api.serial("R1","Serial1/0");
+        assert.equal(result.role,role);
+        assert.equal(result.clock, role==="DCE"?2000000:null);
+    } else assert.throws(()=>env.api.serial("R1","Serial1/0"));
+}
+{
+    assert.throws(()=>mock(single({...hostname,commands:["hostname X\nend"]})), /IOS_PLAN/);
+    const a={...hostname,commands:[...hostname.commands]};
+    const env=mock(single(a));
+    a.commands[0]="hostname B";
+    assert.throws(()=>env.api.apply(a),/CONFIG_CHANGED/);
+    assert.equal(env.events.length,0);
+    const b=mock(single(hostname));
+    assert.throws(()=>b.api.apply({...hostname}),/CONFIG_ORDER/);
+    assert.equal(b.events.length,0);
+}
+for (const [action,alias] of [[fixed,10],[dhcp,18]]) {
+    const env = mock(single(action));
+    env.all.get(action.name).getType = () => alias;
+    assert.equal(finish(env,action).code,"ACCEPTED");
+    for (const field of ["getType","getName","getModel"]) {
+        const wrong = mock(single(action));
+        wrong.all.get(action.name).getType = () => alias;
+        wrong.all.get(action.name)[field] = () => field === "getType" ? 28 : "foreign";
+        assert.throws(() => wrong.api.apply(action), /CONFIG_DEVICE/);
+        assert.equal(wrong.events.length,0);
+    }
+}
+{
+    const cold = mock(single(hostname));
+    cold.all.get("R1").boot = true;
+    for (let i=0; i<1200; i++) assert.equal(cold.api.apply(hostname).code, "WAIT_BOOT");
+    assert.throws(() => cold.api.apply(hostname), /IOS_BOOT_TIMEOUT/);
+    assert.equal(cold.events.length,0);
+    const reset=mock(single(hostname));
+    reset.all.get("R1").boot=true;
+    reset.api.apply(hostname);
+    reset.all.get("R1").boot=false;
+    now--;
+    assert.throws(()=>reset.api.apply(hostname), /IOS_BOOT_TIMEOUT/);
+    assert.equal(reset.events.length,0);
+    const partial = mock(single(binding));
+    partial.all.get("T1").mac="0000.0000.0000";
+    assert.throws(() => partial.api.apply(binding), /PHONE_MAC/);
+    assert.equal(partial.events.length,0);
+    const busy = mock(single(hostname));
+    busy.all.get("R1").getIpcTerminalLine = () => ({
+        getMode: () => "enable", getPrompt: () => "Stock#", getCommandInput: () => "",
+        getOwnerDevice: () => busy.all.get("R1"),
+        getOutput: () => "--More--\\n%LINK-3-UPDOWN: message"
+    });
+    assert.throws(()=>busy.api.apply(hostname), /IOS_BUSY/);
+    assert.equal(busy.events.length,0);
+}
+if (process.argv.includes("--compiled")) {
+    const plan=JSON.parse(fs.readFileSync(0,"utf8"));
+    const env=mock(plan);
+    const actions=env.api.steps();
+    assert.equal(actions.length,plan.actions.length+plan.voice_signals.length);
+    const statuses={};
+    for (const a of actions) {
+        const r=finish(env,a);
+        statuses[r.code]=(statuses[r.code]||0)+1;
+        assert.equal(r.accepted,a.commands.length ? a.commands.length+1 :
+            a.kind==="set_endpoint_dhcp" ? 1 :
+            a.kind==="set_endpoint_static" && a.port !=="Port 0" ? (a.dns ? 4:3) : 0);
+    }
+    if (plan.voice_signals.length) {
+        const idx=actions.findIndex(a=>a.kind==="voice_signal");
+        assert.equal(actions[idx-1].phase,"voice");
+        assert.equal(actions[idx+plan.voice_signals.length].phase,"control");
+    }
+    assert.equal(env.events.length,env.api.status().accepted);
+    console.log(JSON.stringify({steps:actions.length,calls:env.events.length,statuses}));
+} else console.log("closed configuration checks passed");
