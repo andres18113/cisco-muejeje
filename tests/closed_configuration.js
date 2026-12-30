@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 let now = 1000;
 const context = vm.createContext({Date: {now: () => now}}, {codeGeneration: {strings: false, wasm: false}});
+vm.runInContext(fs.readFileSync("EXTENSION/deployment/running.js", "utf8"), context);
 vm.runInContext(fs.readFileSync("EXTENSION/deployment/configuration.js", "utf8"), context);
 const make = context.cmClosedConfiguration;
 const devices = [
@@ -173,6 +174,16 @@ for (const change of [d=>d.mode="intG",d=>d.input="pending",d=>d.host="Wrong",
     const truncated=mock(single(access));
     truncated.all.get("S1").output="interface FastEthernet0/1\n";
     assert.throws(()=>truncated.api.running("S1"), /IOS_TRUNCATED/);
+}
+{
+    const target = {...access, commands:[...access.commands]};
+    const changed = mock(single(target));
+    target.name = "R1";
+    assert.throws(()=>changed.api.running("S1"),/CONFIG_CHANGED/);
+    assert.equal(changed.events.length,0);
+    const dup = mock({devices, actions:[binding,{...binding,id:"second"}], links:[]});
+    assert.throws(()=>dup.api.running("R1"),/PHONE_DUPLICATE/);
+    assert.equal(dup.events.length,0);
 }
 for (const [line,role] of [["DCE V.35, clock rate 2000000","DCE"],
     ["DTE V.35 TX and RX clocks detected","DTE"],["DCE V.35",""],["DTE V.35, clock rate 5",""]]) {

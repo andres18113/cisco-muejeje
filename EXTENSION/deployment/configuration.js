@@ -5,6 +5,7 @@ function cmClosedConfiguration(ipc, plan) {
     var position = 0, step = 0, failed = false, busy = false, boot = null;
     var expected = null, boundMac = null, claimed = {}, readings = {};
     var submitted = 0, accepted = 0, queries = 0;
+    var iosByName = {}, readPhones = {};
 
     var fault;
     function check(ok, code) {
@@ -112,6 +113,11 @@ function cmClosedConfiguration(ipc, plan) {
                     parent.kind === "configure_access_port" && parent.name === a.name &&
                     parent.commands[0] === lines[0], "VOICE_SIGNAL_PLAN");
             }
+        }
+        if (lines.length) {
+            var group = "@" + a.name;
+            if (!iosByName[group]) iosByName[group] = [];
+            iosByName[group].push(a);
         }
         sequence.push(a);
         originals[key] = a;
@@ -444,42 +450,21 @@ function cmClosedConfiguration(ipc, plan) {
     // Never expose the configuration or infer registration/forwarding from it.
     function running(name) {
         return protectedCall(function () {
-            var text = query(name, "show running-config");
-            var rows = text.split(/\r?\n/), context = "", index = {}, ended = false;
-            var host = exact(name).getHostName();
-            rows.forEach(function (raw) {
-                var line = raw.trim().toLowerCase();
-                if (!line) return;
-                if (ended) {
-                    check(line === host.toLowerCase() + "#", "IOS_TRAILING_OUTPUT");
-                    return;
-                }
-                if (line === "end") { ended = true; return; }
-                var nested = /^\s/.test(raw);
-                if (!nested) context = "";
-                index[context + "|" + line] = true;
-                if (!nested && line !== "!") context = line;
-            });
-            check(ended, "IOS_TRUNCATED");
-            var actions = [];
-            sequence.forEach(function (a) {
-                if (a.name !== name || !a.commands.length) return;
+            var targets = [];
+            check(!readings[name + ":show running-config"], "IOS_READ_ORDER");
+            (iosByName["@" + name] || []).forEach(function (a) {
                 pinned(a);
-                var section = "", total = 0, matched = 0;
-                a.commands.forEach(function (command) {
-                    if (command === "exit") { section = ""; return; }
-                    var line = command.toLowerCase();
-                    if (command === "mac-address {{PHONE_MAC}}") line = "mac-address " + phone(a);
-                    total++;
-                    if (index[section + "|" + line]) matched++;
-                    if (/^(interface |vlan |ip dhcp pool |router rip$|telephony-service$|ephone(-dn)? )/.test(line)) {
-                        section = line;
-                    }
-                });
-                actions.push({id: a.id, matched: matched, total: total, verified: false,
-                    code: matched === total ? "LINES_PRESENT" : matched ? "PARTIAL" : "NOT_OBSERVED"});
+                targets.push({id: a.id, kind: a.kind, commands: a.commands.map(function (command) {
+                    if (command !== "mac-address {{PHONE_MAC}}") return command;
+                    var mac = phone(a);
+                    check(!readPhones[mac], "PHONE_DUPLICATE");
+                    readPhones[mac] = true;
+                    return "mac-address " + mac;
+                })});
             });
-            return {code: "RUNNING_LINES", actions: actions, verified: false};
+            check(targets.length && typeof cmClosedRunning === "function", "IOS_TARGET");
+            var text = query(name, "show running-config");
+            return cmClosedRunning(text, exact(name).getHostName(), targets, check);
         });
     }
     return {
