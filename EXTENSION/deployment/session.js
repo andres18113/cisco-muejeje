@@ -133,7 +133,7 @@ function cmClosedPreserve(a, r, code) {
         if (creation) cmClosedRecord(a, "creation-evidence", creation);
     }
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
-        !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|CHANGED/.test(code)) return;
+        !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|_CHANGED/.test(code)) return;
     function checkOwner() {
         cmClosedLease(a, r);
         cmRequire(cmClosedContext("") === r.context && r.physical.custody() === true,
