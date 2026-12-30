@@ -244,7 +244,11 @@ for (const [action,alias] of [[fixed,10],[dhcp,18]]) {
     assert.throws(()=>busy.api.apply(hostname), /IOS_BUSY/);
     assert.equal(busy.events.length,0);
 }
-if (process.argv.includes("--compiled")) {
+if (process.argv.includes("--persistence")) {
+    vm.runInContext(fs.readFileSync("EXTENSION/deployment/persistence.js","utf8"),context);
+    const plan = JSON.parse(fs.readFileSync(0,"utf8"));
+    require("./closed_persistence.js")(context,mock,finish,plan);
+} else if (process.argv.includes("--compiled")) {
     const plan=JSON.parse(fs.readFileSync(0,"utf8"));
     const env=mock(plan);
     const actions=env.api.steps();
