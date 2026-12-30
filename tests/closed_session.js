@@ -160,3 +160,21 @@ for (const limit of [1, 5]) {
     if (limit === 1) assert.equal(result.attempts, 17);
     else assert.equal(result.code, "ENGINE_UNAVAILABLE");
 }
+
+{
+    const f = fixture(), add = f.ws.addDevice;
+    f.ws.addDevice = (...args) => {
+        if (args[1] === "Motion Detector") {
+            assert.equal(args[0], 28);
+            return "";
+        }
+        return add(...args);
+    };
+    assert.equal(f.run().code, "ADD_EMPTY_UNCHANGED");
+    const prior = JSON.parse(f.files.get(f.path("creation-evidence.json")));
+    assert.equal(prior.input_type, 28);
+    assert.equal(prior.observed_type, null);
+    assert.equal(prior.before, prior.after);
+    assert.equal(f.host.writes.length, 2);
+    assert.deepEqual(f.saves, [f.base + "/partial.pkt"]);
+}

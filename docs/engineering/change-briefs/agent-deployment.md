@@ -417,3 +417,22 @@ same slot. Require an active supervisor, the same blank-origin document,
 no prior save attempt and only in-plan devices or managed PDUs. Never use
 partial evidence as a deployment, open it as the scheduled copy or retry
 the effect. Do not answer a save dialog.
+
+The operator subsequently authorized selecting No on the exact Packet
+Tracer exit question about saving work in these isolated new labs. Bind
+it to the original process, run, owned project, stopped agent and restored
+module list. Preserve the independently hashed file unchanged. Never answer
+an operational approval, choose Yes to overwrite, or target an unrelated
+window. This exception covers only the exit question.
+
+The first hardware build at b6f894be was exported with 11 privileges On
+Demand. The editor and its fresh import returned the expected source and
+page. Two creations returned AccessPoint-PT (7) and 7960 (12). The next
+request, Motion Detector with the legacy category 27, was unconfirmed.
+The immediate graph contained only those two devices, one managed PDU
+and the AP antenna. A partial project was saved. The process monitor
+lost continuous custody during that interval. This run is unqualified.
+The reason for the monitor transition was not captured. The next profile
+tests the alternate 9.0 DeviceType ordinals for IoE, laptop and printer
+and records planned, submitted and observed values separately. No
+automatic alternate submission is permitted.

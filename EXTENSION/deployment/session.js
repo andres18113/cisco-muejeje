@@ -128,6 +128,10 @@ function cmSchedule(a) {
 // Require the same blank-origin document, live supervisor and known inventory.
 // No preservation after ownership loss, I/O ambiguity, or a prior save attempt.
 function cmClosedPreserve(a, r, code) {
+    if (r.step === "devices" && code.indexOf("ADD_") === 0) {
+        var creation = r.physical.creationEvidence();
+        if (creation) cmClosedRecord(a, "creation-evidence", creation);
+    }
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
         !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|CHANGED/.test(code)) return;
     function checkOwner() {
