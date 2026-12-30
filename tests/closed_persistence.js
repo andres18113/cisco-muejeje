@@ -1,14 +1,15 @@
 // Use the sequencer's typed synthetic IPC, including its real completion index.
 "use strict";
 const assert = require("node:assert/strict");
+const compact = "Building configuration...\nCompressed configuration from 4200 bytes to 1100 bytes[OK]\n[OK]\n\n";
 const ok = "Building configuration...\r\n[OK]";
 module.exports = (ctx, mock, finish, compiled) => {
     function attach(plan, env, role) {
         ctx.CM_PLAN = plan;
         return ctx.cmClosedPersistence(env.ipc,plan,env.api,role);
     }
-    function fixture(role="deploy", applied=true) {
-        const plan = {profile:"routing-core", devices:[{name:"R1",model:"2811",type:0}],
+    function fixture(role="deploy", applied=true, model="2811") {
+        const plan = {profile:"routing-core", devices:[{name:"R1",model,type:model==="2811" ? 0 : model==="2960-24TT" ? 1 : 16}],
             actions:[{id:"host",phase:"configuration",name:"R1",
                 kind:"configure_hostname",commands:["hostname Core"]}],links:[],voice_signals:[]};
         const env = mock(plan), d = env.all.get("R1");
@@ -77,6 +78,7 @@ module.exports = (ctx, mock, finish, compiled) => {
                 writes++;
                 assert.equal(cmd,"write memory");
                 assert.equal(mode,"enable");
+                if(entry.getModel()==="3650-24PS") return {first:0,second:compact};
                 return i%2 ? [0,ok] : {first:0,second:ok};
             };
             const receipt = writer.write(i);
@@ -104,6 +106,30 @@ module.exports = (ctx, mock, finish, compiled) => {
         assert.equal(reopened.events.length,0);
         console.log(JSON.stringify({writes,reads,actions}));
         return;
+    }
+    assert.equal(compact.length, 91);
+    assert.equal(compact.split("\n").length, 5);
+    for (const text of [compact, compact.replace("[OK]", ""), compact.replace(/\n/g, "\r\n")]) {
+        const {api,d,calls}=fixture("deploy",true,"3650-24PS");
+        d.response=()=>({first:0,second:text});
+        assert.equal(api.write(0).result.code, "WRITE_ACCEPTED");
+        assert.equal(api.read(0).result.code,"STARTUP_LINES");
+        assert.deepEqual(calls,[["write memory","enable"],"read"]);
+    }
+    for (const [model,status,text] of [
+        ["2811",0,compact], ["3560-24PS",0,compact], ["2960-24TT",0,compact],
+        ["3650-24PS",2,compact], ...[
+            compact.replace("\n[OK]",""), compact.replace("4200","0"), compact.replace("1100","4201"),
+            compact.replace("1100","12345678"), compact.replace("bytes","bits"), compact+"[OK]",
+            compact+"%", compact+"--More--", compact+"[confirm]", compact+"private-value"
+        ].map(s=>["3650-24PS",0,s])
+    ]) {
+        const {api,d,calls}=fixture("deploy",true,model);
+        d.response=()=>({first:status,second:text});
+        assert.throws(()=>api.write(0),/WRITE_UNCERTAIN/);
+        assert.throws(()=>api.write(0),/PERSISTENCE_BLOCKED/);
+        assert.doesNotMatch(JSON.stringify(api.evidence()),/private-value|4200/);
+        assert.equal(calls.length,1);
     }
     for (const response of [[0,ok], {first:0,second:"Core#write memory\n"+ok+"\r\nCore#"}]) {
         const {d,api,calls}=fixture();

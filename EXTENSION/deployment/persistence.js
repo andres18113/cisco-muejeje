@@ -142,7 +142,18 @@ function cmClosedPersistence(ipc, plan, config, role) {
         if (shape.echo) rows.shift();
         shape.prompt = rows[rows.length - 1] === prompt;
         if (shape.prompt) rows.pop();
-        check(rows.join("\n") === "Building configuration...\n[OK]", "WRITE_UNCERTAIN");
+        var frame = rows.join("\n");
+        if (entry.model === "3650-24PS" && frame !== "Building configuration...\n[OK]") {
+            // Some images acknowledge compression as well as the write.
+            // Never treat the compression acknowledgement alone as success.
+            var parts = /^Building configuration\.\.\.\n+Compressed configuration from ([1-9]\d{0,6}) bytes to ([1-9]\d{0,6}) bytes(?:\[OK\])?\n+\[OK\]$/.exec(frame);
+            shape.compression = frame.indexOf("Compressed configuration from ") >= 0;
+            shape.okCount = (frame.match(/\[OK\]/g) || []).length;
+            shape.widths = rows.slice(0, 8).map(function (row) { return row.length; });
+            check(parts && Number(parts[1]) > Number(parts[2]), "WRITE_UNCERTAIN");
+        } else {
+            check(frame === "Building configuration...\n[OK]", "WRITE_UNCERTAIN");
+        }
         shape.stage = "POSTCHECK";
         enabled(entry);
         return {code:"WRITE_ACCEPTED", verified:false};

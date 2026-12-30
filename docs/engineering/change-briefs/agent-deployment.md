@@ -586,3 +586,21 @@ only the literal show ip route rip and require the same router identity.
 Compare the remote /30 to a measured peer, serial port and metric.
 This does not measure end-to-end forwarding. Keep the existing block
 on subsequent commands after an uncertain terminal response.
+
+### Second native full deployment
+
+At c5dd824f the revised 3650 trunk sequence passed all seven ports. Every
+one of the 884 steps returned a record. Seventeen AP actions have no
+address channel and three dial rules are local. The first 11 startup
+writes succeeded. The 12th (MLS3, a 3650) returned status zero, five
+lines, 91 characters including both the building message and [OK],
+without controls or prompt. The engine refused the unfamiliar frame and
+saved a separate 407,930-byte partial. No second write was attempted.
+
+Test one narrowly scoped explanation on a new export. A 3650 can report
+compression between the building message and final acknowledgement.
+Match the whole sequence, with bounded positive byte counts and an
+explicit final [OK]. Require the original status, command ownership and
+pre/post terminal checks. Preserve the previous grammar on other models.
+No raw terminal output goes in the diagnostics. A matching acknowledgement
+does not prove startup content, project persistence or working service.
