@@ -106,7 +106,9 @@ function render(snapshot) {
     for(const field of ["devices","links","ports"])byId(field).textContent=snapshot[field]==null?"\u2014":snapshot[field];
     const body=document.querySelector("tbody");
     body.textContent="";
-    byId("history").hidden=!rows.length;
+    const history=byId("history");
+    if(!rows.length && history.contains(document.activeElement))tabs[tab].focus();
+    history.hidden=!rows.length;
     document.querySelector(".empty").hidden=!!rows.length;
     byId("empty").textContent=!ready ? "No activity available" :
         tab===2 ? "No module operations in recent activity" : "Waiting for the first request";
@@ -125,14 +127,46 @@ tabs.forEach((btn,i)=>btn.addEventListener("click",()=>{
     byId("title").textContent=btn.title;
     if(last)render(last);
 }));
-async function refresh(){
-    try{
-        if(typeof $se!=="function")throw Error();
-        const data=await $se("cmPanelStatus");
-        render(JSON.parse(data));
-    }catch(error){render({state:"unavailable"});}
-    setTimeout(refresh,1500);
+// Use one timer for the read deadline or the next refresh. A deadline
+// invalidates the sample, but the bridge call still needs to settle.
+let timer, reading=false, stale=false, stopped=false, hidden=document.hidden;
+function stopPanel(){
+    stopped=true;
+    clearTimeout(timer);
+    render({state:"stopped"});
 }
+function visibility(value){
+    if(stopped || hidden===value)return;
+    hidden=value;
+    clearTimeout(timer);
+    if(hidden)stale=reading;
+    else if(reading)render({state:"unavailable"});
+    else refresh();
+}
+async function refresh(){
+    if(stopped || hidden || reading)return;
+    reading=true;
+    stale=false;
+    timer=setTimeout(()=>{
+        stale=true;
+        render({state:"unavailable"});
+    },4500);
+    let snapshot;
+    try{
+        snapshot=JSON.parse(await $se("cmPanelStatus"));
+    }catch(error){snapshot={state:"unavailable"};}
+    clearTimeout(timer);
+    reading=false;
+    if(stopped)return;
+    if(snapshot && snapshot.state==="stopped")return stopPanel();
+    if(hidden)return;
+    if(stale){refresh();return;}
+    try{render(snapshot);}catch(error){render({state:"unavailable"});}
+    timer=setTimeout(refresh,1500);
+}
+document.addEventListener("visibilitychange",()=>visibility(document.hidden));
+window.addEventListener("pagehide",e=>e.persisted ? visibility(true) : stopPanel());
+window.addEventListener("pageshow",()=>visibility(document.hidden));
 refresh();
 </script>
 </body>

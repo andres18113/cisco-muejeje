@@ -226,6 +226,6 @@
       "dom": "Muejeje\nOverview\nActivity\nHardware\nLocal agent\nDisconnected\nOverview\nPacket Tracer\nUnavailable\nNetwork snapshot\n—\nDevices\n—\nLinks\n—\nPorts\nRecent operations\nNo activity available\nTimes include local approval. Results reflect the last observation."
     }
   },
-  "html_sha256": "8ada71e51a5977b141d42cbc1d4655526b4dfccb404eafa8ca7eb666d411fed6",
+  "html_sha256": "998e42689604e79a2e1522cf114f07e601c7d3ae1027a5148212e8cf26044290",
   "scope": "SYNTHETIC_CHROMIUM"
 }

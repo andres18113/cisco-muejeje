@@ -92,9 +92,9 @@ def check_panel(page):
 
     for state, text in (
         ("uncertain", "Check pending work"),
-        ("stopped", "Stopped"),
         ("blocked", "Blocked"),
         ("unavailable", "Unavailable"),
+        ("stopped", "Stopped"),
     ):
         page.evaluate("state => {window.snapshot = {state}}", state)
         page.clock.fast_forward(1500)
@@ -102,6 +102,84 @@ def check_panel(page):
         assert not page.get_by_role("table").count()
         assert page.locator("#count").inner_text() == ""
         assert "Waiting" not in page.locator("#empty").inner_text()
+
+
+def check_refresh(page, *, close: bool):
+    """Control the read promise and visibility without a native bridge."""
+    requests = []
+    page.on("request", lambda _: requests.append(True))
+    page.clock.install(time="2026-01-01T00:00:00Z")
+    page.clock.pause_at("2026-01-01T00:00:01Z")
+    page.evaluate(
+        """() => {
+            window.calls = [];
+            window.hide = value => {
+                Object.defineProperty(document, "hidden", {configurable:true, value});
+                document.dispatchEvent(new Event("visibilitychange"));
+            };
+            hide(true);
+            window.ready = JSON.stringify({state:"ready", count:1,
+                events:[{seq:1,name:"hello",outcome:"COMPLETED",ms:10}]});
+            window.$se = name => {
+                calls.push(name);
+                if (calls.length === 1) return ready;
+                return new Promise(resolve => { window.answer = resolve; });
+            };
+        }"""
+    )
+    page.set_content(HTML.read_text(encoding="utf-8"))
+    status = page.get_by_role("status")
+    page.clock.run_for(6000)
+    assert page.evaluate("calls.length") == 0
+    page.evaluate("hide(false); hide(false)")
+    assert status.inner_text() == "Ready"
+    page.get_by_role("region", name="Operation history").focus()
+    page.evaluate(
+        "window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))"
+    )
+    page.clock.run_for(6000)
+    assert page.evaluate("calls.length") == 1
+    page.evaluate(
+        "window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))"
+    )
+    page.clock.run_for(1500)
+    assert page.evaluate("calls.length") == 2
+
+    # A return to the foreground invalidates the old sample. Wait for the
+    # original promise before allowing a replacement, even after a long gap.
+    page.evaluate("hide(true)")
+    page.clock.run_for(6000)
+    page.evaluate("hide(false)")
+    assert status.inner_text() == "Unavailable"
+    assert page.evaluate("calls.length") == 2
+    assert page.get_by_role("button", name="Overview").evaluate(
+        "el => document.activeElement === el"
+    )
+    page.evaluate("answer(ready)")
+    assert status.inner_text() == "Unavailable"
+    assert page.evaluate("calls.length") == 3
+    page.evaluate("answer(ready)")
+    assert status.inner_text() == "Ready"
+
+    # A hung read clears stale results but does not repoll or infer a stop.
+    page.clock.run_for(1500 + 4499)
+    assert status.inner_text() == "Ready"
+    page.clock.run_for(1)
+    assert status.inner_text() == "Unavailable"
+    assert not page.locator("tbody tr").count()
+    page.clock.run_for(30000)
+    assert page.evaluate("calls.length") == 4
+    if close:
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+        assert status.inner_text() == "Stopped"
+        page.evaluate("answer(ready)")
+    else:
+        page.evaluate("answer(JSON.stringify({state:'stopped'}))")
+    page.evaluate("hide(true); hide(false)")
+    page.clock.run_for(30000)
+    assert status.inner_text() == "Stopped"
+    assert page.evaluate("calls") == ["cmPanelStatus"] * 4
+    assert not requests
 
 
 if __name__ == "__main__":
@@ -118,4 +196,9 @@ if __name__ == "__main__":
             page.set_default_timeout(2000)
             check_panel(page)
             page.close()
+            for close in (False, True):
+                page = browser.new_page(offline=True, color_scheme=scheme)
+                page.set_default_timeout(2000)
+                check_refresh(page, close=close)
+                page.close()
         browser.close()
