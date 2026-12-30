@@ -1,7 +1,8 @@
 // Optional, local status display. No IPC wrappers or request bodies are retained.
 function cmPanelStatus() {
     var a = cmAgent;
-    if (!a || !a.panel) return JSON.stringify({state: "stopped"});
+    if (!a) return JSON.stringify({state: "stopped"});
+    if (!a.panel) return JSON.stringify({state: a.panelOpening ? "connecting" : "unavailable"});
     return JSON.stringify({
         state: a.uncertain ? "uncertain" : a.state,
         pending: a.busy || !!a.pending,
@@ -59,6 +60,7 @@ function cmPanelCreateStage(error) {
 
 function cmPanelOpen(agent) {
     var stage = "MANAGER";
+    agent.panelOpening = true;
     try {
         if (typeof webViewManager === "undefined" || !webViewManager) throw new Error("Panel unavailable");
         // Script Modules own their manager. Never try the application manager
@@ -96,6 +98,7 @@ function cmPanelOpen(agent) {
         view.show();
         stage = "SHOW_RETURNED";
     } finally {
+        agent.panelOpening = false;
         // One best-effort milestone, never an identity or proof of visibility.
         if (agent && agent === cmAgent) {
             try {

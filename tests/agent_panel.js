@@ -57,6 +57,8 @@ assert.equal(calls.at(-1), "direct close");
 // a heartbeat, carry an exception, or prevent shutdown of the owned view.
 function opening(stage, fileFault, rejection) {
     let attempted = 0, otherManager = 0;
+    const states = [];
+    function sample() { states.push(JSON.parse(context.cmPanelStatus()).state); }
     const disk = new Map(), writes = [], closed = [];
     const fail = () => { throw Error("private failure"); };
     const files = {
@@ -77,12 +79,14 @@ function opening(stage, fileFault, rejection) {
     };
     const v = {
         getWebViewId() {
+            sample();
             if (stage === "GET_ID") fail();
             if (stage === "ZERO_ID") return 0;
             return stage === "EMPTY_ID" ? "" : id;
         },
         close() { closed.push("direct"); },
         setHtml(html) {
+            sample();
             assert(!resource);
             if (stage === "SET_HTML") fail();
             // Match the text-mode checkout read in scripts.build_agent on Windows.
@@ -90,7 +94,7 @@ function opening(stage, fileFault, rejection) {
             assert.equal(html, page.replace(/\r\n/g, "\n"));
             new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
         },
-        show() { if (stage === "SHOW") fail(); }
+        show() { sample(); if (stage === "SHOW") fail(); }
     };
     const context = vm.createContext({
         ipc: {
@@ -104,6 +108,7 @@ function opening(stage, fileFault, rejection) {
     });
     if (stage !== "MANAGER") context.webViewManager = {
         createWebView(...args) {
+            sample();
             attempted++;
             assert.equal(this, context.webViewManager);
             assert.deepEqual(args, ["Muejeje", expectedURL, 880, 590]);
@@ -121,9 +126,15 @@ function opening(stage, fileFault, rejection) {
     const engine = () => JSON.parse(disk.get(dir+"/engine.json"));
     assert.equal(engine().state, "ready");
     assert.equal("stage" in engine(), false);
-    context.cmPanelStatus();
+    if (stage === "SHOW_RETURNED") {
+        assert.deepEqual(states, resource ? ["connecting","connecting","ready"] :
+            ["connecting","connecting","ready","ready"]);
+    }
+    assert.equal(JSON.parse(context.cmPanelStatus()).state, context.cmAgent.panel ? "ready" : "unavailable");
+    assert(!("panelOpening" in engine()));
     context.cleanUp();
     context.cleanUp();
+    assert.equal(JSON.parse(context.cmPanelStatus()).state, "stopped");
     assert.equal(engine().state, "stopped");
     assert.equal(otherManager, 0);
     assert.equal(attempted, ["MANAGER", "NO_CREATE_METHOD"].includes(stage) ? 0 : 1);
