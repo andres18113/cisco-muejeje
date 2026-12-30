@@ -55,23 +55,24 @@ function fixture() {
         assert.ok(callback);
         callback();
         host.devices.forEach(d => d.finish());
-        now += 50;
+        now += 100;
     }
     function run(change = {}) {
         files.set(path("permit.json"), JSON.stringify({...ticket, ...change}));
-        for (let i = 0; i < 100 && !a.finished; ++i) step();
+        for (let i = 0; i < 300 && !a.finished; ++i) step();
         assert.equal(a.finished, true);
         const size = host.writes.length;
-        for (let i = 0; i < 3; ++i) step();
+        for (let i = 0; i < 3 && timers.length; ++i) step();
         assert.equal(host.writes.length, size);
+        a.files.writePlainTextToFile = (p, s) => { files.set(p, s); return true; };
         sandbox.cleanUp();
-        step();
+        if (timers.length) step();
         assert.equal(timers.length, 0);
         assert.equal(JSON.parse(files.get(path("engine.json"))).state, "stopped");
         return JSON.parse(files.get(path("failure.json")) || files.get(path("result.json")));
     }
     files.set(path("watch-" + Math.floor(now / 10000) + ".txt"), a.session);
-    return {a, ws, net, files, app, doc, dirs, base, saves, run, path, host, step,
+    return {a, ws, net, ipc, files, app, doc, dirs, base, saves, run, path, host, step,
         opens: () => opens, setName: x => { name = x; }};
 }
 {
@@ -144,4 +145,18 @@ for (const block of [
     assert.ok(f.run().code);
     assert.equal(f.files.has(f.path("after-failure.json")), false);
     assert.equal(f.saves.length, 0);
+}
+
+for (const limit of [1, 5]) {
+    const f = fixture(), io = f.ipc.systemFileManager();
+    let drops = 0;
+    f.ipc.systemFileManager = () => io;
+    const write = io.writePlainTextToFile;
+    f.a.files.writePlainTextToFile = (path, text) => {
+        if (path.endsWith("/engine.json") && ++drops <= limit) return false;
+        return write(path, text);
+    };
+    const result = f.run();
+    if (limit === 1) assert.equal(result.attempts, 17);
+    else assert.equal(result.code, "ENGINE_UNAVAILABLE");
 }

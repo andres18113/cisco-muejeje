@@ -66,10 +66,12 @@ function cmClosedAdvance(a, r) {
         cmRequire(r.role === "reopen" || bound === r.context, "SAVED_CONTEXT_CHANGED");
         var bytes = f.getFileSize(r.target);
         if (!cmInteger(bytes) || !bytes || bytes !== r.bytes || bound !== r.bound) {
+            r.stableSince = Date.now();
             r.bytes = bytes;
             r.bound = bound;
             return wait(90000);
         }
+        if (Date.now() - r.stableSince < 3500) return wait(90000);
         r.context = bound;
         r.filename = r.target;
         cmClosedRecord(a, "document", {role:r.role, size:bytes, returned:r.returned});

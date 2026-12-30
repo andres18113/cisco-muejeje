@@ -79,7 +79,7 @@ function cmClosedTick(a) {
     var wait = 250;
     try {
         var path = a.dir + "/permit.json";
-        if (!a.run && a.files.fileExists(path) === true) {
+        if (!a.run && !a.finished && a.files.fileExists(path) === true) {
             cmRequire(a.files.getFileSize(path) <= 512, "PERMIT_SIZE");
             a.run = cmClosedBegin(a, cmRead(a.files, path));
         }
@@ -102,9 +102,19 @@ function cmClosedTick(a) {
     }
     if (a !== cmAgent) return;
     try {
-        if (Date.now() - a.heartbeat >= 1000) cmPublish(a);
+        if (Date.now() - a.heartbeat >= 1000) {
+            for (var n = 0; n < 3; n++) {
+                try { cmPublish(a); break; }
+                catch (io) { if (n === 2) throw io; }
+            }
+        }
         a.timer = setTimeout(function () { cmClosedTick(a); }, wait);
     } catch (lost) {
+        if (!a.finished) {
+            a.finished = true;
+            try { cmClosedRecord(a, "failure", {step:"timer", code:"ENGINE_UNAVAILABLE"}); }
+            catch (unavailable) { /* The controller also checks freshness. */ }
+        }
         a.state = "blocked";
         a.uncertain = true;
         try { cmPublish(a); } catch (expired) { /* No further dispatch. */ }
