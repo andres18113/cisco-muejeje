@@ -118,25 +118,24 @@ function cmSchedule(a) {
 // Require the same blank-origin document, live supervisor and known inventory.
 // No preservation after ownership loss, I/O ambiguity, or a prior save attempt.
 function cmClosedPreserve(a, r, code) {
-    var graph = r.physical.snapshot();
-    cmClosedRecord(a, "after-failure", graph);
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
-        !r.seq || !graph.devices.length || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|CHANGED/.test(code)) return;
+        !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|CHANGED/.test(code)) return;
+    function checkOwner() {
+        cmClosedLease(a, r);
+        cmRequire(cmClosedContext("") === r.context && r.physical.custody() === true,
+            "FOREIGN_PARTIAL");
+        cmClosedLease(a, r);
+        cmRequire(cmClosedContext("") === r.context, "LOST_WORKSPACE");
+    }
+    checkOwner();
+    var graph = r.physical.snapshot();
+    checkOwner();
+    cmClosedRecord(a, "after-failure", graph);
+    if (!graph.devices.length) return;
     var path = r.target.slice(0, -10) + "partial.pkt";
-    var names = {}, i;
-    for (i = 0; i < CM_PLAN.devices.length; ++i) {
-        var d = CM_PLAN.devices[i];
-        names["#" + d.name] = d.model;
-    }
-    for (i = 0; i < graph.devices.length; ++i) {
-        var row = graph.devices[i];
-        if (row.type === 45 && row.model === "Power Distribution Device" && !row.ports.length) continue;
-        cmRequire(names["#" + row.name] === row.model, "FOREIGN_PARTIAL");
-        delete names["#" + row.name];
-    }
     cmClosedRecord(a, "preserving", {step:r.step, index:r.position});
-    cmClosedLease(a, r);
-    cmRequire(r.context === cmClosedContext("") && a.files.fileExists(path) === false &&
+    checkOwner();
+    cmRequire(a.files.fileExists(path) === false &&
         a.files.directoryExists(path) === false, "PARTIAL_UNSAFE");
     r.fileAttempt = true;
     a.app.fileSaveAsAsync(path);

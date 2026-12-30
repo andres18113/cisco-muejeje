@@ -100,6 +100,8 @@ function cmClosedAdvance(a, r) {
             return completed("module.inspect");
         }
         graph = p.snapshot();
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
         cmClosedRecord(a, "topology", graph);
         a.panel.ports = cmClosedGraph(graph);
         a.panel.devices = graph.devices.length;
@@ -163,9 +165,13 @@ function cmClosedAdvance(a, r) {
         return completed(step.kind);
     }
     cmRequire(r.step === "save", "INVALID_PHASE");
+    cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     graph = p.snapshot();
+    cmClosedLease(a, r);
+    cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
     cmClosedRecord(a, "before-save", graph);
     cmClosedGraph(graph);
+    cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     before();
     cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
     r.fileAttempt = true;

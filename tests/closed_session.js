@@ -134,3 +134,14 @@ for (const block of [
     assert.equal(f.host.writes.length, 1);
     assert.equal(f.saves.length, 0);
 }
+
+{
+    const f = fixture(), add = f.ws.addDevice;
+    f.ws.addDevice = (...args) => {
+        f.setName("unrelated.pkt");
+        return add(...args);
+    };
+    assert.ok(f.run().code);
+    assert.equal(f.files.has(f.path("after-failure.json")), false);
+    assert.equal(f.saves.length, 0);
+}
