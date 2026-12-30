@@ -1,9 +1,10 @@
 // Real deployment adapter, synthetic IPC. No simulator, filesystem bridge or UI.
 "use strict";
+const path = require("node:path");
 const fs = require("node:fs"), assert = require("node:assert/strict"), vm = require("node:vm");
 const input = require.main === module ? JSON.parse(fs.readFileSync(0, "utf8")) : null;
 const source = input ? process.argv[2] :
-    require("node:path").join(__dirname, "..", "EXTENSION", "deployment", "physical.js");
+    path.join(__dirname, "..", "EXTENSION", "deployment", "physical.js");
 const scope = vm.createContext({}, {codeGeneration: {strings: false, wasm: false}});
 vm.runInContext(fs.readFileSync(source, "ascii"), scope, {timeout: 1000});
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -107,6 +108,35 @@ function simulation(spec, inventory = input ? input.inventory : stock) {
     return {api: physical(ipc, spec), app, ipc, ws, net, writes, toggles, devices, links, inputs};
 }
 
+function verifyCables(f, reopened, snap) {
+    scope.CM_PLAN = plan;
+    for (const file of ["session.js", "runner.js"]) {
+        const script = path.join(path.dirname(source), file);
+        vm.runInContext(fs.readFileSync(script, "ascii"), scope, {timeout: 1000});
+    }
+    const ports = snap.devices.reduce((n, d) => n + d.ports.length, 0);
+    assert.equal(scope.cmClosedGraph(snap), ports);
+    const forward = clone(snap);
+    forward.links = snap.links.map(e => ({
+        device_a: e.device_b, port_a: e.port_b, device_b: e.device_a, port_b: e.port_a, type: e.type
+    })).reverse();
+    assert.equal(scope.cmClosedGraph(forward), ports);
+    const pair = forward.links.find(e => e.port_a !== e.port_b);
+    [pair.port_a, pair.port_b] = [pair.port_b, pair.port_a];
+    assert.throws(() => scope.cmClosedGraph(forward), /EXTRA_LINK/);
+
+    const index = plan.links.findIndex(e => e.type === 8106);
+    const untyped = clone(snap);
+    delete untyped.links[index].type;
+    assert.throws(() => scope.cmClosedGraph(untyped), /CABLE_TYPE_MISMATCH/);
+    f.links[index].getConnectionType = () => 8100;
+    const changed = clone(reopened.snapshot());
+    assert.equal(changed.links[index].type, 8100);
+    assert.throws(() => scope.cmClosedGraph(changed), /CABLE_TYPE_MISMATCH/);
+    f.links[index].getConnectionType = () => "8106";
+    assert.throws(() => reopened.snapshot(), /INVALID_CABLE_TYPE/);
+}
+
 function run() {
     const f = simulation(plan);
     for (const d of plan.devices) {
@@ -139,11 +169,12 @@ function run() {
     assert.deepEqual(snap, clone(f.api.snapshot()));
     assert.deepEqual(snap.devices.map(d => [d.name, d.model]), plan.devices.map(d => [d.name, d.model]));
     assert.deepEqual(snap.links, plan.links.map(e => ({
-        device_a: e.b, port_a: e.pb, device_b: e.a, port_b: e.pa
+        device_a: e.b, port_a: e.pb, device_b: e.a, port_b: e.pa, type: e.type
     })));
     assert.equal(f.writes.length, plan.devices.length + plan.modules.length + plan.links.length);
     assert.throws(() => reopened.link(plan.links[0]), /INVENTORY_CHANGED/);
     assert.throws(() => reopened.custody(), /CUSTODY_INVENTORY_CHANGED/);
+    verifyCables(f, reopened, snap);
     return {devices: snap.devices.length, models: new Set(snap.devices.map(d => d.model)).size,
         modules: plan.modules.length, links: snap.links.length, serial: f.writes.filter(x => x === 8106).length};
 }
@@ -289,6 +320,7 @@ function exercise() {
         const f = simulation(plan), add = f.ws.addDevice;
         const ap = plan.devices.find(d => d.type === 7);
         const pdu = {getName: () => "PD-1", getPortCount: () => 0, getType: () => 45,
+            getXCoordinate: () => 10, getYCoordinate: () => 20,
             getModel: () => "Power Distribution Device",
             getObjectUuid: () => "{00000000-1000-0000-0000-000000001111}"};
         f.ws.addDevice = (...args) => {
@@ -299,8 +331,12 @@ function exercise() {
         f.api.create(ap);
         const port = f.devices[0].getPort("Port 1");
         const radio = {getPort: () => port, getObjectUuid: () => "{00000000-1000-0000-0000-000000001112}"};
+        radio.getConnectionType = () => assert.fail("An antenna is not a cable");
         port.link = radio;
         f.links.push(radio);
+        assert.deepEqual(clone(f.api.snapshot()).links, [
+            {device_a: ap.name, port_a: "Port 1", device_b: null, port_b: null}
+        ]);
         assert.equal(f.api.custody(), true);
         if (change === "replace") f.devices[0].getObjectUuid = () => "{00000000-1000-0000-0000-000000001113}";
         if (change === "extra") add(0, "2811", 10, 20);

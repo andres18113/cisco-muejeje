@@ -18,13 +18,14 @@ function cmClosedGraph(graph) {
     cmRequire(!Object.keys(devices).length, "MISSING_DEVICES");
     for (i = 0; i < CM_PLAN.links.length; ++i) {
         item = CM_PLAN.links[i];
-        wires[key(item.a, item.pa, item.b, item.pb)] = true;
+        wires[key(item.a, item.pa, item.b, item.pb)] = item.type;
     }
     for (i = 0; i < graph.links.length; ++i) {
         item = graph.links[i];
         if (item.device_b === null && item.port_b === null) continue;
         var k = key(item.device_a, item.port_a, item.device_b, item.port_b);
-        cmRequire(wires[k] === true, "EXTRA_LINK");
+        cmRequire(typeof wires[k] === "number", "EXTRA_LINK");
+        cmRequire(wires[k] === item.type, "CABLE_TYPE_MISMATCH");
         delete wires[k];
     }
     cmRequire(!Object.keys(wires).length, "MISSING_LINKS");

@@ -455,8 +455,13 @@ function cmClosedPhysical(ipc, plan) {
             var c = net.getLinkAt(j), cable = typeof c.getPort1 === "function";
             var a = cable ? c.getPort1() : c.getPort(), b = cable ? c.getPort2() : null;
             check(a && (!cable || b), "INCOMPLETE_LINK");
-            result.links.push({device_a: text(a.getOwnerDevice().getName()), port_a: text(a.getName()),
-                device_b: b ? text(b.getOwnerDevice().getName()) : null, port_b: b ? text(b.getName()) : null});
+            var edge = {device_a: text(a.getOwnerDevice().getName()), port_a: text(a.getName()),
+                device_b: b ? text(b.getOwnerDevice().getName()) : null, port_b: b ? text(b.getName()) : null};
+            if (cable) {
+                edge.type = c.getConnectionType();
+                check(number(edge.type) && edge.type === Math.floor(edge.type), "INVALID_CABLE_TYPE");
+            }
+            result.links.push(edge);
         }
         check(n === net.getDeviceCount() && l === net.getLinkCount(), "TOPOLOGY_CHANGED");
         return result;
