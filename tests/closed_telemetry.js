@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const scope = vm.createContext({}, {codeGeneration: {strings:false, wasm:false}});
-for (const file of ["session","configuration","telemetry","inspection"]) {
+for (const file of ["session","configuration","rip","telemetry","inspection"]) {
     vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+file+".js", "utf8"),scope);
 }
 const make=scope.cmClosedTelemetry;
@@ -52,6 +52,7 @@ function simulate(plan) {
         texts[name]={"show ephone":registrations.join("\r\n"),
             "show ip interface brief":"Interface IP-Address OK? Method Status Protocol\n"+brief.join("\n")};
         const router={
+            getObjectUuid:()=>"{00000001-0000-0000-0000-00000000000"+name.slice(-1)+"}",
             getName:()=>name,getHostName:()=>name,getType:()=>0,getModel:()=>"2811",
             getPower:()=>true,isBooting:()=>false,getEnablePassword:()=>"",getEnableSecret:()=>"",
             getConsoleLine:()=>({getOwnerDevice:()=>router,getCommandInput:()=>""}),
@@ -183,8 +184,90 @@ for (const kind of ["owner","host","exception","phone"]) {
     }
     assert.throws(()=>checks.read(kind === "phone" ? 2 : 1), /TELEMETRY_(INCOMPLETE|PHONE)/);
 }
+const ripCommand = "show ip route rip";
+// Same CP-SCALE Router0 rows as the captured PT 9.0.1 regression fixture,
+// wrapped by the synthetic enable-mode terminal, not a new native run.
+const routes = {
+    Router0: "     10.0.0.0/30 is subnetted, 3 subnets\n" +
+        "R       10.0.0.4 [120/1] via 10.0.0.1, 00:00:12, Serial1/0\n" +
+        "                 [120/1] via 10.0.0.9, 00:00:08, Serial1/1",
+    Router3: "R    10.0.0.0/30 [120/1] via 10.0.0.5, 00:00:02, Serial1/1",
+    Router4: "R    10.0.0.8/30 [120/1] via 10.0.0.2, 00:00:10, Serial1/0\n" +
+        "     172.17.0.0/24 is subnetted, 3 subnets\n" +
+        "R    172.17.10.0 [120/1] via 10.0.0.6, 00:00:05, Serial1/1\n" +
+        "R    172.17.20.0 [120/1] via 10.0.0.6, 00:00:05, Serial1/1\n" +
+        "R    172.17.30.0 [120/1] via 10.0.0.6, 00:00:05, Serial1/1"
+};
+function passive(plan, reply) {
+    const profile = {...plan, verification:{...plan.verification, serial:[]}};
+    const m = simulate(profile);
+    for (const name of Object.keys(routes)) m.texts[name][ripCommand] = routes[name];
+    if (reply !== undefined) m.texts.Router0[ripCommand] = reply;
+    const reader = scope.cmClosedConfiguration(m.ipc,profile);
+    const checks = scope.cmClosedInspection(m.ipc,profile,reader,{names:()=>[]});
+    const records = {};
+    for (let i=0; i<checks.count; ++i) {
+        const row = checks.read(i);
+        records[row.label] = row.record.result;
+    }
+    return {records, log:m.log};
+}
+function testRip(plan) {
+    const {records,log} = passive(plan);
+    const voice = plan.profile === "full";
+    const brief = Array(3).fill("show ip interface brief");
+    assert.deepEqual(log, [...brief, ...Array(3).fill(ripCommand), ...Array(voice?3:0).fill("show ephone")]);
+    assert.equal(records["rip-0"].paths.length,1);
+    assert.equal(records["rip-1"].paths.length,2);
+    assert.equal(records["rip-1"].paths[1].next_hop,"10.0.0.9");
+    assert.equal(records["rip-2"].paths[0].port,"Serial1/1");
+    if (!voice) return;
+    const raw=routes.Router0;
+    const reverse = raw.replace("0.0.1,", "0.0.9,").replace("Serial1/0","Serial1/1")
+        .split("\n").slice(0,2).join("\n") + "\n   [120/1] via 10.0.0.1, 00:00:03, Serial1/0";
+    assert.deepEqual(passive(plan,reverse).records["rip-1"],records["rip-1"]);
+    const short=simulate(plan);
+    short.network.get("Router0").enterCommand=()=>({first:0,second:ripCommand+"\n"+raw});
+    assert.throws(()=>short.code.rip("Router0"),/TELEMETRY_TABLE/);
+    for (const invalid of [
+        raw.replace("10.0.0.4","10.0.0.8"), raw.replace("10.0.0.1","10.0.0.9"),
+        raw.replace("Serial1/0","Serial1/1"), raw.replace("120/1","120/2"),
+        raw.replace("120/1","110/1"), raw.replace("00:00:12","00:03:00"),
+        raw.replace("R ","C "), raw.replace("/30","/24"), raw.split("\n")[1],
+        raw.replace("10.0.0.4","10.0.0.4/24"), raw+"\n"+raw.split("\n")[2],
+        raw+"\n"+raw.split("\n")[1], raw.slice(0,-2), raw+"\nRouter3#",
+        raw+"\nprivate-value", raw+"\n--More--", raw+"\n% Invalid input"
+    ]) {
+        const failed=passive(plan,invalid);
+        assert.deepEqual(failed.log,[...brief,ripCommand,ripCommand]);
+        assert.equal(failed.records["rip-1"].code,"UNOBSERVABLE");
+        assert.equal(failed.records["rip-2"].reason,"TERMINAL_BLOCKED");
+        for (let i=0; i<3; i++) assert.equal(failed.records["registration-"+i].reason,"TERMINAL_BLOCKED");
+        assert.doesNotMatch(JSON.stringify(failed.records),/private-value|--More--|120\/1/);
+    }
+    const m=simulate(plan);
+    m.texts.Router0[ripCommand]=raw;
+    m.code.rip("Router0");
+    assert.throws(()=>m.code.rip("Router0"),/TELEMETRY_INCOMPLETE/);
+    assert.deepEqual(m.log,[ripCommand]);
+    for (const kind of ["owner","uuid","host"]) {
+        const sim=simulate(plan), d=sim.network.get("Router0");
+        sim.texts.Router0[ripCommand]=raw;
+        if (kind==="uuid") d.getObjectUuid=()=>sim.log.length?"changed":"{11111111-0000-0000-0000-000000000000}";
+        if (kind==="host") {
+            d.getHostName=()=>"Router3";
+            const line=d.getIpcTerminalLine();
+            d.getIpcTerminalLine=()=>({...line,getPrompt:()=>"Router3#"});
+        }
+        const t=make(sim.ipc,plan,()=>kind!=="owner");
+        assert.throws(()=>t.rip("Router0"),/TELEMETRY_INCOMPLETE/);
+        assert.throws(()=>t.rip("Router4"),/TELEMETRY_BLOCKED/);
+        assert.equal(sim.log.length,kind==="uuid"?1:0);
+    }
+}
 if (process.argv.includes("--compiled")) {
     const plan=JSON.parse(fs.readFileSync(0,"utf8"));
+    if (plan.profile !== "hardware") testRip(plan);
     const m=simulate(plan);
     const counts=[];
     let up=0;

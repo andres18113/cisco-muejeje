@@ -44,6 +44,31 @@ def _startup(a):
     )
 
 
+def _rip(name):
+    remote, left, right = {
+        "Router4": (8, 2, 6),
+        "Router0": (4, 1, 9),
+        "Router3": (0, 10, 5),
+    }[name]
+    return dict(
+        code="RIP_ROUTE",
+        scope="RIP_LEARNED_TRANSIT",
+        verified=False,
+        forwardingVerified=False,
+        network=f"10.0.0.{remote}",
+        prefix=30,
+        paths=[
+            dict(
+                next_hop=f"10.0.0.{peer}",
+                port=f"Serial1/{port}",
+                distance=120,
+                metric=1,
+            )
+            for port, peer in enumerate((left, right))
+        ],
+    )
+
+
 def _interfaces(plan, name):
     rows = [
         dict(port=x["port"], code="UP_UP", verified=False)
@@ -236,6 +261,9 @@ def _session(plan, m, role):
         for i, name in enumerate(hosts):
             data[f"interfaces-{i}"] = dict(name=name, result=_interfaces(plan, name))
             count += 1
+            if "deployment/rip.js" in inputs:
+                data[f"rip-{i}"] = dict(name=name, result=_rip(name))
+                count += 1
             if plan["verification"]["extensions"]:
                 data[f"registration-{i}"] = dict(
                     name=name, result=_registration(plan, name)
@@ -443,7 +471,7 @@ def test_boot_attempts_are_not_additional_credit(profiles):
 
 @pytest.mark.parametrize(
     ("profile", "hosts", "completed", "readbacks"),
-    [("routing-core", 3, 71, 38), ("full", 18, 2294, 853)],
+    [("routing-core", 3, 74, 41), ("full", 18, 2297, 856)],
 )
 def test_persistence_receipts_and_reopen(
     profiles, profile, hosts, completed, readbacks
@@ -613,3 +641,44 @@ def test_terminal_readings_still_allow_absent_phone_getters(profiles):
     result["rows"][0].update(sviPresent=False, sviMatches=None, sviDhcp=None)
     result["sviMatched"] -= 1
     assert _audit(p, m, d)["records_consistent"]
+
+
+def test_rip_evidence_validates_remote_network_and_paths(profiles):
+    """A single peer suffices, but never infer forwarding or tolerate impossible paths."""
+    p, m = profiles["routing-core"]
+    d = _session(p, m, "deploy")
+    r = _session(p, m, "reopen")
+    d["rip-0"]["result"]["paths"].pop()
+    r["rip-1"]["result"]["paths"].pop(0)
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"], report
+    assert report["deploy"]["diagnostics"]["expected"]["rip"] == 3
+    assert "rip-2" in report["reopen"]["diagnostics"]["unverified"]
+    d["rip-0"]["result"]["network"] = "10.0.0.4"
+    d["rip-1"]["result"]["paths"][0]["next_hop"] = "10.0.0.9"
+    d["rip-2"]["result"]["paths"][0]["metric"] = True
+    r["rip-0"]["result"]["paths"] *= 2
+    r["rip-1"]["result"]["forwardingVerified"] = True
+    r["rip-2"]["result"]["paths"].reverse()
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    for role in ("deploy", "reopen"):
+        assert report[role]["errors"]["invalid"] == ["rip-0", "rip-1", "rip-2"]
+
+
+def test_rip_missing_and_blocked_readings(profiles):
+    """Preserve the distinction between an absent receipt and an inconclusive read."""
+    p, m = profiles["routing-core"]
+    d = _session(p, m, "deploy")
+    del d["rip-0"]
+    d["rip-1"]["result"] = dict(
+        code="UNOBSERVABLE", reason="TERMINAL_BLOCKED", verified=False
+    )
+    d["rip-2"]["result"]["raw"] = "private"
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    errors = report["deploy"]["errors"]
+    assert errors["missing"] == ["rip-0"]
+    assert errors["diagnostic_unobservable"] == ["rip-1"]
+    assert errors["invalid"] == ["rip-2"]
+    assert "private" not in json.dumps(report)

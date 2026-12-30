@@ -1,6 +1,6 @@
 // Passive checks against the sealed CP-SCALE profile. Only fixed EXEC reads
 // are issued. No call, ping, configuration, pager continuation or retransmit.
-function cmClosedTelemetry(ipc, plan) {
+function cmClosedTelemetry(ipc, plan, owns) {
     var reader, hosts = [], targets = {};
     var phones = {}, assignments = {}, devices = {}, failed = false, fault;
 
@@ -39,7 +39,7 @@ function cmClosedTelemetry(ipc, plan) {
             t.gateway = entry.address;
         }
     });
-    if (hosts.length) reader = cmClosedConfiguration(ipc, plan);
+    if (hosts.length) reader = cmClosedConfiguration(ipc, plan, owns);
     plan.actions.forEach(function (a) {
         if (a.kind !== "bind_phone_to_extension") return;
         unique(phones, a.phone);
@@ -219,6 +219,16 @@ function cmClosedTelemetry(ipc, plan) {
             result.unobserved ? "UNOBSERVABLE" : "UNREGISTERED";
         return result;
     }
+    function rip(t) {
+        // IPC also returns bare table bodies. query() requires the actual
+        // enable prompt in either case. An echoed transcript must end there.
+        var text = reader._rip(t.name).trim(), command = "show ip route rip";
+        var first = text.split(/[\r\n]/, 1)[0];
+        if (first === command || first === t.name + "#" + command) {
+            requireFact(text.slice(-t.name.length - 1) === t.name + "#", "RIP_TRUNCATED");
+        }
+        return cmClosedRip(t.name, lines(text, t, command), requireFact);
+    }
     function connectivity(t) {
         var result = {code: "INTERFACE_STATE", verified: false, expected: t.interfaces.length,
             scope: "INTERFACE_STATE", forwardingVerified: false,
@@ -253,6 +263,7 @@ function cmClosedTelemetry(ipc, plan) {
     return {
         hosts: function () { return hosts.slice(); },
         registrations: function (name) { return guarded(name, registrations); },
+        rip: function (name) { return guarded(name, function (t) { return table(t, rip); }); },
         connectivity: function (name) { return guarded(name, function (t) { return table(t, connectivity); }); }
     };
 }

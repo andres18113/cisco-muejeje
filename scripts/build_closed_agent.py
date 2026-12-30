@@ -68,6 +68,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
             for source in (
                 "running",
                 "configuration",
+                "rip",
                 "telemetry",
                 "persistence",
                 "inspection",

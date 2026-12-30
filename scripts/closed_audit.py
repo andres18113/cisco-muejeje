@@ -130,6 +130,7 @@ def _extras(plan, inputs, ios):
     return dict(
         serial=targets["serial"],
         interfaces=routers,
+        **({"rip": routers} if "deployment/rip.js" in inputs else {}),
         registration=routers if targets["extensions"] else [],
     ) | {"startup" if persistent else "running": [dict(name=n) for n in ios]}
 
@@ -232,6 +233,55 @@ def _interfaces(plan, name, result):
             contradictions=0,
             rows=rows,
         ),
+    )
+
+
+def _rip(plan, name, result):
+    """Derive the sole remote /30 and the exact two possible peers from the plan."""
+    addresses = {
+        (r["name"], r["port"]): r["address"]
+        for r in plan["verification"]["l3"]
+        if r["mask"] == "255.255.255.252"
+    }
+    remote = []
+    peers = {}
+    for link in plan["links"]:
+        if link["type"] != 8106:
+            continue
+        a = (link["a"], link["pa"])
+        b = (link["b"], link["pb"])
+        if b[0] == name:
+            a, b = b, a
+        if a[0] == name:
+            peers[a[1]] = addresses[b]
+        else:
+            remote.append(IPv4Network((addresses[a], 30), strict=False))
+    paths = result.get("paths")
+    if (
+        len(remote) != 1
+        or len(peers) != 2
+        or not isinstance(paths, list)
+        or not 1 <= len(paths) <= 2
+    ):
+        return False
+    allowed = [
+        dict(next_hop=addr, port=port, distance=120, metric=1)
+        for port, addr in sorted(peers.items())
+    ]
+    return any(
+        _same(
+            result,
+            dict(
+                code="RIP_ROUTE",
+                scope="RIP_LEARNED_TRANSIT",
+                verified=False,
+                forwardingVerified=False,
+                network=str(remote[0].network_address),
+                prefix=30,
+                paths=choice,
+            ),
+        )
+        for choice in ([allowed[0]], [allowed[1]], allowed)
     )
 
 
@@ -668,13 +718,15 @@ class _Session:
                 )
                 if (
                     valid
-                    and prefix in ("startup", "interfaces", "registration")
+                    and prefix in ("startup", "interfaces", "rip", "registration")
                     and result.get("code") in ("UNOBSERVABLE", "INCOMPLETE_TABLE")
                 ):
                     self.errors["diagnostic_unobservable"].append(key)
                     continue
                 if valid and prefix == "interfaces":
                     valid = _interfaces(self.plan, target["name"], result)
+                elif valid and prefix == "rip":
+                    valid = _rip(self.plan, target["name"], result)
                 elif valid and prefix == "registration":
                     valid = _registration(self.plan, target["name"], result)
                 elif valid and prefix == "startup":

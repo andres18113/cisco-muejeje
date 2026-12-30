@@ -1,7 +1,7 @@
 // All targets come from the compiled plan. Each EXEC command is issued once,
 // only after a project has a stable filename and all planned devices exist.
 function cmClosedInspection(ipc, plan, reader, memory) {
-    var telemetry = cmClosedTelemetry(ipc, plan), todo = [], next = 0;
+    var telemetry = cmClosedTelemetry(ipc, plan, reader.owns), todo = [], next = 0;
     var routers = telemetry.hosts(), serial = plan.verification.serial;
     var ios = memory.names(), terminalBlocked = false;
     function enqueue(label, name, port) {
@@ -10,6 +10,11 @@ function cmClosedInspection(ipc, plan, reader, memory) {
     serial.forEach(function (s, i) { enqueue("serial-" + i, s.name, s.port); });
     ios.forEach(function (n, i) { enqueue("startup-" + i, n); });
     routers.forEach(function (n, i) { enqueue("interfaces-" + i, n); });
+    if (plan.profile === "routing-core" || plan.profile === "full") {
+        cmRequire(routers.length === 3 &&
+            routers.slice().sort().join(",") === "Router0,Router3,Router4", "RIP_TARGETS");
+        routers.forEach(function (n, i) { enqueue("rip-" + i, n); });
+    }
     if (plan.verification.extensions.length) {
         routers.forEach(function (n, i) { enqueue("registration-" + i, n); });
     }
@@ -20,7 +25,8 @@ function cmClosedInspection(ipc, plan, reader, memory) {
         if (terminalBlocked) return unavailable("TERMINAL_BLOCKED");
         var result;
         try {
-            result = kind === "interfaces" ? telemetry.connectivity(name) : telemetry.registrations(name);
+            result = kind === "interfaces" ? telemetry.connectivity(name) :
+                kind === "rip" ? telemetry.rip(name) : telemetry.registrations(name);
         } catch (error) {
             terminalBlocked = true;
             if (error.message === "TELEMETRY_REPLY") return unavailable("TERMINAL_REPLY");

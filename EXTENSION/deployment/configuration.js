@@ -438,10 +438,19 @@ function cmClosedConfiguration(ipc, plan, owns) {
         var d = exact(name);
         check(/^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.getModel()) &&
             !booting(d), "IOS_UNAVAILABLE");
-        var host = idle(d);
+        var host = idle(d), identity;
+        if (command === "show ip route rip") {
+            check((plan.profile === "routing-core" || plan.profile === "full") &&
+                /^Router[034]$/.test(name) && host === name && d.getModel() === "2811", "IOS_IDENTITY");
+            identity = d.getObjectUuid();
+            check(typeof identity === "string" &&
+                /^\{[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\}$/i.test(identity) &&
+                /[1-9a-f]/i.test(identity), "IOS_IDENTITY");
+        }
         readings[name + ":" + command] = true;
         var text = submit(d, command, "enable", 262144);
-        var line = terminal(exact(name));
+        var after = exact(name), line = terminal(after);
+        if (identity) check(after.getObjectUuid() === identity, "IOS_IDENTITY");
         check(line.host === host, "IOS_IDENTITY");
         check(line.mode === "enable" && line.prompt === host + "#" &&
             /\S/.test(text), "IOS_INCOMPLETE");
@@ -526,6 +535,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         },
         // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
         _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
+        _rip: function (name) { return protectedCall(function () { return query(name, "show ip route rip"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
         apply: apply, observe: observe, serial: serial, wire: wire,
         running: running

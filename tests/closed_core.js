@@ -34,8 +34,14 @@ function decorate(d, o, log) {
             if (start === "enable") [s.mode, s.suffix] = ["enable", "#"];
             let out = "";
             if (c === "write memory") return {first:0,second:"Building configuration...\n[OK]"};
+            if (c === "show ip route rip") {
+                const [network, peer] = {Router4:[8,2], Router0:[4,1], Router3:[0,10]}[s.host];
+                return {first:0, second:"R   10.0.0." + network + "/30 [120/1] via 10.0.0." +
+                    peer + ", 00:00:08, Serial1/0"};
+            }
             if (c === "show ip interface brief") {
-                const rows = Object.entries(status).map(([port, st]) => port + " " + st.ip + " YES manual up up");
+                const rows = o.restored ? o.restored.map(r => r.port + " " + r.address + " YES manual up up") :
+                    Object.entries(status).map(([port, st]) => port + " " + st.ip + " YES manual up up");
                 return {first:0, second:rows.join("\n")};
             }
             if (c === "end") { [s.mode, s.suffix] = ["enable", "#"]; if (o.syslog) out = "\n%SYS-5-CONFIG_I: Configured from console by console\n"; }
@@ -138,10 +144,20 @@ for (const [name, o] of variants) {
     } else {
         assert.equal(r.failure, null, name + " " + JSON.stringify(r.failure));
         assert.equal(r.get("persistence-state.json"), null);
-        assert.equal(r.log.length, 126);
+        assert.equal(r.log.length, 129);
         assert.equal(r.log.filter(x => x[1] === "show ip interface brief").length, 3);
         assert.equal(r.log.filter(x => x[1] === "write memory").length, 3);
-        assert.equal(r.result.count, 71);
+        assert.equal(r.result.count, 74);
+        const routers = ["Router4", "Router0", "Router3"];
+        assert.deepEqual(r.log.slice(-3), routers.map(n => [n, "show ip route rip", "enable"]));
+        routers.forEach((router, i) => {
+            const record = r.get("rip-" + i + ".json");
+            assert.equal(record.name, router);
+            assert.equal(record.result.code, "RIP_ROUTE");
+            assert.equal(record.result.paths.length, 1);
+            assert.equal(record.result.forwardingVerified, false);
+            assert.equal(record.result.verified, false);
+        });
         assert.equal(r.get("startup-0.json").result.code, "STARTUP_LINES");
         assert.equal(r.get("interfaces-0.json").result.up, 5);
         assert.equal(r.result.verified, false);
@@ -159,7 +175,7 @@ for (const reply of [
     const r = run({reply: c => c === "show ip interface brief" ? reply : null});
     assert.equal(r.failure, null);
     assert.equal(r.result.verified, false);
-    assert.equal(r.result.count, 71);
+    assert.equal(r.result.count, 74);
     assert.equal(r.log.filter(x => x[1] === "write memory").length, 3);
     assert.equal(r.log.filter(x => x[1].startsWith("show ")).length, 1);
     assert.ok(r.f.a.panel.events.slice(0, 3).every(e => e.outcome === "UNOBSERVABLE"));
@@ -169,6 +185,7 @@ for (const reply of [
     assert.ok(keys.indexOf(r.f.path("startup-2.json")) < keys.indexOf(r.f.path("interfaces-0.json")));
     for (let i = 0; i < 3; ++i) {
         assert.equal(r.get("startup-" + i + ".json").result.code, "STARTUP_LINES");
+        assert.equal(r.get("rip-" + i + ".json").result.reason, "TERMINAL_BLOCKED");
         assert.deepEqual(r.get("interfaces-" + i + ".json").result, {
             code: "UNOBSERVABLE", verified: false, reason: i ? "TERMINAL_BLOCKED" : "TERMINAL_REPLY"
         });
@@ -193,6 +210,28 @@ for (const [reply, code, reason] of [
     assert.equal(s.step, 1);
     assert.doesNotMatch(JSON.stringify(s), /private|detected|10\.0/);
     assert.equal(r.log.length, 8); // no replay
+}
+{   // A restored copy has no creation receipts. The six fixed EXEC reads
+    // are the only commands allowed, and none can repeat or save.
+    const f = make(), log = [], open = f.app.fileOpen;
+    f.files.set(f.base + "/copy.pkt", "project");
+    f.app.fileOpen = p => {
+        open(p);
+        for (const d of f.host.devices) {
+            const restored = f.plan.verification.l3.filter(row => row.name === d.getName());
+            decorate(d, {restored}, log);
+            d.state.host = d.getName();
+        }
+        for (const e of f.plan.links) f.ws.createLink(e.a, e.pa, e.b, e.pb, e.type);
+    };
+    const r = drive(f, "reopen", log);
+    assert.equal(r.failure, null);
+    assert.equal(r.result.count, 41);
+    assert.equal(r.result.verified, false);
+    assert.equal(f.saves.length, 0);
+    assert.deepEqual(log, ["show ip interface brief", "show ip route rip"].flatMap(
+        c => ["Router4", "Router0", "Router3"].map(n => [n, c, "enable"])));
+    for (let i=0; i<3; ++i) assert.equal(r.get("rip-"+i+".json").result.code, "RIP_ROUTE");
 }
 {   // Missing saved hostname is an explicit failure on reopening.
     // The controller must read the observed rows, not only the result.
