@@ -23,9 +23,12 @@ def _constant(name: str, value: object) -> bytes:
 
 def render(profile: str, trial: str) -> dict[str, bytes]:
     """Bind one specific reviewed plan and private output slot to the engine."""
-    if profile not in (*PROFILES, "radio-sample", "radio-cross") or not re.fullmatch(
-        "[0-9a-f]{32}", trial
-    ):
+    if profile not in (
+        *PROFILES,
+        "radio-sample",
+        "radio-cross",
+        "radio-discovery",
+    ) or not re.fullmatch("[0-9a-f]{32}", trial):
         raise ValueError("Invalid closed profile or trial")
     # Run as an isolated CLI too, without adding scripts or the checkout to sys.path.
     compiler = runpy.run_path(str(ROOT / "scripts" / "closed_plan.py"))
@@ -84,8 +87,10 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
                 load("deployment/clients.js"),
             ]
         )
-    if profile in ("radio-sample", "radio-cross"):
+    if profile in ("radio-sample", "radio-cross", "radio-discovery"):
         pieces.append(load("deployment/radio-pilot.js"))
+    if profile == "radio-discovery":
+        pieces.append(load("deployment/radio-discovery.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
     build = _sha(body)
@@ -136,7 +141,9 @@ def main() -> None:
     """Write to a new directory or compare both independent editor exports."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--profile", choices=(*PROFILES, "radio-sample", "radio-cross"), required=True
+        "--profile",
+        choices=(*PROFILES, "radio-sample", "radio-cross", "radio-discovery"),
+        required=True,
     )
     parser.add_argument("--trial", required=True)
     parser.add_argument("--output", type=Path, required=True)

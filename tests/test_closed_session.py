@@ -91,3 +91,17 @@ def test_radio_cross(tmp_path: Path) -> None:
         check=True,
         timeout=15,
     )
+
+
+def test_radio_discovery() -> None:
+    """Exercise the conditional phases against the pinned offline plan."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise radio-discovery")
+    plan = compile_plan(ROOT, "radio-discovery")
+    subprocess.run(
+        [node, "tests/radio-discovery.test.js"],
+        input=json.dumps(plan).encode(),
+        check=True,
+        timeout=15,
+    )

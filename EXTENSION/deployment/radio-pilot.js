@@ -5,7 +5,8 @@ function cmRadioPilot(ipc, r, a) {
     var models = ["AccessPoint-PT","Webcam","Motion Detector","Smoke Detector",
         "Humiture Monitor","Temperature Monitor","Webcam"];
     var xs = [500,400,500,600,400,500,600], ys = [400,300,300,300,500,500,500];
-    var cross = plan.profile === "radio-cross";
+    var discovery = plan.profile === "radio-discovery";
+    var cross = discovery || plan.profile === "radio-cross";
     if (cross) {
         names.splice(1, 0, "AP-02");
         models.splice(1, 0, "AccessPoint-PT");
@@ -27,6 +28,10 @@ function cmRadioPilot(ipc, r, a) {
         requireRadio(r === a.run && r.role === "deploy" && r.step === "radio" &&
             r.filename === "" && r.fileAttempt === false && r.context === cmClosedContext("") &&
             p.custody() === true && !state.poison, "OWNER");
+        if (discovery) {
+            requireRadio(r.context === cmClosedContext("") && !state.poison, "OWNER");
+            cmClosedLease(a, r);
+        }
     }
     function id(obj) {
         var v = obj && obj.getObjectUuid();
@@ -110,6 +115,8 @@ function cmRadioPilot(ipc, r, a) {
                 var current = read("currentAp", function () { return proc.getCurrentApMac(); });
                 row.currentFormat = emptyAssociation(current) ? "EMPTY" :
                     address(current) ? "MAC" : "INVALID";
+                if (discovery && row.currentFormat === "MAC" &&
+                    address(current) !== "000000000000") state.probeSignal = true;
             }
             row.ready = !!(port && owner && bound && row.antenna && row.validMac && row.unique &&
                 row.portType !== null && row.wireless === true &&
@@ -123,6 +130,7 @@ function cmRadioPilot(ipc, r, a) {
         for (var k = 0; k < size; k++) inspect(k);
         guard();
         cmClosedRecord(a, "radio-probe", {rows:rows, ready:ready, verified:false});
+        if (discovery && rows.some(function (row) { return row.count > 0; })) state.probeSignal = true;
         return ready;
     }
     function endpoint(i) {
@@ -143,7 +151,7 @@ function cmRadioPilot(ipc, r, a) {
         else state.pins[i] = receipt;
         var current = proc.getSsid();
         requireRadio(typeof current === "string", "SSID_" + i);
-        return {proc:proc, port:port, ant:ant, address:address, current:current, auth:auth};
+        return {device:d, proc:proc, port:port, ant:ant, address:address, current:current, auth:auth};
     }
     // Receivers can corroborate the client readings and never replace them. A
     // missing, failing or changing getter gives unknown, not zero. A resolved
@@ -232,6 +240,7 @@ function cmRadioPilot(ipc, r, a) {
             rows.push({name:name(i), model:models[i], auth:x.auth, ssidMatch:x.current === ssid(i),
                 current:at, receivers:0, portType:x.port.getType(), wireless:x.port.isWirelessPort()});
             if (cross) rows[i].diagnostics = diagnostics(x, client(i));
+            if (discovery && client(i)) cmDiscoveryProfile(x.proc, ssid(i), rows[i].diagnostics);
         }
         var side = receivers(ap.ant, ports, 0), known = side.getter === null;
         var other = cross ? receivers(second.ant, ports, 1) : null;
@@ -258,6 +267,7 @@ function cmRadioPilot(ipc, r, a) {
         guard();
         cmClosedRecord(a, "radio-" + stage, result);
         requireRadio(!side.foreign && (!other || !other.foreign), "RECEIVER");
+        if (discovery) state.reading = result;
         return complete;
     }
     // Simulated time decides when to read. Real time only bounds the wait, and
@@ -281,6 +291,11 @@ function cmRadioPilot(ipc, r, a) {
         }
         guard();
         t = time();
+        var experiment;
+        if (discovery) {
+            experiment = cmRadioDiscovery(state, plan, guard, endpoint, observe, time,
+                requireRadio, function (key, value) { cmClosedRecord(a, key, value); });
+        }
         if (state.index === -1) {
             // New devices need time before their one probe.
             if (state.since === null) state.since = t;
@@ -295,10 +310,13 @@ function cmRadioPilot(ipc, r, a) {
                 state.index = size + 2;
                 return {done:true,waitMs:20};
             }
+            if (discovery && (state.probeSignal || experiment.positive())) return experiment.confirm();
             state.index = 0;
         } else if (state.index < size) {
             i = state.index++;
-            cmClosedRecord(a, "radio-intent-" + i, {name:name(i), ssid:ssid(i), sim:t});
+            var intent = {name:name(i), ssid:ssid(i), sim:t};
+            if (discovery) intent.experiment = experiment.pin;
+            cmClosedRecord(a, "radio-intent-" + i, intent);
             guard();
             x = endpoint(i);
             requireRadio(x.current !== ssid(i), "PRESET");
@@ -312,6 +330,8 @@ function cmRadioPilot(ipc, r, a) {
             state.since = time();
             state.wall = Date.now();
             cmClosedRecord(a, "radio-applied-" + i, {name:name(i), sim:state.since});
+        } else if (discovery) {
+            return experiment.advance(t);
         } else {
             // Both windows count from the last SSID change.
             var stage = state.index === size ? "first" : "second";

@@ -55,7 +55,8 @@ function cmClosedGraph(graph, late) {
 function cmClosedAdvance(a, r) {
     var plan = CM_PLAN, now = Date.now(), i = r.position, p = r.physical;
     var f = a.files, result, step, graph;
-    var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross";
+    var radio = plan.profile === "radio-sample" || plan.profile === "radio-cross" ||
+        plan.profile === "radio-discovery";
     function transition(name) {
         r.step = name;
         r.position = 0;
