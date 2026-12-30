@@ -232,7 +232,7 @@ for (const diagnosticFailure of [null, "formatter", "storage"]) {
     const state=r.get("persistence-state.json");
     if (diagnosticFailure) assert.equal(state,null);
     else assert.deepEqual(state,{operation:"STARTUP",stage:"COMPARE",form:"ARRAY",
-        length:5,strings:5,chars:sample.join("").length,longest:sample[1].length,cr:true,lf:true,
+        length:5,lines:5,strings:5,chars:sample.join("").length,longest:sample[1].length,cr:true,lf:true,
         embedded:false,indented:true,hostname:true,end:true,trailing:true,percent:false,hash:false});
     assert.doesNotMatch(JSON.stringify([...r.f.files.values()]),/private-/);
 }
@@ -247,5 +247,28 @@ for (const label of ["persist-1", "startup-1"]) {
     assert.equal(r.get("persist-0.json").result.code,"WRITE_ACCEPTED");
     assert.equal(r.get("startup-2.json"),null);
     assert.equal(r.f.saves.length,label==="persist-1"?0:1);
+}
+{
+    let reads = 0;
+    const r = run({startup(host) {
+        ++reads;
+        if (reads===1) return "hostname "+host+"\r\n!\r\nend\r\n";
+        if (reads===2) return {length:2,0:"private-value"};
+        return {length:2,0:"hostname "+host+"\r",1:"end"};
+    }});
+    assert.equal(reads,3);
+    assert.equal(r.failure,null);
+    assert.equal(r.result.verified,false);
+    assert.equal(r.log.filter(x=>x[1]==="write memory").length,3);
+    for (let i=0; i<3; i++) assert.equal(r.get("interfaces-"+i+".json").result.up,5);
+    assert.equal(r.get("startup-0.json").result.code,"STARTUP_LINES");
+    const result=r.get("startup-1.json").result;
+    assert.equal(result.code,"UNOBSERVABLE");
+    assert.equal(result.verified,false);
+    assert.equal(result.reason,"STARTUP_VECTOR");
+    assert.equal(result.shape.form,"INDEXED");
+    assert.doesNotMatch(JSON.stringify(result),/private-value|Router/);
+    assert.equal(r.get("startup-2.json").result.code,"STARTUP_LINES");
+    assert.equal(r.get("persistence-state.json"),null);
 }
 console.log("routing-core terminal checks passed");

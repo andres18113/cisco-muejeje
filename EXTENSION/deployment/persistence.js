@@ -148,40 +148,64 @@ function cmClosedPersistence(ipc, plan, config, role) {
         return {code:"WRITE_ACCEPTED", verified:false};
     }
 
-    // Never stringify or split a vector on commas. VLAN lists use commas too.
-    function startup(d) {
+    // Only primitive strings and dense own data properties are input.
+    // Commas belong to IOS (notably trunk VLANs), never to the framing.
+    // A null result denotes an unreadable representation, not a match.
+    function startup(d, host) {
         shape.stage = "CALL";
         var vector = d.getStartupFile(), lines = [], size = 0;
         shape.stage = "VECTOR";
         shape.form = form(vector);
-        var count = Array.isArray(vector) || typeof vector === "string" ? vector.length : null;
+        function own(key) {
+            var field = Object.getOwnPropertyDescriptor(vector, key);
+            return field && field.value;
+        }
+        var scalar = typeof vector === "string";
+        var count = scalar || Array.isArray(vector) ? vector.length :
+            shape.form === "OBJECT" ? own("length") : null;
         shape.length = typeof count === "number" && count % 1 === 0 &&
             count >= 0 && count <= 4294967295 ? count : null;
-        check(Array.isArray(vector) && vector.length > 0 && vector.length <= 8192, "STARTUP_VECTOR");
-        shape.strings = shape.chars = shape.longest = 0;
+        shape.strings = shape.chars = shape.longest = shape.lines = 0;
         shape.lf = shape.cr = shape.embedded = shape.indented = false;
         shape.hostname = shape.end = shape.trailing = shape.percent = shape.hash = false;
-        for (var i = 0; i < vector.length; ++i) {
-            var line = vector[i];
-            if (typeof line === "string") {
-                shape.strings++;
-                shape.chars += line.length;
-                shape.longest = Math.max(shape.longest, line.length);
-            }
-            check(typeof line === "string" && line.length <= 4096, "STARTUP_VECTOR");
-            if (line.indexOf("\r") >= 0) shape.cr = true;
-            if (line.indexOf("\n") >= 0) shape.lf = true;
-            line = line.replace(/\r?\n$/, "");
-            if (/[\r\n]/.test(line)) shape.embedded = true;
+        if (shape.length === null || !count || (!scalar && count > 8192)) return null;
+        if (shape.form === "OBJECT") shape.form = "INDEXED";
+        function append(line) {
+            size += line.length + 1;
+            if (++shape.lines > 8192 || line.length > 4096 || size > 262144) return false;
             if (/^[ \t]+\S/.test(line)) shape.indented = true;
-            if (/^hostname /i.test(line)) shape.hostname = true;
+            if (/^hostname(?:[ \t]|$)/i.test(line)) {
+                var identity = /^hostname[ \t]+(\S+)[ \t]*$/i.exec(line);
+                check(!shape.hostname && identity && identity[1] === host, "IOS_HOST_CHANGED");
+                shape.hostname = true;
+            }
             if (shape.end && line.trim()) shape.trailing = true;
             if (line.trim() === "end") shape.end = true;
             if (line.indexOf("%") >= 0) shape.percent = true;
             if (line.indexOf("#") >= 0) shape.hash = true;
-            size += line.length + 1;
-            check(size <= 262144 && !/[\r\n#%]|^show running-config$/i.test(line), "STARTUP_VECTOR");
+            if (shape.hash || shape.percent || /^show running-config$/i.test(line.trim())) return false;
             lines.push(line);
+            return true;
+        }
+        for (var i = 0; i < (scalar ? 1 : count); ++i) {
+            var chunk = scalar ? vector : own(i);
+            if (typeof chunk !== "string") return null;
+            shape.strings++;
+            shape.chars = Math.min(262145, shape.chars + chunk.length);
+            shape.longest = Math.min(262145, Math.max(shape.longest, chunk.length));
+            if (shape.chars > 262144) return null;
+            if (chunk.indexOf("\r") >= 0) shape.cr = true;
+            if (chunk.indexOf("\n") >= 0) shape.lf = true;
+            if (scalar && !shape.cr && !shape.lf) return null;
+            // Stream line breaks so a long string of newlines cannot allocate
+            // an unbounded list. A vector boundary is itself a line boundary.
+            var separator = /\r\n?|\n/g, start = 0, found;
+            while ((found = separator.exec(chunk))) {
+                if (separator.lastIndex < chunk.length) shape.embedded = true;
+                if (!append(chunk.slice(start, found.index))) return null;
+                start = separator.lastIndex;
+            }
+            if ((!start || start < chunk.length) && !append(chunk.slice(start))) return null;
         }
         return lines.join("\n");
     }
@@ -208,10 +232,18 @@ function cmClosedPersistence(ipc, plan, config, role) {
                 return command === "mac-address {{PHONE_MAC}}" ? "mac-address " + mac(a) : command;
             })};
         });
-        var text = startup(device(entry));
+        var text = startup(device(entry), entry.host);
         shape.stage = "POSTCHECK";
         device(entry);
+        if (text === null) {
+            // The single read is spent. Only the next independent device may
+            // be inspected. Any identity or native error still blocks the run.
+            shape.stage = "VECTOR";
+            return {code:"UNOBSERVABLE", verified:false, reason:"STARTUP_VECTOR", shape:shape};
+        }
         shape.stage = "COMPARE";
+        check(shape.hostname, "IOS_HOST_CHANGED");
+        check(shape.end, "IOS_TRUNCATED");
         var result = cmClosedRunning(text, entry.host, targets, check);
         result.code = "STARTUP_LINES";
         return result;
