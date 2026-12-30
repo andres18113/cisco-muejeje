@@ -205,6 +205,7 @@ function cmClosedAdvance(a, r) {
             }
         }
         if (i === r.steps.length) {
+            cmClosedVoicePorts(a, r, r.config);
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);
             r.ios = r.memory.names();
             return transition("persist");
@@ -245,6 +246,27 @@ function cmClosedAdvance(a, r) {
     return transition("file");
 }
 
+// One reading of the 69 phone-facing switch ports after the last address
+// window. No console, command, wait or retry. The values are advisory and
+// never decide whether to save. Lost identity still stops the session.
+function cmClosedVoicePorts(a, r, reader) {
+    if (CM_PLAN.profile !== "full") return;
+    var signals = CM_PLAN.voice_signals;
+    cmRequire(signals.length === 69, "VOICE_PORT_PLAN");
+    var out = {code:"VOICE_PORTS", verified:false, expected:69, matched:0, drift:0, unobserved:0};
+    out.rows = signals.map(function (signal) {
+        var v = reader.observe(signal), row = {id:signal.id, code:v.code};
+        ["mode", "access", "voice", "up", "protocol"].forEach(function (key) {
+            row[key] = v[key] === undefined ? null : v[key];
+        });
+        out[v.code === "MATCH" ? "matched" : v.code === "DRIFT" ? "drift" : "unobserved"]++;
+        return row;
+    });
+    cmClosedLease(a, r);
+    cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
+    cmClosedRecord(a, "voice-ports", out);
+}
+
 function cmClosedObserve(a, r, transition, completed) {
     if (!r.reader) {
         r.reader = cmClosedConfiguration(ipc, CM_PLAN, r.role === "deploy" ? r.physical.owns : null);
@@ -262,6 +284,7 @@ function cmClosedObserve(a, r, transition, completed) {
     }
     if (!r.memory) {
         cmRequire(r.role === "reopen", "PERSISTENCE_MISSING");
+        cmClosedVoicePorts(a, r, r.reader);
         r.memory = cmClosedPersistence(ipc, CM_PLAN, r.reader, r.role);
     }
     r.inspection = cmClosedInspection(ipc, CM_PLAN, r.reader, r.memory);

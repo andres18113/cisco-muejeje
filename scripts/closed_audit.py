@@ -474,6 +474,64 @@ def _valid_settle(row, wired_only=False):
     )
 
 
+def _voice_ports(plan, record):
+    """Derive every code and total from the bounded port values, or return None."""
+    rows = record.get("rows")
+    signals = plan["voice_signals"]
+    if not isinstance(rows, list) or len(rows) != len(signals):
+        return None
+    codes: Counter[str] = Counter()
+    vlans: Counter[str] = Counter()
+    for signal, row in zip(signals, rows, strict=True):
+        if not isinstance(row, dict):
+            return None
+        values = [row.get(k) for k in ("mode", "access", "voice")]
+        flags = [row.get(k) for k in ("up", "protocol")]
+        if any(
+            v is not None and (type(v) is not int or abs(v) >= 65536) for v in values
+        ) or any(v is not None and type(v) is not bool for v in flags):
+            return None
+        wanted = [3, *(int(signal["commands"][n].split()[-1]) for n in (2, 3))]
+        code = (
+            "UNOBSERVABLE"
+            if None in values
+            else "MATCH"
+            if values == wanted
+            else "DRIFT"
+        )
+        if row.get("code") == "WAIT_BOOT" and not any(
+            v is not None for v in values + flags
+        ):
+            code = "WAIT_BOOT"
+        expected = dict(
+            id=signal["id"],
+            code=code,
+            mode=values[0],
+            access=values[1],
+            voice=values[2],
+            up=flags[0],
+            protocol=flags[1],
+        )
+        if not _same(row, expected):
+            return None
+        codes[code] += 1
+        vlans["unread" if values[2] is None else str(values[2])] += 1
+    totals = dict(
+        matched=codes["MATCH"],
+        drift=codes["DRIFT"],
+        unobserved=codes["UNOBSERVABLE"] + codes["WAIT_BOOT"],
+    )
+    if not _same(
+        record,
+        dict(
+            totals, code="VOICE_PORTS", verified=False, expected=len(signals), rows=rows
+        ),
+    ):
+        return None
+    links = {k: sum(row[k] is True for row in rows) for k in ("up", "protocol")}
+    return dict(totals, voice_vlans=dict(vlans), **links)
+
+
 class _Session:
     def __init__(self, plan, manifest, records, role):
         self.plan = plan
@@ -840,6 +898,14 @@ class _Session:
                     self.report["settling"][key] = sample
                 else:
                     self.check(False, key)
+            ports = _voice_ports(self.plan, self.require("voice-ports"))
+            self.report["voice_ports"] = ports
+            self.check(ports is not None, "voice-ports")
+            if ports:
+                self.check(not ports["drift"], "voice-ports", "diagnostic_drift")
+                self.check(
+                    not ports["unobserved"], "voice-ports", "diagnostic_unobservable"
+                )
         attempts = self.attempts(self.actions())
         self.observations()
         expected = (

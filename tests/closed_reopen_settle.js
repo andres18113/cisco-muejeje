@@ -143,7 +143,7 @@ for (const end of [10000, 120000]) {
     const a={files:{},panel:{count:0,events:[]}}, r={step:"apply",position:0,seq:0,
         role:"deploy",filename:"",context:"bound",steps,
         physical:{owns:(name,d)=>net.get(name)===d},
-        config:{apply:()=>({done:true})}};
+        config:{apply:()=>({done:true}), observe:()=>({code:"MATCH"})}};
     const tick=()=>ctx.cmClosedAdvance(a,r);
     for (const [i,label] of [[0,null],[1,"settle-wired"],[2,null],[3,"settle-before"],[4,"settle-after"]]) {
         if (label) {
@@ -165,6 +165,9 @@ for (const end of [10000, 120000]) {
     assert.equal(r.seq,4);
     assert.equal(a.panel.count,4);
     assert.equal(log.filter(([k])=>k.startsWith("settle-")).length,3);
+    // The port reading follows the last window and precedes every write.
+    assert.deepEqual(log.at(-1),["voice-ports","VOICE_PORTS"]);
+    assert.equal(log.at(-2)[0],"settle-after");
 }
 
 // Spread DHCP starts over distinct timer turns. The yield is after the

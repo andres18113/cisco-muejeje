@@ -682,3 +682,15 @@ each separate signal once and make no DHCP retries. Recognize two
 additional strictly framed startup size headers, still requiring the
 correct hostname and final end marker. Retain only shape diagnostics.
 Each trial needs its own fresh export, closed plan and private grants.
+
+### Distinguishing the switch from its client
+
+Risk L, separate private full trial. At 8543a985, zero of 69 phones had
+Vlan20 at the end of the second 360 s window, despite the complete
+access blocks. Read each planned switch port once after the final
+address window and once in the fresh copy, matching its mode and both
+VLAN IDs to the compiled block. Retain bounded status flags as context
+only. Recalculate every code and total from the observations offline.
+The switch result cannot establish telephone power, VLAN receipt,
+address negotiation or registration. An unsupported getter withholds
+evidence. Do not retry a write or issue new terminal commands.

@@ -429,6 +429,28 @@ function cmClosedConfiguration(ipc, plan, owns) {
     function bits(s) {
         return s.split(".").reduce(function (n, value) { return n * 256 + Number(value); }, 0);
     }
+    // Direct getters on an already identified phone-facing switch port. A
+    // missing, failing or odd getter reads as null and never stops the run.
+    function voicePort(p, lines) {
+        function get(name, type) {
+            try {
+                var v = typeof p[name] === "function" ? p[name]() : null;
+                return typeof v === type && (type === "boolean" ||
+                    (v % 1 === 0 && Math.abs(v) < 65536)) ? v : null;
+            } catch (ignored) { return null; }
+        }
+        var mode = get("getAdminOpMode", "number"), access = get("getAccessVlan", "number");
+        var voice = get("getVoipVlanId", "number");
+        var result = mode === null || access === null || voice === null ? reading("UNOBSERVABLE") :
+            match(mode === 3 && access === +lines[2].split(" ").pop() &&
+                voice === +lines[3].split(" ").pop());
+        result.mode = mode;
+        result.access = access;
+        result.voice = voice;
+        result.up = get("isPortUp", "boolean");
+        result.protocol = get("isProtocolUp", "boolean");
+        return result;
+    }
     function observe(a) {
         return protectedCall(function () {
             check(step === 0 && boot === null, "CONFIG_PENDING");
@@ -442,6 +464,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 phone(a); // MAC visibility alone says nothing about registration.
                 return reading("PHONE_MAC_ONLY");
             }
+            if (kind === "voice_signal") return voicePort(port(d, lines[0].slice(10)), lines);
             if (kind === "configure_access_port" || kind === "configure_trunk") {
                 var p = port(d, lines[0].slice(10));
                 if (typeof p.getAdminOpMode !== "function") return reading("UNOBSERVABLE");

@@ -301,7 +301,98 @@ def _session(plan, m, role):
                 first=view,
                 last=dict(view),
             )
+        rows = [
+            dict(
+                id=a["id"],
+                code="MATCH",
+                mode=3,
+                access=10,
+                voice=20,
+                up=True,
+                protocol=True,
+            )
+            for a in plan["voice_signals"]
+        ]
+        data["voice-ports"] = dict(
+            code="VOICE_PORTS",
+            verified=False,
+            expected=69,
+            matched=69,
+            drift=0,
+            unobserved=0,
+            rows=rows,
+        )
     return data
+
+
+@pytest.mark.parametrize("role", ["deploy", "reopen"])
+def test_voice_port_values_and_totals_must_agree(profiles, role):
+    """Report every reading but credit no altered, missing or drifted port."""
+    p, m = profiles["full"]
+
+    def audit(change):
+        d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+        change(d if role == "deploy" else r)
+        report = _audit(p, m, d, r)
+        return report["records_consistent"], report[role]
+
+    ok, side = audit(lambda x: None)
+    assert ok
+    assert side["voice_ports"] == dict(
+        matched=69, drift=0, unobserved=0, voice_vlans={"20": 69}, up=69, protocol=69
+    )
+
+    def drift(x):
+        x["voice-ports"]["rows"][4].update(voice=1, code="DRIFT", protocol=False)
+        x["voice-ports"].update(matched=68, drift=1)
+
+    ok, side = audit(drift)
+    assert not ok
+    assert side["voice_ports"]["voice_vlans"] == {"20": 68, "1": 1}
+    assert side["errors"]["diagnostic_drift"] == ["voice-ports"]
+
+    def unread(x):
+        x["voice-ports"]["rows"][4].update(voice=None, code="UNOBSERVABLE")
+        x["voice-ports"]["rows"][5].update(
+            code="WAIT_BOOT", mode=None, access=None, voice=None, up=None, protocol=None
+        )
+        x["voice-ports"].update(matched=67, unobserved=2)
+
+    ok, side = audit(unread)
+    assert not ok
+    assert side["errors"]["diagnostic_unobservable"] == ["voice-ports"]
+
+    def field(**values):
+        return lambda x: x["voice-ports"]["rows"][4].update(values)
+
+    def unbounded(x):
+        drift(x)
+        x["voice-ports"]["rows"][4]["voice"] = 70000
+
+    for change in (
+        unbounded,
+        field(voice=1),
+        field(voice=True),
+        field(voice="20"),
+        field(voice=70000),
+        field(up=1),
+        field(code="WAIT_BOOT"),
+        field(code="UNOBSERVABLE"),
+        field(id="other"),
+        field(text="private"),
+        lambda x: x["voice-ports"]["rows"].pop(),
+        lambda x: x["voice-ports"]["rows"].reverse(),
+        lambda x: x["voice-ports"].update(verified=True),
+        lambda x: x["voice-ports"].update(matched=68),
+        lambda x: x["voice-ports"].update(rows=None),
+    ):
+        ok, side = audit(change)
+        assert not ok
+        assert "voice-ports" in side["errors"]["invalid"]
+        assert side["voice_ports"] is None
+    ok, side = audit(lambda x: x.pop("voice-ports"))
+    assert not ok
+    assert "voice-ports" in side["errors"]["missing"]
 
 
 def test_address_waits_are_advisory_and_bounded(profiles):
