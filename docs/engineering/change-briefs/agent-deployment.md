@@ -826,3 +826,40 @@ seconds. The audit now checks that previous clock at each retained
 boundary. A value of 89999 ms is still below the deadline. The 168
 focused tests passed, including the old deadline cases and the new
 four-sample windows. This is offline evidence only.
+
+### Selecting a handset identity independently of the cable
+
+Risk L. Six earlier deployment and reload attempts exposed voice
+problems at scale. The last saved project had all 69 switch ports on
+voice VLAN 20, yet neither final CME sample contained a registration.
+In an isolated seven-handset control, the first usable MAC in native
+port order was Vlan1 for every 7960 and differed from Switch. One
+power cycle in that disposable control failed to restore registration.
+Do not include power changes in the full plan.
+
+Before changing the full workload, require the seven-phone comparison
+with identical Cisco commands apart from the MAC supplied to each
+ephone. Compare the registration table after loading a byte-identical
+copy, checking directory number and extension, IDLE, in-pool address
+and agreement with the handset SVI. Record the analogous readings on
+the live deployment separately. Keep registration, address consistency
+and calls distinct. Require evidence of improvement in the comparison
+to justify the change.
+
+If supported, add the pinned identity field only to the 69 bindings.
+Keep Switch as the uplink and Vlan20 as the address source. Require
+the first valid native MAC to be Vlan1, strict unicast syntax, two
+distinct identities per phone, global uniqueness and stable assignment
+around configuration and uplink creation. No alternate port or repeated
+command is permitted. Independently apply the same identity rule on
+startup and CME reads. Test the last handset with wrong order, format,
+duplicate and swapped MACs, drift after cabling and stale CME content.
+Assess cross-router collisions and missing handset readings before
+crediting any end-to-end address match.
+
+Use a new pinned build and new role-specific grants. Retain all existing
+limits, supervision, partial-save restrictions, inventory checks, exit
+and reconciliation rules. A partial save cannot justify a reload. Stop
+on ambiguity, preserve evidence and withhold any affected claim. Audit
+earlier trials with their own source. This change gives no authority
+over existing files, live projects, radio clients or extra IOS commands.
