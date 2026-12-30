@@ -1050,3 +1050,21 @@ Observe device and port power, link status, logical radio configuration
 and global physical workspace coordinates on both APs and all clients.
 Unavailable diagnostics remain null. Do not alter power, authentication,
 range or radio settings beyond the single planned SSID per radio.
+
+#### Conditional radio-discovery (L, proposed for independent review)
+
+Single deploy of the pinned cross plan and its eight SSID changes. No open.
+Retain the original two observation windows. Stop interventions on the first
+positive indication, take a final observation 30 simulated seconds later.
+Require affirmative power and link flags, EMPTY on all stations, zero networks
+and zero receivers on both sides, and matching configuration before each
+extra effect. Unknown or ambiguous data cannot authorize an effect.
+
+Apply at most once per phase, in order, channel index 5 on AP-02 Port 1,
+bounded integer physical displacement of CAM-01 toward AP-01, then a single
+reset of associations on the AP-01 WirelessServer. No security, power,
+module, hardware or credential changes. Bound both real and simulated waits.
+Record intent and recheck ownership before each effect, never replay a write.
+Record actual movement return, coordinates and channel readback. Reobserve all
+eight after each phase. Retain unknown readings and never award verification.
+The supervisor controls the disposable project and release after any failure.
