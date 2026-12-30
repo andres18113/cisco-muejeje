@@ -321,3 +321,32 @@ exit status 1 with separate diagnostics. Single-script comparisons
 require exact bytes. The editor newline exception above applies only to
 the two-file resource comparison in this CLI. Admission checks for the
 running controller remain separate.
+
+### CP-SCALE readback and panel acceptance
+
+The risk is an apparently complete deployment when a response contains only
+counts or a subset of the plan. Keep the public inputs and existing status
+codes. For a valid plan, include an additive `scope` object counting the
+configuration actions supplied, eligible for field comparison, compared and
+left unexamined. Count a contradiction as a comparison. Never infer an
+address from a missing getter. Count endpoint actions only after the whole
+bound sweep returns. A `MATCH` still has `verified=false`. These reads do
+not authorize installation, mutation, recovery or migration from V5.
+
+Reject malformed inventory, impossible port bindings and serial media in
+conflict with the plan. Compare device types only for exact model and type
+pairs supported by the engine. Preserve unknown integral types in the
+topology preview and comparison, independent of creation bounds. Only
+exclude a managed power device with the exact type, model and empty ports.
+Keep the original write guards. Reject repeated device names and unbound
+links before reporting totals. Test missing metadata, a rewired equal-count graph, the
+112 one-ended radio signals, contradictory router addresses, real duplicate
+addresses and unassigned DHCP clients. Keep the timing fixture reproducible.
+
+For the private Windows panel trial, require separate Cisco export and
+stopped import, two independently matching editor exports, one activation
+and only the status handshake and empty topology read. Check repeated
+visible samples against the receipts, stop, removal, restored inventory
+and both process exits. Preserve an inconclusive result on disagreement.
+The temporary permission profile is specific to this trial. Never include
+that registration or an authorized binary in the source kit.

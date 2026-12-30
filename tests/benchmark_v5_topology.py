@@ -188,7 +188,8 @@ def benchmark(samples: int = 10) -> dict:
     )
     if not plan.valid:
         raise RuntimeError("Invalid CP-SCALE fixture")
-    fixture = _fixture(plan)
+    # Keep the original category-based inputs for published timing comparisons.
+    fixture = _fixture(plan, legacy_types=True)
     expected = _oracle(fixture)
     encoded = json.dumps(fixture, separators=(",", ":")).encode()
     timings: dict[str, list[dict]] = {"agent": [], "v5": []}

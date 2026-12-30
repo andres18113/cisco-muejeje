@@ -115,6 +115,62 @@ produced `CREATE` without a visible view. No reads or writes followed.
 Both processes exited zero with restored inventory, stable custody and no
 fault at 60 seconds. Keep the panel experimental.
 
+## Native panel readback at a921a4c1
+
+Packet Tracer 9.0.1.0858 exported the On Demand resource build
+`d8360b62f8` in a private Windows desktop. The SHA-256 of the local
+`.pts` was
+`382240aa894c70f5076e486ee41bcb17133a8384493c2cccc2cb94f31afc30c6`.
+Another process imported it stopped. Both editor exports matched
+`main.js` and `Interface0.htm` after CRLF normalization. This isolated
+trial used all eleven privileges. It establishes neither the minimum set
+nor approval to distribute a privileged module.
+
+One launch on a blank workspace produced a visible **Ready** panel.
+Two samples before the reads showed zero results. The controller sent
+`hello` and `topology.observe` once each. Two later samples showed both
+completed in order, the expected version and build prefix, and zero
+devices, links and ports. No change or approval was requested. The
+observations came from the mailbox controller. The resource server
+rejects `--operations`, including the plan tool on that surface.
+
+Stopping closed the view. Both processes and their helpers exited zero,
+the seven prior registrations were restored and the follow-up found no
+associated fault over 68 seconds per process. A PowerShell precedence
+error weakened the local stop check for 64-bit sequence values.
+Independent comparison of the saved engine identity, stopped heartbeat,
+sequence 2 and both receipt hashes after exit confirmed the result.
+The local check was corrected for future trials. Keep V5 as the default.
+
+## What a CP-SCALE comparison covers
+
+A complete synthetic stage contains 314 planned devices and 219 cables.
+A preview of the historical inventory shape also includes five managed
+power devices and 112 one-ended signals, giving 319 devices and 331 link
+records. A signal occupies a port. Its presence says nothing about
+association. Validate unique names, port bindings and both cable ends
+before using these totals. Preserve unknown integral device types for
+observation. Compare numeric types only for exact qualified pairs.
+The write guards have separate limits.
+
+`pt_agent_reconcile_plan` reports `verified=false` even on `MATCH`.
+Its `scope` counts supplied configuration actions. At the final stage,
+132 endpoint actions can be compared after a complete address sweep.
+Six routed interfaces can contribute IPv4 and mask comparisons if
+their port descriptions include both. That leaves 313 of 445 actions
+unexamined when all six descriptions lack addresses, or 307 when all
+six are present. Physical drift can end the comparison earlier.
+A contradiction counts as a comparison. The legacy `other_actions`
+field still counts all non-endpoint actions.
+
+Separate reads can observe different instants. Cable medium and serial
+clock direction, installed cards, placement, router subinterfaces,
+wireless association and power delivery remain outside this comparison.
+The 217 control-plane actions and 153 voice actions are separate plans.
+Neither synthetic matches nor the empty-workspace trial qualify a
+314-device deployment. Production composition still requires evidence
+of simultaneous PoE delivery to 69 phones across eight switches.
+
 ## CP-SCALE prerequisites at fe75aed6
 
 Run `.venv/bin/python -m tests.agent_deviceplan` with Node available.

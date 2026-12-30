@@ -15,11 +15,15 @@ def register_plan_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
 
     @server.tool()
     def pt_agent_reconcile_plan(topology: dict, configuration: dict) -> dict:
-        """Compare E4/E5 models, cable ends (not cable types) and endpoint IPv4 settings with current reads.
+        """Compare E4/E5 models, cable ends and observed IPv4 fields.
 
         Pass the complete compiled topology and configuration for the same stage.
-        MATCH applies only to these observations. It cannot verify IOS, DHCP lease
-        origin, services, voice, forwarding, PoE or deployment readiness.
+        For valid plans, scope counts configuration actions. Endpoint IPv4 and
+        routed interface IPv4 actions are eligible. A comparison counts even on
+        drift and covers only returned fields. Missing interface addresses and
+        incomplete endpoint sweeps leave those actions uncompared.
+        MATCH cannot verify cable media, serial roles, IOS, DHCP lease origin,
+        services, voice, forwarding, PoE or deployment readiness.
         """
         try:
             physical = TopologyPlan.model_validate(topology)

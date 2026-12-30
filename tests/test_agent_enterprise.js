@@ -45,6 +45,10 @@ const network = {
     getLinkCount: () => links.length,
     getLinkAt(i) {
         const [a, pa, b, pb] = links[i];
+        // Only the explicit one-ended fixture has the Antenna IPC surface.
+        if (links[i].length === 2) {
+            return {getClassName: () => "Antenna", getPort: () => net.get(a).getPort(pa)};
+        }
         return {getPort1: () => net.get(a).getPort(pa), getPort2: () => net.get(b).getPort(pb)};
     }
 };

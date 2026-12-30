@@ -71,6 +71,34 @@ def _port_name(raw: str) -> str:
     return name
 
 
+def observed_topology(value: object) -> tuple[dict, list, dict[tuple[str, str], str]]:
+    """Validate a read-only snapshot and index its optional IPv4 suffixes."""
+    devices, links = _inventory(value, read_only=True)
+    available = set()
+    addressed = {}
+    for name, device in devices.items():
+        for raw in device["ports"]:
+            label = _port_name(raw)
+            if (name, label) in available:
+                raise AgentError("INVALID_PORT_BINDING")
+            available.add((name, label))
+            # _port_name validated the complete suffix, if describePort emitted it.
+            if "=" in raw:
+                addressed[name, label] = raw.partition("=")[2]
+    # Signals are optional. Consume each observed endpoint exactly once,
+    # whether it belongs to a cable or a one-ended antenna.
+    for link in links:
+        if link.keys() != {"device_a", "port_a", "device_b", "port_b"}:
+            raise AgentError("INVALID_LINK")
+        ends = ("a",) if link["device_b"] is None else ("a", "b")
+        for end in ends:
+            key = link[f"device_{end}"], link[f"port_{end}"]
+            if key not in available:
+                raise AgentError("INVALID_PORT_BINDING")
+            available.remove(key)
+    return devices, links, addressed
+
+
 def link_matches(inventory: dict, args: dict) -> bool:
     """Compare a pair, raising AgentError if a relevant port cannot be bound."""
     devices, links = _inventory(inventory)
