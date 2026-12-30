@@ -12,7 +12,8 @@ def check_panel(page):
     page.clock.install()
     page.evaluate(
         """() => {
-            window.snapshot = {state:"ready", count:42,
+            window.snapshot = {state:"ready", count:42, build:"0123456789",
+                version:"9.0.1.0858",
                 events:Array.from({length:12}, (_,i)=>({
                     seq:9999-i, ms:120500,
                     name:i%2 ? "module.observe" : "topology.observe",
@@ -36,12 +37,22 @@ def check_panel(page):
     assert page.locator("tbody tr").count() == 12
 
     # A long duration and its unit should keep one baseline in narrow views.
-    page.set_viewport_size({"width": 375, "height": 380})
     one_line = """el => {
         const range = document.createRange();
         range.selectNodeContents(el);
         return range.getClientRects().length === 1;
     }"""
+    # An 880 x 590 physical viewport at 125% and 150% effective scale.
+    for width, height in ((704, 472), (586, 393)):
+        page.set_viewport_size({"width": width, "height": height})
+        build = page.locator("#build")
+        assert build.is_visible() and build.inner_text() == "0123456789"
+        assert build.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
+        assert page.locator("#history").evaluate(
+            "el => el.scrollWidth <= el.clientWidth"
+        )
+        assert page.locator("tbody td:last-child").first.evaluate(one_line)
+    page.set_viewport_size({"width": 375, "height": 380})
     assert page.locator("tbody td:last-child").first.evaluate(one_line)
 
     page.set_viewport_size({"width": 320, "height": 240})
