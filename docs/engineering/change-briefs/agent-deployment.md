@@ -375,3 +375,37 @@ missing connection when the required port is still unavailable. Exercise
 the MCP round trip, the 2950 without gigabit ports, the last WAN link of
 a five-router star, clients beyond switch capacity, wireless exceptions,
 repaired plans and partial plans. These warnings leave validity unchanged.
+
+## Closed CP-SCALE deployment profile
+
+Risk L. The operator authorized isolated, unattended trials of closed
+plans, hardware experiments and saving and reopening new projects in
+the background on 2026-12-29. Keep the ordinary per-operation approval
+contract and V5 unchanged. No existing project or active desktop is a
+target. Never answer an approval dialog. No release is authorized.
+
+Compile only the reviewed production CP-SCALE plan and explicit smaller
+hardware and routing trials. Bind an opt-in Script Module to one plan,
+its typed steps and a unique private run. No incoming IOS, JavaScript,
+model, filename or destination is executable input. Require a matching
+one-use local authorization, installation and independent source readback
+before effects. Use only the pinned Windows Packet Tracer 9.0.1.0858,
+one isolated instance, one blank workspace and a bounded execution.
+Reject unexpected inventory or UI, duplicate starts and uncertain delivery.
+Retain the journal and never retry a possibly applied step. Keep the
+loop responsive while awaiting boot, convergence or a terminal response.
+Abort on loss of ownership. Stop only the identified module and dispose
+only the owned process through normal UI. Record any unresolved effects.
+
+Compare the 314 devices, three serial expansions, 219 physical links
+and their endpoints with independent reads. Bind all 445 configuration,
+217 control-plane and 153 voice actions to their typed renderers or
+explicit endpoint programs. Use observed phone MACs. Check running state,
+leases, forwarding, registrations, power and call evidence separately.
+Never promote acceptance of a command, simulation or historical evidence
+to present behavior. Exercise wrong builds, stale authorization, partial
+effects, incorrect slot and topology, interrupted issuance and ambiguous
+receipts. A single save may target a new absent private .pkt only.
+Hash it, close the owned process, reopen an isolated copy, inspect again,
+restore prior registrations and keep V5's original artifact intact.
+Independent review is required before each materially new native effect.
