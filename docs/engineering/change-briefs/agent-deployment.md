@@ -991,3 +991,26 @@ Controller preflight passed without starting either deployment role.
 Its export bytes differ by design. The measured network results above
 belong to the exercised trial. General agent operations, other topologies
 and the default V5 route are unchanged.
+
+### Isolated association pilot (risk L)
+
+The 112 antennas from the full project are inventory only. The user
+requests direct LIVE association evidence in a single new session.
+Test one AccessPoint-PT, one device of each of the five planned IoT
+models and a second webcam as a negative control. Use only documented
+simulator calls. Give the AP and five subjects one synthetic lab SSID
+and keep the control on a different one. No external network, access
+credentials, host radio, module replacement, retries or file opening.
+Each change must bind to the newly created owner and follow a durable
+intent. A lost guard stops further effects. Never accept an IP, SSID,
+antenna or proximity alone. Compare the wireless client's current AP
+with the unique measured AP radio and check the control twice. Record
+availability of corroborating AP observations independently. Withhold
+qualification on missing readings, disagreement or an associated
+control. No conclusions on management IP, IoT application behaviour,
+traffic or the full topology. Preserve the documented default route.
+
+Check identity drift, control failure, missing getters, scope, builder
+pins, negative tests and deterministic assembly before native use.
+Use a private capped process, discard the isolated project on failure
+and revert by dropping the experimental build.
