@@ -226,6 +226,8 @@ def test_reopening_detects_offset_and_identity_changes(plans):
     result = compare_graphs(plan, g, h)
     assert result["code"] == "DRIFT"
     assert result["drift"]["devices"] and result["drift"]["coordinates"]
+    assert result["structure"]["differences"]["devices"] == 1
+    assert result["structure"]["code"] == result["placement"]["code"] == "DRIFT"
     _row(h, "MLS3")["type"] = 1
     _row(h, "Router4")["model"] = "2911"
     assert len(check_graph(plan, h)["drift"]["devices"]) == 2
@@ -256,7 +258,12 @@ def test_missing_and_contradictory_ip_are_distinct(plans):
     i = next(i for i, p in enumerate(ports) if p.startswith("FastEthernet0/0.10="))
     ports[i] = "FastEthernet0/0.10"
     assert check_graph(plan, h)["coverage"]["addresses"]["missing"] == 1
-    assert compare_graphs(plan, g, h)["drift"]["addresses"]
+    report = compare_graphs(plan, g, h)
+    assert report["drift"]["addresses"]
+    assert report["structure"]["code"] == "DRIFT"
+    assert report["structure"]["coverage"]["addresses"] == dict(
+        before=15, after=14, compared=14, matched=14
+    )
     ports[i] += "=192.0.2.1/255.255.255.0"
     assert check_graph(plan, h)["drift"]["addresses"]
 
@@ -306,3 +313,107 @@ def test_missing_cable_type_cannot_hide_a_persistence_change(plans):
     report = check_graph(plan, h)
     assert report["code"] == "INCOMPLETE"
     assert report["drift"]["cables"][0]["change"] == "missing"
+
+
+def test_hardware_displacement_is_not_a_strict_match(plans):
+    """Reproduce the six shifts and PDU displacement on synthetic inventories."""
+    plan = plans["hardware"]
+    before = _readback(plan)
+    before["devices"] = before["devices"][:15]
+    after = deepcopy(before)
+    for d in after["devices"][:6]:
+        d["x"] -= 1
+    pdu = _row(after, "PDU0")
+    pdu["x"] -= 1
+    pdu["y"] -= 15
+    result = compare_graphs(plan, before, after)
+    assert result["code"] == "DRIFT" and not result["ok"] and not result["verified"]
+    assert (
+        len(result["drift"]["coordinates"]) == 6 and len(result["drift"]["pdus"]) == 1
+    )
+    structure = result["structure"]
+    assert structure["code"] == "MATCH" and not any(structure["differences"].values())
+    counts = dict(devices=14, ports=111, serial=4, cables=0, antennas=6, pdus=1)
+    assert structure["counts"] == dict(before=counts, after=counts)
+    assert structure["coverage"]["antennas"] == dict(
+        before=6, after=6, compared=6, matched=6
+    )
+    assert structure["coverage"]["addresses"]["matched"] is None
+    assert result["placement"] == dict(
+        code="DRIFT",
+        devices=dict(compared=14, changed=6, max_abs_dx=1, max_abs_dy=0),
+        pdus=dict(compared=1, changed=1, max_abs_dx=1, max_abs_dy=15),
+    )
+    summary = json.dumps([structure, result["placement"]], allow_nan=False)
+    assert not any(d["name"] in summary for d in before["devices"])
+
+
+def test_rename_cannot_be_explained_by_position(plans):
+    """A different managed PDU at the same position is not the same target."""
+    plan = plans["hardware"]
+    before = _readback(plan)
+    after = deepcopy(before)
+    _row(after, "PDU0")["name"] = "pdu0"
+    result = compare_graphs(plan, before, after)
+    assert not result["ok"] and result["code"] == "DRIFT"
+    assert result["structure"]["code"] == "DRIFT"
+    assert result["structure"]["differences"]["pdu_names"] == 2
+    assert result["placement"]["code"] == "INCOMPLETE"
+    assert result["placement"]["pdus"] == dict(
+        compared=4, changed=0, max_abs_dx=0, max_abs_dy=0
+    )
+
+
+def test_equal_and_unobservable_are_separate(plans):
+    """Missing optional projections never count as equal measurements."""
+    plan = plans["hardware"]
+    graph = _readback(plan)
+    graph["devices"] = graph["devices"][:14]
+    graph["links"].clear()
+    result = compare_graphs(plan, graph, graph)
+    assert result["ok"] and result["code"] == "MATCH"
+    assert result["structure"]["coverage"]["antennas"] == dict(
+        before=0, after=0, compared=0, matched=None
+    )
+    assert result["placement"]["pdus"] == dict(
+        compared=0, changed=None, max_abs_dx=None, max_abs_dy=None
+    )
+    assert result["placement"]["devices"] == dict(
+        compared=14, changed=0, max_abs_dx=0, max_abs_dy=0
+    )
+    other = deepcopy(graph)
+    other["devices"][0]["y"] += 0.125
+    changed = compare_graphs(plan, graph, other)
+    assert changed["placement"]["devices"]["max_abs_dy"] == 0.125
+    assert changed["placement"]["code"] == "DRIFT" and not changed["ok"]
+
+
+def test_structural_coverage_is_not_plan_acceptance(plans):
+    """Preserve missing records, common plan errors and changed optional facts."""
+    plan = plans["routing-core"]
+    graph = _readback(plan)
+    after = deepcopy(graph)
+    after["links"][0]["type"] = 8106
+    result = compare_graphs(plan, graph, after)
+    assert result["structure"]["differences"]["cables"] == 1
+    assert result["structure"]["coverage"]["cable_types"] == dict(
+        before=0, after=1, compared=0, matched=None
+    )
+    assert result["structure"]["coverage"]["addresses"]["matched"] == 15
+    assert (
+        result["structure"]["code"] == "DRIFT"
+        and result["placement"]["code"] == "MATCH"
+    )
+    _row(after, "Router3")["ports"].remove("Serial1/3")
+    assert compare_graphs(plan, after, after)["structure"]["code"] == "INCOMPLETE"
+    del after["devices"][0]["ports"]
+    report = compare_graphs(plan, graph, after)
+    assert (
+        report["code"]
+        == report["structure"]["code"]
+        == report["placement"]["code"]
+        == "INVALID"
+    )
+    assert (
+        report["placement"]["devices"] is None and not report["structure"]["coverage"]
+    )

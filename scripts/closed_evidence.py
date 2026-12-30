@@ -320,8 +320,89 @@ def check_graph(plan: dict, graph: dict) -> dict:
     return _inspect(plan, graph)[0]
 
 
+def _coverage(before, after):
+    common = before.keys() & after.keys()
+    return dict(
+        before=len(before),
+        after=len(after),
+        compared=len(common),
+        matched=sum(before[k] == after[k] for k in common) if common else None,
+    )
+
+
+def _structure(first, second, left, right, drift):
+    if left is None or right is None:
+        return dict(code="INVALID", counts={}, differences={}, coverage={})
+    differences = {
+        key: len(changes)
+        for key, changes in drift.items()
+        if key not in ("coordinates", "pdus")
+    }
+    differences["pdu_names"] = len(left.pdus.keys() ^ right.pdus.keys())
+
+    def typed(view):
+        return {edge: kind for edge, kind in view.cables.items() if kind is not None}
+
+    return dict(
+        code=_verdict(first, second, any(differences.values())),
+        counts=dict(before=first["counts"].copy(), after=second["counts"].copy()),
+        differences=differences,
+        coverage=dict(
+            addresses=_coverage(left.addresses, right.addresses),
+            antennas=_coverage(left.antennas, right.antennas),
+            cable_types=_coverage(typed(left), typed(right)),
+        ),
+    )
+
+
+def _distances(before, after):
+    common = before.keys() & after.keys()
+    return dict(
+        compared=len(common),
+        changed=sum(before[k] != after[k] for k in common) if common else None,
+        max_abs_dx=max((abs(before[k][0] - after[k][0]) for k in common), default=None),
+        max_abs_dy=max((abs(before[k][1] - after[k][1]) for k in common), default=None),
+    )
+
+
+def _placement(plan, left, right):
+    if left is None or right is None:
+        return dict(code="INVALID", devices=None, pdus=None)
+    devices = _distances(left.coordinates, right.coordinates)
+    pdus = _distances(left.pdus, right.pdus)
+    expected = {d["name"] for d in plan["devices"]}
+    if (
+        left.coordinates.keys() != expected
+        or right.coordinates.keys() != expected
+        or left.pdus.keys() != right.pdus.keys()
+    ):
+        code = "INCOMPLETE"
+    elif devices["changed"] or pdus["changed"]:
+        code = "DRIFT"
+    else:
+        code = "MATCH"
+    return dict(code=code, devices=devices, pdus=pdus)
+
+
+def _verdict(first, second, changed):
+    return next(
+        (
+            code
+            for code in ("INVALID", "INCOMPLETE", "DRIFT")
+            if code in (first["code"], second["code"])
+        ),
+        "DRIFT" if changed else "MATCH",
+    )
+
+
 def compare_graphs(plan: dict, before: dict, after: dict) -> dict:
-    """Require two valid plan comparisons and exact persistence across reopening."""
+    """Require two valid plan comparisons and exact persistence across reopening.
+
+    Structure retains plan failures and all observed changes except movement.
+    Placement compares coordinates by exact name with no tolerance. The two
+    summaries omit labels and addresses. Null measurements denote no common
+    observations, including when both snapshots omit an optional projection.
+    """
     first, left = _inspect(plan, before)
     second, right = _inspect(plan, after)
     drift = {}
@@ -329,19 +410,14 @@ def compare_graphs(plan: dict, before: dict, after: dict) -> dict:
         drift = {
             key: _diff(getattr(left, key), getattr(right, key)) for key in _CATEGORIES
         }
-    code = next(
-        (
-            code
-            for code in ("INVALID", "INCOMPLETE", "DRIFT")
-            if code in (first["code"], second["code"])
-        ),
-        "DRIFT" if any(drift.values()) else "MATCH",
-    )
+    code = _verdict(first, second, any(drift.values()))
     return dict(
         ok=code == "MATCH",
         code=code,
         before=first,
         after=second,
+        structure=_structure(first, second, left, right, drift),
+        placement=_placement(plan, left, right),
         drift=drift,
         verified=False,
     )
