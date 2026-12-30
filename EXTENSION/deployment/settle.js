@@ -1,6 +1,6 @@
 // One advisory observation window in an owned full deployment. Never use
 // these counts as proof of leases, forwarding, power, or registration.
-function cmClosedSettle(ipc, plan, owns, wiredOnly, beforeControl) {
+function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow) {
     var models = {}, phones = {}, gateways = {}, targets = [], seen = {};
     var started = null, previous = null, next = null, first = null, last = null;
     var samples = 0, busy = false, done = false, fault;
@@ -135,9 +135,9 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, beforeControl) {
         });
         return view;
     }
-    // The final survey and the read-only reopen get more time to converge.
+    // Reserve the longest window for the final survey before saving.
     // Bound earlier waits separately to limit peak simulator memory.
-    var limit = wiredOnly ? 120000 : beforeControl ? 180000 : 300000;
+    var limit = wiredOnly ? 120000 : shortWindow ? 180000 : 300000;
     function expired(elapsed) {
         if (elapsed < 120000) return false;
         if (elapsed >= limit || !last || first.sim_ms === null || last.sim_ms === null) return true;

@@ -447,8 +447,8 @@ _ACQUIRED = dict(
 )
 
 
-def _valid_settle(row, wired_only=False, before_control=False):
-    ceiling = 120000 if wired_only else 180000 if before_control else 300000
+def _valid_settle(row, wired_only=False, short_window=False):
+    ceiling = 120000 if wired_only else 180000 if short_window else 300000
     if set(row) != {"code", "verified", "elapsed_ms", "samples", "first", "last"}:
         return False
     n, elapsed = row["samples"], row["elapsed_ms"]
@@ -986,7 +986,9 @@ class _Session:
             self.report["settling"] = {}
             for key in windows:
                 sample = self.require(key)
-                if _valid_settle(sample, key == "settle-wired", key == "settle-before"):
+                if _valid_settle(
+                    sample, key == "settle-wired", key in ("settle-before", "settle")
+                ):
                     self.report["settling"][key] = sample
                 else:
                     self.check(False, key)

@@ -754,3 +754,13 @@ individually adds time. End the early 105-client observation after
 two minutes, the pre-control observation after three minutes, and
 the final and reopen observations after five minutes each at most.
 Missing a deadline never establishes a working service.
+
+The fifth save needed 4.2 s to reach a stable document. The local
+controller schedules the notice early in an existing lease, with at
+least 16 s remaining. Wait for a fresh owner check for at most 35 s
+and allow the scan and save dispatch at most 5 s from acknowledgement.
+Separate an expired wait before any save attempt from a conflicting
+session or filename. Only an owned, still supervised unsaved document
+can take the existing partial-preservation path. Never retry a save.
+The fourth reopen peaked at 4749 MiB. Shorten its separate real-time
+limit to three minutes to retain headroom under the process ceiling.

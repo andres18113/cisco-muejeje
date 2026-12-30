@@ -44,8 +44,8 @@ for(const [mutate,code] of [
     [f=>f.acknowledge(undefined,1799999999999),/SAVE_WINDOW_CONFLICT/],
     [f=>f.acknowledge(undefined,1800000000005),/SAVE_WINDOW_CONFLICT/],
     [f=>f.acknowledge(undefined,1),/SAVE_WINDOW_CONFLICT/],
-    [f=>f.advance(2500),/SAVE_WINDOW_CONFLICT/],
-    [f=>f.advance(15000),/SAVE_WINDOW_LOST/],
+    [f=>f.advance(2500),/SAVE_ACK_EXPIRED/],
+    [f=>f.advance(35000),/SAVE_ACK_EXPIRED/],
     [f=>f.lose(),/INVENTORY_CHANGED/],
     [f=>f.change(),/LOST_WORKSPACE/],
     [f=>f.files.set("result.pkt","old"),/SAVE_CONFLICT/],
@@ -55,6 +55,15 @@ for(const [mutate,code] of [
     const f=fixture();
     f.tick(); f.acknowledge(); mutate(f);
     assert.throws(f.tick,code);
+    assert.deepEqual(f.saves,[]);
+}
+{
+    const f=fixture();
+    f.tick();
+    f.acknowledge();
+    f.r.physical.custody=()=>{ f.advance(5000); return true; };
+    assert.throws(f.tick,/SAVE_ACK_EXPIRED/);
+    assert.equal(f.r.fileAttempt,undefined);
     assert.deepEqual(f.saves,[]);
 }
 const early=fixture();

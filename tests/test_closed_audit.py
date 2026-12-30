@@ -438,6 +438,13 @@ def test_address_waits_are_advisory_and_bounded(profiles):
     assert "settle-after" in report["deploy"]["errors"]["invalid"]
     assert "settle" in report["reopen"]["errors"]["invalid"]
     d = _session(p, m, "deploy")
+    copy = deepcopy(_session(p, m, "reopen")["settle"])
+    for side in ("first", "last"):
+        copy[side].update(sim_ms=100, wired_ipv4=0)
+    copy.update(samples=18, elapsed_ms=180000, code="TIMEOUT")
+    assert _valid_settle(copy, short_window=True)
+    assert not _valid_settle(copy)
+    assert not _valid_settle(dict(copy, samples=19), short_window=True)
     sample = d["settle-before"]
     for key in ("first", "last"):
         sample[key]["wired_ipv4"] = 0

@@ -25,5 +25,5 @@ function cmClosedReopenSettle(ipc, plan, role) {
         return !!known && !!current && current.getName() === name &&
             current.getType() === known.type && current.getModel() === known.model &&
             current.getObjectUuid() === known.id;
-    });
+    }, false, true);
 }

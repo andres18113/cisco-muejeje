@@ -318,18 +318,23 @@ function cmClosedAdvance(a, r) {
         if (plan.profile === "full") return 100;
     }
     if (plan.profile === "full") {
-        cmRequire(now >= r.savePending && now - r.savePending < 15000, "SAVE_WINDOW_LOST");
+        cmRequire(now >= r.savePending, "SAVE_WINDOW_CONFLICT");
+        cmRequire(now - r.savePending < 35000, "SAVE_ACK_EXPIRED");
         if (f.fileExists(windowPath) === false) return 100;
         cmRequire(f.getFileSize(windowPath) === 46, "SAVE_WINDOW_CONFLICT");
         var notice = cmRead(f, windowPath), sent = Number(notice.slice(33));
         now = Date.now();
         cmRequire(/^\d{13}$/.test(notice.slice(33)) && notice === a.session + ":" + sent && sent >= r.savePending &&
-            now >= sent && now - sent < 2500, "SAVE_WINDOW_CONFLICT");
+            now >= sent, "SAVE_WINDOW_CONFLICT");
+        cmRequire(now - sent < 2500, "SAVE_ACK_EXPIRED");
     }
     cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     before();
     cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
-    if (plan.profile === "full") cmRequire(Date.now() - sent < 3000, "SAVE_WINDOW_LOST");
+    if (plan.profile === "full") {
+        now = Date.now();
+        cmRequire(now >= sent && now - sent < 5000, "SAVE_ACK_EXPIRED");
+    }
     r.fileAttempt = true;
     a.app.fileSaveAsAsync(r.target);
     return transition("file");
