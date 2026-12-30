@@ -437,7 +437,9 @@ def compile_plan(root: Path, profile: str) -> dict:
         return aligned
     if type(profile) is str and profile == "radio-stock":
         base = compile_plan(root, "radio-profile-only")
-        spec = dict(base["experiment"], untouched=[0, 2], post_ms=[30000, 60000, 120000])
+        spec = dict(
+            base["experiment"], untouched=[0, 2], post_ms=[30000, 60000, 120000]
+        )
         stock = dict(base, profile=profile, experiment=spec)
         wire = json.dumps(stock, sort_keys=True, separators=(",", ":"), allow_nan=False)
         _require(

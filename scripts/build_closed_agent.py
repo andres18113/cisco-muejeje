@@ -109,7 +109,11 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
     if profile in ("radio-stock", "radio-align", "radio-six", "radio-zone"):
         # Share only scalar diagnostics and the DHCP parser.
         ref = load("deployment/radio-profile-only.js")
-        a, b, c = b"function cmRadioMac(", b"function cmRadioFactory(", b"function cmProfileOnlyRow("
+        a, b, c = (
+            b"function cmRadioMac(",
+            b"function cmRadioFactory(",
+            b"function cmProfileOnlyRow(",
+        )
         if any(ref.count(k) != 1 for k in (a, b, c)):
             raise ValueError("Review radio helper boundaries")
         pieces.extend([ref[ref.index(a) : ref.index(b)], ref[ref.index(c) :]])
