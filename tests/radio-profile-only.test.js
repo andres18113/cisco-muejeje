@@ -9,7 +9,7 @@ const HEAD = "IP address       Client-ID/              Lease expiration        T
 const row = (ip,mac) => ip+"      "+mac+"           --                     Automatic\n";
 const mac = i => "0200.0000.000"+i, zero = "0000.0000.0000";
 function fixture(o = {}) {
-    const f = {wall:10000,sim:0,live:true,custody:true,context:"C",log:{},order:[],writes:[],effects:[],rx:[[],[]],selected:[],
+    const f = {moves:0,wall:10000,sim:0,live:true,custody:true,context:"C",log:{},order:[],writes:[],effects:[],rx:[[],[]],selected:[],
         ips:{},networks:{},table:HEAD,queries:0,assigned:null,profiles:{}};
     const uuid = n => "{12345678-1000-4000-a000-"+String(n).padStart(12,"0")+"}";
     const secret = {get key(){throw Error("secret read");},get password(){throw Error("secret read");},
@@ -20,7 +20,12 @@ function fixture(o = {}) {
         const router = i===8, ap = i<2;
         const device = {getPower:()=>true,getGlobalXPhysicalWS:()=>x,getGlobalYPhysicalWS:()=>y,
             getModel:()=>d.model,getType:()=>router?0:ap?7:39,
-            moveByInPhysicalWS(){throw Error("moved");},setPower(){throw Error("power");}};
+            moveByInPhysicalWS(dx,dy){
+                assert.deepEqual([i,dx,dy,f.writes.length,f.moves],[2,0,0,8,0]);
+                assert(f.log["profile-zero-intent"]);f.moves++;
+                if(o.onZero)o.onZero(f);
+                return false;
+            },setPower(){throw Error("power");}};
         const port = {getName:()=>router?"FastEthernet0/0":ap?"Port 1":"Wireless0",getOwnerDevice:()=>device,
             getType:()=>ap?9:13,isWirelessPort:()=>true,getMacAddress:()=>mac(i),isPowerOn:()=>true,
             isPortUp:()=>true,isProtocolUp:()=>true,isDhcpClientOn:()=>true,
@@ -32,11 +37,13 @@ function fixture(o = {}) {
         f.profiles[i] = Object.defineProperties({name:"FactoryName",ssid:"FactoryLabel",networkType:7,strength:0,
             macAddress:zero,authenType:0,isDhcpEnabled:true,isDhcpv6Enabled:false,ipAddress:"0.0.0.0",
             subnetMask:"0.0.0.0",defaultGateway:"0.0.0.0",dnsServer:"0.0.0.0"},Object.getOwnPropertyDescriptors(secret));
+        const nets=()=>f.networks[i] || (i===2 && f.moves && f.sim>=40000 ?
+            [{ssid:"PT-PILOT-A",macAddress:mac(0),strength:1,networkType:7}]:[]);
         const proc = {getPort:()=>port,getOwnerDevice:()=>device,getAuthenType:()=>0,getEncryptType:()=>0,
             getSsid:()=>ssid,getCurrentApMac:()=>f.selected[i]===undefined?undefined:mac(f.selected[i]),
             getRadioBand:()=>0,getStandardChannel:()=>0,getNetworkType:()=>ap?3:7,
             isSsidBrdCastEnabled:()=>true,isMacFilterEnabled:()=>false,isAccessAllowed:()=>false,getMacAddressCount:()=>0,
-            getCurrentNetworkCount:()=>(f.networks[i]||[]).length,getCurrentNetworkAt:j=>f.networks[i][j],
+            getCurrentNetworkCount:()=>nets().length,getCurrentNetworkAt:j=>nets()[j],
             getProfileCount:()=>1,getCurrentProfile:()=>f.profiles[i],
             setSsid:v=>{assert.equal(f.log["radio-intent-"+i].ssid,v);f.writes.push(v);ssid=v;},
             setCurrentProfileStringIPs(...v){
@@ -74,6 +81,9 @@ function applied(o){
     const f=fixture(o);
     for(let j=0;j<9;j++)assert.equal(f.tick().done,false);
     assert.equal(f.writes.length,8);
+    assert.equal(f.moves,1);
+    assert.equal(f.log["profile-zero-returned"].returned,false);
+    assert(f.log["radio-zero-immediate"]);
     return f;
 }
 function next(f,ms=f.log["profile-call-returned"] ? 30000 : 15000){
@@ -102,6 +112,9 @@ for(const cut of cuts){
     assert.deepEqual(f.log["radio-"+cut].rows.slice(2).map(v=>v.ssidMatch),Array(6).fill(true));
     assert(f.log["profile-gateway-"+cut]);
 }
+assert.deepEqual(f.log["profile-zero-intent"].before,f.log["profile-zero-returned"].after);
+assert.equal(f.log["radio-first"].start-f.log["radio-applied-7"].sim,15000);
+assert.deepEqual(["zero-immediate","first","second"].map(k=>cell(f,k).networks.length),[0,0,1]);
 assert(f.log["radio-second"].start-f.log["radio-applied-7"].sim===30000);
 assert.deepEqual(["profile-call-intent","radio-gate-call","profile-call-returned","radio-returned"]
     .map(k=>f.order.indexOf(k)).map((n,i,v)=>i?n>v[i-1]:n>f.order.indexOf("radio-second")),Array(4).fill(true));
@@ -202,15 +215,15 @@ for(const at of legs.slice(0,3)){
     f=during(at,g=>g.rx[0]=[2],g=>g.rx[0]=[],{});stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);ends(f,"NONE","LOST_A",true,0);
     f=during(at,g=>g.ips[2]="10.250.77.11",g=>delete g.ips[2],{});stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
 }
-// Unread controls before the call do not block it, but they block any credit.
+// Unread controls before the call block the write.
 f=applied({join:true});f.nodes[6].port.getIpAddress=()=>undefined;next(f);f.nodes[6].port.getIpAddress=()=>"0.0.0.0";
-assert(!next(f));last(f);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+assert(next(f));stopped(f,"CONTROL_UNCERTAIN");
 assert.deepEqual(f.log["profile-end"].unread,["first/6/ipState"]);
-f=applied({join:true,before:g=>g.nodes[1].proc.isMacFilterEnabled=undefined});next(f);next(f);last(f);
-stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);assert(f.log["profile-end"].unread.includes("late/1/macFilter"));
+f=applied({join:true,before:g=>g.nodes[1].proc.isMacFilterEnabled=undefined});next(f);assert(next(f));
+stopped(f,"CONTROL_UNCERTAIN");assert(f.log["profile-end"].unread.includes("first/1/macFilter"));
 f=applied({join:true});next(f);f.after=k=>{if(k==="profile-call-intent")f.nodes[6].port.getIpAddress=()=>undefined;
     if(k==="radio-gate-call")f.nodes[6].port.getIpAddress=()=>"0.0.0.0";};
-assert(!next(f));last(f);stopped(f,"OBSERVED","INCONCLUSIVE",["call"]);
+assert(next(f));stopped(f,"CONTROL_UNCERTAIN");
 assert.deepEqual(f.log["profile-end"].unread,["gate-call/6/ipState"]);
 // The route must hold after the query, for the lease and for the absence.
 for(const o of [{join:true},{}])for(const change of [g=>g.nodes[8].port.isPortUp=()=>false,
@@ -223,7 +236,7 @@ f=called({join:true});f.after=k=>{if(k==="profile-leases")f.custody=false;};asse
 assert(f.log["profile-leases"]);assert(!f.log["profile-end"]);
 // Fixed conditions, before and after the call.
 const still=[
-    g=>g.nodes[2].getGlobalXPhysicalWS=()=>1225,g=>g.nodes[5].getGlobalYPhysicalWS=()=>1,
+    g=>g.nodes[5].getGlobalYPhysicalWS=()=>1,
     g=>g.nodes[1].proc.getStandardChannel=()=>5,g=>g.nodes[0].proc.getNetworkType=()=>7,
     g=>g.nodes[3].proc.getRadioBand=()=>1,g=>g.nodes[0].proc.isMacFilterEnabled=()=>true,
     g=>g.nodes[1].proc.isSsidBrdCastEnabled=()=>false,g=>g.nodes[0].proc.getMacAddressCount=()=>1,
@@ -291,6 +304,41 @@ for(const signal of [g=>g.selected[4]=0,g=>g.rx[0]=[3],g=>g.ips[6]="10.250.77.12
 const damage={lease:g=>g.live=false,context:g=>g.context="D",custody:g=>g.custody=false,owner:g=>g.r.step="save",
     role:g=>g.r.role="reopen",saved:g=>g.r.filename="x",attempt:g=>g.r.fileAttempt=true,
     journal:()=>{throw Error("sensitive");}};
+for(const label of ["profile-zero-intent","radio-zero-gate"]){
+    f=fixture();for(let j=0;j<8;j++)f.tick();
+    f.after=k=>{if(k===label)f.selected[2]=0;};
+    assert(!f.tick().done);assert.equal(f.moves,0);
+    assert(next(f,30000));stopped(f,"SIGNAL_WITHOUT_PROFILE");
+}
+f=applied();next(f);f.after=k=>{if(k==="radio-gate-call")f.selected[2]=0;};
+assert(!next(f));assert(next(f,30000));stopped(f,"SIGNAL_WITHOUT_PROFILE");
+f=applied();next(f);f.after=k=>{if(k==="radio-gate-call")f.networks[2]=[];};
+assert(next(f));stopped(f,"NO_DETECTION_A");
+f=applied();f.profiles[4].ssid="PT-PILOT-A";next(f);f.profiles[4].ssid="FactoryLabel";
+assert(next(f));stopped(f,"CONTROL_UNCERTAIN");
+f=applied();f.nodes[2].getGlobalXPhysicalWS=()=>1224.51001;
+assert.throws(()=>next(f),/ZERO_DRIFT/);assert.throws(f.tick,/SPENT/);
+assert.deepEqual([f.moves,f.effects],[1,[]]);
+for(const nets of [[],[null],[{ssid:"PT-PILOT-A",macAddress:mac(1)},{ssid:"PT-PILOT-B",macAddress:mac(0)}]]){
+    f=applied();next(f);f.networks[2]=nets;assert(next(f));stopped(f,"NO_DETECTION_A");
+}
+f=applied();next(f);f.after=k=>{if(k==="profile-call-intent")f.networks[2]=[];};
+assert(next(f));stopped(f,"NO_DETECTION_A");
+for(const hurt of [...Object.values(damage),g=>g.nodes[2].port.getMacAddress=()=>mac(9),
+    g=>g.nodes[2].getGlobalXPhysicalWS=()=>22,g=>g.sim+=15000]){
+    for(const label of ["profile-zero-intent","radio-zero-gate"]){
+        f=fixture();for(let j=0;j<8;j++)f.tick();
+        f.after=k=>{if(k===label)hurt(f);};
+        assert.throws(f.tick,/CONFLICT/);assert.throws(f.tick,/SPENT/);
+        assert.deepEqual([f.moves,f.effects],[0,[]]);
+    }
+}
+for(const onZero of [g=>g.nodes[2].getGlobalXPhysicalWS=()=>1225,g=>g.custody=false,
+    g=>g.nodes[2].getGlobalYPhysicalWS=()=>NaN,()=>{throw Error("failed");}]){
+    f=fixture({onZero});for(let j=0;j<8;j++)f.tick();
+    assert.throws(f.tick,/CONFLICT/);assert.throws(f.tick,/SPENT/);
+    assert.deepEqual([f.moves,f.effects],[1,[]]);
+}
 for(const [kind,hurt] of Object.entries(damage)){
     for(const label of ["profile-gateway-second","profile-call-intent","radio-gate-call"]){
         f=applied();next(f);f.after=k=>{if(k===label)hurt(f);};

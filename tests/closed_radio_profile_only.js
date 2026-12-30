@@ -13,8 +13,8 @@ function run(mode) {
     io.fileExists = p => watch(p) || exists(p);
     io.getFileContents = p => watch(p) ? f.a.session : contents(p);
     io.getFileSize = p => watch(p) ? f.a.session.length : size(p);
-    let tick = 0, joined = false;
-    f.ipc.simulation = () => ({isSimulationMode:()=>false,getCurrentSimTime:()=>tick+=2500});
+    let moves = 0, tick = 0, joined = false;
+    f.ipc.simulation = () => ({isSimulationMode:()=>false,getCurrentSimTime:()=>tick+=1000});
     function router(d) {
         const s = {host:"Router",mode:"logout",suffix:"",ip:"0.0.0.0",mask:"0.0.0.0"};
         const line = () => ({getOwnerDevice:()=>d,getCommandInput:()=>"",getMode:()=>s.mode,
@@ -61,14 +61,15 @@ function run(mode) {
             authenType:0,isDhcpEnabled:true,isDhcpv6Enabled:false,ipAddress:"0.0.0.0",subnetMask:"0.0.0.0",
             defaultGateway:"0.0.0.0",dnsServer:"0.0.0.0",get key(){throw Error("secret");}};
         const process = {getPort:()=>port,getOwnerDevice:()=>d,getAuthenType:()=>0,getEncryptType:()=>0,
-            getSsid:()=>ssid,getNetworkType:()=>station?7:3,getCurrentNetworkCount:()=>0,getRadioBand:()=>0,getStandardChannel:()=>0,
+            getSsid:()=>ssid,getNetworkType:()=>station?7:3,getCurrentNetworkCount:()=>i===2&&moves?1:0,
+            getCurrentNetworkAt:()=>({ssid:"PT-PILOT-A",macAddress:"0200.0000.0000",strength:1,networkType:7}),getRadioBand:()=>0,getStandardChannel:()=>0,
             isSsidBrdCastEnabled:()=>true,isMacFilterEnabled:()=>false,isAccessAllowed:()=>false,getMacAddressCount:()=>0,
             getProfileCount:()=>1,
             getCurrentProfile:()=>profile,getCurrentApMac:()=>joined&&i===2?"0200.0000.0000":undefined,
             setSsid:s=>{sent.push(i);ssid=s;},
             setCurrentProfileStringIPs:(...v)=>{calls.push([i,v.length]);joined=mode==="complete"||mode==="partial";return true;}};
         Object.assign(d,{getGlobalXPhysicalWS:()=>i ? 1224 : 1260,getGlobalYPhysicalWS:()=>1230,
-            moveByInPhysicalWS:()=>{throw Error("moved");},
+            moveByInPhysicalWS:(x,y)=>{assert.deepEqual([i,x,y,sent.length,moves++],[2,0,0,8,0]);return false;},
             getProcess:n=>n===(station?"WirelessClient":"WirelessServer")?process:null});
         return name;
     };
@@ -87,6 +88,7 @@ function run(mode) {
     }
     assert.equal(result.role,"deploy",JSON.stringify(result));
     assert.equal(f.saves.length,1);
+    assert.equal(moves,1);
     assert.deepEqual(sent,[0,1,2,3,4,5,6,7]);
     assert.equal(read("topology").links.length,9);
     assert.equal(read("startup"),null);

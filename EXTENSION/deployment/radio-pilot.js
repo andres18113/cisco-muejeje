@@ -211,7 +211,7 @@ function cmRadioPilot(ipc, r, a) {
             getCurrentNetworkCount:station ? read(function () { return x.proc.getCurrentNetworkCount(); }) : null
         };
     }
-    function observe(stage) {
+    function observe(stage, recheck) {
         var rows = [], seen = {}, ports = {}, i, x, ap, second, raw, at, unread = false;
         var start = time();
         for (i = 0; i < size; i++) {
@@ -268,7 +268,7 @@ function cmRadioPilot(ipc, r, a) {
         var complete = (cross || known) && !unread;
         if (stage === "baseline" && !complete) result.code = "INCONCLUSIVE";
         guard();
-        cmClosedRecord(a, "radio-" + stage, result);
+        if (!joined || !recheck) cmClosedRecord(a, "radio-" + stage, result);
         requireRadio(!side.foreign && (!other || !other.foreign), "RECEIVER");
         if (discovery) state.reading = result;
         if (joined && !state.baseline) state.baseline = result;
@@ -335,6 +335,7 @@ function cmRadioPilot(ipc, r, a) {
             state.since = time();
             state.wall = Date.now();
             cmClosedRecord(a, "radio-applied-" + i, {name:name(i), sim:state.since});
+            if (joined && i === size - 1) return experiment.zero();
         } else if (discovery) {
             return experiment.advance(t);
         } else {

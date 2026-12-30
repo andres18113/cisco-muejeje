@@ -117,13 +117,14 @@ def test_radio_profile_only(tmp_path: Path) -> None:
     for call in (
         b".setSsid(",
         b".setCurrentProfileStringIPs(",
+        b".moveByInPhysicalWS(0, 0)",
         b'query(name, "show ip dhcp binding")',
     ):
         assert bundle.count(call) == 1
     radio = bundle.split(b"function cmRadioPilot(")[1]
     assert not re.search(rb"\.(password|userID|key|setDhcp\w*|dhcpRun)\b", radio)
     effects = set(re.findall(rb"\.((?:set|reset|move|add|remove|delete)\w+)\(", radio))
-    assert effects == {b"setSsid", b"setCurrentProfileStringIPs"}
+    assert effects == {b"setSsid", b"setCurrentProfileStringIPs", b"moveByInPhysicalWS"}
     script = tmp_path / "profile.js"
     script.write_bytes(bundle)
     for name in ("hardware", "routing-core", "full", "radio-cross", "radio-discovery"):

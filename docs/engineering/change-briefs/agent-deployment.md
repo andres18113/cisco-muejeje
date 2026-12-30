@@ -1136,3 +1136,24 @@ and AP receiver with stable controls. An echoed BSSID cannot establish
 association. A failed precondition is an untested intervention. Use a
 new build and trial. Exercise both exact deadlines and confirm that the
 post-intervention delays and hold conditions still apply.
+
+### Compare an early factory profile with and without prior discovery
+
+Risk L. In the sealed zero trial the stationary subject detected network A
+by SSID and radio MAC at two cuts after a single zero displacement request.
+Five controls did not. The method returned false and there was no evidence
+of association. Do not treat the return or a configured MAC as a connection.
+
+Compare to the early profile trial. Add only one zero displacement request
+for CAM-01 immediately after the eight SSID assignments, with intent, fresh
+checks and a stationary position requirement. Preserve the 15 and 30 second
+preconditions, both APs, the single DHCP uplink, five controls, unchanged
+security, power and channel, and the original late observation windows.
+Do not proceed to the profile unless a single observed network entry matches
+both identifiers of A, all controls hold and no association is present.
+
+Use one new isolated deployment. No retries or file open. Test the complete
+module, authority loss and negative controls. Withhold a conclusion if the
+profile cannot be applied. After application require independently matched
+automatic lease, receiver, path and control observations before claiming
+service. A comparison of two sessions does not isolate all sources of delay.

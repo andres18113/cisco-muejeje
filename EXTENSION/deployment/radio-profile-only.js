@@ -1,11 +1,11 @@
-// Loaded only for the pinned radio-profile-only plan. The one variable is the
-// current profile of CAM-01. No position, channel, power or AP change is coded.
+// Loaded only for the pinned radio-profile-only plan. One zero-delta request
+// precedes the conditional profile write. No channel, power or AP change.
 // Security strings are always sent empty. Never read or record existing ones.
 function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, record, ipc, r) {
-    var pin = "937ad2324f745095a368f77231e8d644e19326f13e3e641859c8c68aaa5eb030";
+    var pin = "a70d5c3f907c177a44a1ae46ecb6597a2403453a3a5947cd568902a81c8926b9";
     var spec = plan.experiment, router = plan.devices[8], wire = plan.links[0];
     check(spec && spec.subject === 2 && spec.reference === 7 && spec.access_point === 0 &&
-        spec.settle_ms === 15000 && router && wire && router.name === spec.router &&
+        JSON.stringify(spec.zero_delta) === "[0,0]" && spec.settle_ms === 15000 && router && wire && router.name === spec.router &&
         router.model === "2811" && router.type === 0 &&
         plan.links.length === 1 && plan.actions.length === 3 && wire.type === 8101 &&
         wire.a === router.name && wire.pa === "FastEthernet0/0" &&
@@ -118,8 +118,8 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
     }
     // Judge every cut after the SSID changes, not only the last. An unread
     // value is a gap. It is neither a change nor a zero.
-    function look(stage) {
-        observe(stage);
+    function look(stage, recheck) {
+        observe(stage, recheck);
         var t = s.trace || (s.trace = {gaps:0, unread:[], control:false, moved:false,
             dhcp:false, nearA:0, nearB:false, addressed:false, other:false});
         function gap(i, key) {
@@ -132,7 +132,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
                 keys.forEach(function (key) {
                     if (d[key] === null || d[key] === "UNKNOWN" || then[key] === null ||
                         then[key] === "UNKNOWN") gap(i, key);
-                    else if (s.called && d[key] !== then[key]) t[label] = true;
+                    else if ((s.called || label === "control") && d[key] !== then[key]) t[label] = true;
                 });
             }
             same(constants(i), base, "moved");
@@ -147,7 +147,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
             if (i > 2) {
                 if (signal(row)) t.control = true;
                 same(["profileSsid", "getProfileCount"],
-                    s.called ? s.before.rows[i].diagnostics : d, "control");
+                    s.zeroBaseline ? s.zeroBaseline.rows[i].diagnostics : d, "control");
             }
         });
         if (!s.called) {
@@ -232,19 +232,86 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         return {name:own.name, ssid:x.current, type:own.type, bssid:bssid, auth:own.auth,
             dhcp6:own.dhcp6, ip:own.ip};
     }
+    function position() {
+        var d = endpoint(2).device, xy = [d.getGlobalXPhysicalWS(), d.getGlobalYPhysicalWS()];
+        check(xy.every(function (v) {
+            return typeof v === "number" && isFinite(v) && v >= 0 && v <= 100000000;
+        }), "ZERO_POSITION");
+        return xy;
+    }
+    function stationary() {
+        check(JSON.stringify(position()) === JSON.stringify(s.origin), "ZERO_DRIFT");
+    }
+    function zero() {
+        guard();
+        check(!s.zeroIssued && !s.called && s.index === 8, "ZERO_ORDER");
+        s.origin = position();
+        log("zero-intent", {name:plan.devices[2].name, delta:[0,0], before:s.origin});
+        guard();
+        look("zero-gate");
+        s.zeroBaseline = s.reading;
+        stationary();
+        guard();
+        if (positive()) return confirm();
+        var reason = objection();
+        if (reason) return finish(reason);
+        look("zero-recheck", true);
+        stationary();
+        guard();
+        if (positive()) return confirm();
+        reason = objection();
+        if (reason) return finish(reason);
+        var camera = endpoint(2).device;
+        check(typeof camera.moveByInPhysicalWS === "function", "ZERO_API");
+        check(time() - s.since < spec.settle_ms, "ZERO_LATE");
+        guard();
+        s.zeroIssued = true;
+        var result = camera.moveByInPhysicalWS(0, 0);
+        guard();
+        var after = position();
+        log("zero-returned", {returned:typeof result === "boolean" ? result : null, after:after});
+        check(JSON.stringify(after) === JSON.stringify(s.origin), "ZERO_DRIFT");
+        stationary();
+        look("zero-immediate");
+        guard();
+        if (positive()) return confirm();
+        reason = objection();
+        if (reason) return finish(reason);
+        s.zeroObserved = true;
+        return {done:false, waitMs:20};
+    }
+    function detected() {
+        var d = s.reading.rows[2].diagnostics;
+        return d.networks.some(function (row) { return row.ssid === "A" && row.bssid === "A"; });
+    }
+    function gate() {
+        if (!s.zeroObserved || !detected()) return "NO_DETECTION_A";
+        if (s.trace.gaps || s.trace.control) return "CONTROL_UNCERTAIN";
+        if (!ready(gateway())) return "GATEWAY_NOT_READY";
+        stationary();
+        return "";
+    }
     // Cisco's Java reference for 9.0.0.0 names these fifteen parameters in this
     // order: name, ssid, netType, macAddress, authType, encryptType, wepKey,
     // userId, password, bDHCPOn, bDHCPv6On, ipAddress, subnet, gateway, DNS.
     function associate() {
         var v = subject();
         if (v.skip) return finish(v.skip);
+        var blocked = gate();
+        if (blocked) return finish(blocked);
         log("call-intent", {name:plan.devices[2].name, method:"setCurrentProfileStringIPs",
             ap:"A", type:v.type, auth:v.auth, enc:0, dhcp:true, dhcp6:v.dhcp6});
         // Reread all stations after the durable intent. An intent can still be
         // cancelled and can never authorize a replay.
         look("gate-call");
         guard();
-        var reason = positive() ? "SIGNAL" : objection();
+        var reason = positive() ? "SIGNAL" : objection() || gate();
+        if (!reason) {
+            // The journal can yield to simulation. Check again without another write.
+            look("call-recheck", true);
+            guard();
+            reason = positive() ? "SIGNAL" : objection() || gate();
+        }
         if (reason) {
             log("call-cancelled", {reason:reason});
             return reason === "SIGNAL" ? confirm() : finish(reason);
@@ -270,6 +337,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         if (t - s.since < (due[stage] || spec.settle_ms)) return {done:false, waitMs:500};
         s.stage = stage;
         look(stage);
+        if (s.zeroIssued) stationary();
         if (stage === "confirm") return finish("SIGNAL_WITHOUT_PROFILE");
         if (stage === "early") return wait("middle");
         if (stage === "middle") return wait("late");
@@ -289,7 +357,7 @@ function cmRadioProfileOnly(s, plan, guard, endpoint, observe, time, check, reco
         var early = subject();
         return early.skip ? finish(early.skip) : wait("second");
     }
-    return {pin:pin, positive:positive, confirm:confirm, advance:advance};
+    return {pin:pin, zero:zero, positive:positive, confirm:confirm, advance:advance};
 }
 
 function cmRadioMac(v) {
