@@ -63,7 +63,10 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         load("deployment/physical.js"),
     ]
     if plan["actions"]:
-        pieces.append(load("deployment/configuration.js"))
+        pieces.extend(
+            load(f"deployment/{source}.js")
+            for source in ("configuration", "telemetry", "inspection")
+        )
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
     build = _sha(body)

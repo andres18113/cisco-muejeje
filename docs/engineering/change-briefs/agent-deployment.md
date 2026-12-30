@@ -436,3 +436,23 @@ The reason for the monitor transition was not captured. The next profile
 tests the alternate 9.0 DeviceType ordinals for IoE, laptop and printer
 and records planned, submitted and observed values separately. No
 automatic alternate submission is permitted.
+
+### Controller and readback decisions
+
+The first partial stayed byte-identical after the explicitly approved
+exit choice. Both processes exited with code zero and the seven prior
+registrations matched. The loss of continuous supervision remains on
+record. For the next lab keep both handles and validate the parent,
+identity and private desktop of a temporarily visible progress helper.
+The independent Opus review reproduced the unchanged-count save and
+evidence path at dab8575d, and exercised the helper gate with stubs.
+A changed count after an empty return still blocks preservation.
+
+After each successful file operation in either routing profile, collect
+the six serial roles and clock readings, interface state, running lines by
+device, and planned registration tables. Read each table once on a
+separate timer turn after boot and settling time. Keep raw terminal text
+out of the journal. Reject uncertain or paginated responses without
+issuing a continuation or another command. Any incomplete verification
+must be visible independently of a successful save. A routing-core test
+can show serial state but has no connected access LANs or phones.

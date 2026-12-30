@@ -483,6 +483,9 @@ function cmClosedConfiguration(ipc, plan) {
         });
     }
     return {
+        available: function (name) {
+            return protectedCall(function () { return !booting(exact(name)); });
+        },
         steps: function () { return sequence.slice(); },
         status: function () {
             return {index: position, step: step, submitted: submitted, accepted: accepted,

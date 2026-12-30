@@ -112,6 +112,15 @@ function cmClosedAdvance(a, r) {
         return transition(plan.actions.length ? "observe" : "finish");
     }
     if (r.step === "observe") return cmClosedObserve(a, r, transition, completed);
+    if (r.step === "diagnose") {
+        if (i === r.inspection.count) return transition("finish");
+        if (!r.inspection.ready(i)) return wait(150000);
+        var resultRow = r.inspection.read(i);
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(r.filename), "LOST_WORKSPACE");
+        cmClosedRecord(a, resultRow.label, resultRow.record);
+        return completed(resultRow.kind + ".observe");
+    }
     if (r.step === "finish") {
         cmClosedRecord(a, "result", {role:r.role, session:a.session, trial:CM_TRIAL,
             build:CM_BUILD, attempts:r.seq, bytes:r.bytes, count:a.panel.count, verified:false});
@@ -186,8 +195,14 @@ function cmClosedObserve(a, r, transition, completed) {
     var steps = CM_PLAN.actions, i = r.position;
     if (i < steps.length) {
         var row = steps[i];
-        cmClosedRecord(a, "observed-" + i, {id:row.id, result:r.reader.observe(row)});
+        var result = r.reader.observe(row);
+        if (result.code === "WAIT_BOOT") {
+            cmRequire(Date.now() - r.since < 150000, "WAIT_EXPIRED");
+            return 400;
+        }
+        cmClosedRecord(a, "observed-" + i, {id:row.id, result:result});
         return completed("action.observe");
     }
-    return transition("finish");
+    r.inspection = cmClosedInspection(ipc, CM_PLAN, r.reader);
+    return transition("diagnose");
 }
