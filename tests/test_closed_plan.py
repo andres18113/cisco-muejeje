@@ -193,6 +193,7 @@ def test_voice_signal_barrier_and_observed_mac_only(full, composition):
         assert (
             record["phone"] == phone.physical_device_name
             and record["phone_port"] == "Switch"
+            and record["mac_port"] == "Vlan1"
         )
         assert record["extension"] == binding["extension"] == phone.extension
         assert record["name"] == binding["name"]
@@ -211,6 +212,33 @@ def test_voice_signal_barrier_and_observed_mac_only(full, composition):
         ]
     assert not signals and not phones
     assert "0200.0000.0001" not in json.dumps(full)
+
+
+def test_mac_source_is_limited_to_the_full_bindings(full):
+    """Add the MAC source to 69 bindings and leave every phone cable on Switch."""
+    rows = [a for a in full["actions"] if "mac_port" in a]
+    assert len(rows) == json.dumps(full).count("mac_port") == 69
+    assert {a["kind"] for a in rows} == {"bind_phone_to_extension"}
+    phones = {a["phone"] for a in rows}
+    cables = [e["pb"] for e in full["links"] if e["b"] in phones]
+    assert cables == ["Switch"] * 69
+    for profile in ("hardware", "routing-core"):
+        assert "mac_port" not in json.dumps(closed_plan.compile_plan(ROOT, profile))
+
+
+@pytest.mark.parametrize("field", ["mac_port", "phone_port"])
+def test_full_pin_covers_the_mac_source(field, monkeypatch):
+    """Refuse one binding with another MAC source or cable port."""
+    original = closed_plan._actions
+
+    def altered(*args):
+        rows = original(*args)
+        next(a for a in rows if "mac_port" in a)[field] = "PC"
+        return rows
+
+    monkeypatch.setattr(closed_plan, "_actions", altered)
+    with pytest.raises(ValueError, match="reviewed"):
+        closed_plan.compile_plan(ROOT, "full")
 
 
 @pytest.mark.parametrize("profile", ["", "FULL", "../full", "full\n", "custom", None])

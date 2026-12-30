@@ -84,7 +84,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "dbea292fe00054777f8da8caaf1516436e18557004535b08772103b68d851d08",
+    "full": "6f21e5bbcd2661287cc243a633d3a4925191a7353373a1265b67888ae1c75088",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -268,7 +268,10 @@ def _voice(a, row, model, extensions):
         _require(all(token not in command for command in commands))
         row.update(
             phone=a.physical_device_name,
+            # The cable stays on Switch. In seven native readings Vlan1 came
+            # first with another MAC, so V5's rule would have picked Vlan1.
             phone_port="Switch",
+            mac_port="Vlan1",
             extension=a.extension,
             directory_index=a.directory_index,
         )

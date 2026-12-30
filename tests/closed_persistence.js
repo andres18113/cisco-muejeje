@@ -37,6 +37,7 @@ module.exports = (ctx, mock, finish, compiled) => {
             return;
         }
         const steps = deployment.api.steps();
+        assert.equal(deployment.api.phones(),compiled.profile==="full"?69:0);
         for (const a of steps) finish(deployment,a);
         const writer = attach(compiled,deployment,"deploy");
         const reopened = mock(compiled);
@@ -116,6 +117,44 @@ module.exports = (ctx, mock, finish, compiled) => {
             }
         }
         assert.equal(reopened.events.length,0);
+        // The startup reader applies the source rule on its own.
+        if (compiled.profile === "full") {
+            const site = compiled.verification.extensions.filter(e=>e.name==="Router3").map(e=>e.phone);
+            const at = hosts.findIndex(h=>h.name==="Router3");
+            for (const [change, code] of [
+                [{names:["Switch","Vlan1","PC"]}, /STARTUP_MAC_SOURCE/],
+                [{names:["Switch","PC"]}, /STARTUP_MAC_SOURCE/],
+                [{names:["PC","Vlan1","Switch"], pc:reopened.all.get(site[6]).mac}, /STARTUP_MAC_SOURCE/],
+                [{mac:"0000.0000.0000"}, /STARTUP_MAC_SOURCE/], [{mac:null}, /STARTUP_MAC_SOURCE/],
+                [{names:["Vlan1"], mac:""}, /STARTUP_MAC_SOURCE/],
+                [{mac:"", getPortCount:()=>33, limit:1}, /STARTUP_MAC_SOURCE/],
+                [{mac:"0300.0000.0001"}, /STARTUP_MAC$/], [{cable:""}, /STARTUP_MAC$/],
+                [{mac:{toString:()=>"0200.0099.0001"}}, /STARTUP_MAC$/],
+                [{cable:reopened.all.get(site[6]).mac}, /STARTUP_MAC_SOURCE/],
+                [{mac:reopened.all.get(site[0]).mac}, /STARTUP_MAC$/],
+                [{mac:"0200.0099.0001"}, 1],
+                [{names:["PC","Vlan1","Switch"], pc:"0000.0000.0000"}, 0]
+            ]) {
+                const env = mock(compiled), before = reads;
+                for (const {name} of hosts) {
+                    const d = env.all.get(name), copy = reopened.all.get(name);
+                    d.host = copy.host;
+                    d.getStartupFile = copy.getStartupFile;
+                    d.enterCommand = (...args) => {
+                        [d.mode, d.suffix] = ["enable", "#"];
+                        return copy.enterCommand(...args);
+                    };
+                }
+                const api = attach(compiled,env,"reopen");
+                const last = env.all.get(site[6]), at0 = last.getPortAt;
+                Object.assign(last,change);
+                if (change.limit) last.getPortAt = i => i < change.limit ? at0(i) : assert.fail();
+                const run = () => Array.from({length:at+1},(_,i)=>api.read(i)).pop();
+                if (typeof code !== "number") assert.throws(run,code,JSON.stringify(change));
+                else assert.equal(run().result.actions.filter(a=>a.state==="DRIFT").length,code);
+                reads = before;
+            }
+        }
         console.log(JSON.stringify({writes,reads,actions}));
         return;
     }

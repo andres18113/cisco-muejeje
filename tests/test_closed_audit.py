@@ -121,6 +121,26 @@ def _registration(plan, name):
         unregistered=0,
         contradictions=0,
         unobserved=0,
+        network=_network(plan, name),
+    )
+
+
+def _network(plan, name):
+    """Summarize every router table up to and including this one."""
+    order = list(dict.fromkeys(row["name"] for row in plan["verification"]["l3"]))
+    done = order[: order.index(name) + 1]
+    rows = plan["verification"]["extensions"]
+    seen = sum(x["name"] in done for x in rows)
+    return dict(
+        scope="CME_AND_VLAN20",
+        verified=seen == len(rows),
+        callsVerified=False,
+        complete=seen == len(rows),
+        expected=len(rows),
+        compared=seen,
+        sharedMacs=0,
+        sharedAddresses=0,
+        confirmed=seen,
     )
 
 
@@ -1147,7 +1167,113 @@ def test_terminal_readings_still_allow_absent_phone_getters(profiles):
     result = d["registration-0"]["result"]
     result["rows"][0].update(sviPresent=False, sviMatches=None, sviDhcp=None)
     result["sviMatched"] -= 1
-    assert _audit(p, m, d)["records_consistent"]
+    for i in range(3):
+        d[f"registration-{i}"]["result"]["network"]["confirmed"] -= 1
+    d["registration-2"]["result"]["network"]["verified"] = False
+    report = _audit(p, m, d)
+    assert report["records_consistent"]
+    network = report["deploy"]["registration_network"]
+    assert (network["confirmed"], network["verified"]) == (68, False)
+
+
+@pytest.mark.parametrize("field", ["sharedMacs", "sharedAddresses"])
+def test_values_shared_across_routers_are_drift(profiles, field):
+    """Three valid tables that repeat a value cannot support the whole network."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    assert _audit(p, m, d)["deploy"]["registration_network"]["verified"] is True
+    network = d["registration-2"]["result"]["network"]
+    network.update({field: 2, "confirmed": 67, "verified": False})
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    assert report["deploy"]["errors"] == {"diagnostic_drift": ["registration-2"]}
+    assert report["deploy"]["registration_network"][field] == 2
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(confirmed=68, verified=False),
+        dict(sharedMacs=2),
+        dict(sharedMacs=1, confirmed=68, verified=False),
+        dict(sharedMacs=70, confirmed=0, verified=False),
+        dict(verified=False),
+        dict(verified=1),
+        dict(complete=False),
+        dict(compared=68, confirmed=68, complete=False, verified=False),
+        dict(expected=68),
+        dict(callsVerified=True),
+        dict(confirmed="69"),
+        dict(scope="CALLS"),
+        dict(mac="0200.0000.0001"),
+        None,
+    ],
+)
+def test_network_summary_must_agree_with_its_tables(profiles, change):
+    """Reject a missing, malformed or overstated summary across routers."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    result = d["registration-2"]["result"]
+    if change is None:
+        del result["network"]
+    else:
+        result["network"].update(change)
+    report = _audit(p, m, d)
+    assert report["deploy"]["errors"]["invalid"] == ["registration-2"]
+    assert report["deploy"]["registration_network"]["complete"] is False
+
+
+def test_network_summary_cannot_outrun_vlan20_matches(profiles):
+    """Reject a full confirmation when one phone has no Vlan20 reading."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    result = d["registration-0"]["result"]
+    result["rows"][0].update(sviPresent=False, sviMatches=None, sviDhcp=None)
+    result["sviMatched"] -= 1
+    errors = _audit(p, m, d)["deploy"]["errors"]
+    assert errors["invalid"] == [f"registration-{i}" for i in range(3)]
+    # A shared value explains a lower count, never a higher one.
+    result = d["registration-2"]["result"]
+    for row in result["rows"][:2]:
+        row.update(sviPresent=False, sviMatches=None, sviDhcp=None)
+    result["sviMatched"] -= 2
+    result["network"].update(sharedMacs=2, confirmed=67, verified=False)
+    assert "registration-2" in _audit(p, m, d)["deploy"]["errors"]["invalid"]
+    result["network"].update(confirmed=66)
+    assert "registration-2" not in _audit(p, m, d)["deploy"]["errors"]["invalid"]
+
+
+@pytest.mark.parametrize("role", ["deploy", "reopen"])
+@pytest.mark.parametrize(
+    "problem",
+    ["absent", "binding", "skipped", "overcount", "lost_macs", "lost_addresses"],
+)
+def test_registration_requires_the_entire_ordered_prefix(profiles, role, problem):
+    """Withhold the global claim across a missing or contradictory router table."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    b = _session(p, m, "reopen") if role == "reopen" else None
+    subject = b or d
+    result = subject["registration-0"]["result"]
+    if problem == "absent":
+        del subject["registration-0"]
+    elif problem == "binding":
+        result["rows"][0]["binding"] = False
+    elif problem == "skipped":
+        result["code"] = "INCOMPLETE_TABLE"
+    elif problem == "overcount":
+        result["network"].update(
+            compared=69, confirmed=69, complete=True, verified=True
+        )
+    else:
+        middle = subject["registration-1"]["result"]["network"]
+        field = "sharedMacs" if problem == "lost_macs" else "sharedAddresses"
+        middle.update({field: 2, "confirmed": middle["compared"] - 2})
+    report = _audit(p, m, d, b)
+    network = report[role].get("registration_network", {})
+    assert network.get("verified") is not True
+    assert network.get("complete") is not True
+    assert not report["records_consistent"]
 
 
 def test_rip_evidence_validates_remote_network_and_paths(profiles):

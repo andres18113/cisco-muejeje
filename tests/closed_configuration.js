@@ -29,11 +29,17 @@ function mock(plan) {
                 getOwnerDevice: () => d, getCommandInput: () => d.input,
                 getMode: () => d.mode, getPrompt: () => d.suffix ? d.host + d.suffix : ""
             }),
-            getPortCount: () => 2,
-            getPortAt: index => d.getPort(["Bluetooth", "FastEthernet0"][index]),
+            cable: "0200.0001." + (i + 1).toString(16).padStart(4, "0"), pc: "0200.0002.0001",
+            names: model.model === "7960" ? ["Vlan1", "Switch", "PC"] : ["Bluetooth", "FastEthernet0"],
+            getPortCount: () => d.names.length,
+            getPortAt: index => d.getPort(d.names[index]),
             setDhcpFlag(x) { events.push("device-dhcp:" + model.name); d.dhcp=x; },
             getPort(name) {
-                const p = {getOwnerDevice: () => d, getName: () => name, getMacAddress: () => d.mac};
+                const p = {getOwnerDevice: () => d, getName: () => name, getMacAddress: () => {
+                    const mac = name === "Switch" ? d.cable : name === "PC" ? d.pc : d.mac;
+                    if (mac instanceof Error) throw mac;
+                    return mac;
+                }};
                 p.getObjectUuid = () => "{12345678-0000-1111-2222-" +
                     String(2*i+(name==="FastEthernet0"?1:0)).padStart(12,"0") + "}";
                 if (d.getModel() === "AccessPoint-PT") return p;
@@ -84,7 +90,7 @@ const hostname = {name:"R1", kind:"configure_hostname", phase:"configuration",
 const access = {name:"S1", kind:"configure_access_port", phase:"configuration", id:"access",
     commands:["interface FastEthernet0/1", "switchport mode access", "switchport access vlan 10", "exit"]};
 const binding = {name:"R1", kind:"bind_phone_to_extension", phase:"voice",
-    id:"phone", phone:"T1", phone_port:"Switch", directory_index:1, extension:"3001",
+    id:"phone", phone:"T1", phone_port:"Switch", mac_port:"Vlan1", directory_index:1, extension:"3001",
     commands:["ephone 1", "mac-address {{PHONE_MAC}}", "type 7960", "button 1:1", "exit"]};
 const fixed = {name:"P1", kind:"set_endpoint_static", phase:"configuration", id:"printer",
     port:"FastEthernet0", address:"10.0.0.14", mask:"255.255.255.0",
@@ -155,10 +161,12 @@ for (const change of [d=>d.mode="intG",d=>d.input="pending",d=>d.host="Wrong",
 }
 {
     const env = mock(single(binding));
+    assert.equal(env.api.phones(),1);
     assert.equal(finish(env,binding).accepted,6);
     assert.equal(env.events[1],"mac-address 0200.0000.0004");
     assert.equal(env.api.observe(binding).verified,false);
     const other = mock(single(binding));
+    other.api.phones();
     other.api.apply(binding);
     other.all.get("T1").mac="0200.0000.0008";
     assert.throws(()=>other.api.apply(binding), /PHONE_CHANGED/);
@@ -293,6 +301,7 @@ for (const [a,name,getter] of [[fixed,"P1","getPort"], [dhcp,"L1","getPort"], [b
 }
 {
     const env = mock(single(binding));
+    env.api.phones();
     env.api.apply(binding);
     env.all.get("T1").getObjectUuid = () => "replacement";
     assert.throws(() => env.api.apply(binding), /CONFIG_OWNER_CHANGED/);
@@ -356,6 +365,85 @@ for (const fault of ["no-setter","no-getter","already-on","ambiguous","extra","r
     assert.throws(() => reopened.apply(hostname), /CONFIG_READ_ONLY/);
     assert.equal(env.events.length, 0);
 }
+// CME gets the first usable native MAC, which must be on Vlan1. The cable
+// port keeps its own MAC. Neither can stand in for the other.
+const twin = {...binding, id:"phone2", phone:"T2", directory_index:2, extension:"3002",
+    commands:["ephone 2", "mac-address {{PHONE_MAC}}", "type 7960", "button 1:2", "exit"]};
+const pair = {profile:"full", devices:[...devices, {name:"T2", model:"7960", type:12}],
+    actions:[binding, twin], links:[]};
+for (const change of [{mac_port:undefined}, {mac_port:null}, {mac_port:"Switch"}, {mac_port:"PC"},
+    {mac_port:"Vlan20"}, {mac_port:["Vlan1"]}, {phone_port:"Vlan1"}]) {
+    assert.throws(() => mock({...pair, actions:[{...binding, ...change}]}), /PHONE_PLAN/);
+}
+{
+    const env = mock(pair);
+    assert.throws(() => env.api.apply(binding), /PHONE_PREFLIGHT/);
+    assert.equal(env.events.length, 0);
+}
+{
+    const env = mock(pair), d = env.all.get("T1"), get = d.getPort, reads = {};
+    d.getPortCount = () => assert.fail("Vlan1 is at index 0");
+    d.getPort = name => {
+        const p = get(name), mac = p.getMacAddress;
+        p.getMacAddress = () => { reads[name] = (reads[name] || 0) + 1; return mac(); };
+        return p;
+    };
+    assert.equal(env.api.phones(), 2);
+    for (const a of pair.actions) finish(env, a);
+    assert.deepEqual(env.events.filter(c => c.startsWith("mac-address")),
+        ["mac-address 0200.0000.0004", "mac-address 0200.0000.0007"]);
+    assert.ok(env.api.linked("T1") && env.api.linked("T2"));
+    assert.deepEqual(reads, {Vlan1:14, Switch:3});
+}
+// An earlier port without a usable MAC is passed over, as V5 did.
+for (const pc of ["0000.0000.0000", "00-00-00-00-00-00", "", null]) {
+    const env = mock(pair);
+    Object.assign(env.all.get("T2"), {names:["PC", "Vlan1", "Switch"], pc});
+    assert.equal(env.api.phones(), 2);
+    for (const a of pair.actions) finish(env, a);
+    assert.ok(env.events.includes("mac-address 0200.0000.0007"));
+}
+for (const [change, code] of [
+    [{mac:"0000.0000.0000"}, /PHONE_MAC_SOURCE/], [{mac:"0200.0001"}, /PHONE_MAC_SOURCE/],
+    [{mac:null}, /PHONE_MAC_SOURCE/], [{mac:"0300.0000.0001"}, /PHONE_MAC$/],
+    [{mac:"ffff.ffff.ffff"}, /PHONE_MAC$/], [{mac:"02-00:00.00.00.08"}, /PHONE_MAC$/],
+    [{mac:{toString:() => "0200.0000.0008"}}, /PHONE_MAC$/], [{mac:Error("private")}, /CONFIG_UNCERTAIN/],
+    [{cable:""}, /PHONE_MAC$/], [{cable:"0000.0000.0000"}, /PHONE_MAC$/],
+    [{cable:"02-00-00-00-00-07"}, /PHONE_MAC_SOURCE/],
+    [{names:["Switch", "Vlan1", "PC"]}, /PHONE_MAC_SOURCE/],
+    [{names:["PC", "Vlan1", "Switch"]}, /PHONE_MAC_SOURCE/],
+    [{names:["PC", "Vlan1", "Switch"], pc:"0200.0000.0007"}, /PHONE_MAC_SOURCE/],
+    [{names:["Switch", "PC"]}, /PHONE_MAC_SOURCE/],
+    [{names:["Vlan1"], mac:""}, /PHONE_MAC_SOURCE/],
+    [{mac:"0200.0000.0004"}, /PHONE_DUPLICATE/], [{mac:"0200.0001.0004"}, /PHONE_DUPLICATE/],
+    [{cable:"0200.0001.0004"}, /PHONE_DUPLICATE/], [{cable:"0200.0000.0004"}, /PHONE_DUPLICATE/]
+]) {
+    const env = mock(pair);
+    Object.assign(env.all.get("T2"), change);
+    assert.throws(() => env.api.phones(), code, JSON.stringify(change));
+    assert.throws(() => env.api.apply(binding), /CONFIG_BLOCKED/);
+    assert.equal(env.events.length, 0);
+}
+// An odd port count stops the search before a second port is read.
+for (const count of [33, 0, 1.5, "3", null]) {
+    const env = mock(pair), d = env.all.get("T2"), at = d.getPortAt, seen = [];
+    Object.assign(d, {mac:"", getPortCount:() => count, getPortAt:i => { seen.push(i); return at(i); }});
+    assert.throws(() => env.api.phones(), /PHONE_MAC_SOURCE/);
+    assert.deepEqual(seen, [0]);
+}
+for (const field of ["mac", "cable"]) {
+    const early = mock(pair);
+    early.api.phones();
+    early.all.get("T1")[field] = "0200.0000.00f1";
+    assert.throws(() => early.api.apply(binding), /PHONE_CHANGED/);
+    assert.equal(early.events.length, 0);
+    const late = mock(pair);
+    late.api.phones();
+    for (const a of pair.actions) finish(late, a);
+    late.all.get("T2")[field] = "0200.0000.00f1";
+    assert.equal(late.api.linked("T1"), true);
+    assert.throws(() => late.api.linked("T2"), /PHONE_CHANGED/);
+}
 if (process.argv.includes("--persistence")) {
     vm.runInContext(fs.readFileSync("EXTENSION/deployment/persistence.js","utf8"),context);
     const plan = JSON.parse(fs.readFileSync(0,"utf8"));
@@ -363,6 +451,8 @@ if (process.argv.includes("--persistence")) {
 } else if (process.argv.includes("--compiled")) {
     const plan=JSON.parse(fs.readFileSync(0,"utf8"));
     const env=mock(plan);
+    const bindings=plan.actions.filter(a=>a.kind==="bind_phone_to_extension");
+    assert.equal(env.api.phones(),bindings.length);
     const actions=env.api.steps();
     assert.equal(actions.length,plan.actions.length+plan.voice_signals.length);
     const statuses={};
@@ -392,6 +482,10 @@ if (process.argv.includes("--persistence")) {
             plan.profile==="full"?n:0);
     }
     assert.equal(env.events.filter(e=>e==="dhcp").length,plan.profile==="full"?8:0);
+    // The 69 emitted MACs are the Vlan1 ones, in plan order and all different.
+    const emitted=env.events.filter(e=>e.startsWith("mac-address "));
+    assert.deepEqual(emitted,bindings.map(a=>"mac-address "+env.all.get(a.phone).mac));
+    assert.equal(new Set(emitted).size,plan.profile==="full"?69:0);
     assert.equal(env.events.length,env.api.status().accepted);
     console.log(JSON.stringify({steps:actions.length,calls:env.events.length,statuses}));
 } else console.log("closed configuration checks passed");

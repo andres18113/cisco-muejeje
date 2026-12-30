@@ -359,7 +359,7 @@ def _registration(plan, name, result):
             return False
         matched += row["sviMatches"] is True
     return _same(
-        result,
+        {k: v for k, v in result.items() if k != "network"},
         dict(
             code="REGISTERED",
             verified=True,
@@ -374,6 +374,40 @@ def _registration(plan, name, result):
             rows=rows,
         ),
     )
+
+
+def _network(total, result, rows, matched, previous):
+    """Check the summary across routers against the records accepted so far.
+
+    One table cannot show that a MAC or address is unique across the network.
+    An absent Vlan20 reading lowers the confirmed count but is not an error.
+    """
+    value = result.get("network")
+    counts = ("compared", "sharedMacs", "sharedAddresses", "confirmed")
+    if not isinstance(value, dict) or not all(_natural(value.get(k)) for k in counts):
+        return None
+    compared, *shared, confirmed = (value[k] for k in counts)
+    if not rows <= compared <= total or 1 in shared:
+        return None
+    if confirmed > compared - max(shared):
+        return None
+    # When an earlier table was unavailable, later local readings still
+    # stand on their own. The caller withholds the cumulative summary.
+    if compared == rows and not matched - sum(shared) <= confirmed <= matched:
+        return None
+    # Once two rows collide, later tables cannot make either of them unique.
+    if previous and any(value[k] < previous[k] for k in counts[1:3]):
+        return None
+    complete = compared == total
+    expected = dict(
+        scope="CME_AND_VLAN20",
+        verified=complete and confirmed == total,
+        callsVerified=False,
+        complete=complete,
+        expected=total,
+        **{k: value[k] for k in counts},
+    )
+    return expected if _same(value, expected) else None
 
 
 def _accepted(row, code, ap):
@@ -975,6 +1009,8 @@ class _Session:
         unverified = []
         states: Counter[str] = Counter()
         serial: Counter[str] = Counter()
+        rows = matched = 0
+        contiguous = True
         for prefix, targets in self.extras.items():
             for i, target in enumerate(targets):
                 key = f"{prefix}-{i}"
@@ -991,6 +1027,8 @@ class _Session:
                     and result.get("code") in ("UNOBSERVABLE", "INCOMPLETE_TABLE")
                 ):
                     self.errors["diagnostic_unobservable"].append(key)
+                    if prefix == "registration":
+                        contiguous = False
                     continue
                 if valid and prefix == "interfaces":
                     valid = _interfaces(self.plan, target["name"], result)
@@ -998,6 +1036,24 @@ class _Session:
                     valid = _rip(self.plan, target["name"], result)
                 elif valid and prefix == "registration":
                     valid = _registration(self.plan, target["name"], result)
+                    if valid:
+                        rows += result["expected"]
+                        matched += result["sviMatched"]
+                        total = len(self.plan["verification"]["extensions"])
+                        network = _network(
+                            total,
+                            result,
+                            rows,
+                            matched,
+                            self.report.get("registration_network"),
+                        )
+                        valid = network is not None and (
+                            not contiguous or network["compared"] == rows
+                        )
+                    if valid and contiguous:
+                        self.report["registration_network"] = network
+                        shared = network["sharedMacs"] or network["sharedAddresses"]
+                        self.check(not shared, key, "diagnostic_drift")
                 elif valid and prefix == "startup":
                     outcomes = _startup(result, self.ios[target["name"]])
                     valid = outcomes is not None
@@ -1015,6 +1071,8 @@ class _Session:
                         self.check(
                             code != "UNOBSERVABLE", key, "diagnostic_unobservable"
                         )
+                if prefix == "registration" and not valid:
+                    contiguous = False
                 self.check(valid, key)
                 if valid:
                     unverified.append(key)

@@ -100,7 +100,9 @@ function compiled(plan) {
             getConsoleLine:()=>({getOwnerDevice:()=>obj, getCommandInput:()=>""}),
             getIpcTerminalLine:()=>({getOwnerDevice:()=>obj,getCommandInput:()=>"",
                 getMode:()=>"enable",getPrompt:()=>d.name+"#"}),
-            getPort:label=>({getName:()=>label,getOwnerDevice:()=>obj,getMacAddress:()=>mac}),
+            getPort:label=>({getName:()=>label,getOwnerDevice:()=>obj,
+                getMacAddress:()=>label==="Vlan1"?mac:"0200.0001"+mac.slice(9)}),
+            getPortAt:n=>obj.getPort(["Vlan1","Switch","PC"][n]),
             enterCommand(cmd,mode) {
                 assert.equal(cmd,"show running-config");
                 assert.equal(mode,"enable");
@@ -132,7 +134,7 @@ function compiled(plan) {
                 if (!table.has(c)) table.set(c,[]);
                 continue;
             }
-            if (a.phone) c=c.replace("{{PHONE_MAC}}",device.get(a.phone).getPort("Switch").getMacAddress());
+            if (a.phone) c=c.replace("{{PHONE_MAC}}",device.get(a.phone).getPort("Vlan1").getMacAddress());
             // IOS prints a repeated setting once.
             if (c!=="create cnf-files" && !table.get(scope).includes(c)) table.get(scope).push(c);
         }

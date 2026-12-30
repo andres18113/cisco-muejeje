@@ -220,17 +220,36 @@ function cmClosedPersistence(ipc, plan, config, role) {
     function mac(a) {
         var phone = ipc.network().getDevice(a.phone);
         check(matches(a.phone, phone) && phone.getModel() === "7960" &&
-            phone.getType() === 12 && a.phone_port === "Switch", "STARTUP_PHONE");
+            phone.getType() === 12 && a.phone_port === "Switch" &&
+            a.mac_port === "Vlan1", "STARTUP_PHONE");
+        function strict(value) {
+            check(typeof value === "string" &&
+                /^([a-f\d]{12}|[a-f\d]{4}(\.[a-f\d]{4}){2}|[a-f\d]{2}([:-][a-f\d]{2}){5})$/i.test(value),
+                "STARTUP_MAC");
+            var text = value.toLowerCase().replace(/[.:-]/g, "");
+            check(text !== "000000000000" && !(parseInt(text.slice(0, 2), 16) & 1), "STARTUP_MAC");
+            return text;
+        }
+        // Repeat the source rule. Do not trust the configuration reader.
+        var raw = null;
+        for (var i = 0, total = 1; i < total && raw === null; i++) {
+            var p = phone.getPortAt(i);
+            check(p && matches(a.phone, p.getOwnerDevice()), "STARTUP_PHONE");
+            var value = typeof p.getMacAddress === "function" ? p.getMacAddress() : "";
+            var text = String(value).replace(/[.:-]/g, "");
+            if (/^[a-f\d]{12}$/i.test(text) && !/^0+$/.test(text)) {
+                check(p.getName() === a.mac_port, "STARTUP_MAC_SOURCE");
+                raw = strict(value);
+            } else if (!i) {
+                total = phone.getPortCount();
+                check(total % 1 === 0 && total > 0 && total <= 32, "STARTUP_MAC_SOURCE");
+            }
+        }
         var port = phone.getPort(a.phone_port);
         check(port && port.getName() === a.phone_port &&
             matches(a.phone, port.getOwnerDevice()), "STARTUP_PHONE");
-        var value = port.getMacAddress();
-        check(typeof value === "string" &&
-            /^([a-f\d]{12}|[a-f\d]{4}(\.[a-f\d]{4}){2}|[a-f\d]{2}([:-][a-f\d]{2}){5})$/i.test(value),
-            "STARTUP_MAC");
-        var raw = value.toLowerCase().replace(/[.:-]/g, "");
-        check(raw !== "000000000000" && !(parseInt(raw.slice(0, 2), 16) & 1) &&
-            !seenMac[raw], "STARTUP_MAC");
+        check(raw && strict(port.getMacAddress()) !== raw, "STARTUP_MAC_SOURCE");
+        check(!seenMac[raw], "STARTUP_MAC");
         seenMac[raw] = true;
         return raw.slice(0, 4) + "." + raw.slice(4, 8) + "." + raw.slice(8);
     }

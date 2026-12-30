@@ -863,3 +863,46 @@ and reconciliation rules. A partial save cannot justify a reload. Stop
 on ambiguity, preserve evidence and withhold any affected claim. Audit
 earlier trials with their own source. This change gives no authority
 over existing files, live projects, radio clients or extra IOS commands.
+
+The isolated comparison at 88166927 changed only the seven MAC sources
+from the 19b11f10 plan. Use Vlan1 for identity, Switch for the cable and
+Vlan20 for addressing. In the running lab all seven ports had the right
+voice VLAN while all handsets lacked Vlan20. In the read-only copy
+Router3 showed seven registrations and the same addresses as seven
+distinct handset SVIs. The last 17 of 20 samples had the same valid
+addresses. None of the three controls had more than two consecutive
+stable samples with all seven addresses. No calls were attempted.
+
+An earlier startup for this comparison stopped before import because
+the monitor could not classify the initial process pair. The incident
+remains unverified. An independent check of both processes and the
+unchanged blank window allowed one normal close. Both exits were zero.
+A separate fresh trial used a 400 ms observation interval during initial
+helper discovery, retaining both handles and checking both identities,
+paths, start times and all original predicates. Codex reviewed this
+change and the blank close. Fifteen startup cases passed in simulation.
+
+Claude supplied the MAC change and a separate in-memory check for
+repeated identities and IP addresses across all three router tables.
+The global count requires registration, a matching Vlan20 address
+and unique MAC and IP. The reads are successive. No new native command
+or raw MAC record is required. A local CME response cannot confirm a
+network-wide count when a handset reading is unavailable.
+
+Codex reproduced a false positive when the auditor discarded an earlier
+table or accepted a decrease in cumulative duplicates. The correction
+requires exact cumulative counts for an uninterrupted sequence and
+preserves later local results after a gap without publishing a complete
+summary. Twelve negative controls reproduced the fault in deployment
+and reload. All 122 audit tests passed after the correction. Independent
+review confirmed the result with seven synthetic cases. The reviewed
+operator preparation checks the full plan pin, exactly 69 Vlan1 and
+Switch pairings and the new startup check. It retains the original
+controller, save protocol, closure requirements and job ceilings.
+
+All 200 focused checks passed. The hardware, routing-core and full
+profiles rendered deterministically and passed JavaScript syntax
+checks. Removing exactly the 69 identity fields restored the entire
+previous plan. The full manifest plan hash is
+02d37c8d11729930c40a5691caa32b1a24a1044271a0f05db22d9591511b3303.
+The native result at scale remains to be measured.

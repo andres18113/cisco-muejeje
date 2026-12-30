@@ -50,7 +50,7 @@ function cmClosedTelemetry(ipc, plan, owns) {
         var t = host(entry.name), a = assignments["@" + entry.phone];
         var d = devices["@" + entry.phone];
         requireFact(t.gateway && d && d.model === "7960" && d.type === 12 &&
-            a && a.name === entry.name && a.phone_port === "Switch" &&
+            a && a.name === entry.name && a.phone_port === "Switch" && a.mac_port === "Vlan1" &&
             a.directory_index === entry.directory_index && a.extension === entry.extension &&
             typeof a.extension === "string" && /^\d{4}$/.test(a.extension), "TELEMETRY_BINDING");
         unique(t.indices, a.directory_index);
@@ -152,27 +152,60 @@ function cmClosedTelemetry(ipc, plan, owns) {
         var phone = ipc.network().getDevice(a.phone);
         requireFact(phone && phone.getModel() === "7960" && phone.getType() === 12 &&
             phone.getName() === a.phone, "TELEMETRY_PHONE");
-        var total = phone.getPortCount(), deviceMac = null, svi = null;
+        // Apply the source rule here too, without the configuration reader.
+        var total = phone.getPortCount(), deviceMac = null, cableMac = null, svi = null;
         requireFact(total % 1 === 0 && total >= 1 && total <= 32, "TELEMETRY_PHONE_PORTS");
         for (var i = 0; i < total; i++) {
             var p = phone.getPortAt(i);
             requireFact(p && p.getOwnerDevice().getName() === a.phone, "TELEMETRY_PORT_OWNER");
+            if (!deviceMac && typeof p.getMacAddress === "function") {
+                var raw = p.getMacAddress(), text = String(raw).replace(/[.:-]/g, "");
+                if (/^[a-f\d]{12}$/i.test(text) && !/^0+$/.test(text)) {
+                    requireFact(p.getName() === "Vlan1", "TELEMETRY_MAC_SOURCE");
+                    deviceMac = mac(raw);
+                }
+            }
             if (p.getName() === "Switch") {
-                requireFact(!deviceMac, "TELEMETRY_DUPLICATE");
-                deviceMac = mac(p.getMacAddress());
+                requireFact(!cableMac, "TELEMETRY_DUPLICATE");
+                cableMac = mac(p.getMacAddress());
             }
             if (p.getName() === "Vlan20") {
                 requireFact(!svi, "TELEMETRY_DUPLICATE");
                 svi = p;
             }
         }
-        requireFact(phone.getPortCount() === total && deviceMac, "TELEMETRY_PHONE_PORTS");
+        requireFact(phone.getPortCount() === total && deviceMac && cableMac, "TELEMETRY_PHONE_PORTS");
+        requireFact(deviceMac !== cableMac, "TELEMETRY_MAC_SOURCE");
         return {
             id: a.id, verified: false, binding: row.mac === deviceMac &&
                 row.dn === a.index && row.extension === a.extension,
             sviPresent: !!svi, sviMatches: address(svi, row.ip), deviceMatches: address(phone, row.ip),
             sviDhcp: dhcp(svi, "isDhcpClientOn"), deviceDhcp: dhcp(phone, "isDhcpEnabled")
         };
+    }
+    // A router's own result only describes its CME table. This summary compares
+    // the complete tables read so far by this instance, one instance per phase.
+    // The values stay in memory. A phone is confirmed when CME registered it,
+    // its own Vlan20 has the same address, and no other row shares its MAC or
+    // address. An unreadable Vlan20 is not a match. None of this proves a call.
+    var compared = [];
+    function network() {
+        var total = Object.keys(assigned).length, macs = {}, ips = {};
+        var result = {scope: "CME_AND_VLAN20", verified: false, callsVerified: false,
+            complete: total > 0 && compared.length === total, expected: total, compared: compared.length,
+            sharedMacs: 0, sharedAddresses: 0, confirmed: 0};
+        compared.forEach(function (row) {
+            macs[row.mac] = (macs[row.mac] || 0) + 1;
+            ips[row.ip] = (ips[row.ip] || 0) + 1;
+        });
+        compared.forEach(function (row) {
+            var mac = macs[row.mac] > 1, ip = row.ip !== "0.0.0.0" && ips[row.ip] > 1;
+            if (mac) result.sharedMacs++;
+            if (ip) result.sharedAddresses++;
+            if (row.matched && !mac && !ip) result.confirmed++;
+        });
+        result.verified = result.complete && result.confirmed === total;
+        return result;
     }
     function registrations(t) {
         var result = {code: "UNOBSERVABLE", verified: false, expected: t.bindings.length,
@@ -213,6 +246,8 @@ function cmClosedTelemetry(ipc, plan, owns) {
                 result.registered++;
             }
             result.rows.push(evidence);
+            compared.push({mac: row.mac, ip: row.ip,
+                matched: evidence.verified && evidence.sviMatches === true});
         });
         result.verified = result.registered === result.expected;
         result.code = result.verified ? "REGISTERED" : result.contradictions ? "DRIFT" :
@@ -262,7 +297,13 @@ function cmClosedTelemetry(ipc, plan, owns) {
     }
     return {
         hosts: function () { return hosts.slice(); },
-        registrations: function (name) { return guarded(name, registrations); },
+        registrations: function (name) {
+            return guarded(name, function (t) {
+                var result = registrations(t);
+                result.network = network();
+                return result;
+            });
+        },
         rip: function (name) { return guarded(name, function (t) { return table(t, rip); }); },
         connectivity: function (name) { return guarded(name, function (t) { return table(t, connectivity); }); }
     };

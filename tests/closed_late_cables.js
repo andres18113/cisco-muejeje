@@ -22,6 +22,7 @@ function deployment(options = {}) {
     for (const file of ["session", "running", "configuration", "settle", "clients", "runner"]) {
         vm.runInContext(fs.readFileSync("EXTENSION/deployment/" + file + ".js", "ascii"), ctx);
     }
+    const reads = {Vlan1: 0, Switch: 0, PC: 0};
     const f = simulation(plan), log = [], records = [], cabled = new Map(), voice = new Set();
     for (const d of plan.devices) f.api.create(d);
     for (const m of plan.modules) {
@@ -70,9 +71,11 @@ function deployment(options = {}) {
         d.noise = text => { if (ios.suffix) ios.noise = text; };
         for (const p of d.ports) {
             const label = p.getName();
-            let mac = "0200.0000." + (n + 1).toString(16).padStart(4, "0");
+            const order = kind === "7960" ? ["Vlan1", "Switch", "PC"].indexOf(label) : 0;
+            const mac = "0200.000" + order + "." + (n + 1).toString(16).padStart(4, "0");
             p.getMacAddress = () => {
-                if (options.mac && kind === "7960") return options.mac(cabled.has(d.getName()), mac, d.getName());
+                if (kind === "7960") reads[label]++;
+                if (options.mac && kind === "7960") return options.mac(cabled.has(d.getName()), mac, d.getName(), label);
                 return mac;
             };
             if (kind === "AccessPoint-PT") continue;
@@ -133,10 +136,10 @@ function deployment(options = {}) {
         assert.throws(() => ctx.cmClosedAdvance(a, r));
         assert.equal(log.filter(x => x.kind === "link").length, links);
     }
-    return {f, r, a, log, records, error, commands, cabled};
+    return {f, r, a, log, records, error, commands, cabled, reads};
 }
 {
-    const {f, r, a, log, records, error, commands, cabled} = deployment();
+    const {f, r, a, log, records, error, commands, cabled, reads} = deployment();
     assert.equal(error, null);
     // Same cables, each once, and exactly the original IOS commands in order.
     const links = log.filter(x => x.kind === "link");
@@ -154,6 +157,18 @@ function deployment(options = {}) {
         x.command.replace(/^mac-address .*/, "mac-address {{PHONE_MAC}}"));
     assert.deepEqual(macs, expected);
     assert.equal(commands, expected.length);
+    // Bound the native reads: 14 of Vlan1 and 3 of Switch for each phone.
+    assert.deepEqual(reads, {Vlan1: 69 * 14, Switch: 69 * 3, PC: 0});
+    // Every phone sends its own Vlan1 MAC, while its one cable is on Switch.
+    const sent = log.filter(x => /^mac-address /.test(x.command || "")).map(x => x.command.slice(12));
+    const wanted = plan.actions.filter(x => x.kind === "bind_phone_to_extension").map(x =>
+        f.net.getDevice(x.phone).getPort("Vlan1").getMacAddress());
+    assert.deepEqual(sent, wanted);
+    assert.equal(new Set(sent).size, 69);
+    for (const u of uplinks) {
+        const linked = f.net.getDevice(u.phone).ports.filter(p => p.getLink()).map(p => p.getName());
+        assert.equal(linked.filter(n => n !== "PC").join(), "Switch");
+    }
     // Data access, bootstrap, wired window, signals, cables, held clients, window, control.
     const at = test => log.findIndex(test), last = test => log.findLastIndex(test);
     const isPhone = x => x.kind === "link" && x.phone;
@@ -218,9 +233,38 @@ function deployment(options = {}) {
     }
 }
 const none = d => assert.equal(d.log.filter(x => x.kind === "ios" || x.kind === "dhcp").length, 0);
+// No usable Vlan1 on just the last of the 69 phones still stops all commands.
+{
+    const final = uplinks[68].phone, first = uplinks[0].phone;
+    const at = (name, fake, code) => {
+        const d = deployment({mac: (_, value, phone, label) =>
+            phone === final && label === name ? fake : value, ...code.options});
+        assert.equal(d.error, code.error, name + fake);
+        none(d);
+        assert.equal(d.log.filter(x => x.phone).length, 0);
+    };
+    const macs = {};
+    deployment({mac: (_, value, phone, label) => { macs[phone + label] = value; return value; }});
+    at("Vlan1", "0000.0000.0000", {error: "PHONE_MAC_SOURCE"});
+    at("Vlan1", "", {error: "PHONE_MAC_SOURCE"});
+    at("Vlan1", "0300.0000.0001", {error: "PHONE_MAC"});
+    at("Vlan1", macs[final + "Switch"], {error: "PHONE_MAC_SOURCE"});
+    at("Vlan1", macs[first + "Vlan1"], {error: "PHONE_DUPLICATE"});
+    at("Vlan1", macs[first + "Switch"], {error: "PHONE_DUPLICATE"});
+    at("Switch", macs[first + "Vlan1"], {error: "PHONE_DUPLICATE"});
+    at("", "", {error: "PHONE_MAC_SOURCE", options: {before: f => f.net.getDevice(final).ports.reverse()}});
+}
+// One changed port after the cable stops at that phone, the last one included.
+for (const label of ["Vlan1", "Switch"]) for (const n of [0, 68]) {
+    const d = deployment({mac: (up, value, phone, port) =>
+        up && phone === uplinks[n].phone && port === label ? value.replace("0200", "0600") : value});
+    assert.equal(d.error, "PHONE_CHANGED");
+    assert.equal(d.log.filter(x => x.phone).length, n + 1);
+    assert.ok(!d.log.some(x => /^spanning-tree/.test(x.command || "")));
+}
 // No MAC before cabling: stop with every device intact and zero commands.
 for (const [mac, code] of [[() => "", "PHONE_MAC"], [() => undefined, "PHONE_MAC"],
-    [() => "0000.0000.0000", "PHONE_MAC"], [() => "02-00:00.00.00.08", "PHONE_MAC"], [() => "0200.0000.00aa", "PHONE_DUPLICATE"],
+    [() => "0000.0000.0000", "PHONE_MAC"], [() => "02-00:00.00.00.08", "PHONE_MAC"], [() => "0200.0000.00aa", "PHONE_MAC_SOURCE"],
     [() => { throw Error("private"); }, "CONFIG_UNCERTAIN"]]) {
     const d = deployment({mac: (up, value) => up ? value : mac()});
     assert.equal(d.error, code);
@@ -230,9 +274,9 @@ for (const [mac, code] of [[() => "", "PHONE_MAC"], [() => undefined, "PHONE_MAC
 // The router must not bind a number to a replacement address seen after the first read.
 {
     const seen = new Set();
-    const d = deployment({mac: (_, value, name) => {
-        if (seen.has(name)) return value.replace("0200", "0600");
-        seen.add(name);
+    const d = deployment({mac: (_, value, name, label) => {
+        if (seen.has(name + label)) return value.replace("0200", "0600");
+        seen.add(name + label);
         return value;
     }});
     assert.equal(d.error, "PHONE_CHANGED");

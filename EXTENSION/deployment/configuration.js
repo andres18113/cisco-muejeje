@@ -42,10 +42,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
               "CONFIG_PORT");
         return p;
     }
-    function phone(a) {
-        var d = exact(a.phone);
-        check(d.getModel() === "7960" && a.phone_port === "Switch", "PHONE_TARGET");
-        var raw = port(d, a.phone_port).getMacAddress();
+    function address(raw) {
         check(typeof raw === "string" &&
             /^([a-f\d]{12}|[a-f\d]{4}(\.[a-f\d]{4}){2}|[a-f\d]{2}(:[a-f\d]{2}){5}|[a-f\d]{2}(-[a-f\d]{2}){5})$/i.test(raw),
             "PHONE_MAC");
@@ -53,6 +50,35 @@ function cmClosedConfiguration(ipc, plan, owns) {
         check(/^[0-9a-f]{12}$/.test(mac) && !/^(000000000000|ffffffffffff)$/.test(mac) &&
               !(parseInt(mac.slice(0, 2), 16) & 1), "PHONE_MAC");
         return mac.slice(0, 4) + "." + mac.slice(4, 8) + "." + mac.slice(8);
+    }
+    function handset(a) {
+        var d = exact(a.phone);
+        check(d.getModel() === "7960" && a.phone_port === "Switch" &&
+            a.mac_port === "Vlan1", "PHONE_TARGET");
+        return d;
+    }
+    // CME gets the first MAC in native port order that has 12 hex digits and
+    // is not zero, as V5 did. That port must be Vlan1. Stop at the first hit,
+    // normally index 0, because every native read costs memory. No fallback.
+    function phone(a) {
+        var d = handset(a);
+        for (var i = 0, total = 1; i < total; i++) {
+            var p = d.getPortAt(i);
+            check(p && matches(a.phone, p.getOwnerDevice()), "CONFIG_PORT");
+            var raw = p.getMacAddress(), text = String(raw).replace(/[.:-]/g, "");
+            if (/^[a-f\d]{12}$/i.test(text) && !/^0+$/.test(text)) {
+                check(p.getName() === a.mac_port, "PHONE_MAC_SOURCE");
+                return address(raw);
+            }
+            if (!i) total = d.getPortCount();
+            check(typeof total === "number" && total % 1 === 0 && total > 0 && total <= 32,
+                "PHONE_MAC_SOURCE");
+        }
+        check(false, "PHONE_MAC_SOURCE");
+    }
+    // The cabled port has a different MAC. Track it apart from the CME one.
+    function cable(a) {
+        return address(port(handset(a), a.phone_port).getMacAddress());
     }
     function endpoint(a) {
         return a.kind === "set_endpoint_static" || a.kind === "set_endpoint_dhcp";
@@ -119,7 +145,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 }) && grammar[a.kind].test(lines.join(";")), "IOS_PLAN");
             if (a.kind === "bind_phone_to_extension") {
                 check(item(a.phone) && item(a.phone).model === "7960" && a.phone_port === "Switch" &&
-                    lines[0] === "ephone " + a.directory_index &&
+                    a.mac_port === "Vlan1" && lines[0] === "ephone " + a.directory_index &&
                     lines[3] === "button 1:" + a.directory_index, "PHONE_PLAN");
             }
             if (a.kind === "voice_signal") {
@@ -293,8 +319,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
         }
         var c = a.commands[step] || "end";
         if (a.kind === "bind_phone_to_extension") {
-            var mac = phone(a);
-            if (uncabled) check(uncabled["@" + a.phone] === mac, "PHONE_CHANGED");
+            var mac = phone(a), kept = uncabled && uncabled["@" + a.phone];
+            check(kept, "PHONE_PREFLIGHT");
+            check(kept.mac === mac && (step || kept.cable === cable(a)), "PHONE_CHANGED");
             if (!step) {
                 check(!claimed[mac], "PHONE_DUPLICATE");
                 claimed[mac] = true;
@@ -623,20 +650,24 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 var seen = {}, total = 0;
                 sequence.forEach(function (a) {
                     if (a.kind !== "bind_phone_to_extension") return;
-                    var mac = phone(a);
-                    check(!seen[mac] && !uncabled["@" + a.phone], "PHONE_DUPLICATE");
-                    uncabled["@" + a.phone] = mac;
-                    seen[mac] = true;
+                    var row = {cable:cable(a), mac:phone(a)};
+                    check(row.mac !== row.cable, "PHONE_MAC_SOURCE");
+                    check(!seen[row.mac] && !seen[row.cable] && !uncabled["@" + a.phone],
+                        "PHONE_DUPLICATE");
+                    uncabled["@" + a.phone] = row;
+                    seen[row.mac] = seen[row.cable] = true;
                     total++;
                 });
                 return total;
             });
         },
-        // A phone must keep the MAC already sent to CME when it is cabled.
+        // Once cabled, a phone must keep the MAC already sent to CME and the
+        // MAC its cabled port had in the preflight.
         linked: function (name) {
             return protectedCall(function () {
                 var row = bound["@" + name];
-                check(row && phone(row.action) === row.mac, "PHONE_CHANGED");
+                check(row && phone(row.action) === row.mac &&
+                    cable(row.action) === uncabled["@" + name].cable, "PHONE_CHANGED");
                 return true;
             });
         },

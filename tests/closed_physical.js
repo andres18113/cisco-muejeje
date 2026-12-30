@@ -20,7 +20,7 @@ const stock = {
     "2811": ["FastEthernet0/0", "FastEthernet0/1", "Vlan1"],
     "2911": ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"],
     "3650-24PS": series("GigabitEthernet1/0/", 24).concat(series("GigabitEthernet1/1/", 4), "Vlan1"),
-    "2960-24TT": access, "3560-24PS": access, "7960": ["PC", "Switch", "Vlan1"],
+    "2960-24TT": access, "3560-24PS": access, "7960": ["Vlan1", "Switch", "PC"],
     "PC-PT": ["Bluetooth", "FastEthernet0"], "Laptop-PT": ["Bluetooth", "FastEthernet0"],
     "AccessPoint-PT": ["Port 0", "Port 1"], "Printer-PT": ["FastEthernet0"]
 };
