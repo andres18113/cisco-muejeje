@@ -733,3 +733,18 @@ and bound the two starts behind the phone uplinks separately. Omit
 these two devices from the first 105-client check. Defer every further
 write on cancellation or uncertain ownership. Compare the full set
 again before saving and in the unmodified copy. No renewals or retries.
+
+### Coordinating the save window with the supervisor
+
+During the fifth deployment the file appeared 299 ms after the save
+attempt. The owner check failed 1085 ms later, before the stable
+document receipt. The precise transient condition is unknown. Do not
+relax the owner predicate or replay any check that lost custody.
+For the full profile only, finish a strict owner check after the
+pre-save graph. Acknowledge that window atomically with the same
+session and a fresh timestamp. The module must recheck its current
+lease, blank document and inventory before the one fixed save.
+Do not poll the UI during the save. Wait for the stable document
+record or the bounded remainder of the existing lease, then use
+the unchanged strict check. No renewal, arbitrary file choice or
+unattended approval is granted by the acknowledgement.

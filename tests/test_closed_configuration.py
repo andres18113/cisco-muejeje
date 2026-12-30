@@ -36,6 +36,7 @@ def _run(plan: dict | None = None) -> str:
         "closed_voice_ports",
         "closed_late_cables",
         "closed_clients",
+        "closed_save_window",
     ],
 )
 def test_address_windows(probe: str) -> None:

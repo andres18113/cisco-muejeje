@@ -300,15 +300,35 @@ function cmClosedAdvance(a, r) {
         return completed("startup.write");
     }
     cmRequire(r.step === "save", "INVALID_PHASE");
-    cmRequire(p.custody() === true, "INVENTORY_CHANGED");
-    graph = p.snapshot();
-    cmClosedLease(a, r);
-    cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
-    cmClosedRecord(a, "before-save", graph);
-    cmClosedGraph(graph);
+    // Let the current UI owner check finish before the transient save
+    // progress window can appear. This hint never replaces a watch lease.
+    var windowPath = a.dir + "/save-watch.txt";
+    if (r.savePending === undefined) {
+        cmRequire(p.custody() === true, "INVENTORY_CHANGED");
+        graph = p.snapshot();
+        cmClosedLease(a, r);
+        cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+        cmClosedGraph(graph);
+        if (plan.profile === "full") {
+            cmRequire(f.fileExists(windowPath) === false, "SAVE_WINDOW_CONFLICT");
+            r.savePending = Date.now();
+        }
+        cmClosedRecord(a, "before-save", graph);
+        if (plan.profile === "full") return 100;
+    }
+    if (plan.profile === "full") {
+        cmRequire(now >= r.savePending && now - r.savePending < 15000, "SAVE_WINDOW_LOST");
+        if (f.fileExists(windowPath) === false) return 100;
+        cmRequire(f.getFileSize(windowPath) === 46, "SAVE_WINDOW_CONFLICT");
+        var notice = cmRead(f, windowPath), sent = Number(notice.slice(33));
+        now = Date.now();
+        cmRequire(/^\d{13}$/.test(notice.slice(33)) && notice === a.session + ":" + sent && sent >= r.savePending &&
+            now >= sent && now - sent < 2500, "SAVE_WINDOW_CONFLICT");
+    }
     cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     before();
     cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
+    if (plan.profile === "full") cmRequire(Date.now() - sent < 3000, "SAVE_WINDOW_LOST");
     r.fileAttempt = true;
     a.app.fileSaveAsAsync(r.target);
     return transition("file");
