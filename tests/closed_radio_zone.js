@@ -7,7 +7,7 @@ const lease = i => "172.18.30.1" + i + "     0200.0000.000" + i + "           --
 const uuid = (k, i) => "{abcd1234-1234-1234-" + k + "-00000000000" + i + "}";
 const EPOCH = 1798000000000;
 function run(mode) {
-    const f = fixture(undefined, EPOCH), add = f.ws.addDevice, commands = [], sent = [], moves = [], joined = [];
+    const f = fixture(undefined, EPOCH), add = f.ws.addDevice, commands = [], tables = [], sent = [], moves = [], joined = [];
     const read = k => JSON.parse(f.files.get(f.path(k + ".json")) || "null");
     const io = f.a.files, exists = io.fileExists, contents = io.getFileContents, size = io.getFileSize;
     const watch = p => /\/watch-\d+\.txt$/.test(p), up = () => true;
@@ -28,13 +28,17 @@ function run(mode) {
             if (!p || p.ready) return p;
             return Object.assign(p, {ready:true, isPortUp:() => mode !== "down" || name !== "GigabitEthernet1/0/4",
                 isProtocolUp:up, getLightStatus:() => mode === "amber" && name === "GigabitEthernet1/0/5" ? 1 : 2,
-                getAdminOpMode:() => state(name).op, getAccessVlan:() => mode === "drift" ? 1 : state(name).vlan,
+                getAdminOpMode:() => state(name).op, getMacAddress:() => "0200.0000.0009", getAccessVlan:() => mode === "drift" ? 1 : state(name).vlan,
                 getIpAddress:() => state(name).ip, getSubnetMask:() => state(name).mask});
         };
         Object.assign(d, {getHostName:() => s.host, getEnablePassword:() => "", getEnableSecret:() => "",
             getConsoleLine:line, getIpcTerminalLine:line,
             getProcess:n => n === "VlanManager" ? {getOwnerDevice:() => d, getVlanCount:() => s.vlans.length,
-                getVlanAt:i => ({getVlanNumber:() => s.vlans[i][0], getName:() => s.vlans[i][1]})} : null,
+                getVlanAt:i => ({getVlanNumber:() => s.vlans[i][0], getName:() => s.vlans[i][1], getMacTable:() => {
+                    tables.push([spec.name, s.vlans[i][0]]);
+                    return {entries:[[9, 1], ...joined.map(k => [k, 4])].map(([k, p]) => ({macAddress:"0200.0000.000" + k,
+                        port:"GigabitEthernet1/0/" + p, isDynamic:true}))};
+                }})} : null,
             enterCommand(c, start) {
                 commands.push([spec.name, c, start]);
                 if (start === "global") [s.mode, s.suffix] = ["global", "(config)#"];
@@ -129,8 +133,24 @@ function run(mode) {
     }
     assert.deepEqual([network.code, network.stp.basis, network.settings.code], ["READY", "TIME_AND_LIGHT", "MATCH"]);
     assert(network.stp.waited >= 60000);
-    assert.deepEqual([sent, moves, shows], [[[0, "StockStation"]], [1, 2, 3, 4], [["Router0", "show ip dhcp binding", "enable"]]]);
-    assert.deepEqual([end.code, end.services, end.requests], mode === "complete" ? ["ALL_FOUR", 4, 4] : ["NO_SERVICE", 0, 4]);
+    assert.deepEqual([sent, moves, shows], [[[0, "StockStation"]], mode === "complete" ? [1, 2, 3, 4] : [1], [["Router0", "show ip dhcp binding", "enable"]]]);
+    assert.deepEqual([end.code, end.services, end.requests, end.held],
+        mode === "complete" ? ["ALL_FOUR", 4, 4, null] : ["HELD", 0, 1, "RESPONSE_TIMEOUT"]);
+    // Every request waits for the confirmed response of the station before it.
+    for (const i of moves) {
+        const v = read("zone-response-" + i), at = read("zone-request-returned-" + i).appliedAt;
+        assert.deepEqual([v.ready, v.prefix, v.appliedAt], mode === "complete" ? [true, i, at] : [false, 0, at]);
+        if (mode === "complete") assert(v.firstSample.end <= v.firstReady && read("radio-response-" + i).start >= v.firstReady + 500);
+        else assert(v.sim - at >= 90000);
+        if (i < moves.length) assert(read("zone-request-intent-" + (i + 1)).sim >= v.sim);
+    }
+    // Three passive tables of one switch and VLAN, inside the records of the cuts.
+    assert.deepEqual(tables, Array(3).fill(["MLS3", 30]));
+    for (const cut of ["early", "middle", "late"]) {
+        const {code, control, rows} = read("zone-" + cut).learned;
+        assert.deepEqual([code, control.port, control.agrees], ["READ", "TRUNK", true]);
+        assert.deepEqual(rows.map(v => [v.port, v.agrees]), Array(4).fill(mode === "complete" ? ["AP_PORT", true] : ["NONE", null]));
+    }
 }
 for (const mode of ["complete", "none", "down", "amber", "drift", "reject", "foreign", "reopen"]) run(mode);
 console.log("Closed zone session passed");

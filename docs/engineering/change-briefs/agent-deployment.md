@@ -1281,6 +1281,23 @@ A path or AP fault immediately after either operation counts even if it
 clears by the next timed sample. Other codes are SOME,
 NO_SERVICE, HELD, CONTROL_CHANGED, INCONCLUSIVE and NOT_APPLIED.
 
+Release each request on the previous station's response, as radio-six does.
+Two consistent readings at least 500 simulated milliseconds apart must show
+the AP, one receiver, DHCP and a pool address that no confirmed station holds.
+Recheck every confirmed station before each new effect. Hold the rest on a
+repeated address, a change, or no response after 90 simulated or 120 real
+seconds for that station. There is no fixed spacing between requests. The
+cuts still count from the last request. A slipped cut that reaches the time of
+the next one, or a confirmed station that changed by any cut, prevents
+ALL_FOUR. Response receipts hold no address.
+
+At each of the three cuts also read the VLAN 30 MAC table of MLS3 once. This
+reading is optional and passive, and this build has never measured it. Keep
+labels and types only: AP port, trunk, other, several, none, unrecognized or
+unknown. With one AP the answer is known, so this checks the reader before a
+second AP relies on it. Router0 must show on the trunk, or no station row is
+compared. An absent, opaque or contradictory table changes no outcome code.
+
 There is no second AP, so nothing here tests how a station picks one. It does
 not test 17 APs, 95 stations, distance or distinct SSIDs. Startup is never
 written. Never award verification, retry or open a file. Discard the project

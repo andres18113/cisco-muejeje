@@ -80,7 +80,98 @@ function cmZoneNetwork(ipc, plan, r, check) {
         });
         return {code:different ? "DIFFERENT" : unread ? "UNREAD" : "MATCH", rows:rows};
     }
-    return {path:path, compare:compare};
+    // The planned cable into one device. Every link lists that end last.
+    function cable(name) {
+        return plan.links.filter(function (e) { return e.b === name; })[0];
+    }
+    // Optional passive reading, for information only. It names the port where the
+    // access switch learned each station and the router, by label. It never throws
+    // and no outcome uses it. An unread or silent table is not a missing station.
+    // No row is compared until the router shows on the trunk, its known place.
+    function learned(addresses, current) {
+        var access = cable(plan.devices[0].name), host = access.a, trunk = cable(host), seen = {}, bad = 0;
+        var out = {code:"UNAVAILABLE", types:null, entries:null, unusable:null, others:null, control:null, rows:null};
+        function owned(name) {
+            var d = ipc.network().getDevice(name);
+            return d && r.physical.owns(name, d) === true && d.getModel() === models["@" + name] ? d : null;
+        }
+        function gateway() {
+            try {
+                var up = cable(trunk.a), p = owned(spec.router).getPort(up.pa);
+                return up.a === spec.router && p.getName() === up.pa &&
+                    r.physical.owns(spec.router, p.getOwnerDevice()) === true ? cmRadioMac(p.getMacAddress()) : "";
+            } catch (unavailable) { return ""; }
+        }
+        // IOS shortens port names. Any other form stays unrecognized.
+        function canonical(port) {
+            var m = /^(?:Gi|Gig|GigabitEthernet)(\d+(?:\/\d+)+)$/.exec(port);
+            return m ? "GigabitEthernet" + m[1] : "";
+        }
+        function place(name, address) {
+            var hits = address ? seen["@" + address] || [] : [], port = hits.length ? canonical(hits[0].port) : "";
+            return {name:name, port:!address || (!hits.length && bad) ? "UNKNOWN" : !hits.length ? "NONE" :
+                hits.some(function (v) { return v.port !== hits[0].port; }) ? "MULTIPLE" :
+                port === access.pa ? "AP_PORT" : port === trunk.pb ? "TRUNK" : port ? "OTHER_PORT" : "UNRECOGNIZED",
+                dynamic:!hits.length ? null : hits.some(function (v) { return v.dynamic !== hits[0].dynamic; }) ? null :
+                    hits[0].dynamic, agrees:null};
+        }
+        function judge(row, home) {
+            if (!bad && row.port === "MULTIPLE") row.agrees = false;
+            else if (!bad && row.dynamic !== null && !/^(NONE|UNKNOWN|UNRECOGNIZED)$/.test(row.port))
+                row.agrees = home && row.dynamic;
+        }
+        try {
+            var switchport = plan.actions.filter(function (a) { return a.kind === "configure_access_port"; });
+            if (switchport.length !== 1 || switchport[0].name !== host ||
+                switchport[0].commands[0] !== "interface " + access.pa) return out;
+            var id = +switchport[0].commands[2].split(" ")[3], d = owned(host), manager = d && d.getProcess("VlanManager");
+            if (!d || (manager && r.physical.owns(host, manager.getOwnerDevice()) !== true)) {
+                out.code = "NOT_OWNED";
+                return out;
+            }
+            var n = manager.getVlanCount(), vlans = [], i;
+            if (typeof n !== "number" || n < 1 || n > 4094 || n % 1 !== 0) return out;
+            for (i = 0; i < n; i++) {
+                var item = manager.getVlanAt(i);
+                if (item.getVlanNumber() === id) vlans.push(item);
+            }
+            var table = vlans.length === 1 ? vlans[0].getMacTable() : null;
+            if (!table) return out;
+            out.code = "OPAQUE";
+            var list = table.entries;
+            out.types = {entries:list === null ? "null" : typeof list};
+            var size = list.length;
+            if (typeof list !== "object" || typeof size !== "number" || size < 0 || size > 256 || size % 1 !== 0) return out;
+            for (i = 0; i < size; i++) {
+                try {
+                    var e = list[i], address = e.macAddress, port = e.port, dynamic = e.isDynamic;
+                    if (!i) out.types.first = [typeof address, typeof port, typeof dynamic];
+                    address = cmRadioMac(address);
+                    if (!address || typeof port !== "string" || !port) bad++;
+                    else (seen["@" + address] = seen["@" + address] || []).push(
+                        {port:canonical(port) || port, dynamic:typeof dynamic === "boolean" ? dynamic : null});
+                } catch (unusable) { bad++; }
+            }
+            var known = addresses.concat(gateway()), control = place(spec.router, known[known.length - 1]);
+            var rows = addresses.map(function (v, k) { return place(plan.devices[k + 1].name, v); });
+            judge(control, control.port === "TRUNK");
+            if (control.agrees) rows.forEach(function (row, k) {
+                if (current[k] !== "UNKNOWN") judge(row, row.port === "AP_PORT" && current[k] === "MATCH");
+            });
+            if (!owned(host)) {
+                out.code = "NOT_OWNED";
+                return out;
+            }
+            out.entries = size;
+            out.unusable = bad;
+            out.others = Object.keys(seen).filter(function (k) { return known.indexOf(k.slice(1)) < 0; }).length;
+            out.control = control;
+            out.rows = rows;
+            out.code = bad ? "PARTIAL" : "READ";
+        } catch (unavailable) { /* The code already names the last completed step. */ }
+        return out;
+    }
+    return {path:path, compare:compare, learned:learned};
 }
 
 // One poll per runner turn after the last command. No radio is read or written
@@ -117,6 +208,7 @@ function cmClosedZone(ipc, plan, a, r, now) {
 
 // AP-01 takes the factory SSID that the four stations already hold. After 30
 // seconds each station gets at most one zero displacement request, in plan order.
+// The next one leaves only after a stable, distinct pool address of the last one.
 function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc, r, assign) {
     var spec = plan.experiment, size = 5, first = 1;
     check(plan.profile === "radio-zone" && spec && spec.access_point === 0 &&
@@ -267,6 +359,7 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         s.answers = [];
         s.before = [];
         s.cuts = [[], [], [], []];
+        s.accepted = [null];
         s.next = first;
         look("baseline");
         s.index = size;
@@ -316,7 +409,13 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         if (!s.written && (now.associated || now.detected || now.unknown || !now.route)) s.veto = true;
         if (!now.route || s.seen[0].gap) s.pathGap = true;
         s.now = now;
-        if (!silent) log(stage === "baseline" ? "initial" : stage, {path:path, clients:clients, now:now});
+        if (silent) return;
+        var data = {path:path, clients:clients, now:now};
+        // Only the three cuts carry the switch table. All that decides is read already.
+        if (/^(early|middle|late)$/.test(stage)) data.learned = net.learned(
+            s.pins.slice(first).map(function (pin) { return pin.split("/")[2]; }),
+            s.reading.rows.slice(first).map(function (row) { return row.current; }));
+        log(stage === "baseline" ? "initial" : stage, data);
     }
     function align() {
         check(!s.decided && !s.written, "ZONE_SPENT");
@@ -340,13 +439,16 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         look("immediate");
         return enter("aligned");
     }
-    // A station that was already asked may join or be between states. That
-    // never withholds the request of the next one. Anything else does.
+    // The active station may still be joining. Control failures hold the queue.
     function held() {
         if (s.foreign) return "OUTSIDE_A";
         if (s.changed) return "CONTROL_CHANGED";
-        for (var i = first; i < size; i++)
-            if (!s.asked[i] && (s.seen[i].joined || s.before[i])) return "ASSOCIATION";
+        for (var i = first; i < size; i++) {
+            if (s.asked[i]) continue;
+            if (s.seen[i].joined || s.before[i]) return "ASSOCIATION";
+            var d = s.reading.rows[i].diagnostics;
+            if (d.dhcpPort !== true || d.dhcpProfile !== true) return "UNCERTAINTY";
+        }
         if (s.veto || !s.now.route) return "UNCERTAINTY";
         return s.seen.some(function (row, k) { return row.gap && !s.asked[k]; }) ? "UNCERTAINTY" : "";
     }
@@ -354,25 +456,27 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         if (reason) {
             // With nothing issued the windows still need an anchor.
             if (!s.answers.length) s.since = time();
-            log("requests-held", {reason:reason, next:plan.devices[s.next].name, issued:s.answers.length, anchor:s.since});
+            log("requests-held", {reason:reason, next:s.next < size ? plan.devices[s.next].name : null,
+                issued:s.answers.length, anchor:s.since});
             s.held = reason;
         }
         look("after");
+        if (prior()) s.pathGap = true;
         return enter("early");
     }
-    // One station per turn. Each index is spent before its call and never again.
+    // Each index is spent before its call and never again.
     function ask() {
         var i = s.next;
         check(s.written && i >= first && i < size && !s.asked[i] && s.answers.length === i - first, "ZONE_SPENT");
-        var reason = held();
+        var reason = held() || prior();
         if (!reason) {
             log("request-intent-" + i, {name:plan.devices[i].name, delta:[0,0]});
             look("gate-" + i);
-            reason = held();
+            reason = held() || prior();
         }
         if (!reason) {
             look("recheck-" + i, true);
-            reason = held();
+            reason = held() || prior();
         }
         if (reason) return settle(reason);
         var station = endpoint(i).device;
@@ -386,7 +490,72 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         log("request-returned-" + i, {returned:s.answers[i - first], still:position(i) === s.origins[i], appliedAt:s.since});
         still();
         s.next++;
-        return s.next === size ? settle("") : enter("asking");
+        s.waiting = {polls:0, first:null, ip:""};
+        return enter("response");
+    }
+    // Retain only scalar addresses in the run. Never keep a device proxy or
+    // include addresses in a response record.
+    function address(i) {
+        var port = endpoint(i).port;
+        try { return cmRadioIp(String(port.getIpAddress())); }
+        catch (unavailable) { return ""; }
+    }
+    function confirmed(i) {
+        var d = s.reading.rows[i].diagnostics;
+        return verdict(i) === "JOINED" && d.dhcpPort === true && d.dhcpProfile === true;
+    }
+    // Every station released so far must still hold what released it.
+    function prior() {
+        for (var i = first; i < s.accepted.length; i++) {
+            var ip = address(i);
+            if (ip && !cmRadioPool(ip, spec) && ip !== "0.0.0.0" && !/^169[.]254[.]/.test(ip))
+                return "OUTSIDE_A";
+            if (!confirmed(i) || ip !== s.accepted[i]) return "RESPONSE_CHANGED";
+        }
+        return "";
+    }
+    // One silent reading per turn. Two equal ones release the next request.
+    function response() {
+        var i = s.next - 1, label = "response-" + i, w = s.waiting;
+        function expired() {
+            return time() - s.since >= 90000 || Date.now() - s.wall >= 120000;
+        }
+        function finish(reason) {
+            var ready = reason === "READY";
+            if (ready) {
+                guard();
+                record("radio-" + label, s.reading);
+                guard();
+            }
+            log(label, {name:plan.devices[i].name, appliedAt:s.since, polls:w.polls,
+                firstSample:ready ? w.sample : null, firstReady:w.first, ready:ready, reason:reason,
+                unique:ready ? true : null, prefix:s.accepted.length - first});
+            if (!ready) return settle(reason);
+            if (s.next === size) return settle("");
+            if (expired()) return settle("RESPONSE_TIMEOUT");
+            look("handoff", true);
+            return ask();
+        }
+        if (expired()) return finish("RESPONSE_TIMEOUT");
+        w.polls++;
+        look(label, true);
+        var reason = held() || prior();
+        if (reason) return finish(reason);
+        var ip = address(i);
+        if (ip && s.accepted.indexOf(ip) !== -1) return finish("DUPLICATE_IP");
+        if (expired()) return finish("RESPONSE_TIMEOUT");
+        if (s.now.unknown || !confirmed(i) || !cmRadioPool(ip, spec)) {
+            w.ip = "";
+            w.first = null;
+        } else if (ip !== w.ip) {
+            w.ip = ip;
+            w.first = time();
+            w.sample = s.reading;
+        } else if (s.reading.start - w.first >= 500) {
+            s.accepted.push(ip);
+            return finish("READY");
+        }
+        return {done:false,waitMs:500};
     }
     function verdict(i) {
         var row = s.reading.rows[i], v = s.seen[i];
@@ -444,9 +613,9 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
     }
     function advance(t) {
         var stage = s.stage, due = {first:spec.pre_ms[0], second:spec.pre_ms[1], aligned:spec.aligned_ms,
-            asking:0, early:spec.post_ms[0], middle:spec.post_ms[1], late:spec.post_ms[2]};
+            early:spec.post_ms[0], middle:spec.post_ms[1], late:spec.post_ms[2]};
+        if (stage === "response") return response();
         check(due[stage] !== undefined && Date.now() - s.wall < 180000, "ZONE_TIMEOUT");
-        if (stage === "asking") return ask();
         if (t - s.since < due[stage] || (stage === "second" && t - s.first < spec.pre_ms[0]))
             return {done:false,waitMs:500};
         look(stage);
@@ -456,6 +625,10 @@ function cmRadioZone(s, plan, guard, endpoint, observe, time, check, record, ipc
         }
         if (stage === "second") return align();
         if (stage === "aligned") return ask();
+        // A cut that slipped to the next one is not three separate readings.
+        var elapsed = s.reading.start - s.since;
+        if (prior() || (stage === "early" && elapsed >= spec.post_ms[1]) ||
+            (stage === "middle" && elapsed >= spec.post_ms[2])) s.pathGap = true;
         s.cuts.forEach(function (cuts, k) { cuts.push(verdict(k + first)); });
         return stage === "late" ? conclude() : enter(stage === "early" ? "middle" : "late");
     }
