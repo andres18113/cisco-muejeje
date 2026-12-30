@@ -16,6 +16,7 @@ from packet_tracer_mcp.domain.enterprise.models.configuration import (
 )
 from packet_tracer_mcp.shared.constants import PT_CONNECT_TYPE
 from scripts import closed_plan
+from scripts.closed_layout import project_layout
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = "9.0.1.0858"
@@ -74,11 +75,15 @@ def test_hardware_selects_one_per_model_and_only_required_expansions():
 
 
 def test_closed_topology_matches_exact_production_bindings(full, composition):
-    """Preserve cable orientation, names, model positions and all three power steps."""
+    """Preserve cable orientation, names, model identities and all three power steps."""
     assert len(full["devices"]) == 314 and len(full["links"]) == 219
-    assert [(d["name"], d["model"], d["x"], d["y"]) for d in full["devices"]] == [
-        (d.name, d.model, d.x, d.y) for d in composition.topology.devices
+    assert [(d["name"], d["model"]) for d in full["devices"]] == [
+        (d.name, d.model) for d in composition.topology.devices
     ]
+    actual = full["devices"]
+    assert project_layout(actual) == actual
+    assert len({(d["x"], d["y"]) for d in actual}) == 314
+    assert all(0 < d["x"] < 3900 and 0 < d["y"] < 3900 for d in actual)
     assert full["links"] == [
         dict(
             a=e.device_a,

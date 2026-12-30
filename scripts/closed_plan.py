@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import runpy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -82,7 +83,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "1bfd18ad211b343e1b134bc9d349e15afe7ed2cddafbb0edb5c2595fd089b19a",
+    "full": "156a6da39d1a302abaf1ef9f0a6403668af48fb105422d5729b8001dd25b8993",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -327,6 +328,12 @@ def compile_plan(root: Path, profile: str) -> dict:
         source = _source(plan, _CORE)
     sample = profile == "hardware"
     devices, modules, links = _hardware(plan.topology, sample)
+    if profile == "full":
+        # Load from the compiler directory even under python -I. The production
+        # layout hash above still identifies the original, unclipped design.
+        layout = Path(__file__).with_name("closed_layout.py")
+        _require(layout.is_file() and layout.resolve() == layout.absolute())
+        devices = runpy.run_path(str(layout))["project_layout"](devices)
     signals, extensions, actions, l3 = [], [], [], []
     if not sample:
         actions = _actions(plan, devices, signals, extensions)

@@ -497,3 +497,22 @@ The Opus review identified uncertain native submode names, controller
 paging and startup persistence. Preserve exact host and prompt checks,
 reject wrong families and retain a bounded failure category. No pager
 key, generic terminal, new file location or user desktop is allowed.
+
+### Reopening hardware and adapting the full layout
+
+The fresh import at 666b484f reopened a byte-identical copy. The two
+sessions agreed on all device names, models, types, ports, antenna
+bindings, serial inventory and the occupied PSU bay. Each session
+finished with an empty queue, stopped module, restored inventory, zero
+exit codes and no recorded faults. The independent comparison reported
+DRIFT. Six icons moved one unit left and the managed PDU moved by
+(-1, -15). Retain this strict result alongside the structural comparison.
+
+Initial coordinates with x of 7760, 12800 and 8460 were clipped near
+3900. To keep user devices distinct, project only the full profile to
+logical centers within the observed bounds. Keep names, ordering, membership
+and every cable allocation intact. Preserve the original composition hash
+and separately pin the rendered profile. Check 314 distinct centers,
+estimated icon and label clearance, and relative site placement. Actual
+text width, links crossing icons and the simulator's anchor adjustments
+still need native inspection.
