@@ -8,7 +8,7 @@ function cmClosedPhysical(ipc, plan) {
         "Temperature Monitor": 27, "Humiture Monitor": 27
     };
     var devices = {}, modules = {}, cables = {}, owned = {}, used = {};
-    var distribution = {}, connected = {};
+    var distribution = {}, connected = {}, lastCreation = null;
     var blocked = false, busy = false, fault = null, owner = null, total = 0;
     var stock2811 = ["FastEthernet0/0", "FastEthernet0/1", "Vlan1"];
     var stock2911 = ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"];
@@ -43,6 +43,7 @@ function cmClosedPhysical(ipc, plan) {
         return function (arg) {
             check(!busy && !(write && blocked), "PHYSICAL_BLOCKED");
             busy = true;
+            if (fn === create) lastCreation = null;
             fault = null;
             try {
                 check(ipc.appWindow().getVersion() === "9.0.1.0858", "WRONG_BUILD");
@@ -115,6 +116,24 @@ function cmClosedPhysical(ipc, plan) {
         return d.getType() === 45 && d.getModel() === "Power Distribution Device" &&
             d.getPortCount() === 0;
     }
+    // The classic plan uses older category ordinals. Device.getType and
+    // the 9.0 IPC DeviceType enum insert SWITCH3650 before LAPTOP. Bind one
+    // native request up front, never try an alternate type after dispatch.
+    function nativeType(s) {
+        if (s.model === "Printer-PT") return 10;
+        if (s.model === "Laptop-PT") return 18;
+        return s.type === 27 ? 28 : s.type;
+    }
+    function creationEvidence() {
+        return lastCreation && JSON.parse(JSON.stringify(lastCreation));
+    }
+    function readCreation(d, s) {
+        var type = d.getType();
+        if (number(type) && type >= 0 && type <= 2000 && Math.floor(type) === type) {
+            lastCreation.observed_type = type;
+        }
+        lastCreation.model_match = d.getModel() === s.model;
+    }
     function create(arg) {
         var s = devices["#" + arg.name], net = ipc.network(), j;
         check(s && s.model === arg.model && s.type === arg.type && s.x === arg.x &&
@@ -126,12 +145,33 @@ function cmClosedPhysical(ipc, plan) {
             check(!before[k], "DUPLICATE_DEVICE");
             before[k] = uuid(item);
         }
-        var auto = workspace().addDevice(s.type, s.model, s.x, s.y);
-        check(typeof auto === "string" && auto.length && !before["#" + auto], "ADD_UNCONFIRMED");
-        var d = net.getDevice(auto);
-        check(d && d.getName() === auto && d.getModel() === s.model, "ADD_MODEL_MISMATCH");
-        var kind = checkType(d, s), id = uuid(d), seen = false;
+        lastCreation = {plan_type: s.type, input_type: nativeType(s), observed_type: null,
+            before: total, after: null, model_match: null, status: "ADD_UNCONFIRMED"};
+        var auto = workspace().addDevice(lastCreation.input_type, s.model, s.x, s.y);
+        check(owner === uuid(ipc.network()), "INVENTORY_CHANGED");
         var n = count(net.getDeviceCount(), 512);
+        lastCreation.after = n;
+        if (auto === "") {
+            // A count delta is evidence, not authority to adopt or rename.
+            lastCreation.status = n === total ? "ADD_EMPTY_UNCHANGED" : "ADD_EMPTY_CHANGED";
+            if (n === total + 1) {
+                for (j = 0; j < n; ++j) {
+                    var added = net.getDeviceAt(j);
+                    if (!before["#" + text(added.getName())] && !managed(added)) {
+                        readCreation(added, s);
+                        break;
+                    }
+                }
+            }
+            check(false, lastCreation.status);
+        }
+        check(typeof auto === "string" && !before["#" + auto], "ADD_UNCONFIRMED");
+        var d = net.getDevice(auto);
+        check(d && d.getName() === auto, "ADD_MODEL_MISMATCH");
+        readCreation(d, s);
+        check(lastCreation.model_match, "ADD_MODEL_MISMATCH");
+        var kind = checkType(d, s), id = uuid(d), seen = false;
+        check(kind === lastCreation.observed_type, "DEVICE_TYPE_MISMATCH");
         check(n > total, "ADD_COUNT_MISMATCH");
         for (j = 0; j < n; ++j) {
             var candidate = net.getDeviceAt(j), name = text(candidate.getName());
@@ -157,7 +197,9 @@ function cmClosedPhysical(ipc, plan) {
         total = n;
         var x = d.getXCoordinate(), y = d.getYCoordinate();
         check(number(x) && number(y), "INVALID_COORDINATES");
-        return {created: true, type: kind, x: x, y: y};
+        lastCreation.status = "CREATED";
+        return {created: true, plan_type: s.type, input_type: lastCreation.input_type,
+            type: kind, x: x, y: y};
     }
 
     function getModule(m) {
@@ -419,7 +461,8 @@ function cmClosedPhysical(ipc, plan) {
         check(n === net.getDeviceCount() && l === net.getLinkCount(), "TOPOLOGY_CHANGED");
         return result;
     }
-    return {create: call(create, true), install: call(install, true), link: call(link, true),
+    return {create: call(create, true), creationEvidence: creationEvidence,
+        install: call(install, true), link: call(link, true),
         ready: call(ready, false), complete: call(complete, false), observed: call(observed, false),
         supplyIdentity: call(supplyIdentity, false), custody: call(custody, false),
         snapshot: call(snapshot, false)};

@@ -25,7 +25,7 @@ const stock = {
 };
 
 function simulation(spec, inventory = input ? input.inventory : stock) {
-    const devices = [], links = [], writes = [], toggles = [];
+    const devices = [], links = [], writes = [], toggles = [], inputs = [];
     let id = 0;
     function object(methods) {
         const s = "{00000000-1000-0000-0000-" + String(++id).padStart(12, "0") + "}";
@@ -88,8 +88,9 @@ function simulation(spec, inventory = input ? input.inventory : stock) {
     const ws = {
         addDevice(type, model, x, y) {
             writes.push(model);
+            inputs.push({type, model, x, y});
             const name = "Auto-" + devices.length;
-            devices.push(device(name, model, model === "Printer-PT" ? 10 : type === 27 ? 28 : type === 17 ? 18 : type, x, y));
+            devices.push(device(name, model, type, x, y));
             return name;
         },
         createLink(a, pa, b, pb, type) {
@@ -103,7 +104,7 @@ function simulation(spec, inventory = input ? input.inventory : stock) {
     };
     const app = {getVersion: () => build, getActiveWorkspace: () => ({getLogicalWorkspace: () => ws})};
     const ipc = {appWindow: () => app, network: () => net};
-    return {api: physical(ipc, spec), app, ipc, ws, net, writes, toggles, devices, links};
+    return {api: physical(ipc, spec), app, ipc, ws, net, writes, toggles, devices, links, inputs};
 }
 
 function run() {
@@ -111,6 +112,13 @@ function run() {
     for (const d of plan.devices) {
         const receipt = f.api.create(d);
         assert.equal(receipt.created, true);
+        const expected = d.model === "Printer-PT" ? 10 : d.model === "Laptop-PT" ? 18 :
+            ["Webcam", "Smoke Detector", "Motion Detector", "Temperature Monitor", "Humiture Monitor"]
+                .includes(d.model) ? 28 : d.type;
+        assert.deepEqual(f.inputs.at(-1), {type: expected, model: d.model, x: d.x, y: d.y});
+        assert.equal(receipt.plan_type, d.type);
+        assert.equal(receipt.input_type, expected);
+        assert.equal(receipt.type, expected);
         assert.equal(receipt.x, d.x - 23);
     }
     for (const m of plan.modules) {
@@ -199,14 +207,40 @@ function exercise() {
         f.d.bay.children[4].getModuleNameAsString = () => "WRONG";
         assert.throws(() => f.api.complete(psu), /SUPPLY_IDENTITY_MISMATCH/);
     }
-    for (const reason of ["ADD_UNCONFIRMED", "WRONG_BUILD", "UNPLANNED_DEVICE"]) {
+    for (const changed of [true, false]) {
+        const f = simulation(plan), add = f.ws.addDevice;
+        const first = plan.devices.find(d => d.model === "AccessPoint-PT");
+        const second = plan.devices.find(d => d.model === "Motion Detector");
+        f.api.create(first);
+        let calls = 0;
+        f.ws.addDevice = (...args) => {
+            ++calls;
+            assert.equal(args[0], 28);
+            if (changed) add(...args);
+            return "";
+        };
+        const status = changed ? "ADD_EMPTY_CHANGED" : "ADD_EMPTY_UNCHANGED";
+        assert.throws(() => f.api.create(second), err => err.message === status);
+        assert.deepEqual(clone(f.api.creationEvidence()), {plan_type: 27, input_type: 28,
+            observed_type: changed ? 28 : null, before: 1, after: changed ? 2 : 1,
+            model_match: changed ? true : null, status});
+        assert.throws(() => f.api.create(second), /PHYSICAL_BLOCKED/);
+        assert.equal(calls, 1);
+        if (changed) {
+            assert.equal(f.devices[1].name, "Auto-1");
+            assert.throws(() => f.api.custody(), /CUSTODY_INVENTORY_CHANGED/);
+        } else {
+            assert.equal(f.api.custody(), true);
+        }
+    }
+    for (const reason of ["ADD_EMPTY_UNCHANGED", "WRONG_BUILD", "UNPLANNED_DEVICE"]) {
         const f = simulation(plan), d = clone(plan.devices[0]);
-        if (reason === "ADD_UNCONFIRMED") f.ws.addDevice = () => {f.writes.push("attempt"); return "";};
+        if (reason === "ADD_EMPTY_UNCHANGED") f.ws.addDevice = () => {f.writes.push("attempt"); return "";};
         if (reason === "WRONG_BUILD") f.app.getVersion = () => "9.0.1";
         if (reason === "UNPLANNED_DEVICE") d.x++;
         assert.throws(() => f.api.create(d), err => err.message === reason);
         assert.throws(() => f.api.create(d), /PHYSICAL_BLOCKED/);
-        assert.equal(f.writes.length, Number(reason === "ADD_UNCONFIRMED"));
+        assert.equal(f.writes.length, Number(reason === "ADD_EMPTY_UNCHANGED"));
     }
     {
         const f = single(nm);
