@@ -129,7 +129,8 @@ def check_refresh(page, *, close: bool):
                 document.dispatchEvent(new Event("visibilitychange"));
             };
             hide(true);
-            window.ready = JSON.stringify({state:"ready", count:1,
+            window.ready = JSON.stringify({state:"ready", count:1, devices:3,
+                build:"0123456789",version:"9.0.1.0858",links:2,ports:4,
                 events:[{seq:1,name:"hello",outcome:"COMPLETED",ms:10}]});
             window.$se = name => {
                 calls.push(name);
@@ -145,14 +146,35 @@ def check_refresh(page, *, close: bool):
     page.evaluate("hide(false); hide(false)")
     assert status.inner_text() == "Ready"
     page.get_by_role("region", name="Operation history").focus()
-    page.evaluate(
-        "window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))"
-    )
+    # Suspend between reads. A new request must not leave the old Ready
+    # state, build, counts or rows visible until its promise settles.
+    if close:
+        page.evaluate(
+            "window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))"
+        )
+    else:
+        page.evaluate("hide(true)")
     page.clock.run_for(6000)
     assert page.evaluate("calls.length") == 1
-    page.evaluate(
-        "window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))"
+    if close:
+        page.evaluate(
+            "window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))"
+        )
+    else:
+        page.evaluate("hide(false); hide(false)")
+    assert status.inner_text() == "Connecting"
+    assert not page.locator("tbody tr").count()
+    assert page.locator("#devices").inner_text() == "—"
+    assert page.locator("#count").inner_text() == ""
+    assert page.locator("#build").inner_text() == "Waiting for build"
+    assert page.get_by_role("button", name="Overview").evaluate(
+        "el => document.activeElement === el"
     )
+    for key in ("Tab", "Shift+Tab"):
+        page.keyboard.press(key)
+        page.keyboard.press("Enter")
+        assert status.inner_text() == "Connecting"
+        assert not page.get_by_role("table").count()
     page.clock.run_for(1500)
     assert page.evaluate("calls.length") == 2
 
@@ -179,6 +201,7 @@ def check_refresh(page, *, close: bool):
     assert status.inner_text() == "Unavailable"
     assert not page.locator("tbody tr").count()
     page.clock.run_for(30000)
+    assert status.inner_text() == "Unavailable"
     assert page.evaluate("calls.length") == 4
     if close:
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")

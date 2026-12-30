@@ -274,12 +274,16 @@ Preserve idle duty, full validation, claim and receipt semantics, one
 outstanding request, per-operation admission and independent reads.
 The panel is read-only by reviewed code. Keep network changes and control
 requests out of the view. Test the panel separately from expansion.
-Pause status reads while hidden. Invalidate pending samples on hide or
-after 4.5 seconds without a reply. A timeout clears stale results and
-shows Unavailable. Wait for the existing call to settle before another
-read, even if it never returns. An explicit stopped state or final page
-exit ends this view's polling. Neither a timeout nor page exit proves
-native shutdown. If the view stays unavailable, check the host separately.
+Pause status reads while hidden. On return, clear the previous build,
+counts and rows before starting a fresh read. A previous request still
+in flight leaves the panel Unavailable until it settles. Invalidate
+pending samples on hide or after 4.5 seconds without a reply. A timeout
+clears stale results and shows Unavailable. Wait for the existing call to
+settle before another read, even if it never returns. An explicit stopped
+state or final page exit ends this view's polling. A visible document
+without either signal cannot infer a close. Neither a timeout nor page
+exit proves native shutdown. If the view stays unavailable, check the
+host separately.
 
 For a completed agent link creation, compare the requested pair in one
 independent, bound topology read. Require a single port per endpoint on

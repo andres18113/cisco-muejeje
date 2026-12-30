@@ -92,14 +92,16 @@ function render(snapshot) {
     if (key===revision) return;
     revision=key;
     const ready=snapshot.state==="ready";
-    status(ready ? snapshot.pending ? "Working" : "Ready" :
+    const connecting=snapshot.state==="connecting";
+    if(connecting)status("Connecting","");
+    else status(ready ? snapshot.pending ? "Working" : "Ready" :
         snapshot.state==="uncertain" ? "Check pending work" :
         snapshot.state==="stopped" ? "Stopped" :
         snapshot.state==="blocked" ? "Blocked" : "Unavailable",ready?"good":"warn");
     const events=snapshot.events || [];
     const rows=tab===2 ? events.filter(e=>/^module\./.test(e.name)) : events.slice(0,tab===0?8:12);
     byId("version").textContent="Packet Tracer "+(snapshot.version||"");
-    byId("build").textContent=snapshot.build||"Disconnected";
+    byId("build").textContent=connecting ? "Waiting for build" : snapshot.build||"Disconnected";
     byId("summary").hidden=tab!==0;
     byId("heading").textContent=["Recent operations","Last 12 operations","Recent module operations"][tab];
     byId("count").textContent=snapshot.count==null ? "" :
@@ -111,7 +113,7 @@ function render(snapshot) {
     if(!rows.length && history.contains(document.activeElement))tabs[tab].focus();
     history.hidden=!rows.length;
     document.querySelector(".empty").hidden=!!rows.length;
-    byId("empty").textContent=!ready ? "No activity available" :
+    byId("empty").textContent=connecting ? "Waiting for status" : !ready ? "No activity available" :
         tab===2 ? "No module operations in recent activity" : "Waiting for the first request";
     for(const e of rows){
         const row=body.insertRow();
@@ -140,9 +142,10 @@ function visibility(value){
     if(stopped || hidden===value)return;
     hidden=value;
     clearTimeout(timer);
-    if(hidden)stale=reading;
-    else if(reading)render({state:"unavailable"});
-    else refresh();
+    if(hidden){stale=reading;return;}
+    // Drop the cached sample before the first visible read, even between polls.
+    render({state:reading ? "unavailable" : "connecting"});
+    if(!reading)refresh();
 }
 async function refresh(){
     if(stopped || hidden || reading)return;
