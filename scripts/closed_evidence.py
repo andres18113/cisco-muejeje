@@ -216,7 +216,7 @@ def _check(plan, view):
             continue
         types = {d["type"]}
         if model in _IOT:
-            types.add(28)
+            types.add(39)
         elif model in ("Printer-PT", "Laptop-PT"):
             types.add(10 if model == "Printer-PT" else 18)
         actual, kind = view.devices[name]

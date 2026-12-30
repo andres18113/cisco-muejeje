@@ -165,14 +165,14 @@ for (const limit of [1, 5]) {
     const f = fixture(), add = f.ws.addDevice;
     f.ws.addDevice = (...args) => {
         if (args[1] === "Motion Detector") {
-            assert.equal(args[0], 28);
+            assert.equal(args[0], 39);
             return "";
         }
         return add(...args);
     };
     assert.equal(f.run().code, "ADD_EMPTY_UNCHANGED");
     const prior = JSON.parse(f.files.get(f.path("creation-evidence.json")));
-    assert.equal(prior.input_type, 28);
+    assert.equal(prior.input_type, 39);
     assert.equal(prior.observed_type, null);
     assert.equal(prior.before, prior.after);
     assert.equal(f.host.writes.length, 2);

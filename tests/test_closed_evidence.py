@@ -64,7 +64,7 @@ def _readback(plan):
                 )
             )
         kind = {"Laptop-PT": 18, "Printer-PT": 10}.get(
-            model, 28 if d["type"] == 27 else d["type"]
+            model, 39 if d["type"] == 27 else d["type"]
         )
         devices.append(dict(d, x=d["x"] - 23, y=d["y"] - 15, type=kind, ports=ports))
     graph = dict(devices=devices, links=links)

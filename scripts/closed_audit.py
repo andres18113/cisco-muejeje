@@ -296,7 +296,7 @@ class _Session:
             rec = self.require(key)
             actual = observed.get(d["name"], rec)
             kind = {"Printer-PT": 10, "Laptop-PT": 18}.get(
-                d["model"], 28 if d["type"] == 27 else d["type"]
+                d["model"], 39 if d["type"] == 27 else d["type"]
             )
             self.check(
                 actual.get("type") in (d["type"], kind)

@@ -97,7 +97,7 @@ function cmClosedPhysical(ipc, plan) {
     function checkType(d, s) {
         var kind = d.getType();
         check(kind === s.type || (s.model === "Printer-PT" && kind === 10) ||
-            (s.model === "Laptop-PT" && kind === 18) || (s.type === 27 && kind === 28),
+            (s.model === "Laptop-PT" && kind === 18) || (s.type === 27 && kind === 39),
             "DEVICE_TYPE_MISMATCH");
         return kind;
     }
@@ -116,13 +116,13 @@ function cmClosedPhysical(ipc, plan) {
         return d.getType() === 45 && d.getModel() === "Power Distribution Device" &&
             d.getPortCount() === 0;
     }
-    // The classic plan uses older category ordinals. Device.getType and
-    // the 9.0 IPC DeviceType enum insert SWITCH3650 before LAPTOP. Bind one
-    // native request up front, never try an alternate type after dispatch.
+    // The catalog groups endpoint families. The five stock smart objects
+    // use a separate creation type. Keep the single native request distinct
+    // from both the original category and the independently read device.
     function nativeType(s) {
         if (s.model === "Printer-PT") return 10;
         if (s.model === "Laptop-PT") return 18;
-        return s.type === 27 ? 28 : s.type;
+        return s.type === 27 ? 39 : s.type;
     }
     function creationEvidence() {
         return lastCreation && JSON.parse(JSON.stringify(lastCreation));

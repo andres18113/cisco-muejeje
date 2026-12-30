@@ -456,3 +456,20 @@ out of the journal. Reject uncertain or paginated responses without
 issuing a continuation or another command. Any incomplete verification
 must be visible independently of a successful save. A routing-core test
 can show serial state but has no connected access LANs or phones.
+
+### Connected things and shutdown
+
+The alternate Motion Detector type 28 at dab8575d returned an empty name.
+The observed device count stayed at three including the managed PDU.
+The saved partial stayed unchanged. Both exits were zero, but supervision
+failed at termination within 12 ms of the recorded process exit. Retain
+the unverified verdict. For later monitors check the retained owner
+handle and concurrent PIDs before classifying a vanishing process image.
+Keep a record of the last observation in case of a mismatch.
+
+The [public model reference](https://github.com/kimmknight/PTBuilder/blob/8185e2b13f27f152bb635887d398fc2bd9715ba7/source/devices.js#L89-L134)
+lists request type 39 for the five named IoT models. Use this number in
+a separate hardware run. Do not import third-party source, call the
+device factory, or retry a submission. Confirm actual model, type,
+identity, position and ports independently. Retain a mismatched
+observation without granting permission to configure that device.

@@ -24,7 +24,7 @@ function cmClosedConfiguration(ipc, plan) {
         check(actual === target.type ||
             (target.model === "Printer-PT" && target.type === 8 && actual === 10) ||
             (target.model === "Laptop-PT" && target.type === 17 && actual === 18) ||
-            (target.type === 27 && actual === 28 &&
+            (target.type === 27 && actual === 39 &&
                 /^(Motion Detector|Smoke Detector|Webcam|Humiture Monitor|Temperature Monitor)$/.test(target.model)),
             "CONFIG_DEVICE");
         return d;

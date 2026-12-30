@@ -114,7 +114,7 @@ function run() {
         assert.equal(receipt.created, true);
         const expected = d.model === "Printer-PT" ? 10 : d.model === "Laptop-PT" ? 18 :
             ["Webcam", "Smoke Detector", "Motion Detector", "Temperature Monitor", "Humiture Monitor"]
-                .includes(d.model) ? 28 : d.type;
+                .includes(d.model) ? 39 : d.type;
         assert.deepEqual(f.inputs.at(-1), {type: expected, model: d.model, x: d.x, y: d.y});
         assert.equal(receipt.plan_type, d.type);
         assert.equal(receipt.input_type, expected);
@@ -215,14 +215,14 @@ function exercise() {
         let calls = 0;
         f.ws.addDevice = (...args) => {
             ++calls;
-            assert.equal(args[0], 28);
+            assert.equal(args[0], 39);
             if (changed) add(...args);
             return "";
         };
         const status = changed ? "ADD_EMPTY_CHANGED" : "ADD_EMPTY_UNCHANGED";
         assert.throws(() => f.api.create(second), err => err.message === status);
-        assert.deepEqual(clone(f.api.creationEvidence()), {plan_type: 27, input_type: 28,
-            observed_type: changed ? 28 : null, before: 1, after: changed ? 2 : 1,
+        assert.deepEqual(clone(f.api.creationEvidence()), {plan_type: 27, input_type: 39,
+            observed_type: changed ? 39 : null, before: 1, after: changed ? 2 : 1,
             model_match: changed ? true : null, status});
         assert.throws(() => f.api.create(second), /PHYSICAL_BLOCKED/);
         assert.equal(calls, 1);
