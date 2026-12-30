@@ -829,7 +829,7 @@ four-sample windows. This is offline evidence only.
 
 ### Selecting a handset identity independently of the cable
 
-Risk L. Six earlier deployment and reload attempts exposed voice
+Risk L. Earlier deployment and reload attempts exposed voice
 problems at scale. The last saved project had all 69 switch ports on
 voice VLAN 20, yet neither final CME sample contained a registration.
 In an isolated seven-handset control, the first usable MAC in native
@@ -905,4 +905,89 @@ profiles rendered deterministically and passed JavaScript syntax
 checks. Removing exactly the 69 identity fields restored the entire
 previous plan. The full manifest plan hash is
 02d37c8d11729930c40a5691caa32b1a24a1044271a0f05db22d9591511b3303.
-The native result at scale remains to be measured.
+
+### Native full deployment and read-only reload at 6e9beb83
+
+On Packet Tracer 9.0.1.0858 a fresh private editor exported one On
+Demand module with the eleven reviewed permissions. Both roles used
+that export. Each checked the stored source and interface independently.
+The deployment started empty and saved one new project. A different
+process opened a byte-identical copy in a separate read-only session.
+The project and copy each had 409352 bytes. The following hashes apply
+to the tested trial only.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Assembled script | `fe40f57ae2286a1435c85760199240577e949e16b956cb2a443051feb1584f58` |
+| Cisco export | `0cbc1edd07ee4f40a71d4a2d8246e03a76e3192ca785c4e37469ed6c06e4aca7` |
+| Saved project and reloaded copy | `2064b4264e19cb970e32f2be5ba5a133e4d580e56ed579764738cc5b771b073b` |
+
+The controller recorded 4436 attempts, exactly the planned minimum.
+Reload issued a single open and no configuration or save. The two
+sessions recorded 2297 and 856 completed steps. An independent review
+reproduced the audit on copies of the 6632 and 863 sealed JSON records.
+
+| Observation | During deployment | After reload |
+| --- | --- | --- |
+| Devices, two-ended cables, one-ended antenna records | 314, 219, 112 | 314, 219, 112 |
+| Routers with four serial ports after NM-4A/S insertion | 3 | 3 |
+| Router interfaces and subinterfaces up/up | 15 of 15, including six serial endpoints | 15 of 15, including six serial endpoints |
+| RIP transit networks learned | Three, two paths each | Three, two paths each |
+| Data clients with unique in-pool addresses | 107 of 107 | 107 of 107 |
+| Switch access ports reporting data VLAN 10 and voice VLAN 20 | 69 | 69 |
+| Phones showing Vlan20 and a unique in-pool address | 0 | 69 |
+| CME registrations on Router4, Router0 and Router3 | 0, 0, 0 | 42, 20, 7 |
+
+In both late deployment windows, four consecutive samples satisfied
+the early exit rule. The first reload sample showed all 69 Vlan20
+interfaces and no usable client addresses yet. After 142.616 seconds
+of wall time all 107 data clients and 69 phones had usable addresses.
+The separate CME reads confirmed each binding, idle state, extension
+and corresponding Vlan20 address. The final network summary reported
+69 comparisons, 69 confirmations and no shared MACs or addresses.
+This check runs in memory. The sanitized records allow independent
+checks of counts and order but omit raw MACs. No call or forwarding
+test ran. One successful reload cannot establish future convergence.
+
+The strict paired audit returned 1 with `records_consistent=false`.
+Its three invalid deployment registration tables reported
+`UNREGISTERED`. They failed the positive registration requirement.
+The reloaded session had no audit errors. The graph and observation
+comparisons differed. Of 107 wired leases, 105 changed address. All 69
+phone interfaces were new. The 219 cables retained both endpoints and
+types. The 109 shifted device centers moved one pixel horizontally.
+The four simulator-added power distributors shifted by at most one
+pixel horizontally and 15 vertically. Neither association of the 95
+wireless clients nor actual power delivery was established.
+
+The engine accepted 428 of 445 configuration actions. Exactly 332 had
+a direct match. Including startup comparisons increased that union
+to 374. Nine interface groups had partial startup evidence, though
+their addresses, masks and line states were readable. The 45 VLAN
+definitions lacked independent startup evidence, and the 17 bridge APs
+still lack the management IP operation. It also accepted 217 control
+actions, 150 voice actions and 69 voice signals. Three dial rules
+were local. All 18 startup writes were acknowledged. Both startup
+comparisons matched 692 of 749 groups, partially matched nine and left
+48 unobservable, including the three phone file generation commands.
+
+All three process pairs exited with code zero, restored the seven
+inventory entries and ended with empty jobs and no recorded faults.
+The main process and job peaks, rounded up in MiB, were 4321 and 4642
+for deployment and 1588 and 1900 for reload. Ceilings remained 5 GiB
+and 6 GiB respectively. These are single measurements at this revision.
+
+An editor identity query failed before any export action. The operator
+checked both retained identities and the original window state. A
+reviewed one-use continuation completed the remaining export steps
+in the same editor. Subsequent supervision permits at most three
+read-only CIM queries solely on an empty failed observation of the
+specified exception type. Partial rows or a changed process still stop
+the run. Forty-four simulated cases covered both PowerShell versions.
+
+A separate delivery export used the same plan, new trial identity,
+new grants and the bounded observer. Its editor closed cleanly.
+Controller preflight passed without starting either deployment role.
+Its export bytes differ by design. The measured network results above
+belong to the exercised trial. General agent operations, other topologies
+and the default V5 route are unchanged.

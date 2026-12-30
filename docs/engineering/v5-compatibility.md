@@ -5,8 +5,44 @@ The offline comparison (risk M) covers tracked declarations, callers,
 advertised schemas and pure renderers. Reject unmapped helpers and UI
 functions. Keep the comparison free of dispatch, snippet execution and
 installed-module inspection. Separate native trials below cover specific
-exports only. Full CP-SCALE deployment and comparative native latency
-remain open.
+exports only. The fixed CP-SCALE plan also has a separate native run.
+Comparative native latency and general replacement remain open.
+
+## Fixed CP-SCALE deployment at 6e9beb83
+
+The [full deployment record](change-briefs/agent-deployment.md#native-full-deployment-and-read-only-reload-at-6e9beb83)
+covers a one-trial On Demand module built by `scripts.build_closed_agent`.
+The approved controller starts from an empty disposable project, saves
+once, then opens a copy in a fresh process for readback. An imported
+module alone cannot authorize deployment. The interactive agent and the
+historical coverage figures below retain their original scope.
+
+- The fixed plan created all 314 devices, including the 123 outside the
+  earlier fixture. All 219 cables matched. Each of the three 2811 routers
+  exposed four serial ports after NM-4A/S installation. All six connected
+  endpoints were up/up. All three routers learned RIP transit routes.
+- Of 445 configuration actions, 428 were accepted. Direct and startup
+  evidence fully matched 374 distinct actions. The 17 AccessPoint-PT
+  management addresses remain reservations. The bridge model does not
+  expose the required host IPv4 operation.
+- The running project had zero registrations. After reload all 107
+  data clients and all 69 phones had unique in-pool addresses. All 69
+  phones registered with the expected Vlan1 identity and matching Vlan20
+  address. The Switch port carries the cable. Calls, wireless association
+  and end-to-end forwarding remain untested.
+
+For offline review, use the exact checkout that produced the tested
+build. Pass two separate flat directories of sealed JSON copies.
+
+```sh
+.venv/bin/python -m scripts.closed_audit --profile full --trial "$TRIAL" --deploy "$DEPLOY_COPY" --reopen "$REOPEN_COPY"
+```
+
+Exit 1 in this trial preserves the deployment registration failures and
+differences across sessions. Check the role-specific registration
+summary and separate evidence alongside that verdict. The offline
+audit cannot establish file identity, process exit or inventory
+restoration. Check those independently.
 
 ## Reproduce the inventory
 
