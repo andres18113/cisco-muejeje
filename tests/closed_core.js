@@ -24,7 +24,9 @@ function decorate(d, o, log) {
     };
     Object.assign(d, {getHostName: () => s.host, getEnablePassword: () => "", getEnableSecret: () => "",
         getConsoleLine: line, getIpcTerminalLine: line, state: s,
-        getStartupFile() { return ["hostname " + s.host, "!", "end"]; },
+        getStartupFile() {
+            return o.startup ? o.startup(s.host) : ["hostname " + s.host, "!", "end"];
+        },
         enterCommand(c, start) {
             log.push([d.getName(), c, start]);
             if (o.reply) { const r = o.reply(c, log); if (r) return r; }
@@ -78,6 +80,22 @@ function run(o) {
         decorate(f.host.devices[f.host.devices.length - 1], o || {}, log);
         return name;
     };
+    if (o && o.recordConflict) {
+        const io = f.a.files, exists = io.fileExists;
+        io.fileExists = p => p === f.path(o.recordConflict) || exists(p);
+    }
+    if (o && o.diagnosticFailure) {
+        const io = f.a.files, write = io.writePlainTextToFile;
+        io.writePlainTextToFile = (path, text) => {
+            if (path === f.path("failure.json") && o.diagnosticFailure === "formatter") {
+                f.a.run.memory.evidence = () => { throw Error("private format error"); };
+            }
+            if (path === f.path("persistence-state.json") && o.diagnosticFailure === "storage") {
+                throw Error("private storage error");
+            }
+            return write(path,text);
+        };
+    }
     return drive(f, "deploy", log);
 }
 const variants = [
@@ -97,6 +115,7 @@ for (const [name, o] of variants) {
         assert.ok(r.f.saves[0].endsWith("/partial.pkt"));
     } else {
         assert.equal(r.failure, null, name + " " + JSON.stringify(r.failure));
+        assert.equal(r.get("persistence-state.json"), null);
         assert.equal(r.log.length, 126);
         assert.equal(r.log.filter(x => x[1] === "show ip interface brief").length, 3);
         assert.equal(r.log.filter(x => x[1] === "write memory").length, 3);
@@ -145,5 +164,66 @@ for (const [reply, code, reason] of [
     assert.equal(r.get("observed-18.json").result.code, "UNOBSERVABLE");
     assert.equal(r.get("serial-0.json").result.code, "LINE_UP");
     assert.ok(log.length === 3 && log.every(x => x[1] === "show ip interface brief"));
+}
+for (const diagnosticFailure of [null, "formatter", "storage"]) {
+    // An uncertain second save is final, even when the optional diagnostic fails.
+    let writes = 0;
+    const text = "Building configuration...\r\n[OK]\r\n%private-value\r\n[confirm]";
+    const r = run({diagnosticFailure, reply(c) {
+        if (c === "write memory" && ++writes === 2) return {first:0, second:text};
+    }});
+    for (let i = 0; i < 3; i++) r.f.step();
+    assert.equal(writes, 2);
+    assert.equal(r.failure.code, "WRITE_UNCERTAIN");
+    assert.equal(r.failure.position, 1);
+    assert.equal(r.result, null);
+    assert.equal(r.get("persist-0.json").result.code, "WRITE_ACCEPTED");
+    assert.equal(r.get("persist-1.json"), null);
+    assert.equal(r.get("persist-2.json"), null);
+    assert.equal(r.f.saves.length, 1);
+    assert.ok(r.f.saves[0].endsWith("/partial.pkt"));
+    const state = r.get("persistence-state.json");
+    if (diagnosticFailure) assert.equal(state,null);
+    else assert.deepEqual(state, {operation:"WRITE",stage:"RESPONSE",form:"OBJECT",
+        status:0,chars:text.length,lines:4,cr:true,lf:true,ok:true,building:true,percent:true,
+        interactive:true,controls:false,echo:false,prompt:false});
+    assert.doesNotMatch(JSON.stringify([...r.f.files.values()]), /private-/);
+}
+for (const diagnosticFailure of [null, "formatter", "storage"]) {
+    // Late startup failure keeps the project and all earlier receipts.
+    let reads = 0;
+    const sample = ["hostname Router0\r\n", " description private-value", "!", "end", "extra"];
+    const r = run({diagnosticFailure, startup(host) {
+        return ++reads === 2 ? sample : ["hostname "+host,"end"];
+    }});
+    for (let i = 0; i < 3; i++) r.f.step();
+    assert.equal(reads,2);
+    assert.equal(r.log.filter(x=>x[1]==="write memory").length,3);
+    assert.equal(r.failure.code,"IOS_TRAILING_OUTPUT");
+    assert.equal(r.result,null);
+    assert.equal(r.f.saves.length,1);
+    assert.ok(r.f.saves[0].endsWith("/result.pkt"));
+    assert.equal(r.get("startup-0.json").result.code,"STARTUP_LINES");
+    assert.equal(r.get("startup-1.json"),null);
+    assert.equal(r.get("startup-2.json"),null);
+    assert.equal(r.get("persist-2.json").result.code,"WRITE_ACCEPTED");
+    const state=r.get("persistence-state.json");
+    if (diagnosticFailure) assert.equal(state,null);
+    else assert.deepEqual(state,{operation:"STARTUP",stage:"COMPARE",form:"ARRAY",
+        length:5,strings:5,chars:sample.join("").length,longest:sample[1].length,cr:true,lf:true,
+        embedded:false,indented:true,hostname:true,end:true,trailing:true,percent:false,hash:false});
+    assert.doesNotMatch(JSON.stringify([...r.f.files.values()]),/private-/);
+}
+for (const label of ["persist-1", "startup-1"]) {
+    // The native operation succeeded. A later journal failure must not
+    // report that success as a failed operation or advance the controller.
+    const r=run({recordConflict:label+".json"});
+    for (let i=0; i<3; i++) r.f.step();
+    assert.equal(r.failure.code,"RECORD_UNCERTAIN");
+    assert.equal(r.get("persistence-state.json"),null);
+    assert.equal(r.log.filter(x=>x[1]==="write memory").length,label==="persist-1"?2:3);
+    assert.equal(r.get("persist-0.json").result.code,"WRITE_ACCEPTED");
+    assert.equal(r.get("startup-2.json"),null);
+    assert.equal(r.f.saves.length,label==="persist-1"?0:1);
 }
 console.log("routing-core terminal checks passed");

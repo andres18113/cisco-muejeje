@@ -97,6 +97,12 @@ function cmClosedTick(a) {
             cmClosedRecord(a, "failure", {step:r.step, position:r.position, seq:r.seq, code:code});
             if (a.run) cmClosedPreserve(a, a.run, code);
         } catch (ioError) { /* Lost evidence requires independent inspection. */ }
+        // Optional diagnostics come last. A failed readback, late formatter
+        // error or unavailable journal must never resume the controller.
+        try {
+            var shape = r.memory && r.memory.evidence();
+            if (shape) cmClosedRecord(a, "persistence-state", shape);
+        } catch (unavailable) { /* Retain the original outcome and receipts. */ }
     } finally {
         a.busy = false;
     }

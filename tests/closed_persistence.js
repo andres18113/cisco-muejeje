@@ -105,7 +105,9 @@ module.exports = (ctx, mock, finish, compiled) => {
         d.response=()=>response;
         api.names()[0]="foreign";
         assert.equal(api.write(0).result.code,"WRITE_ACCEPTED");
+        assert.equal(api.evidence(),null);
         const record=api.read(0);
+        assert.equal(api.evidence(),null);
         assert.equal(record.name,"R1");
         assert.equal(record.result.actions[0].state,"MATCH");
         assert.doesNotMatch(JSON.stringify(record),/private-value|Core/);
@@ -134,6 +136,19 @@ module.exports = (ctx, mock, finish, compiled) => {
         assert.throws(()=>api.write(0),/PERSISTENCE_BLOCKED/);
         assert.equal(calls.length,1);
     }
+    for (const status of [0,2,4,5,NaN,1.5,-2,"0","private-value",false]) {
+        const {api,d,calls}=fixture();
+        d.response=()=>[status,"private-value"];
+        assert.throws(()=>api.write(0),/WRITE_UNCERTAIN/);
+        const evidence=api.evidence();
+        assert.equal(evidence.form,"ARRAY");
+        assert.equal(evidence.status,[0,2,4].includes(status)?status:null);
+        assert.equal(evidence.chars,13);
+        assert.doesNotMatch(JSON.stringify(evidence),/private-value|Core|R1/);
+        evidence.stage="changed";
+        assert.equal(api.evidence().stage,"RESPONSE");
+        assert.equal(calls.length,1);
+    }
     for (const change of [
         d=>d.mode="user",d=>d.suffix=">",d=>d.input="pending",d=>d.host="Wrong",
         d=>d.boot=true,d=>d.getPower=()=>false,d=>d.getName=()=>"foreign",
@@ -149,6 +164,7 @@ module.exports = (ctx, mock, finish, compiled) => {
             assert.throws(()=>api.write(0),/PERSISTENCE_/);
             assert.throws(()=>api.write(0),/PERSISTENCE_BLOCKED/);
             assert.equal(calls.length,before?0:1);
+            assert.equal(api.evidence().stage,before?"PREFLIGHT":"POSTCHECK");
         }
     }
     for (const vector of ["hostname Core,end", [],{}, null, ["hostname Core\nend"], ["end",false],
@@ -158,6 +174,10 @@ module.exports = (ctx, mock, finish, compiled) => {
         const {d,api,calls}=fixture("reopen");
         d.getStartupFile=()=>{calls.push("read");return vector;};
         assert.throws(()=>api.read(0),/STARTUP_VECTOR|IOS_/);
+        const evidence=api.evidence();
+        assert.equal(evidence.operation,"STARTUP");
+        assert.doesNotMatch(JSON.stringify(evidence),/Core|R1|--More--/);
+        assert.equal(evidence.length,Array.isArray(vector)||typeof vector==="string"?vector.length:null);
         assert.throws(()=>api.read(0),/PERSISTENCE_BLOCKED/);
         assert.deepEqual(calls,["read"]);
     }
@@ -177,6 +197,8 @@ module.exports = (ctx, mock, finish, compiled) => {
         else if (mode==="read-first") assert.throws(()=>api.read(0),/PERSISTENCE_ORDER/);
         else assert.throws(()=>api.write(mode==="index"?"0":0),/PERSISTENCE_/);
         assert.equal(calls.length,mode==="exception"?1:0);
+        if (mode==="exception") assert.deepEqual(JSON.parse(JSON.stringify(api.evidence())),
+            {operation:"WRITE",stage:"CALL"});
     }
     console.log("closed persistence checks passed");
 };

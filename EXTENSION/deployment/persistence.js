@@ -4,6 +4,14 @@
 function cmClosedPersistence(ipc, plan, config, role) {
     var entries = [], byName = {}, seenMac = {}, written = 0, read = 0;
     var failed = false, busy = false, fault, expectedCalls = 0;
+    // Keep only bounded facts about the failed operation. Never retain the
+    // reply, vector, target, terminal, plan fields or native exception here.
+    var shape = null;
+    function form(value) {
+        return Array.isArray(value) ? "ARRAY" : typeof value === "string" ? "STRING" :
+            value === null || value === undefined ? "MISSING" :
+            typeof value === "object" ? "OBJECT" : "OTHER";
+    }
     function check(ok, code) {
         if (!ok) {
             fault = new Error(code);
@@ -48,6 +56,7 @@ function cmClosedPersistence(ipc, plan, config, role) {
     function guard(index, writing, work) {
         check(!failed && !busy, "PERSISTENCE_BLOCKED");
         busy = true;
+        shape = {operation:writing ? "WRITE" : "STARTUP", stage:"PREFLIGHT"};
         try {
             check(!writing || role === "deploy", "PERSISTENCE_READ_ONLY");
             check(index === (writing ? written : read) && index < entries.length &&
@@ -62,7 +71,9 @@ function cmClosedPersistence(ipc, plan, config, role) {
             // Consume before any native call. Never repeat a possible effect.
             if (writing) written++;
             else read++;
-            return {name:entry.name, result:work(entry)};
+            var record = {name:entry.name, result:work(entry)};
+            shape = null;
+            return record;
         } catch (e) {
             failed = true;
             if (e && e === fault) throw e;
@@ -95,28 +106,71 @@ function cmClosedPersistence(ipc, plan, config, role) {
     function save(entry) {
         var d = enabled(entry);
         check(typeof d.enterCommand === "function", "PERSISTENCE_UNSUPPORTED");
+        shape.stage = "CALL";
         var pair = d.enterCommand("write memory", "enable");
+        shape.stage = "RESPONSE";
+        shape.form = form(pair);
         var array = Array.isArray(pair), text = array ? pair[1] : pair && pair.second;
-        check((array ? pair.length === 2 && pair[0] === 0 && Object.keys(pair).length === 2 :
-            pair && pair.first === 0 && Object.keys(pair).sort().join(",") === "first,second") &&
+        var status = array ? (pair.length === 2 ? pair[0] : null) : pair && pair.first;
+        shape.status = (array || shape.form === "OBJECT") && typeof status === "number" &&
+            status % 1 === 0 && status >= 0 && status <= 4 ? status : null;
+        shape.chars = typeof text === "string" ? text.length : null;
+        if (typeof text === "string" && text.length <= 4096) {
+            shape.lines = text.split(/\r?\n/).length;
+            shape.cr = text.indexOf("\r") >= 0;
+            shape.lf = text.indexOf("\n") >= 0;
+            shape.ok = text.indexOf("[OK]") >= 0;
+            shape.building = text.indexOf("Building configuration...") >= 0;
+            shape.percent = text.indexOf("%") >= 0;
+            shape.interactive = /--\s*more\s*--|\[confirm\]|\[yes\/no\]|password\s*:/i.test(text);
+            shape.controls = /[^\x20-\x7e\r\n]|\r(?!\n)/.test(text);
+        }
+        check((array ? status === 0 && Object.keys(pair).length === 2 :
+            pair && status === 0 && Object.keys(pair).sort().join(",") === "first,second") &&
             typeof text === "string" && text.length <= 4096 &&
             !/[^\x20-\x7e\r\n]|\r(?!\n)/.test(text), "WRITE_UNCERTAIN");
         var rows = text.trim().split(/\r?\n/), prompt = entry.host + "#";
-        if (rows[0] === "write memory" || rows[0] === prompt + "write memory") rows.shift();
-        if (rows[rows.length - 1] === prompt) rows.pop();
+        shape.echo = rows[0] === "write memory" || rows[0] === prompt + "write memory";
+        if (shape.echo) rows.shift();
+        shape.prompt = rows[rows.length - 1] === prompt;
+        if (shape.prompt) rows.pop();
         check(rows.join("\n") === "Building configuration...\n[OK]", "WRITE_UNCERTAIN");
+        shape.stage = "POSTCHECK";
         enabled(entry);
         return {code:"WRITE_ACCEPTED", verified:false};
     }
 
     // Never stringify or split a vector on commas. VLAN lists use commas too.
     function startup(d) {
+        shape.stage = "CALL";
         var vector = d.getStartupFile(), lines = [], size = 0;
+        shape.stage = "VECTOR";
+        shape.form = form(vector);
+        var count = Array.isArray(vector) || typeof vector === "string" ? vector.length : null;
+        shape.length = typeof count === "number" && count % 1 === 0 &&
+            count >= 0 && count <= 4294967295 ? count : null;
         check(Array.isArray(vector) && vector.length > 0 && vector.length <= 8192, "STARTUP_VECTOR");
+        shape.strings = shape.chars = shape.longest = 0;
+        shape.lf = shape.cr = shape.embedded = shape.indented = false;
+        shape.hostname = shape.end = shape.trailing = shape.percent = shape.hash = false;
         for (var i = 0; i < vector.length; ++i) {
             var line = vector[i];
+            if (typeof line === "string") {
+                shape.strings++;
+                shape.chars += line.length;
+                shape.longest = Math.max(shape.longest, line.length);
+            }
             check(typeof line === "string" && line.length <= 4096, "STARTUP_VECTOR");
+            if (line.indexOf("\r") >= 0) shape.cr = true;
+            if (line.indexOf("\n") >= 0) shape.lf = true;
             line = line.replace(/\r?\n$/, "");
+            if (/[\r\n]/.test(line)) shape.embedded = true;
+            if (/^[ \t]+\S/.test(line)) shape.indented = true;
+            if (/^hostname /i.test(line)) shape.hostname = true;
+            if (shape.end && line.trim()) shape.trailing = true;
+            if (line.trim() === "end") shape.end = true;
+            if (line.indexOf("%") >= 0) shape.percent = true;
+            if (line.indexOf("#") >= 0) shape.hash = true;
             size += line.length + 1;
             check(size <= 262144 && !/[\r\n#%]|^show running-config$/i.test(line), "STARTUP_VECTOR");
             lines.push(line);
@@ -147,12 +201,20 @@ function cmClosedPersistence(ipc, plan, config, role) {
             })};
         });
         var text = startup(device(entry));
+        shape.stage = "POSTCHECK";
         device(entry);
+        shape.stage = "COMPARE";
         var result = cmClosedRunning(text, entry.host, targets, check);
         result.code = "STARTUP_LINES";
         return result;
     }
     return {
+        evidence: function () {
+            if (!failed || !shape) return null;
+            var copy = {};
+            Object.keys(shape).forEach(function (key) { copy[key] = shape[key]; });
+            return copy;
+        },
         names: function () { return entries.map(function (entry) { return entry.name; }); },
         write: function (i) { return guard(arguments.length === 1 ? i : null, true, save); },
         read: function (i) { return guard(arguments.length === 1 ? i : null, false, inspect); }
