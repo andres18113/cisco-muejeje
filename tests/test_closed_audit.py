@@ -1,0 +1,345 @@
+"""Check closed record auditing with generated plans and synthetic JSON only."""
+
+import json
+from copy import deepcopy
+
+import pytest
+from test_closed_evidence import _readback
+
+from scripts.build_closed_agent import PROFILES, ROOT, render
+from scripts.closed_audit import _audit, load_records, main
+from scripts.closed_plan import compile_plan
+
+_TRIAL = "f" * 32
+
+
+@pytest.fixture(scope="module")
+def profiles():
+    """Build immutable expected inputs for all three profiles."""
+    return {
+        p: (compile_plan(ROOT, p), json.loads(render(p, _TRIAL)["manifest.json"]))
+        for p in PROFILES
+    }
+
+
+def _session(plan, m, role):
+    deploy = role == "deploy"
+    session = ("a" if deploy else "b") * 32
+    graph = _readback(plan)
+    common = dict(session=session, build=m["build"])
+    data = dict(
+        engine=dict(
+            common,
+            module=m["module"],
+            version=m["version"],
+            pt=m["pt"],
+            heartbeat_ms=300000,
+            state="stopped",
+            v=1,
+            capabilities=[],
+            last_seq=0,
+        ),
+        topology=graph,
+        document=dict(size=4321, role=role),
+    )
+    common.update(trial=_TRIAL, role=role)
+    tick = 1000 if deploy else 500000
+    data["permit"] = dict(common, issued=tick)
+    data["entry"] = dict(data["permit"])
+    index = 0
+    count = 0
+
+    def attempt(step, i):
+        nonlocal index
+        index += 1
+        data[f"attempt-{index}"] = dict(step=step, index=i, time=tick + 10 * index)
+
+    devices = {d["name"]: d for d in graph["devices"]}
+
+    def ap(a):
+        return devices[a["name"]]["model"] == "AccessPoint-PT"
+
+    actions = plan["actions"]
+    if deploy:
+        for i, d in enumerate(plan["devices"]):
+            attempt("devices", i)
+            row = devices[d["name"]]
+            data[f"device-{i}"] = dict(
+                created=True,
+                plan_type=d["type"],
+                input_type=row["type"],
+                type=row["type"],
+                x=row["x"],
+                y=row["y"],
+            )
+            count += 1
+        for i, mod in enumerate(plan["modules"]):
+            attempt("modules", i)
+            data[f"module-{i}"] = dict(mod)
+            count += 1
+        for i in range(len(plan["links"])):
+            attempt("links", i)
+            count += 1
+        steps = (
+            [a for a in actions if a["phase"] != "control"]
+            + plan["voice_signals"]
+            + [a for a in actions if a["phase"] == "control"]
+        )
+        for i, a in enumerate(steps):
+            code, n = "ACCEPTED", len(a["commands"]) + 1
+            if ap(a):
+                code, n = "AP_NO_ADDRESS_CHANNEL", 0
+            elif a["kind"] == "configure_dial_rule":
+                code, n = "LOCAL_DIAL_RULE", 0
+            elif a["kind"] == "set_endpoint_static":
+                n = 3 + int(bool(a["dns"]))
+            for _ in range(max(1, n)):
+                attempt("apply", i)
+            data[f"action-{i}"] = dict(
+                id=a["id"],
+                result=dict(done=True, code=code, accepted=n, verified=False),
+            )
+            count += 1
+        data["before-save"] = deepcopy(graph)
+        attempt("save", 0)
+    else:
+        attempt("entry", 0)
+        data["document"]["returned"] = None
+    count += 2
+    for i, mod in enumerate(plan["modules"]):
+        data[f"inspected-{i}"] = dict(
+            name=mod["name"],
+            slot=mod["slot"],
+            supply="MATCH" if mod["slot"] == "2/4" else None,
+        )
+        count += 1
+    for i, a in enumerate(actions):
+        result = dict(code="UNOBSERVABLE", verified=False)
+        if ap(a):
+            result.update(code="AP_NO_ADDRESS_CHANNEL")
+        elif a["kind"].startswith("set_endpoint"):
+            port = next(
+                p for p in devices[a["name"]]["ports"] if p.startswith(a["port"] + "=")
+            )
+            result.update(
+                code="MATCH", verified=True, address=port.split("=")[1].split("/")[0]
+            )
+        elif a["kind"] == "configure_hostname":
+            result.update(code="MATCH", verified=True)
+        elif a["kind"] == "configure_dial_rule":
+            result.update(code="LOCAL_DIAL_RULE")
+        elif a["kind"] == "bind_phone_to_extension":
+            result.update(code="PHONE_MAC_ONLY")
+        data[f"observed-{i}"] = dict(id=a["id"], result=result)
+        count += 1
+    if any(x["file"] == "deployment/inspection.js" for x in m["inputs"]):
+        hosts = list(dict.fromkeys(row["name"] for row in plan["verification"]["l3"]))
+        for i, serial in enumerate(plan["verification"]["serial"]):
+            data[f"serial-{i}"] = dict(serial, result={"placeholder": 1})
+            count += 1
+        for i, name in enumerate(hosts):
+            data[f"interfaces-{i}"] = dict(name=name, result={"placeholder": 1})
+            count += 1
+            if plan["verification"]["extensions"]:
+                data[f"registration-{i}"] = dict(name=name, result={"placeholder": 1})
+                count += 1
+        ios = [
+            d
+            for d in plan["devices"]
+            if d["model"] in {"2811", "3560-24PS", "3650-24PS", "2960-24TT"}
+        ]
+        for i, d in enumerate(ios):
+            data[f"running-{i}"] = dict(name=d["name"], result={"placeholder": 1})
+            count += 1
+    data["result"] = dict(
+        common, attempts=index, bytes=4321, count=count, verified=False
+    )
+    return data
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_complete_copies_and_missing_observations(profiles, profile):
+    """Do not confuse a full journal with service or shutdown verification."""
+    p, m = profiles[profile]
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"], report
+    assert report["verified"] is False
+    assert report["reopen"]["attempts"]["recorded"] == 1
+    if profile == "hardware":
+        assert report["deploy"]["expected_completed"] == 20
+        assert report["deploy"]["attempts"]["recorded"] == 17
+        assert report["reopen"]["expected_completed"] == 4
+        r["inspected-1"]["supply"] = "UNOBSERVABLE"
+        assert not _audit(p, m, d, r)["records_consistent"]
+    else:
+        if profile == "full":
+            assert report["deploy"]["actions"] == dict(
+                ACCEPTED=864, AP_NO_ADDRESS_CHANNEL=17, LOCAL_DIAL_RULE=3
+            )
+            assert report["reopen"]["reported_matches"] == 133
+        del r["observed-0"]
+        assert "observed-0" in _audit(p, m, d, r)["reopen"]["errors"]["missing"]
+
+
+@pytest.mark.parametrize(
+    "file,field,value",
+    [
+        ("permit", "issued", 1001),
+        ("entry", "role", "reopen"),
+        ("engine", "build", "a" * 64),
+        ("engine", "last_seq", False),
+        ("document", "size", True),
+        ("result", "verified", 0),
+        ("result", "count", 19),
+        ("result", "attempts", 16),
+        ("result", "bytes", 123),
+        ("attempt-1", "index", False),
+        ("attempt-14", "index", 12),
+        ("attempt-17", "step", "entry"),
+        ("attempt-1", "time", 500),
+        ("device-1", "type", 45),
+        ("device-1", "input_type", True),
+        ("inspected-0", "slot", "1/2"),
+        ("module-0", "model", "other"),
+    ],
+)
+def test_mismatched_records(profiles, file, field, value):
+    """Reject mismatched identities, booleans, indices and receipts."""
+    p, m = profiles["hardware"]
+    d = _session(p, m, "deploy")
+    d[file][field] = value
+    assert not _audit(p, m, d)["records_consistent"]
+
+
+def test_failure_and_missing_graph(profiles):
+    """Preservation and incomplete records cannot qualify as deployment."""
+    p, m = profiles["hardware"]
+    d = _session(p, m, "deploy")
+    d.update(
+        failure=dict(code="ADD_COUNT_MISMATCH", step="devices", position=8, seq=9),
+        preserving=dict(step="devices", index=8),
+    )
+    d["after-failure"] = d.pop("topology")
+    del d["attempt-3"], d["device-1"], d["result"]
+    d["untrusted-private-record"] = {}
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    assert "untrusted" not in json.dumps(report)
+    assert report["deploy"]["failure"]["position"] == 8
+    assert set(report["deploy"]["errors"]["missing"]) == {
+        "attempt-3",
+        "topology",
+        "result",
+        "device-1",
+    }
+
+
+def test_persistence_and_isolation(profiles):
+    """Detect changed coordinates and reusing a session with valid role fields."""
+    p, m = profiles["hardware"]
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    for k in ("engine", "permit", "entry", "result"):
+        r[k]["session"] = d[k]["session"]
+    r["topology"]["devices"][2]["x"] += 1
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    assert not report["persistence"]["checks"]["distinct_sessions"]
+    assert report["persistence"]["graph"]["differences"] == {"coordinates": 1}
+
+
+def test_voice_signal_order_and_dhcp(profiles):
+    """Detect a displaced signal, forged ID and duplicate lease."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    d["action-598"], d["action-599"] = d["action-599"], d["action-598"]
+    d["observed-1"]["id"] = "other"
+    i, j = [i for i, a in enumerate(p["actions"]) if a["kind"] == "set_endpoint_dhcp"][
+        :2
+    ]
+    d[f"observed-{j}"]["result"]["address"] = d[f"observed-{i}"]["result"]["address"]
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    assert report["deploy"]["errors"]["action_errors"] == ["action-598", "action-599"]
+    assert report["deploy"]["errors"]["observation_errors"] == [
+        "observed-1",
+        f"observed-{j}",
+    ]
+
+
+def test_diagnostic_envelopes(profiles):
+    """Count each additional query without awarding credit for its result."""
+    p, m = profiles["routing-core"]
+    m = dict(m, inputs=[dict(file="deployment/inspection.js")])
+    d = _session(p, m, "deploy")
+    report = _audit(p, m, d)
+    assert report["records_consistent"]
+    assert report["deploy"]["diagnostics"] == dict(
+        content_verified=False,
+        expected=dict(serial=6, interfaces=3, registration=0, running=3),
+    )
+    d["serial-2"]["port"] = "Serial1/3"
+    del d["interfaces-1"]
+    d["registration-1"] = {}
+    errors = _audit(p, m, d)["deploy"]["errors"]
+    assert errors["invalid"] == ["serial-2"]
+    assert errors["missing"] == ["interfaces-1"]
+    assert errors["unexpected_records"] == [1]
+
+
+def test_cli_and_duplicate_fields(profiles, tmp_path, capsys):
+    """Read plain JSON without modifying records, fail closed on ambiguous keys."""
+    p, m = profiles["hardware"]
+    files = _session(p, m, "deploy")
+    for stem, obj in files.items():
+        (tmp_path / f"{stem}.json").write_text(json.dumps(obj))
+    args = ["--profile", "hardware", "--trial", _TRIAL, "--deploy", str(tmp_path)]
+    assert main(args) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["scope"] == "deploy" and output["verified"] is False
+    assert load_records(tmp_path) == files
+    (tmp_path / "entry.json").write_text('{"a":1,"a":2}')
+    assert main(args) == 2
+
+
+def test_incomplete_hardware_and_fractional_positions(profiles, tmp_path):
+    """Account for trailing missing attempts and allow native coordinate fractions."""
+    p, m = profiles["hardware"]
+    d = _session(p, m, "deploy")
+    for row in (
+        d["device-0"],
+        d["before-save"]["devices"][0],
+        d["topology"]["devices"][0],
+    ):
+        row["x"] += 0.5
+    for stem, record in d.items():
+        (tmp_path / f"{stem}.json").write_text(json.dumps(record))
+    assert _audit(p, m, load_records(tmp_path))["records_consistent"]
+    del d["attempt-17"], d["permit"], d["entry"]
+    errors = _audit(p, m, d)["deploy"]["errors"]
+    assert set(errors["missing"]) == {"attempt-17", "permit", "entry"}
+
+
+def test_boot_attempts_are_not_additional_credit(profiles):
+    """Count unexplained early IOS calls separately and reject observation drift."""
+    p, m = profiles["routing-core"]
+    d = _session(p, m, "deploy")
+    attempts = d["result"]["attempts"]
+    first = next(
+        i for i in range(1, attempts + 1) if d[f"attempt-{i}"]["step"] == "apply"
+    )
+    for i in reversed(range(first, attempts + 1)):
+        d[f"attempt-{i + 1}"] = dict(d[f"attempt-{i}"])
+        d[f"attempt-{i + 1}"]["time"] += 400
+    d["result"]["attempts"] += 1
+    report = _audit(p, m, d)
+    assert report["records_consistent"]
+    assert report["deploy"]["attempts"]["unclassified_extra_ios_calls"] == 1
+    d["observed-0"]["result"] = dict(code="DRIFT", verified=False)
+    d["action-1"]["result"]["done"] = False
+    report = _audit(p, m, d)
+    assert not report["records_consistent"]
+    assert report["deploy"]["affected_ids"] == {
+        "observed-0": p["actions"][0]["id"],
+        "action-1": p["actions"][1]["id"],
+    }
