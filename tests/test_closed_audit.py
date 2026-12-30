@@ -22,6 +22,28 @@ def profiles():
     }
 
 
+def _persistent(manifest):
+    return dict(
+        manifest, inputs=manifest["inputs"] + [dict(file="deployment/persistence.js")]
+    )
+
+
+def _startup(a):
+    total = len(a["commands"]) - a["commands"].count("exit")
+    local = a["kind"] == "generate_phone_configuration_files"
+    return dict(
+        id=a["id"],
+        verified=False,
+        total=total,
+        matched=0 if local else total,
+        code="NOT_OBSERVED" if local else "LINES_PRESENT",
+        state="UNOBSERVABLE" if local else "MATCH",
+        missing=["create_cnf_files"] if local else [],
+        different=[],
+        ambiguous=[],
+    )
+
+
 def _session(plan, m, role):
     deploy = role == "deploy"
     session = ("a" if deploy else "b") * 32
@@ -60,6 +82,18 @@ def _session(plan, m, role):
         return devices[a["name"]]["model"] == "AccessPoint-PT"
 
     actions = plan["actions"]
+    inputs = {x["file"] for x in m["inputs"]}
+    persistent = "deployment/persistence.js" in inputs
+    steps = (
+        [a for a in actions if a["phase"] != "control"]
+        + plan["voice_signals"]
+        + [a for a in actions if a["phase"] == "control"]
+    )
+    ios = [
+        d["name"]
+        for d in plan["devices"]
+        if any(a["commands"] and a["name"] == d["name"] for a in steps)
+    ]
     if deploy:
         for i, d in enumerate(plan["devices"]):
             attempt("devices", i)
@@ -80,11 +114,6 @@ def _session(plan, m, role):
         for i in range(len(plan["links"])):
             attempt("links", i)
             count += 1
-        steps = (
-            [a for a in actions if a["phase"] != "control"]
-            + plan["voice_signals"]
-            + [a for a in actions if a["phase"] == "control"]
-        )
         for i, a in enumerate(steps):
             code, n = "ACCEPTED", len(a["commands"]) + 1
             if ap(a):
@@ -100,6 +129,13 @@ def _session(plan, m, role):
                 result=dict(done=True, code=code, accepted=n, verified=False),
             )
             count += 1
+        if persistent:
+            for i, name in enumerate(ios):
+                attempt("persist", i)
+                data[f"persist-{i}"] = dict(
+                    name=name, result=dict(code="WRITE_ACCEPTED", verified=False)
+                )
+                count += 1
         data["before-save"] = deepcopy(graph)
         attempt("save", 0)
     else:
@@ -132,10 +168,15 @@ def _session(plan, m, role):
             result.update(code="PHONE_MAC_ONLY")
         data[f"observed-{i}"] = dict(id=a["id"], result=result)
         count += 1
-    if any(x["file"] == "deployment/inspection.js" for x in m["inputs"]):
+    if persistent or "deployment/inspection.js" in inputs:
         hosts = list(dict.fromkeys(row["name"] for row in plan["verification"]["l3"]))
         for i, serial in enumerate(plan["verification"]["serial"]):
-            data[f"serial-{i}"] = dict(serial, result={"placeholder": 1})
+            result = (
+                dict(code="LINE_UP", verified=False, up=True, protocol=True, clock=None)
+                if persistent
+                else dict(code="CONTROLLER", verified=True, role="DTE", clock=None)
+            )
+            data[f"serial-{i}"] = dict(serial, result=result)
             count += 1
         for i, name in enumerate(hosts):
             data[f"interfaces-{i}"] = dict(name=name, result={"placeholder": 1})
@@ -143,13 +184,11 @@ def _session(plan, m, role):
             if plan["verification"]["extensions"]:
                 data[f"registration-{i}"] = dict(name=name, result={"placeholder": 1})
                 count += 1
-        ios = [
-            d
-            for d in plan["devices"]
-            if d["model"] in {"2811", "3560-24PS", "3650-24PS", "2960-24TT"}
-        ]
-        for i, d in enumerate(ios):
-            data[f"running-{i}"] = dict(name=d["name"], result={"placeholder": 1})
+        for i, name in enumerate(ios):
+            rows = [_startup(a) for a in steps if a["name"] == name and a["commands"]]
+            prefix = "startup" if persistent else "running"
+            result = dict(code=prefix.upper() + "_LINES", verified=False, actions=rows)
+            data[f"{prefix}-{i}"] = dict(name=name, result=result)
             count += 1
     data["result"] = dict(
         common, attempts=index, bytes=4321, count=count, verified=False
@@ -274,10 +313,10 @@ def test_diagnostic_envelopes(profiles):
     d = _session(p, m, "deploy")
     report = _audit(p, m, d)
     assert report["records_consistent"]
-    assert report["deploy"]["diagnostics"] == dict(
-        content_verified=False,
-        expected=dict(serial=6, interfaces=3, registration=0, running=3),
-    )
+    diag = report["deploy"]["diagnostics"]
+    assert diag["content_verified"] is False
+    assert diag["expected"] == dict(serial=6, interfaces=3, registration=0, running=3)
+    assert len(diag["unverified"]) == 12
     d["serial-2"]["port"] = "Serial1/3"
     del d["interfaces-1"]
     d["registration-1"] = {}
@@ -343,3 +382,118 @@ def test_boot_attempts_are_not_additional_credit(profiles):
         "observed-0": p["actions"][0]["id"],
         "action-1": p["actions"][1]["id"],
     }
+
+
+@pytest.mark.parametrize(
+    ("profile", "hosts", "completed", "readbacks"),
+    [("routing-core", 3, 71, 38), ("full", 18, 2294, 853)],
+)
+def test_persistence_receipts_and_reopen(
+    profiles, profile, hosts, completed, readbacks
+):
+    """Bind a single save attempt per IOS host and both startup readbacks."""
+    p, manifest = profiles[profile]
+    m = _persistent(manifest)
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    report = _audit(p, m, d, r)
+    assert report["records_consistent"], report
+    assert report["deploy"]["expected_completed"] == completed
+    assert report["reopen"]["expected_completed"] == readbacks
+    assert report["reopen"]["write_memory"]["expected"] == 0
+    assert report["reopen"]["attempts"]["recorded"] == 1
+    assert len(report["deploy"]["write_memory"]["unverified"]) == hosts
+    for role in ("deploy", "reopen"):
+        diag = report[role]["diagnostics"]
+        assert diag["expected"]["startup"] == hosts
+        assert "running" not in diag["expected"]
+        assert diag["serial_states"] == {"LINE_UP": 6}
+        assert diag["startup_states"] == (
+            {"MATCH": 21} if hosts == 3 else {"MATCH": 746, "UNOBSERVABLE": 3}
+        )
+    if profile == "full":
+        key = next(
+            k
+            for k, rec in r.items()
+            if k.startswith("startup-")
+            and any(a["id"].endswith("/voice") for a in rec["result"]["actions"])
+        )
+        rows = r[key]["result"]["actions"]
+        rows[:] = [a for a in rows if not a["id"].endswith("/voice")]
+        assert _audit(p, m, d, r)["reopen"]["errors"]["invalid"] == [key]
+
+
+def test_persistence_omissions_and_wrong_targets(profiles):
+    """Keep missing files, invalid claims and unverified receipts disjoint."""
+    p, m = profiles["routing-core"]
+    m = _persistent(m)
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    d["persist-0"]["result"]["verified"] = True
+    d["persist-1"]["name"] = d["persist-0"]["name"]
+    del d["persist-2"]
+    d["attempt-" + str(d["result"]["attempts"] - 1)]["index"] = 0
+    r["persist-0"] = d["persist-0"]
+    r["startup-0"]["result"]["actions"].reverse()
+    r["startup-1"]["name"] = r["startup-0"]["name"]
+    r["running-2"] = r.pop("startup-2")
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    errors = report["deploy"]["errors"]
+    assert errors["missing"] == ["persist-2"]
+    assert errors["persistence_errors"] == ["persist-0", "persist-1"]
+    assert errors["attempt_order"]
+    assert not report["deploy"]["write_memory"]["unverified"]
+    assert report["reopen"]["errors"] == dict(
+        invalid=["startup-0", "startup-1"],
+        missing=["startup-2"],
+        unexpected_records=[2],
+    )
+
+
+def test_serial_state_and_startup_drift(profiles):
+    """Expose line-down and startup mismatches without crediting missing facts."""
+    p, m = profiles["routing-core"]
+    m = _persistent(m)
+    d = _session(p, m, "deploy")
+    d["serial-0"]["result"] = dict(code="UNOBSERVABLE", verified=False)
+    d["serial-1"]["result"].update(code="LINE_DOWN", protocol=False, clock=64000)
+    d["serial-2"]["result"]["clock"] = True
+    d["serial-3"]["result"]["up"] = False
+    d["startup-0"]["result"]["actions"][0].update(state="DRIFT", different=["hostname"])
+    d["startup-1"]["result"]["actions"][0].update(total=True)
+    report = _audit(p, m, d)["deploy"]
+    assert report["errors"]["diagnostic_drift"] == ["serial-1", "startup-0"]
+    assert report["errors"]["invalid"] == ["serial-2", "serial-3", "startup-1"]
+    assert report["diagnostics"]["serial_states"] == dict(
+        LINE_UP=2, LINE_DOWN=1, UNOBSERVABLE=1
+    )
+
+
+def test_nonterminal_observation_and_file_result_shape(profiles):
+    """Require the role-specific document fields and terminal observations."""
+    p, m = profiles["routing-core"]
+    m = _persistent(m)
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    d["document"]["returned"] = None
+    del r["document"]["returned"]
+    r["observed-0"]["result"] = dict(code="WAIT_BOOT", verified=False)
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    assert report["deploy"]["errors"] == dict(invalid=["document"])
+    assert report["reopen"]["errors"] == dict(
+        invalid=["document"], observation_errors=["observed-0"]
+    )
+
+
+def test_lost_startup_lines_on_reopening(profiles):
+    """A consistent individual journal can still disagree across the two copies."""
+    p, m = profiles["routing-core"]
+    m = _persistent(m)
+    d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
+    row = r["startup-0"]["result"]["actions"][0]
+    row.update(
+        state="UNOBSERVABLE", matched=0, code="NOT_OBSERVED", missing=["hostname"]
+    )
+    report = _audit(p, m, d, r)
+    assert not report["records_consistent"]
+    assert not report["reopen"]["errors"]
+    assert report["persistence"]["changed_startup_ids"] == [row["id"]]

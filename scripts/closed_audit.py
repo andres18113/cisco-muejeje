@@ -110,8 +110,20 @@ def _steps(plan):
     return actions[:cut] + plan["voice_signals"] + actions[cut:]
 
 
-def _extras(plan, manifest):
-    if not any(x["file"] == "deployment/inspection.js" for x in manifest["inputs"]):
+def _ios_actions(plan):
+    ordered = _steps(plan)
+    grouped = defaultdict(list)
+    for a in ordered:
+        if a["commands"]:
+            grouped[a["name"]].append(a)
+    return {
+        d["name"]: grouped[d["name"]] for d in plan["devices"] if d["name"] in grouped
+    }
+
+
+def _extras(plan, inputs, ios):
+    persistent = "deployment/persistence.js" in inputs
+    if not persistent and "deployment/inspection.js" not in inputs:
         return {}
     targets = plan["verification"]
     routers = [dict(name=n) for n in dict.fromkeys(t["name"] for t in targets["l3"])]
@@ -119,12 +131,86 @@ def _extras(plan, manifest):
         serial=targets["serial"],
         interfaces=routers,
         registration=routers if targets["extensions"] else [],
-        running=[
-            dict(name=d["name"])
-            for d in plan["devices"]
-            if d["model"] in ("2811", "3560-24PS", "3650-24PS", "2960-24TT")
-        ],
+    ) | {"startup" if persistent else "running": [dict(name=n) for n in ios]}
+
+
+def _line_state(row, action):
+    if not isinstance(row, dict) or row.keys() != {
+        "id",
+        "verified",
+        "state",
+        "code",
+        "matched",
+        "total",
+        "missing",
+        "different",
+        "ambiguous",
+    }:
+        return None
+    total = sum(line != "exit" for line in action["commands"])
+    matched = row["matched"]
+    if (
+        row["id"] != action["id"]
+        or row["verified"] is not False
+        or not _natural(matched)
+        or matched > total
+        or not _natural(row["total"])
+        or row["total"] != total
+    ):
+        return None
+    code = (
+        "LINES_PRESENT"
+        if matched == total
+        else "PARTIAL"
+        if matched
+        else "NOT_OBSERVED"
     )
+    for key in ("missing", "different", "ambiguous"):
+        labels = row[key]
+        if (
+            not isinstance(labels, list)
+            or any(type(x) is not str or not x for x in labels)
+            or len(set(labels)) != len(labels)
+        ):
+            return None
+    if action["kind"] == "generate_phone_configuration_files":
+        state = "UNOBSERVABLE"
+    elif row["ambiguous"]:
+        state = "AMBIGUOUS"
+    elif row["different"]:
+        state = "DRIFT"
+    elif row["missing"]:
+        state = "PARTIAL" if matched else "UNOBSERVABLE"
+    else:
+        state = "MATCH"
+    return state if row["state"] == state and row["code"] == code else None
+
+
+def _startup(result, actions):
+    rows = result.get("actions")
+    if (
+        not isinstance(rows, list)
+        or len(rows) != len(actions)
+        or not _same(result, dict(code="STARTUP_LINES", verified=False, actions=rows))
+    ):
+        return None
+    states = [_line_state(row, a) for row, a in zip(rows, actions, strict=True)]
+    return None if None in states else states
+
+
+def _serial(result):
+    if _same(result, dict(code="UNOBSERVABLE", verified=False)):
+        return "UNOBSERVABLE"
+    up, protocol, clock = (result.get(k) for k in ("up", "protocol", "clock"))
+    if (
+        type(up) is not bool
+        or type(protocol) is not bool
+        or (clock is not None and not _natural(clock))
+    ):
+        return None
+    code = "LINE_UP" if up and protocol else "LINE_DOWN"
+    expected = dict(code=code, verified=False, up=up, protocol=protocol, clock=clock)
+    return code if _same(result, expected) else None
 
 
 def _accepted(row, code, ap):
@@ -193,6 +279,10 @@ class _Session:
         self.data = records
         self.role = role
         self.deploy = role == "deploy"
+        self.inputs = {x["file"] for x in manifest["inputs"]}
+        self.ios = _ios_actions(plan)
+        self.extras = _extras(plan, self.inputs, self.ios)
+        self.persist = self.extras.get("startup", []) if self.deploy else []
         self.steps = _steps(plan) if self.deploy else []
         self.aps = {
             d["name"] for d in plan["devices"] if d["model"] == "AccessPoint-PT"
@@ -202,6 +292,7 @@ class _Session:
         self.report = {}
         self.readings = {}
         self.supplies = {}
+        self.startup = {}
         self.dispatch = {}
 
     def require(self, key):
@@ -353,6 +444,18 @@ class _Session:
                 self.dispatch[row["id"]] = status
             rows.append(("apply", i, max(n, 1), bool(row["commands"])))
         self.report["actions"] = dict(accepted)
+        writes = []
+        for i, target in enumerate(self.persist):
+            key = f"persist-{i}"
+            expected = dict(target, result=dict(code="WRITE_ACCEPTED", verified=False))
+            valid = _same(self.require(key), expected)
+            self.check(valid, key, "persistence_errors")
+            if valid:
+                writes.append(key)
+            rows.append(("persist", i, 1, False))
+        self.report["write_memory"] = dict(
+            expected=len(self.persist), unverified=writes
+        )
         return rows
 
     def attempts(self, rows):
@@ -436,6 +539,9 @@ class _Session:
                 self.check(False, key, "observation_errors")
                 continue
             code = _reading(a, result, a["name"] in self.aps)
+            # The diagnostic runner polls booting devices without journaling a read.
+            if code == "WAIT_BOOT" and self.extras:
+                code = "INVALID"
             if self.deploy and (self.dispatch.get(a["id"]) == _AP) != (code == _AP):
                 code = "INVALID"
             address = None
@@ -459,19 +565,44 @@ class _Session:
 
     def inspect(self):
         counts = {}
-        for prefix, targets in _extras(self.plan, self.manifest).items():
+        unverified = []
+        states = Counter()
+        serial = Counter()
+        for prefix, targets in self.extras.items():
             for i, target in enumerate(targets):
                 key = f"{prefix}-{i}"
                 rec = self.require(key)
                 result = rec.get("result")
-                self.check(
+                valid = (
                     isinstance(result, dict)
                     and bool(result)
-                    and _same(rec, dict(target, result=result)),
-                    key,
+                    and _same(rec, dict(target, result=result))
                 )
+                if valid and prefix == "startup":
+                    outcomes = _startup(result, self.ios[target["name"]])
+                    valid = outcomes is not None
+                    if valid:
+                        states.update(outcomes)
+                        for row in result["actions"]:
+                            self.startup[row["id"]] = row
+                        self.check("DRIFT" not in outcomes, key, "diagnostic_drift")
+                elif valid and prefix == "serial" and "startup" in self.extras:
+                    code = _serial(result)
+                    valid = code is not None
+                    if valid:
+                        serial[code] += 1
+                        self.check(code != "LINE_DOWN", key, "diagnostic_drift")
+                self.check(valid, key)
+                if valid:
+                    unverified.append(key)
             counts[prefix] = len(targets)
-        self.report["diagnostics"] = dict(expected=counts, content_verified=False)
+        self.report["diagnostics"] = dict(
+            expected=counts,
+            content_verified=False,
+            unverified=unverified,
+            startup_states=dict(states),
+            serial_states=dict(serial),
+        )
         return sum(counts.values())
 
     def run(self):
@@ -484,9 +615,11 @@ class _Session:
             2 + len(self.plan["modules"]) + len(self.plan["actions"]) + self.inspect()
         )
         if self.deploy:
-            expected += sum(
-                len(self.plan[k]) for k in ("devices", "modules", "links")
-            ) + len(self.steps)
+            expected += (
+                sum(len(self.plan[k]) for k in ("devices", "modules", "links"))
+                + len(self.steps)
+                + len(self.persist)
+            )
         result = self.require("result")
         self.report["expected_completed"] = expected
         self.check(
@@ -556,16 +689,25 @@ def _pair(plan, left, right):
         for i, a in enumerate(plan["actions"])
         if left.readings.get(a["id"]) != right.readings.get(a["id"])
     ]
+    startup_changes = sorted(
+        identifier
+        for identifier in left.startup.keys() | right.startup.keys()
+        if left.startup.get(identifier) != right.startup.get(identifier)
+    )
     checks = dict(
         distinct_sessions=left.session != right.session,
         reopen_after_deployment=right.issued >= left.last_attempt,
         same_document_size=left.size == right.size,
         inspection_consistency=left.supplies == right.supplies,
         observation_consistency=not changed,
+        startup_consistency=not startup_changes,
         graph_consistency=graph["ok"],
     )
     return dict(
-        checks=checks, changed_observation_indices=changed, graph=_summary(graph)
+        checks=checks,
+        changed_observation_indices=changed,
+        changed_startup_ids=startup_changes,
+        graph=_summary(graph),
     )
 
 
