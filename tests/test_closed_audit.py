@@ -310,7 +310,7 @@ def test_address_waits_are_advisory_and_bounded(profiles):
     d, r = _session(p, m, "deploy"), _session(p, m, "reopen")
     del d["settle-before"]
     d["settle-after"]["verified"] = True
-    r["settle"]["samples"] = 13
+    r["settle"]["samples"] = 37
     report = _audit(p, m, d, r)
     assert "settle-before" in report["deploy"]["errors"]["missing"]
     assert "settle-after" in report["deploy"]["errors"]["invalid"]
@@ -320,6 +320,22 @@ def test_address_waits_are_advisory_and_bounded(profiles):
     for key in ("first", "last"):
         sample[key]["wired_ipv4"] = 0
     sample.update(samples=12, code="TIMEOUT", elapsed_ms=120001)
+    assert _audit(p, m, d)["records_consistent"]
+    # No observation can start at the deadline if the first clock was absent.
+    sample.update(samples=13, elapsed_ms=120000)
+    assert not _audit(p, m, d)["records_consistent"]
+    sample["last"]["wired_ipv4"] = 107
+    sample.update(samples=12, code="OBSERVED")
+    assert not _audit(p, m, d)["records_consistent"]
+    sample["last"]["wired_ipv4"] = 0
+    sample.update(code="TIMEOUT", elapsed_ms=120001)
+    # A slow simulator needs 90 simulated seconds or the full real window.
+    sample["first"]["sim_ms"], sample["last"]["sim_ms"] = 1000, 37000
+    assert not _audit(p, m, d)["records_consistent"]
+    sample["last"]["sim_ms"] = 91000
+    assert _audit(p, m, d)["records_consistent"]
+    sample["last"]["sim_ms"] = 37000
+    sample.update(samples=36, elapsed_ms=360000)
     assert _audit(p, m, d)["records_consistent"]
     sample["last"]["wired_ipv4"] = True
     assert not _audit(p, m, d)["records_consistent"]

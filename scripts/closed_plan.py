@@ -84,7 +84,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "14512b57cde7b8c60f5162aa6145674882e683b125fe7f3009e77914b8660465",
+    "full": "dbea292fe00054777f8da8caaf1516436e18557004535b08772103b68d851d08",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -230,7 +230,7 @@ def _configuration(a, row, model, parents, signals):
                 phase="voice",
                 kind="voice_signal",
                 name=a.device_name,
-                commands=[commands[0], *commands[-2:]],
+                commands=list(commands),
             )
         )
         commands = data

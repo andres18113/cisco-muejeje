@@ -202,8 +202,10 @@ def test_voice_signal_barrier_and_observed_mac_only(full, composition):
         signal = signals.pop(access["id"] + "/voice")
         assert signal["kind"] == "voice_signal" and signal["phase"] == "voice"
         assert signal["name"] == access["name"]
+        # The qualified process dispatched the original complete access action.
+        assert access["commands"][1] == "switchport mode access"
         assert signal["commands"] == [
-            access["commands"][0],
+            *access["commands"][:-1],
             "switchport voice vlan 20",
             "exit",
         ]

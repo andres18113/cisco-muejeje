@@ -192,9 +192,14 @@ function cmClosedPersistence(ipc, plan, config, role) {
         check(rows.length && (!shape.echo || shape.prompt), "IOS_TRUNCATED");
         // IPC can return the body without command echo or prompt. Only
         // accept a startup size header or the beginning of IOS configuration.
-        var size = /^Using ([1-9]\d{0,8})(?: bytes)? out of ([1-9]\d{0,8}) bytes$/.exec(rows[0].trim());
+        var size = /^Using ([1-9]\d{0,8})(?: bytes|(?: bytes)? out of ([1-9]\d{0,8}) bytes(?:, uncompressed size = [1-9]\d{0,8} bytes)?)$/.exec(rows[0].trim());
+        shape.header = size ? "SIZE" : /^Using\b/i.test(rows[0].trim()) ? "OTHER_SIZE" :
+            rows[0].trim() === "!" ? "DELIMITER" :
+            /^version\s+\S+/i.test(rows[0].trim()) ? "VERSION" :
+            /^hostname\s+/i.test(rows[0].trim()) ? "HOSTNAME" : "OTHER";
+        shape.headerWidth = rows[0].trim().length;
         if (size) {
-            check(Number(size[1]) <= Number(size[2]), "IOS_FRAME");
+            check(!size[2] || Number(size[1]) <= Number(size[2]), "IOS_FRAME");
             rows.shift();
         }
         check(rows.length && /^(?:!$|version\s+\S+|hostname\s+)/i.test(rows[0].trim()), "IOS_FRAME");

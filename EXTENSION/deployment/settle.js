@@ -118,6 +118,14 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
         });
         return view;
     }
+    // A large canvas can run at a third of real time. After two minutes keep
+    // reading until 90 simulated seconds have passed, or six real minutes.
+    // Without a simulator clock the original two minute limit applies.
+    function expired(elapsed) {
+        if (elapsed < 120000) return false;
+        if (elapsed >= 360000 || !last || first.sim_ms === null || last.sim_ms === null) return true;
+        return last.sim_ms - first.sim_ms >= 90000;
+    }
     function poll(now) {
         check(!done && !busy, "SETTLE_CLOSED");
         busy = true;
@@ -127,9 +135,9 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly) {
             previous = now;
             if (started === null) started = next = now;
             var elapsed = now - started, code = "TIMEOUT";
-            // No new read at or beyond the wall-clock limit. The enclosing
+            // No new read once the window has expired. The enclosing
             // runner checks the lease and context again after each poll.
-            if (elapsed < 120000) {
+            if (!expired(elapsed)) {
                 if (now < next) return null;
                 next = now + 10000;
                 last = snapshot();

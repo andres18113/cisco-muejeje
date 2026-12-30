@@ -124,3 +124,54 @@ console.log("settle OK, 69 voice and 107 wired, original 314 creations only");
     assert.equal(data.last.phones_ipv4,68);
     undo();
 }
+// Simulated time decides after two minutes. Real time still bounds the window.
+for (const [rate,limit,samples] of [[1,120000,12],[0.5,181000,19],[0.3,301000,31],[0.1,360000,36],[0,360000,36]]) {
+    let now=0;
+    f.ipc.simulation=()=>({getCurrentSimTime:()=>1000+Math.round(now*rate),isSimulationMode:()=>false});
+    const undo=swap(phone,"ip","0.0.0.0"), w=poller(), origin=reads;
+    let r=null;
+    for (;!r;now+=1000) { assert.ok(now<=360000); r=w.poll(now); }
+    safe(r);
+    assert.equal(r.code,"TIMEOUT");
+    assert.equal(r.elapsed_ms,limit);
+    assert.equal(r.samples,samples);
+    assert.equal(reads-origin,176*samples);
+    undo();
+}
+{
+    // A phone that needs 60 simulated seconds is seen at a third of real time.
+    let now=0;
+    f.ipc.simulation=()=>({getCurrentSimTime:()=>Math.round(now*0.3),isSimulationMode:()=>false});
+    const undo=swap(phone,"getIpAddress",()=>now*0.3<60000?"0.0.0.0":phone.ip), w=poller();
+    let r=null;
+    for (;!r;now+=1000) r=w.poll(now);
+    assert.equal(r.code,"OBSERVED");
+    assert.equal(r.elapsed_ms,200000);
+    undo();
+    // Losing the clock restores the two minute limit.
+    now=0;
+    const stop=swap(phone,"ip","0.0.0.0"), other=poller();
+    f.ipc.simulation=()=>{ if(now>100000) throw Error("private"); return {getCurrentSimTime:()=>0,isSimulationMode:()=>false}; };
+    for (r=null;!r;now+=1000) r=other.poll(now);
+    assert.equal(r.elapsed_ms,120000);
+    stop();
+}
+// A reopened network can advertise the same lease on two phones while booting.
+for (const recovers of [false,true]) {
+    let now=0;
+    const simulated=()=>Math.round(now*0.35);
+    f.ipc.simulation=()=>({getCurrentSimTime:simulated,isSimulationMode:()=>false});
+    const undo=swap(phone,"getIpAddress",()=>recovers && simulated()>=85000?phone.ip:phones[1].ip);
+    const window=poller();
+    let result;
+    for (;!result;now+=1000) {
+        assert.ok(now<=360000);
+        result=window.poll(now);
+    }
+    assert.equal(result.first.duplicates,2);
+    assert.equal(result.first.phones_ipv4,67);
+    assert.equal(result.last.duplicates,recovers?0:2);
+    assert.equal(result.code,recovers?"OBSERVED":"TIMEOUT");
+    assert.equal(result.elapsed_ms,recovers?250000:261000);
+    undo();
+}

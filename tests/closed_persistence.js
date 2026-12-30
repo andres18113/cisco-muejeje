@@ -60,7 +60,8 @@ module.exports = (ctx, mock, finish, compiled) => {
                         continue;
                     }
                     if (target.phone) c=c.replace("{{PHONE_MAC}}",deployment.all.get(target.phone).mac);
-                    if (c!=="create cnf-files") blocks.get(section).push(c);
+                    // IOS prints a repeated setting once.
+                    if (c!=="create cnf-files" && !blocks.get(section).includes(c)) blocks.get(section).push(c);
                 }
             }
             const lines=[];
@@ -215,6 +216,8 @@ module.exports = (ctx, mock, finish, compiled) => {
     const body="!\nversion 15.1\nhostname R1\n!\nend";
     for (const text of [body, body.replace(/\n/g,"\r\n"), "hostname R1\nend",
         "show startup-config\n"+body+"\nR1#","R1#show startup-config\n"+body+"\nR1#",
+        "Using 200 bytes\n"+body,
+        "Using 200 out of 400 bytes, uncompressed size = 700 bytes\n"+body,
         "Using 200 bytes out of 400 bytes\n"+body, "Using 200 out of 400 bytes\n"+body+"\nR1#"]) {
         const {api,d,calls}=fixture("reopen");
         d.startup=()=>[0,text];
@@ -225,6 +228,10 @@ module.exports = (ctx, mock, finish, compiled) => {
     for (const reply of [null,["0",body],[2,body],[0,""],[0,{}], ...[
         "hostname R1","hostname R1\n--More--\nend", "hostname R1\nend\nend",
         "show startup-config\n"+body, "show running-config\n"+body, "Current configuration : 123 bytes\n"+body,
+        "Using 200\n"+body, "Using 200 bytes extra\n"+body,
+        "Using 200 out of 199 bytes, uncompressed size = 700 bytes\n"+body,
+        "Using 0 bytes\n"+body, "Using 200 bytes\nUsing 200 bytes\n"+body,
+        "Using 200 out of 400 bytes, uncompressed size = 0 bytes\n"+body,
         "Using 500 out of 400 bytes\n"+body,"!\nend",body+"\nOther#",body+"\nprivate-value",
         "!\n% Invalid input\n"+body,"[confirm]\n"+body,"\x1b"+body,
         "!\n"+"x".repeat(4097)+"\n"+body,"\n".repeat(8193)+body,"!".repeat(262145)

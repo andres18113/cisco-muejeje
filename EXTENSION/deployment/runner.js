@@ -215,7 +215,10 @@ function cmClosedAdvance(a, r) {
         cmRequire(result && typeof result.done === "boolean", "COMMAND_UNCERTAIN");
         if (!result.done) return result.code === "WAIT_BOOT" ? wait(150000) : 20;
         cmClosedRecord(a, "action-" + i, {id:step.id, result:result});
-        return completed(step.kind);
+        var delay = completed(step.kind);
+        // Starting a whole floor in one burst can leave individual clients
+        // at 0.0.0.0. Yield after the one recorded enable, never re-enable.
+        return step.kind === "set_endpoint_dhcp" ? 1000 : delay;
     }
     if (r.step === "persist") {
         if (i === r.ios.length) return transition("save");

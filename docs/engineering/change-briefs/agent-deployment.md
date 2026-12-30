@@ -642,3 +642,43 @@ an independent private job with a memory ceiling from process creation
 and monitor it to exit before running further native tests. Do not
 issue a new watch lease until the original process, private desktop
 and window identities have been checked during loading.
+
+### Fourth native full deployment and reopening
+
+At d64c3ba4 the closed module completed 2297 deployment steps, saved
+409378 bytes, and opened a byte-identical copy in another session.
+Both instances had a 5 GiB process ceiling and a 6 GiB group ceiling
+from launch through shutdown. The original and helper exits were zero,
+the job was empty and all seven registrations matched in both trials.
+Peak group commit was 3746 MiB on deployment and 5050 MiB on reopening.
+The native panel returned a newline as a single accessibility label.
+Two further read-only samples matched the first two files byte for byte
+before each permit. The next controller compares the arrays directly
+and verifies the original process and view before and after capture.
+
+Each snapshot matched all 314 device names and models, the six module
+checks, 219 cable endpoint pairs and types, and 112 antenna owners.
+All six serial endpoints were up and all three transit RIP checks passed.
+The original graph had 103 distinct in-pool wired addresses. Four PCs
+on Switch0 still had zero addresses. The 69 phones had only Vlan1.
+The reopened graph gained Vlan20 on all 69 phones. It had 81 addressed
+wired clients and 39 addressed phones, with duplicate voice addresses.
+The later individual client reads reached 95 of 107. Both registration
+checks reported zero of 69. Startup inspection rejected the first 515-line
+reply with IOS_FRAME and refused subsequent startup reads. Do not promote
+the completed steps, the 18 acknowledged writes or the clean exits into
+service or persistence evidence.
+
+The 120-second deployment windows measured only 36 to 52 seconds of
+simulated progress between the first and last samples. The reopen window
+measured about 40 seconds. The next full trial spaces each of 107 client
+enables by a one-second yield and polls for convergence until 90
+simulated seconds have elapsed from the first sample on a slow clock. The
+hard limit is six minutes per window. Keep the two-minute fallback if
+the clock is missing. Use the complete canonical access block for the 69 planned
+voice signals. The only added commands are mode access and access VLAN
+10 for those exact ports. Preserve the data-only access phase, issue
+each separate signal once and make no DHCP retries. Recognize two
+additional strictly framed startup size headers, still requiring the
+correct hostname and final end marker. Retain only shape diagnostics.
+Each trial needs its own fresh export, closed plan and private grants.

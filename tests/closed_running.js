@@ -133,7 +133,8 @@ function compiled(plan) {
                 continue;
             }
             if (a.phone) c=c.replace("{{PHONE_MAC}}",device.get(a.phone).getPort("Switch").getMacAddress());
-            if (c!=="create cnf-files") table.get(scope).push(c);
+            // IOS prints a repeated setting once.
+            if (c!=="create cnf-files" && !table.get(scope).includes(c)) table.get(scope).push(c);
         }
     }
     const counts={};

@@ -74,7 +74,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         bind_phone_to_extension: /^ephone \d+;mac-address \{\{PHONE_MAC\}\};type 7960;button 1:\d+;exit$/,
         configure_voice_dhcp_option: /^ip dhcp pool [A-Z_-]+;option 150 ip [\d.]+;exit$/,
         generate_phone_configuration_files: /^telephony-service;create cnf-files;exit$/,
-        voice_signal: /^interface (Fast|Gigabit)Ethernet[\d/]+;switchport voice vlan 20;exit$/
+        voice_signal: /^interface (Fast|Gigabit)Ethernet[\d/]+;switchport mode access;switchport access vlan \d+;switchport voice vlan 20;exit$/
     };
     function ipv4(s) {
         return typeof s === "string" && /^\d{1,3}(\.\d{1,3}){3}$/.test(s) &&
@@ -124,7 +124,8 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 var parent = originals[key.slice(0, -6)];
                 check(a.id.slice(-6) === "/voice" && parent &&
                     parent.kind === "configure_access_port" && parent.name === a.name &&
-                    parent.commands[0] === lines[0], "VOICE_SIGNAL_PLAN");
+                    parent.commands.slice(0, -1).join(";") === lines.slice(0, -2).join(";"),
+                    "VOICE_SIGNAL_PLAN");
             }
         }
         if (lines.length) {

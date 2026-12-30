@@ -431,7 +431,7 @@ def _valid_settle(row, wired_only=False):
     if not (
         row["verified"] is False
         and _natural(n)
-        and 1 <= n <= 12
+        and 1 <= n <= 36
         and _natural(elapsed)
         and 10000 * (n - 1) <= elapsed < 10800000
     ):
@@ -462,9 +462,16 @@ def _valid_settle(row, wired_only=False):
 
     if n > 1 and acquired(row["first"]):
         return False
+    start, end = (row[key]["sim_ms"] for key in ("first", "last"))
+    if start is None and n > 12:
+        return False
     if acquired(row["last"]):
-        return row["code"] == "OBSERVED" and elapsed < 120000
-    return row["code"] == "TIMEOUT" and elapsed >= 120000
+        limit = 120000 if start is None else 360000
+        return row["code"] == "OBSERVED" and elapsed < limit
+    enough = start is None or end is None or end - start >= 90000
+    return (
+        row["code"] == "TIMEOUT" and elapsed >= 120000 and (enough or elapsed >= 360000)
+    )
 
 
 class _Session:

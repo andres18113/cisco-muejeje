@@ -298,7 +298,7 @@ for (const diagnosticFailure of [null, "formatter", "storage"]) {
     const state=r.get("persistence-state.json");
     if (diagnosticFailure) assert.equal(state,null);
     else assert.deepEqual(state,{operation:"STARTUP",stage:"EXEC",chars:sample.length,
-        lines:4,echo:false,prompt:false,hostname:false,end:false});
+        lines:4,echo:false,prompt:false,hostname:false,end:false,header:"HOSTNAME",headerWidth:14});
     assert.doesNotMatch(JSON.stringify([...r.f.files.values()]),/private-/);
 }
 for (const label of ["persist-1", "startup-1"]) {
