@@ -107,6 +107,19 @@ function setup() {
     return f;
 }
 const auto=()=>{const f=setup();f.after=(tag,n)=>{if(tag==="request")f.join(n);};return f;};
+if(process.argv.includes("--journals")) {
+    const success=auto(), unavailable=setup(), wrong=auto(), deadline=pending(), mismatch=auto();
+    const duplicate=auto(), late=pending(), preset=auto();
+    delete unavailable.devicesByName[aps[0]].proc.setAllowAccess;
+    wrong.after=(tag,n)=>{if(tag==="request")wrong.devicesByName[n].current=mac(700);};
+    mismatch.damage=t=>t.replace("Automatic","Manual");
+    duplicate.damage=t=>t.replace(/0200\.0000\.007a/,"0200.0000.0079");
+    late.join(late.moves[0]);late.record=k=>{if(k==="iot-response-0")late.wall+=120000;};
+    for(const n of aps)preset.devicesByName[n].mode=true;
+    const logs=[success,preset,unavailable,wrong,deadline,mismatch,duplicate,late].map(g=>{g.finish();return g.log;});
+    process.stdout.write(JSON.stringify(logs));
+    return;
+}
 let f=auto(),end=f.finish();
 assert.equal(end.code,"CORROBORATED");
 assert.equal(end.verified,false);

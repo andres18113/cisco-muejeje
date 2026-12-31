@@ -1407,3 +1407,9 @@ or conflicting fields block a peer claim. Require new two-ended call
 observations for signaling, answer and termination. Keep audio separate.
 Review the new command set, grant, tests and closure before use. Discard
 only the owned trial on failure.
+
+
+Offline replay checks the exact typed journal against the pinned assignment,
+ordered intents, response windows, cuts and all three router comparisons.
+A well-formed partial remains partial. The reader cannot independently prove
+the simulator's MACs or addresses from redacted records.

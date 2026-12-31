@@ -1,0 +1,219 @@
+"""Replay the redacted full-profile radio journal against the sealed plan."""
+
+import json
+from collections import defaultdict
+from collections.abc import Callable
+
+_READ_FAILURES = frozenset(
+    """
+    UNSUPPORTED_RADIO RADIO_DOWN MODE_MISMATCH RADIO_UNREADABLE SSID_UNREADABLE
+    PROFILE_MISMATCH UPLINK_DOWN AP_CHANGED FILTER_MISMATCH RECEIVER_COUNT
+    FOREIGN_RECEIVER RECEIVER_CHANGED WRONG_AP IP_UNREADABLE OUTSIDE_POOL
+    DUPLICATE_IP RESPONSE_CHANGED UNREQUESTED
+    """.split()
+)
+
+
+def _natural(value):
+    return type(value) is int and 0 <= value < 2**53
+
+
+def _same(value, expected):
+    # Python structural equality accepts booleans in place of counts.
+    return json.dumps(value, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
+def _assignment(plan):
+    """Independently index a sorted list of APs by the canonical zone name."""
+    aps = {}
+    zones = defaultdict(list)
+    sites = {}
+    for action in plan["actions"]:
+        if action["kind"] == "configure_dhcp_pool":
+            name = action["commands"][1].split()[-1]
+            sites[name.split("_")[0]] = action["name"]
+    names = sorted(d["name"] for d in plan["devices"] if d["type"] in (7, 27))
+    for name in names:
+        zone, kind, _ = name.rsplit("-", 2)
+        if kind == "AP":
+            aps[name] = []
+            zones[zone].append(name)
+    clients, routers = {}, {router: [] for router in sites.values()}
+    offset = defaultdict(int)
+    for name in names:
+        if name in aps:
+            continue
+        zone = name.rsplit("-", 2)[0]
+        group = zones[zone]
+        ap = group[offset[zone] % len(group)]
+        offset[zone] += 1
+        clients[name] = ap
+        aps[ap].append(name)
+        site = next(site for site in sites if name.startswith(site + "-"))
+        routers[sites[site]].append(name)
+    return aps, clients, routers
+
+
+def _lease_table(table, stations):
+    """Check every named row, including a failed comparison."""
+    if _same(table, {"code": "NO_LINES"}):
+        return False
+    if not isinstance(table, dict) or set(table) != {
+        "code",
+        "rows",
+        "odd",
+        "foreign",
+        "header",
+        "total",
+    }:
+        raise ValueError
+    if not all(_natural(table[k]) for k in ("odd", "header", "foreign", "total")):
+        raise ValueError
+    rows = table["rows"]
+    if not isinstance(rows, list) or len(rows) != len(stations) or table["header"] > 2:
+        raise ValueError
+    count = matched = 0
+    for row, name in zip(rows, stations, strict=True):
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"name", "lease"}
+            or (row["name"] != name or row["lease"] not in ("NONE", "MATCH", "OTHER"))
+        ):
+            raise ValueError
+        count += row["lease"] != "NONE"
+        matched += row["lease"] == "MATCH"
+    code = "LEASES" if table["total"] else "EMPTY_TABLE"
+    if table["header"] != 2 or table["odd"]:
+        code = "PARTIAL"
+    if table["code"] != code or table["total"] != count + table["foreign"]:
+        raise ValueError
+    return code == "LEASES" and matched == len(stations) == table["total"]
+
+
+class _Partial(Exception):
+    """The recorded stop occurs exactly at a permitted boundary."""
+
+
+def audit_iot(
+    plan: dict, require: Callable[[str], dict], check: Callable[..., None]
+) -> dict:
+    """Check record consistency without awarding service or product verification."""
+    aps, clients, routers = _assignment(plan)
+    end = require("iot-end")
+    key = "iot-end"
+    seq = intent = aligned = stable = cuts = corroborated = last = 0
+
+    def expect(condition):
+        if not condition:
+            raise ValueError
+
+    def take(suffix, *reasons):
+        nonlocal key, seq
+        key = "iot-end"
+        if seq + 1 == end["seq"]:
+            expect(end["code"] == "PARTIAL")
+            reason = end["reason"]
+            expect(reason in _READ_FAILURES or reason in reasons)
+            raise _Partial
+        key = "iot-" + suffix
+        seq += 1
+        row = require(key)
+        expect(isinstance(row, dict) and _natural(row.get("seq")) and row["seq"] == seq)
+        return {k: v for k, v in row.items() if k != "seq"}
+
+    def timestamp(value):
+        nonlocal last
+        expect(_natural(value) and value >= last)
+        last = value
+        return value
+
+    def replay():
+        nonlocal intent, aligned, stable, cuts, corroborated, key
+        for ap, group in aps.items():
+            steps = ["entry"] * len(group) + ["allow", "enable", "label"]
+            while steps:
+                intent += 1
+                row = take(f"intent-{intent}")
+                # An empty disabled filter can already be in allow mode.
+                if steps[0] == "allow" and row.get("method") == "enable":
+                    steps.pop(0)
+                method = steps.pop(0)
+                n = len(group) - steps.count("entry")
+                station = group[n - 1] if method == "entry" else None
+                expect(_same(row, dict(name=ap, method=method, station=station)))
+                result = take(f"ap-{intent}")
+                expect(
+                    _same(
+                        result,
+                        dict(name=ap, method=method, entries=n, aligned=not steps),
+                    )
+                )
+            aligned += 1
+        for i, (name, ap) in enumerate(clients.items()):
+            intent += 1
+            row = take(f"intent-{intent}", "RESPONSE_TIMEOUT")
+            expect(_same(row, dict(name=name, method="discovery", station=None)))
+            request = take(f"request-{i}", "RESPONSE_TIMEOUT")
+            start = timestamp(request["at"])
+            expect(_same(request, dict(name=name, ap=ap, at=start)))
+            response = take(f"response-{i}", "RESPONSE_TIMEOUT")
+            first = timestamp(response["first"])
+            second = timestamp(response["second"])
+            expect(500 <= second - first and second - start < 90000)
+            expect(_same(response, dict(name=name, ap=ap, first=first, second=second)))
+            # The response journal itself can exhaust the handoff window.
+            if (
+                seq + 1 == end["seq"]
+                and end["reason"] == "RESPONSE_TIMEOUT"
+                and end["stable"] == i
+            ):
+                raise _Partial
+            stable += 1
+        for i in range(1, 4):
+            cut = take(f"cut-{i}", "CUT_TIMEOUT")
+            before = last
+            at = timestamp(cut["at"])
+            expect(at - before >= 500 and _same(cut, dict(at=at, stable=95)))
+            cuts += 1
+        for i, (router, stations) in enumerate(routers.items()):
+            expect(_same(take(f"query-{i}"), dict(router=router)))
+            leases = take(f"leases-{i}", "DUPLICATE_LEASE")
+            expect(set(leases) == {"router", "result"} and leases["router"] == router)
+            if not _lease_table(leases["result"], stations):
+                expect(end["reason"] == "LEASE_MISMATCH" and seq + 1 == end["seq"])
+                raise _Partial
+            corroborated += len(stations)
+        if end["reason"] in _READ_FAILURES:
+            raise _Partial
+
+    try:
+        expect(isinstance(end, dict) and _natural(end.get("seq")))
+        expect((len(aps), len(clients), len(routers)) == (17, 95, 3))
+        try:
+            if end["seq"] == 1 and end["reason"] in (
+                "UNREADABLE",
+                "NO_DISCOVERY",
+                "NO_FILTER_API",
+                "AP_PRESET",
+            ):
+                raise _Partial
+            replay()
+            code, reason = "CORROBORATED", None
+        except _Partial:
+            code, reason = "PARTIAL", end["reason"]
+        key = "iot-end"
+        result = dict(
+            code=code,
+            reason=reason,
+            aligned=aligned,
+            stable=stable,
+            cuts=cuts,
+            corroborated=corroborated,
+            verified=False,
+        )
+        expect(_same(end, dict(result, seq=seq + 1)))
+        check(code == "CORROBORATED", key, "iot_partial")
+        return result
+    except (KeyError, TypeError, ValueError):
+        check(False, key)
+        return {"code": "INVALID", "verified": False}

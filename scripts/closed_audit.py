@@ -19,6 +19,7 @@ from pathlib import Path
 
 from scripts.build_closed_agent import PROFILES, ROOT, render
 from scripts.closed_evidence import check_graph, compare_graphs, separate_graphs
+from scripts.closed_iot import audit_iot
 from scripts.closed_plan import compile_plan
 
 _AP = "AP_NO_ADDRESS_CHANNEL"
@@ -1311,6 +1312,8 @@ class _Session:
             clients = _clients(self.plan, self.steps, self.require)
             self.report["client_starts"] = clients
             self.check(clients is not None, "network-ready")
+        if self.deploy and "deployment/iot.js" in self.inputs:
+            self.report["iot"] = audit_iot(self.plan, self.require, self.check)
         if self.deploy and "deployment/traffic.js" in self.inputs:
             self.traffic()
         attempts = self.attempts(self.actions())

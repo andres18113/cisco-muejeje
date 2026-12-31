@@ -1,0 +1,132 @@
+"""Challenge full-profile journal replay with live-driver synthetic receipts."""
+
+import json
+import shutil
+import subprocess
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from scripts.closed_iot import audit_iot
+from scripts.closed_plan import compile_plan
+
+
+@pytest.fixture(scope="module")
+def journals():
+    """Collect positive, unsupported, contradicted and timed-out traces."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required for the IoT receiver harness")
+    root = Path(__file__).resolve().parents[1]
+    plan = compile_plan(root, "full")
+    result = subprocess.run(
+        [node, "tests/closed_iot.js", "--journals"],
+        cwd=root,
+        input=json.dumps(plan),
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    return plan, json.loads(result.stdout)
+
+
+def replay(plan, records):
+    """Mirror session checks including leftover evidence."""
+    errors = []
+    expected = set()
+
+    def require(key):
+        expected.add(key)
+        if key not in records:
+            errors.append(("missing", key))
+        return records.get(key, {})
+
+    def check(ok, key, category="invalid"):
+        if not ok:
+            errors.append((category, key))
+
+    result = audit_iot(plan, require, check)
+    if records.keys() - expected:
+        errors.append(("unexpected", "session"))
+    assert result["verified"] is False
+    return result, errors
+
+
+def test_replay(journals):
+    """Complete radio and lease observations never imply global acceptance."""
+    plan, logs = journals
+    result, errors = replay(plan, logs[0])
+    assert not errors
+    assert result == {
+        "code": "CORROBORATED",
+        "reason": None,
+        "aligned": 17,
+        "stable": 95,
+        "cuts": 3,
+        "corroborated": 95,
+        "verified": False,
+    }
+    assert replay(plan, logs[1]) == (result, [])
+    for trace in logs[2:]:
+        result, errors = replay(plan, trace)
+        assert result["code"] == "PARTIAL"
+        assert result["reason"] == trace["iot-end"]["reason"]
+        assert errors == [("iot_partial", "iot-end")]
+
+
+def test_damage(journals):
+    """Reject forged assignments, lease subsets, timing or count overclaims."""
+    plan, logs = journals
+    for key, field, value in (
+        ("iot-end", "code", "VERIFIED"),
+        ("iot-end", "verified", 0),
+        ("iot-end", "aligned", 16),
+        ("iot-end", "seq", True),
+        ("iot-intent-1", "station", "alien"),
+        ("iot-ap-1", "entries", True),
+        ("iot-request-1", "ap", "wrong"),
+        ("iot-response-1", "first", 0),
+        ("iot-response-1", "name", None),
+        ("iot-response-0", "second", 99999999),
+        ("iot-response-55", "seq", 1),
+        ("iot-cut-2", "at", 1),
+        ("iot-cut-3", "stable", 94),
+        ("iot-query-0", "router", "Router3"),
+        ("iot-leases-0", "result", {}),
+    ):
+        damaged = deepcopy(logs[0])
+        damaged[key][field] = value
+        result, errors = replay(plan, damaged)
+        assert errors and result["code"] == "INVALID"
+    for key in ("iot-intent-10", "iot-leases-0", "iot-response-94", "iot-end"):
+        damaged = dict(logs[0])
+        damaged.pop(key)
+        result, errors = replay(plan, damaged)
+        assert errors and result["code"] == "INVALID"
+    for mutate in (
+        lambda t: t["rows"].pop(),
+        lambda t: t["rows"].reverse(),
+        lambda t: t["rows"][0].update(lease="NONE"),
+        lambda t: t.update(odd=True),
+        lambda t: t.update(foreign=1),
+        lambda t: t.update(code="PARTIAL"),
+    ):
+        damaged = deepcopy(logs[0])
+        mutate(damaged["iot-leases-1"]["result"])
+        result, errors = replay(plan, damaged)
+        assert errors and result["code"] == "INVALID"
+
+
+def test_partial_cannot_promote(journals):
+    """Withhold every incomplete trace even when its last row claims success."""
+    plan, logs = journals
+    for trace in logs[2:]:
+        forged = dict(trace, **{"iot-end": logs[0]["iot-end"]})
+        result, errors = replay(plan, forged)
+        assert errors and result["code"] == "INVALID"
+        forged = deepcopy(trace)
+        forged["iot-end"]["reason"] = "UNKNOWN_REASON"
+        result, errors = replay(plan, forged)
+        assert errors and result["code"] == "INVALID"
