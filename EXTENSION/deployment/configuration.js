@@ -347,6 +347,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 (!/^int[A-Z]/.test(mode) || mode.charAt(3) === family), "IOS_MODE");
         } else {
             check(!/^(logout|user|enable|int[A-Z])$/.test(mode), "IOS_MODE");
+            if (suffix === "(config-dial-peer)#") {
+                check(!/^(global|config)$/.test(mode), "IOS_MODE");
+            }
         }
         if (expected && expected.suffix === suffix) {
             check(mode === expected.mode, "IOS_MODE");

@@ -54,12 +54,12 @@ function run(change) {
         cmRequire:(v,c)=>{if(!v)throw Error(c);},cmClosedContext:()=>1,cmClosedLease:()=>{if(!alive)throw Error("LOST");},
         cmClosedRecord:(a,k,v)=>{assert.ok(!records[k]);records[k]=v;}});
     for(const f of ["traffic","runner"])vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+f+".js","utf8"),ctx);
-    const r={role:change==="reopen"?"reopen":"deploy",physical:{owns:(n,d)=>pcs[n]===d},
+    const r={role:change==="reopen"?"reopen":"deploy",physical:{custody:()=>change!=="custody" && (change!=="after-intent" || !records["traffic-intent-0"]),owns:(n,d)=>pcs[n]===d},
         step:"diagnose",position:0,inspection:{count:0,clearForTraffic:()=>change!=="blocked"},
         trafficAddresses:{"@10.2.30.5":"pr","@10.0.1.2":"a0","@10.1.1.2":"a1","@10.2.1.2":"a2"},
         filename:"sealed",target:"sealed",context:1};
     if(change==="duplicate")r.trafficAddresses["@10.1.1.2"]="DUPLICATE_OR_UNCONFIRMED";
-    const a={};
+    const a={run:change==="replaced"?{}:r};
     function drive(){
         for(let t=0;t<900&&r.step!=="finish";t++)clock+=ctx.cmClosedAdvance(a,r);
         assert.equal(r.step,"finish");
@@ -70,7 +70,7 @@ function run(change) {
     }
     if(change && change!=="cold" && change!=="slow"){
         assert.throws(drive,/TRAFFIC_|LOST/);
-        assert.equal(sent.length,["blocked","duplicate","printer-drift"].includes(change)?0:1);
+        assert.equal(sent.length,["blocked","duplicate","printer-drift","custody","after-intent","replaced"].includes(change)?0:1);
         if(change==="timeout"||change==="partial"){
             assert.equal(records["traffic-incomplete"].echoes,change==="partial"?"0":"");
             assert.ok(clock>=180000);
@@ -91,5 +91,5 @@ function run(change) {
     one.push(["P2","ping 10.2.30.5"]);
     assert.deepEqual(sent,one.concat(one));
 }
-for(const c of ["","slow","partial","cold","printer-drift","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
-console.log("17 synthetic traffic cases passed");
+for(const c of ["","custody","after-intent","replaced","slow","partial","cold","printer-drift","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
+console.log("20 synthetic traffic cases passed");

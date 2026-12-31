@@ -472,6 +472,13 @@ if (process.argv.includes("--persistence")) {
         assert.throws(() => mock({...sample, actions:peers.slice(0,5)}), /DIAL_PLAN/);
         assert.throws(() => mock({...sample, actions:peers.slice().reverse()}), /DIAL_PLAN/);
         assert.throws(() => mock({...sample, actions:peers, profile:"routing-core"}), /DIAL_PLAN/);
+        for (const mode of ["config", "global"]) {
+            const conflict = mock({...sample,actions:peers});
+            const target = conflict.all.get(peers[0].name);
+            target.fail = () => { target.mode=mode; target.suffix="(config-dial-peer)#"; return [0,""]; };
+            assert.throws(()=>conflict.api.apply(peers[0]), /IOS_MODE/);
+            assert.deepEqual(conflict.events,[peers[0].commands[0]]);
+        }
         // A wrong prompt after entering peer mode forbids the remaining commands.
         const incomplete=mock({...sample, actions:peers});
         const host=incomplete.all.get(peers[0].name);

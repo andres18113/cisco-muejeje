@@ -26,10 +26,10 @@ function run({repair = true, change, on, delay = 0, tick, before} = {}) {
                 d.ports.push = function (...x) {
                     return x[0].getName() === "Vlan20" && !x[0].allowed ? this.length : real.apply(this, x);
                 };
-                const p = f.net.getDevice(u.name).getPort(u.port), port = {mode: 3, access: 10, voice: 20};
+                const p = f.net.getDevice(u.name).getPort(u.port), port = {mode: 3, access: 10, voice: 20, up:true, protocol:true};
                 ports.set(u.phone, port);
                 Object.assign(p, {getAdminOpMode: () => port.mode, getAccessVlan: () => port.access,
-                    getVoipVlanId: () => port.voice, isPortUp: () => true, isProtocolUp: () => true});
+                    getVoipVlanId: () => port.voice, isPortUp: () => port.up, isProtocolUp: () => port.protocol});
             }
             for (const name of [...targets, ...uplinks.map(u => u.phone)]) {
                 const d = f.net.getDevice(name);
@@ -131,6 +131,7 @@ const last = uplinks[68], head = uplinks[0];
 const port = (key, value) => w => { w.ports.get(last.phone)[key] = value; };
 const count = (phone, fn) => w => w.neighbors.set(phone, fn);
 const gates = [
+    ...["up", "protocol"].flatMap(k => [false, null].map(v => [k+" "+v, {ports:68}, port(k,v)])),
     ["one Vlan20 anywhere", {vlan20: 1, neighbors: 1}, null, w => raise(w, last.phone)],
     ["Vlan20 without a neighbour", {vlan20: 1}, count(last.phone, () => 0), w => raise(w, last.phone)],
     ["phone neighbour", {neighbors: 1}, count(last.phone, () => 1)],

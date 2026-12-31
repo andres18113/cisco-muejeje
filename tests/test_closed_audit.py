@@ -1994,3 +1994,16 @@ def test_remote_peers_need_all_six_startup_sections(profiles):
         assert not _peers_matched(p, rows)
         row.update(ambiguous=[], state="MATCH")
     assert _peers_matched(p, rows)
+
+
+def test_withheld_traffic_is_a_separate_negative_observation(profiles):
+    """Blocked terminals explain absence without manufacturing a ping."""
+    plan, _ = profiles["full"]
+    manifest = json.loads(render("full", _TRIAL, traffic=True)["manifest.json"])
+    deploy = _session(plan, manifest, "deploy")
+    deploy["traffic-held"] = dict(code="TERMINAL_BLOCKED", verified=False)
+    result = _audit(plan, manifest, deploy)
+    assert not result["records_consistent"]
+    assert result["deploy"]["errors"] == {"traffic_withheld": ["traffic-held"]}
+    deploy["traffic-0"] = {}
+    assert "unexpected_records" in _audit(plan, manifest, deploy)["deploy"]["errors"]

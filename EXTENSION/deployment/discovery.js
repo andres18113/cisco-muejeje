@@ -64,7 +64,8 @@ function cmClosedDiscovery(ipc, plan, owns, config) {
             if (seen === null) view.unread++;
             else if (seen) view.neighbors++;
             // Access mode, data VLAN 10 and voice VLAN 20, read from the port.
-            if (config.observe(row.signal).code === "MATCH") view.ports++;
+            var port = config.observe(row.signal);
+            if (port.code === "MATCH" && port.up === true && port.protocol === true) view.ports++;
         });
         view.ready = view.vlan20 === 0 && view.neighbors === 0 && view.unread === 0 &&
             view.ports === view.phones;

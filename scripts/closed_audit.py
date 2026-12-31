@@ -1083,6 +1083,19 @@ class _Session:
         return len(indices)
 
     def traffic(self):
+        if "traffic-held" in self.data:
+            key = "traffic-held"
+            valid = _same(
+                self.require(key), dict(code="TERMINAL_BLOCKED", verified=False)
+            )
+            self.check(False, key, "traffic_withheld" if valid else "invalid")
+            self.report["traffic"] = dict(
+                scope="DEPLOY_ICMP",
+                expected=14,
+                matched=0,
+                code="WITHHELD" if valid else "INVALID",
+            )
+            return
         pcs = {d["name"] for d in self.plan["devices"] if d["model"] == "PC-PT"}
         targets = []
         for site in ("Router0", "Router3", "Router4"):
@@ -1452,6 +1465,7 @@ def _faults(session):
                 "diagnostic_drift",
                 "diagnostic_unobservable",
                 "unexplained_loss",
+                "traffic_withheld",
                 "iot_partial",
             ):
                 continue

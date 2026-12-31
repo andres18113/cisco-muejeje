@@ -7,7 +7,7 @@ function cmClosedTraffic(a, r) {
     var perRound = paths.length;
     paths = paths.concat(paths);
     function guard() {
-        cmRequire(r.role === "deploy" && CM_PLAN.profile === "full" &&
+        cmRequire(a.run === r && r.role === "deploy" && CM_PLAN.profile === "full" &&
             r.filename && r.filename === r.target && r.step === "traffic" &&
             r.context === cmClosedContext(r.target), "TRAFFIC_CONTEXT");
         cmClosedLease(a, r);
@@ -50,6 +50,7 @@ function cmClosedTraffic(a, r) {
         return t;
     }
     guard();
+    cmRequire(r.physical.custody() === true, "TRAFFIC_CUSTODY");
     sites.forEach(function (site) {
         var x = CM_PLAN.actions.filter(function (row) {
             return row.kind === "set_endpoint_dhcp" && row.port === "FastEthernet0" &&
@@ -124,6 +125,7 @@ function cmClosedTraffic(a, r) {
             var from = nodes[paths[next][0]], to = nodes[paths[next][1]];
             var label = {round:next < perRound ? 1 : 2, source:from.action.id, destination:to.action.id};
             cmClosedRecord(a, "traffic-intent-" + next, label);
+            cmRequire(r.physical.custody() === true, "TRAFFIC_CUSTODY");
             read(to);
             var t = read(from);
             guard();
