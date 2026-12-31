@@ -375,3 +375,946 @@ missing connection when the required port is still unavailable. Exercise
 the MCP round trip, the 2950 without gigabit ports, the last WAN link of
 a five-router star, clients beyond switch capacity, wireless exceptions,
 repaired plans and partial plans. These warnings leave validity unchanged.
+
+## Closed CP-SCALE deployment profile
+
+Risk L. The operator authorized isolated, unattended trials of closed
+plans, hardware experiments and saving and reopening new projects in
+the background on 2026-12-29. Keep the ordinary per-operation approval
+contract and V5 unchanged. No existing project or active desktop is a
+target. Never answer an approval dialog. No release is authorized.
+
+Compile only the reviewed production CP-SCALE plan and explicit smaller
+hardware and routing trials. Bind an opt-in Script Module to one plan,
+its typed steps and a unique private run. No incoming IOS, JavaScript,
+model, filename or destination is executable input. Require a matching
+one-use local authorization, installation and independent source readback
+before effects. Use only the pinned Windows Packet Tracer 9.0.1.0858,
+one isolated instance, one blank workspace and a bounded execution.
+Reject unexpected inventory or UI, duplicate starts and uncertain delivery.
+Retain the journal and never retry a possibly applied step. Keep the
+loop responsive while awaiting boot, convergence or a terminal response.
+Abort on loss of ownership. Stop only the identified module and dispose
+only the owned process through normal UI. Record any unresolved effects.
+
+Compare the 314 devices, three serial expansions, 219 physical links
+and their endpoints with independent reads. Bind all 445 configuration,
+217 control-plane and 153 voice actions to their typed renderers or
+explicit endpoint programs. Use observed phone MACs. Check running state,
+leases, forwarding, registrations, power and call evidence separately.
+Never promote acceptance of a command, simulation or historical evidence
+to present behavior. Exercise wrong builds, stale authorization, partial
+effects, incorrect slot and topology, interrupted issuance and ambiguous
+receipts. A single save may target a new absent private .pkt only.
+Hash it, close the owned process, reopen an isolated copy, inspect again,
+restore prior registrations and keep V5's original artifact intact.
+Independent review is required before each materially new native effect.
+
+The fixed trial slot permits one deployment and a separate read-only
+reopen of a hashed copy. A failed deployment with known partial inventory
+may preserve evidence once under a distinct, absent partial.pkt in the
+same slot. Require an active supervisor, the same blank-origin document,
+no prior save attempt and only in-plan devices or managed PDUs. Never use
+partial evidence as a deployment, open it as the scheduled copy or retry
+the effect. Do not answer a save dialog.
+
+The operator subsequently authorized selecting No on the exact Packet
+Tracer exit question about saving work in these isolated new labs. Bind
+it to the original process, run, owned project, stopped agent and restored
+module list. Preserve the independently hashed file unchanged. Never answer
+an operational approval, choose Yes to overwrite, or target an unrelated
+window. This exception covers only the exit question.
+
+The first hardware build at b6f894be was exported with 11 privileges On
+Demand. The editor and its fresh import returned the expected source and
+page. Two creations returned AccessPoint-PT (7) and 7960 (12). The next
+request, Motion Detector with the legacy category 27, was unconfirmed.
+The immediate graph contained only those two devices, one managed PDU
+and the AP antenna. A partial project was saved. The process monitor
+lost continuous custody during that interval. This run is unqualified.
+The reason for the monitor transition was not captured. The next profile
+tests the alternate 9.0 DeviceType ordinals for IoE, laptop and printer
+and records planned, submitted and observed values separately. No
+automatic alternate submission is permitted.
+
+### Controller and readback decisions
+
+The first partial stayed byte-identical after the explicitly approved
+exit choice. Both processes exited with code zero and the seven prior
+registrations matched. The loss of continuous supervision remains on
+record. For the next lab keep both handles and validate the parent,
+identity and private desktop of a temporarily visible progress helper.
+The independent Opus review reproduced the unchanged-count save and
+evidence path at dab8575d, and exercised the helper gate with stubs.
+A changed count after an empty return still blocks preservation.
+
+After each successful file operation in either routing profile, collect
+the six serial roles and clock readings, interface state, running lines by
+device, and planned registration tables. Read each table once on a
+separate timer turn after boot and settling time. Keep raw terminal text
+out of the journal. Reject uncertain or paginated responses without
+issuing a continuation or another command. Any incomplete verification
+must be visible independently of a successful save. A routing-core test
+can show serial state but has no connected access LANs or phones.
+
+### Connected things and shutdown
+
+The alternate Motion Detector type 28 at dab8575d returned an empty name.
+The observed device count stayed at three including the managed PDU.
+The saved partial stayed unchanged. Both exits were zero, but supervision
+failed at termination within 12 ms of the recorded process exit. Retain
+the unverified verdict. For later monitors check the retained owner
+handle and concurrent PIDs before classifying a vanishing process image.
+Keep a record of the last observation in case of a mismatch.
+
+The [public model reference](https://github.com/kimmknight/PTBuilder/blob/8185e2b13f27f152bb635887d398fc2bd9715ba7/source/devices.js#L89-L134)
+lists request type 39 for the five named IoT models. Use this number in
+a separate hardware run. Do not import third-party source, call the
+device factory, or retry a submission. Confirm actual model, type,
+identity, position and ports independently. Retain a mismatched
+observation without granting permission to configure that device.
+
+### Persistence and the routing trial
+
+The 666b484f hardware run created one of each planned model. Each of
+the five IoT names returned 39. The printer returned 10 and the laptop
+18. Four serial ports appeared on the 2811, and a type 4 supply occupied
+the expected 3650 bay. Its model label was unavailable. The two snapshots
+agreed on 14 targets, one PDU, 111 ports and six antennas. The saved file
+was 73,173 bytes. The deployment process and its helper exited normally
+under supervision and restored the seven registrations. This does not
+establish power delivery, full scale or persistence after opening.
+
+For the three-router and full profiles, the deployment may issue one
+write memory per configured, owned IOS target after the sealed actions.
+Require an unambiguous response on the owned IPC terminal. After saving
+and on reopen compare getStartupFile lines with expected fields. A fresh
+engine has no write authority over reopened devices. Use passive serial
+line and protocol flags in place of a paginated controller command.
+A frequency reading cannot identify DCE. Treat show ip interface brief
+as interface evidence only. Registration is separate from call service.
+The Opus review identified uncertain native submode names, controller
+paging and startup persistence. Preserve exact host and prompt checks,
+reject wrong families and retain a bounded failure category. No pager
+key, generic terminal, new file location or user desktop is allowed.
+
+### Reopening hardware and adapting the full layout
+
+The fresh import at 666b484f reopened a byte-identical copy. The two
+sessions agreed on all device names, models, types, ports, antenna
+bindings, serial inventory and the occupied PSU bay. Each session
+finished with an empty queue, stopped module, restored inventory, zero
+exit codes and no recorded faults. The independent comparison reported
+DRIFT. Six icons moved one unit left and the managed PDU moved by
+(-1, -15). Retain this strict result alongside the structural comparison.
+
+Initial coordinates with x of 7760, 12800 and 8460 were clipped near
+3900. To keep user devices distinct, project only the full profile to
+logical centers within the observed bounds. Keep names, ordering, membership
+and every cable allocation intact. Preserve the original composition hash
+and separately pin the rendered profile. Check 314 distinct centers,
+estimated icon and label clearance, and relative site placement. Actual
+text width, links crossing icons and the simulator's anchor adjustments
+still need native inspection.
+
+### First isolated routing checkpoint
+
+The first routing-core trial on a26800a7 used a fresh On Demand export
+with the 11 approved privileges and matched both stopped readbacks on a
+second instance. V5 was stopped. Three 2811s acquired NM-4A/S modules in
+slot 1 and three serial links. The native IPC terminals accepted 21 planned
+actions (120 configuration lines) and all three strict write memory replies.
+All six serial endpoints reported line and protocol up. Fifteen interface
+addresses and masks agreed. Nine LAN subinterfaces had no access links in
+this profile. The three brief tables showed those LAN interfaces down.
+No routes, calls or forwarding were inferred.
+
+The stable 42,149-byte file and the preceding graph agreed on the planned
+devices, links and addresses. The first startup read ended in STARTUP_VECTOR.
+The audit correctly rejected the three missing startup records and the
+missing terminal result. The file remains diagnostic evidence only.
+The approved exit response preserved its digest. Both monitored processes
+exited with code zero, seven registrations were restored, and V5 was unchanged.
+
+The next closed run binds each write to the UUID recorded at creation.
+Compare the exact cable type on both snapshots. Keep write memory strict.
+Bound the alternative indexed or multiline formats of getStartupFile,
+record only structural diagnostics for unreadable content, and require
+the correct host and complete IOS frame for comparison. Read startup
+before optional terminal tables. An unreadable table cannot qualify a
+run or authorize another terminal command. Do not advance a pager.
+Keep the three-site graph, the 815 actions and the separate 69 phone
+port steps bound to the reviewed full plan. Saving a document and
+establishing service operation remain separate outcomes.
+
+The full export at 32a46995 matched the script and panel in the editor
+and exited cleanly. It was never launched. An independent synthetic
+review reproduced a false IOS_REJECTED on the first PortFast action
+when the advisory wraps between "single" and "host". Admit whitespace
+in that exact location for that one command. Preserve refusal of any
+additional error, other command, altered prompt or nonzero reply.
+This correction has no effect on plan contents or authority.
+
+### First native full deployment
+
+At e9c70938 all 314 creations returned their expected types and distinct
+coordinates. The expansion and power steps completed on all six targets.
+The agent verified 219 cable bindings before configuration. It completed
+235 actions and accepted 1,089 submissions. On MLS3 GigabitEthernet1/0/1
+the next command, switchport trunk encapsulation dot1q, returned status 2.
+It was never repeated. The module saved a separate 398,966-byte partial
+project. This checkpoint cannot serve as the scheduled reopen input.
+
+In the next fresh full trial omit only the encapsulation selector on
+the seven 3650 trunks. Validate the original renderer sequence before
+projecting it. Keep switchport mode trunk and the identical VLAN list
+on every trunk. Preserve the selector on the 15 ports of the 3560s.
+The compiler still pins the original topology and action hashes. The
+new digest identifies the seven removed commands before the trial.
+Require native acceptance and separate readback before claiming support.
+
+The first full failure snapshot matched all 314 devices, four managed
+PDUs, 219 typed cable bindings and 112 antenna bindings. Both processes
+exited with zero status under continuous supervision. The seven previous
+registrations matched and the saved partial hash was unchanged. The
+independent comparison of the next plan found exactly seven omitted
+selectors and no other changes to the configuration plan.
+
+Read the RIP table once on each of the three 2811s after startup and
+interface checks, before the optional registration queries. Authorize
+only the literal show ip route rip and require the same router identity.
+Compare the remote /30 to a measured peer, serial port and metric.
+This does not measure end-to-end forwarding. Keep the existing block
+on subsequent commands after an uncertain terminal response.
+
+### Second native full deployment
+
+At c5dd824f the revised 3650 trunk sequence passed all seven ports. Every
+one of the 884 steps returned a record. Seventeen AP actions have no
+address channel and three dial rules are local. The first 11 startup
+writes succeeded. The 12th (MLS3, a 3650) returned status zero, five
+lines, 91 characters including both the building message and [OK],
+without controls or prompt. The engine refused the unfamiliar frame and
+saved a separate 407,930-byte partial. No second write was attempted.
+
+Test one narrowly scoped explanation on a new export. A 3650 can report
+compression between the building message and final acknowledgement.
+Match the whole sequence, with bounded positive byte counts and an
+explicit final [OK]. Require the original status, command ownership and
+pre/post terminal checks. Preserve the previous grammar on other models.
+No raw terminal output goes in the diagnostics. A matching acknowledgement
+does not prove startup content, project persistence or working service.
+
+### Third native full deployment and next closed run
+
+At fc10dde1 the native panel module created 314 devices, installed the
+six modules, cabled all 219 links with matching types and recorded 112
+antenna endpoints. The 18 startup writes returned acknowledgements.
+All six serial lines were up and each 2811 learned its remote transit
+network by RIP. The 408374-byte file was saved once. On that run 107
+wired clients had no lease and zero of 69 phone bindings registered.
+The startup getter supplied an opaque object for all 18 devices.
+Opening a separate copy restored the graph and added Vlan20 to 69
+phones. Its supervisor withheld the next lease during loading and the
+agent stopped after 107 action observations. Do not grant persistence
+or service credit for this incomplete reading.
+
+High risk, new disposable full plan only. Enable DHCP once on each
+measured single-interface stock client via Pc.setDhcpFlag. Check the
+receiver, port identity and mode independently. Keep static addressing
+and the 17 unsupported AP management reservations separate. Observe
+address acquisition in bounded windows before the voice signals,
+before control, after control
+and in a freshly opened copy. Make no additional configuration attempts.
+Do not treat elapsed time as success. Compare startup using one fixed
+show startup-config per planned IOS device after existing diagnostics.
+Reject identity changes and stop sending terminal commands on incomplete
+output. Require new export, readback, process supervision, separate
+roles and unchanged saved bytes. A graph alone cannot establish service.
+
+During the third reopen the original deployment remained intact. The
+module stopped and the registration inventory matched the initial list
+before the copy's exit dialog stopped responding. The simulator had
+over 93 GB of private committed memory. The operator authorized forced
+exit only for that blocked process. It exited with code -1, its helper
+with zero and custody failed. Preserve this as a failed reopen. Require
+an independent private job with a memory ceiling from process creation
+and monitor it to exit before running further native tests. Do not
+issue a new watch lease until the original process, private desktop
+and window identities have been checked during loading.
+
+### Fourth native full deployment and reopening
+
+At d64c3ba4 the closed module completed 2297 deployment steps, saved
+409378 bytes, and opened a byte-identical copy in another session.
+Both instances had a 5 GiB process ceiling and a 6 GiB group ceiling
+from launch through shutdown. The original and helper exits were zero,
+the job was empty and all seven registrations matched in both trials.
+Peak group commit was 3746 MiB on deployment and 5050 MiB on reopening.
+The native panel returned a newline as a single accessibility label.
+Two further read-only samples matched the first two files byte for byte
+before each permit. The next controller compares the arrays directly
+and verifies the original process and view before and after capture.
+
+Each snapshot matched all 314 device names and models, the six module
+checks, 219 cable endpoint pairs and types, and 112 antenna owners.
+All six serial endpoints were up and all three transit RIP checks passed.
+The original graph had 103 distinct in-pool wired addresses. Four PCs
+on Switch0 still had zero addresses. The 69 phones had only Vlan1.
+The reopened graph gained Vlan20 on all 69 phones. It had 81 addressed
+wired clients and 39 addressed phones, with duplicate voice addresses.
+The later individual client reads reached 95 of 107. Both registration
+checks reported zero of 69. Startup inspection rejected the first 515-line
+reply with IOS_FRAME and refused subsequent startup reads. Do not promote
+the completed steps, the 18 acknowledged writes or the clean exits into
+service or persistence evidence.
+
+The 120-second deployment windows measured only 36 to 52 seconds of
+simulated progress between the first and last samples. The reopen window
+measured about 40 seconds. The next full trial spaces each of 107 client
+enables by a one-second yield and polls for convergence until 90
+simulated seconds have elapsed from the first sample on a slow clock. The
+hard limit is six minutes per window. Keep the two-minute fallback if
+the clock is missing. Use the complete canonical access block for the 69 planned
+voice signals. The only added commands are mode access and access VLAN
+10 for those exact ports. Preserve the data-only access phase, issue
+each separate signal once and make no DHCP retries. Recognize two
+additional strictly framed startup size headers, still requiring the
+correct hostname and final end marker. Retain only shape diagnostics.
+Each trial needs its own fresh export, closed plan and private grants.
+
+### Distinguishing the switch from its client
+
+Risk L, separate private full trial. At 8543a985, zero of 69 phones had
+Vlan20 at the end of the second 360 s window, despite the complete
+access blocks. Read each planned switch port once after the final
+address window and once in the fresh copy, matching its mode and both
+VLAN IDs to the compiled block. Retain bounded status flags as context
+only. Recalculate every code and total from the observations offline.
+The switch result cannot establish telephone power, VLAN receipt,
+address negotiation or registration. An unsupported getter withholds
+evidence. Do not retry a write or issue new terminal commands.
+
+### Bringing up phone uplinks on preconfigured ports
+
+Risk L, experimental full build. The preceding reopen acquired 69
+Vlan20 interfaces on phones with preconfigured links. Test that order
+in a new document. Keep the same sealed commands, grant and plan
+scope. Check all 150 early cables and reject unexpected endpoints.
+Read the 69 phone MACs before any configuration. Reject an absent,
+invalid or shared address. The stock uncabled 7960 MAC has not yet
+been measured. Only proceed on direct proof in this new session.
+Bind CME, send the full 69 access blocks, then make each phone
+uplink once and compare its MAC with the binding. Start the two
+passthrough clients only after all 219 cables have been confirmed.
+Cross-check this order independently in the audit. Exercise the
+ordering with synthetic receivers before spending any new grant.
+No phone resets, DHCP reassertions or speculative writes.
+
+### Fifth native deployment and a bounded DHCP start sequence
+
+At 8543a985 the switch commands and 18 startup writes were accepted.
+The simulator advanced 73, 72 and 82 seconds in three six-minute
+windows. No phone showed Vlan20. The last window counted only 33
+unique in-pool wired addresses and 51 holders of duplicate addresses.
+The saved document was 409173 bytes. The controller withheld renewal
+during saving. The module stopped after 58 out of 815 observations.
+The saved graph had 83 addressed clients sharing 57 distinct addresses.
+No copy was reopened. Both processes exited normally and all seven
+registrations matched. The monitor lost custody at exit when its only
+observed PID was that of the retained progress helper. The job emptied,
+but the deployment remains unverified.
+
+Risk L, fresh trial. Enable each of the 107 original clients once and
+wait for its own address twice, at least half a simulated second apart.
+Separate missing and link-local leases from valid leases. Keep a set of
+assigned addresses and refuse duplicates. Cap the total initial window
+and bound the two starts behind the phone uplinks separately. Omit
+these two devices from the first 105-client check. Defer every further
+write on cancellation or uncertain ownership. Compare the full set
+again before saving and in the unmodified copy. No renewals or retries.
+
+### Coordinating the save window with the supervisor
+
+During the fifth deployment the file appeared 299 ms after the save
+attempt. The owner check failed 1085 ms later, before the stable
+document receipt. The precise transient condition is unknown. Do not
+relax the owner predicate or replay any check that lost custody.
+For the full profile only, finish a strict owner check after the
+pre-save graph. Acknowledge that window atomically with the same
+session and a fresh timestamp. The module must recheck its current
+lease, blank document and inventory before the one fixed save.
+Do not poll the UI during the save. Wait for the stable document
+record or the bounded remainder of the existing lease, then use
+the unchanged strict check. No renewal, arbitrary file choice or
+unattended approval is granted by the acknowledgement.
+
+Keep the 5 GiB process and 6 GiB job limits. Waiting for clients
+individually adds time. End the early 105-client observation after
+two minutes, the pre-control observation after three minutes, and
+the final and reopen observations after five minutes each at most.
+Missing a deadline never establishes a working service.
+
+The fifth save needed 4.2 s to reach a stable document. The local
+controller schedules the notice early in an existing lease, with at
+least 16 s remaining. Wait for a fresh owner check for at most 35 s
+and allow the scan and save dispatch at most 5 s from acknowledgement.
+Separate an expired wait before any save attempt from a conflicting
+session or filename. Only an owned, still supervised unsaved document
+can take the existing partial-preservation path. Never retry a save.
+The fourth reopen peaked at 4749 MiB. Shorten its separate real-time
+limit to three minutes to retain headroom under the process ceiling.
+
+### Full deployment, sixth private trial at 65ba1d7c
+
+The new project and an identical copy opened by a fresh process both
+closed cleanly. Each process pair exited normally and restored all seven
+entries. The original file had 409075 bytes. Both graphs retained 314
+planned devices, 219 exact cables, three NM-4A/S cards and three power
+supplies. Packet Tracer added four power distributors and 112 one-ended
+antenna records. Both readings found 15 router and eight printer addresses,
+six up/up serial interfaces and the three expected RIP transit routes.
+Neither reading proves end-to-end forwarding.
+
+Of 445 configuration actions, 428 were accepted. The 17 management
+addresses reserved for AccessPoint-PT remain unapplied. Its bridge ports
+do not provide the host address channel. The module dispatched 217
+control actions, 150 voice actions and 69 subsequent switch voice signals.
+Three local dial rules required no CLI command. All 18 startup writes
+were acknowledged. Both sets of startup readings matched 692 of 749
+groups, partially checked nine and left 45 VLAN definitions and three
+phone file generation commands unobservable. No command receipt alone
+establishes a working service.
+
+All 107 wired clients held distinct in-pool addresses at save and 106
+did after reload. One PC on floor one in zone A still had a zero address.
+All 69 switch ports reported data VLAN 10 and voice VLAN 20. No handset
+showed Vlan20 during the live deployment. All 69 had it in the first
+sample on reload. The later topology had 53 unique in-pool voice leases,
+11 holders of shared addresses and five missing. Both sets of three CME
+tables showed zero registrations. Calls, wireless association and actual
+power draw remain unverified. Strict comparison also detected movement
+of 109 device centers by one pixel and of the four power distributors
+by one pixel horizontally and 15 vertically.
+
+### Reducing time at peak memory
+
+Risk L. The deployment peaked at 5079 MiB in the main process, within
+41 MiB of its 5 GiB limit. The job reached 5401 MiB of 6 GiB. Reload
+peaked at 4834 and 5131 MiB respectively. Keep both hard limits. An
+earlier uncapped process stalled on exit and needed a separately
+authorized forced close. No retry or forced close is automated.
+
+For each of the two late deployment windows only, allow an early end
+after four consecutive observations at least ten seconds apart with all
+107 unique data leases, all 107 DHCP flags, no duplicates or link-local
+addresses and no handset voice interface. Retain each of those samples
+and report VOICE_MISSING with verification false. A single other reading
+resets the count. Preserve the observation of 105 clients before phone
+uplinks, the final service checks, the separate reopen window and the
+existing lease, ownership and save checks. Keep all writes and their
+order unchanged. Reject truncated series, contradictions, elapsed
+deadlines and use outside these two windows in the independent audit.
+Test changes of state and lost custody on the last poll. Claude reviewed
+the memory exposure and exercised injected faults offline. Recheck the
+audit against the actual runtime expiration rule before delivery. Any
+memory savings are estimates until measured on this revision.
+
+The review control accepted an impossible thirteenth sample when the
+previous simulation clock was missing or had already advanced by 90
+seconds. The audit now checks that previous clock at each retained
+boundary. A value of 89999 ms is still below the deadline. The 168
+focused tests passed, including the old deadline cases and the new
+four-sample windows. This is offline evidence only.
+
+### Selecting a handset identity independently of the cable
+
+Risk L. Earlier deployment and reload attempts exposed voice
+problems at scale. The last saved project had all 69 switch ports on
+voice VLAN 20, yet neither final CME sample contained a registration.
+In an isolated seven-handset control, the first usable MAC in native
+port order was Vlan1 for every 7960 and differed from Switch. One
+power cycle in that disposable control failed to restore registration.
+Do not include power changes in the full plan.
+
+Before changing the full workload, require the seven-phone comparison
+with identical Cisco commands apart from the MAC supplied to each
+ephone. Compare the registration table after loading a byte-identical
+copy, checking directory number and extension, IDLE, in-pool address
+and agreement with the handset SVI. Record the analogous readings on
+the live deployment separately. Keep registration, address consistency
+and calls distinct. Require evidence of improvement in the comparison
+to justify the change.
+
+If supported, add the pinned identity field only to the 69 bindings.
+Keep Switch as the uplink and Vlan20 as the address source. Require
+the first valid native MAC to be Vlan1, strict unicast syntax, two
+distinct identities per phone, global uniqueness and stable assignment
+around configuration and uplink creation. No alternate port or repeated
+command is permitted. Independently apply the same identity rule on
+startup and CME reads. Test the last handset with wrong order, format,
+duplicate and swapped MACs, drift after cabling and stale CME content.
+Assess cross-router collisions and missing handset readings before
+crediting any end-to-end address match.
+
+Use a new pinned build and new role-specific grants. Retain all existing
+limits, supervision, partial-save restrictions, inventory checks, exit
+and reconciliation rules. A partial save cannot justify a reload. Stop
+on ambiguity, preserve evidence and withhold any affected claim. Audit
+earlier trials with their own source. This change gives no authority
+over existing files, live projects, radio clients or extra IOS commands.
+
+The isolated comparison at 88166927 changed only the seven MAC sources
+from the 19b11f10 plan. Use Vlan1 for identity, Switch for the cable and
+Vlan20 for addressing. In the running lab all seven ports had the right
+voice VLAN while all handsets lacked Vlan20. In the read-only copy
+Router3 showed seven registrations and the same addresses as seven
+distinct handset SVIs. The last 17 of 20 samples had the same valid
+addresses. None of the three controls had more than two consecutive
+stable samples with all seven addresses. No calls were attempted.
+
+An earlier startup for this comparison stopped before import because
+the monitor could not classify the initial process pair. The incident
+remains unverified. An independent check of both processes and the
+unchanged blank window allowed one normal close. Both exits were zero.
+A separate fresh trial used a 400 ms observation interval during initial
+helper discovery, retaining both handles and checking both identities,
+paths, start times and all original predicates. Codex reviewed this
+change and the blank close. Fifteen startup cases passed in simulation.
+
+Claude supplied the MAC change and a separate in-memory check for
+repeated identities and IP addresses across all three router tables.
+The global count requires registration, a matching Vlan20 address
+and unique MAC and IP. The reads are successive. No new native command
+or raw MAC record is required. A local CME response cannot confirm a
+network-wide count when a handset reading is unavailable.
+
+Codex reproduced a false positive when the auditor discarded an earlier
+table or accepted a decrease in cumulative duplicates. The correction
+requires exact cumulative counts for an uninterrupted sequence and
+preserves later local results after a gap without publishing a complete
+summary. Twelve negative controls reproduced the fault in deployment
+and reload. All 122 audit tests passed after the correction. Independent
+review confirmed the result with seven synthetic cases. The reviewed
+operator preparation checks the full plan pin, exactly 69 Vlan1 and
+Switch pairings and the new startup check. It retains the original
+controller, save protocol, closure requirements and job ceilings.
+
+All 200 focused checks passed. The hardware, routing-core and full
+profiles rendered deterministically and passed JavaScript syntax
+checks. Removing exactly the 69 identity fields restored the entire
+previous plan. The full manifest plan hash is
+02d37c8d11729930c40a5691caa32b1a24a1044271a0f05db22d9591511b3303.
+
+### Native full deployment and read-only reload at 6e9beb83
+
+On Packet Tracer 9.0.1.0858 a fresh private editor exported one On
+Demand module with the eleven reviewed permissions. Both roles used
+that export. Each checked the stored source and interface independently.
+The deployment started empty and saved one new project. A different
+process opened a byte-identical copy in a separate read-only session.
+The project and copy each had 409352 bytes. The following hashes apply
+to the tested trial only.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Assembled script | `fe40f57ae2286a1435c85760199240577e949e16b956cb2a443051feb1584f58` |
+| Cisco export | `0cbc1edd07ee4f40a71d4a2d8246e03a76e3192ca785c4e37469ed6c06e4aca7` |
+| Saved project and reloaded copy | `2064b4264e19cb970e32f2be5ba5a133e4d580e56ed579764738cc5b771b073b` |
+
+The controller recorded 4436 attempts, exactly the planned minimum.
+Reload issued a single open and no configuration or save. The two
+sessions recorded 2297 and 856 completed steps. An independent review
+reproduced the audit on copies of the 6632 and 863 sealed JSON records.
+
+| Observation | During deployment | After reload |
+| --- | --- | --- |
+| Devices, two-ended cables, one-ended antenna records | 314, 219, 112 | 314, 219, 112 |
+| Routers with four serial ports after NM-4A/S insertion | 3 | 3 |
+| Router interfaces and subinterfaces up/up | 15 of 15, including six serial endpoints | 15 of 15, including six serial endpoints |
+| RIP transit networks learned | Three, two paths each | Three, two paths each |
+| Data clients with unique in-pool addresses | 107 of 107 | 107 of 107 |
+| Switch access ports reporting data VLAN 10 and voice VLAN 20 | 69 | 69 |
+| Phones showing Vlan20 and a unique in-pool address | 0 | 69 |
+| CME registrations on Router4, Router0 and Router3 | 0, 0, 0 | 42, 20, 7 |
+
+In both late deployment windows, four consecutive samples satisfied
+the early exit rule. The first reload sample showed all 69 Vlan20
+interfaces and no usable client addresses yet. After 142.616 seconds
+of wall time all 107 data clients and 69 phones had usable addresses.
+The separate CME reads confirmed each binding, idle state, extension
+and corresponding Vlan20 address. The final network summary reported
+69 comparisons, 69 confirmations and no shared MACs or addresses.
+This check runs in memory. The sanitized records allow independent
+checks of counts and order but omit raw MACs. No call or forwarding
+test ran. One successful reload cannot establish future convergence.
+
+The strict paired audit returned 1 with `records_consistent=false`.
+Its three invalid deployment registration tables reported
+`UNREGISTERED`. They failed the positive registration requirement.
+The reloaded session had no audit errors. The graph and observation
+comparisons differed. Of 107 wired leases, 105 changed address. All 69
+phone interfaces were new. The 219 cables retained both endpoints and
+types. The 109 shifted device centers moved one pixel horizontally.
+The four simulator-added power distributors shifted by at most one
+pixel horizontally and 15 vertically. Neither association of the 95
+wireless clients nor actual power delivery was established.
+
+The engine accepted 428 of 445 configuration actions. Exactly 332 had
+a direct match. Including startup comparisons increased that union
+to 374. Nine interface groups had partial startup evidence, though
+their addresses, masks and line states were readable. The 45 VLAN
+definitions lacked independent startup evidence, and the 17 bridge APs
+still lack the management IP operation. It also accepted 217 control
+actions, 150 voice actions and 69 voice signals. Three dial rules
+were local. All 18 startup writes were acknowledged. Both startup
+comparisons matched 692 of 749 groups, partially matched nine and left
+48 unobservable, including the three phone file generation commands.
+
+All three process pairs exited with code zero, restored the seven
+inventory entries and ended with empty jobs and no recorded faults.
+The main process and job peaks, rounded up in MiB, were 4321 and 4642
+for deployment and 1588 and 1900 for reload. Ceilings remained 5 GiB
+and 6 GiB respectively. These are single measurements at this revision.
+
+An editor identity query failed before any export action. The operator
+checked both retained identities and the original window state. A
+reviewed one-use continuation completed the remaining export steps
+in the same editor. Subsequent supervision permits at most three
+read-only CIM queries solely on an empty failed observation of the
+specified exception type. Partial rows or a changed process still stop
+the run. Forty-four simulated cases covered both PowerShell versions.
+
+A separate delivery export used the same plan, new trial identity,
+new grants and the bounded observer. Its editor closed cleanly.
+Controller preflight passed without starting either deployment role.
+Its export bytes differ by design. The measured network results above
+belong to the exercised trial. General agent operations, other topologies
+and the default V5 route are unchanged.
+
+### Isolated association pilot (risk L)
+
+The 112 antennas from the full project are inventory only. The user
+requests direct LIVE association evidence in a single new session.
+Test one AccessPoint-PT, one device of each of the five planned IoT
+models and a second webcam as a negative control. Use only documented
+simulator calls. Give the AP and five subjects one synthetic lab SSID
+and keep the control on a different one. No external network, access
+credentials, host radio, module replacement, retries or file opening.
+Each change must bind to the newly created owner and follow a durable
+intent. A lost guard stops further effects. Never accept an IP, SSID,
+antenna or proximity alone. Compare the wireless client's current AP
+with the unique measured AP radio and check the control twice. Record
+availability of corroborating AP observations independently. Withhold
+qualification on missing readings, disagreement or an associated
+control. No conclusions on management IP, IoT application behaviour,
+traffic or the full topology. Preserve the documented default route.
+
+Wait ten simulated seconds before the single probe. Observe at 30 and 60
+simulated seconds after the last SSID change. Real time only bounds the
+waits, at 120 seconds before the probe and 240 after the last change. An
+expired wait is recorded as inconclusive. An unavailable AP receiver is
+recorded as unknown, never zero, and leaves the client readings intact.
+
+Check identity drift, control failure, missing getters, scope, builder
+pins, negative tests and deterministic assembly before native use.
+Use a private capped process, discard the isolated project on failure
+and revert by dropping the experimental build.
+
+#### Empty association at creation
+
+Trial 7619a53d returned undefined from getCurrentApMac on all six fresh
+clients. The probe recorded EMPTY but treated it as invalid format, and
+the pilot made no SSID changes. Align both reads with the empty return
+classification. An existing getter returning undefined, null or an empty
+string may precede the single planned configuration. None constitutes
+evidence of association or proof of disconnection. Missing or throwing
+getters and malformed MACs still prevent all changes. Keep both windows
+and the original plan, without retries or a new permission.
+
+#### Two-AP differential pilot (L, review candidate)
+
+Only the pinned radio-cross deploy, no reopen. One guarded synthetic SSID
+change per device after a complete baseline. Keep the same clients. Insert
+AP-02 at (600,400). AP-01 and five subjects use PT-PILOT-A. AP-02 and
+CAM-02 use PT-PILOT-B. Require two distinct radio MACs, valid ownership
+and same-session readings 30 and 60 simulated seconds after the last change.
+Both cuts must show A on every subject and B on the control, with matching
+SSID readbacks. A blank reading never proves disconnection. Retain both
+receiver lists separately for diagnostics. Overlapping lists cannot prove
+admission. No automatic credit, traffic, IP, IoT or management claims.
+Stop on custody drift or an ambiguous write. No retry. Operator owns review,
+the disposable project's closure and recovery under the existing protocol.
+
+Observe device and port power, link status, logical radio configuration
+and global physical workspace coordinates on both APs and all clients.
+Unavailable diagnostics remain null. Do not alter power, authentication,
+range or radio settings beyond the single planned SSID per radio.
+
+#### Conditional radio-discovery (L, proposed for independent review)
+
+Single deploy of the pinned cross plan and its eight SSID changes. No open.
+Retain the original two observation windows. Stop interventions on the first
+positive indication, take a final observation 30 simulated seconds later.
+Require affirmative power and link flags, EMPTY on all stations, zero networks
+and zero receivers on both sides, and matching configuration before each
+extra effect. Unknown or ambiguous data cannot authorize an effect.
+
+Apply at most once per phase, in order, channel index 5 on AP-02 Port 1,
+bounded integer physical displacement of CAM-01 toward AP-01, then a single
+reset of associations on the AP-01 WirelessServer. No security, power,
+module, hardware or credential changes. Bound both real and simulated waits.
+Record intent and recheck ownership before each effect, never replay a write.
+Record actual movement return, coordinates and channel readback. Reobserve all
+eight after each phase. Retain unknown readings and never award verification.
+The supervisor controls the disposable project and release after any failure.
+
+#### Fixed-position radio-profile-only (L, proposed for independent review)
+
+Question. With position, channel, power and both APs unchanged, does replacing
+the factory current profile of CAM-01 make it join AP-01.
+
+Variable. The current profile of CAM-01, written at most once after matching
+readings 30 and 60 simulated seconds from the last SSID change. The planned
+SSID and the measured AP-01 Port 1 MAC replace the factory ones. Every other
+argument repeats the factory value. The key, user and password go empty.
+
+Constants. Positions, device and port power, radio band, channel, network
+type, AP broadcast and MAC filter, and the DHCP flags of all six clients. The
+other five clients are controls. CAM-02 is also the factory reference. The
+2811 has one pool and one cable, to Port 0 of AP-01. AP-02 has no uplink.
+
+Falsifiers. NO_EFFECT after 120 simulated seconds with a working router path
+rejects a sufficient profile change at this position only. It cannot reject
+one that also needs closer placement, because no network was visible there.
+CONTROL_CHANGED or a signal before the call denies that the profile was the
+cause. NOT_ISOLATED reports a constant or a DHCP flag that did not hold.
+
+Evidence. The return value, the SSID, the profile MAC and the current AP of
+CAM-01 may repeat the write and give no credit. Record the router table and the
+AP receivers as separate facts. SUBJECT_LEASE requires both, the same pool
+address on CAM-01 and in one Automatic lease for its MAC, and CAM-01 among the
+receivers of AP-01 and never of AP-02. LEASE_WITHOUT_RECEIVER and
+SUBJECT_RADIO_ONLY report one without the other. Judge every cut after the
+call. One changed control, constant or DHCP flag denies attribution even if a
+later cut is clean. Any value unread since the SSID changes, or a router path
+not up after the query, is INCONCLUSIVE. Never award verification.
+
+Table. Twenty captures of three historical runs on Router0, Router3 and
+Router4 show the same two header lines and only Automatic rows, for example
+canonical-cp-scale-voice-20260915T193037865890Z-6a80b24626d4-precleanup.json.
+No empty table was found. NO_LINES is therefore neither a failed query nor an
+absence of leases. PARTIAL keeps its counts and labels without any credit.
+NO_EFFECT needs both header lines. Compare each client's current profile
+with the SSID read from that client in both cuts and record fixed labels only.
+
+Signature. The IpcAPI help lists parameter types for
+setCurrentProfileStringIPs without names. The Java reference installed with
+the simulator (pt-cep-java-framework-9.0.0.0-docs.zip, WirelessClientProcess)
+names all fifteen in the order of setCurrentProfile. The typed variant takes a
+native MAC, and no script call with one has been measured here.
+
+Authority. Recheck lease, document, custody and role after each journal write
+and before the call and the single EXEC read. A receipt never authorizes an
+effect. No fallback, retry, startup write, second open or second EXEC read.
+
+### Check the factory profile before automatic local addressing
+
+Risk L. Trial af749aea passed the profile comparison after 30 simulated
+seconds. At 60 seconds it reported NOT_FACTORY and did not call the
+setter. All clients went from no address to link-local addressing during
+that interval. We do not know which profile field diverged.
+
+Change only the two pre-intervention checkpoints to 15 and 30 seconds.
+Preserve full factory equivalence, the gateway, the two SSIDs, five
+controls, the single permitted profile write, all late observation times
+and the final automatic lease comparison. No change to radio geometry,
+security, port power or DHCP settings. No file open or replay.
+
+If the earlier windows are eligible, test for a matching automatic lease
+and AP receiver with stable controls. An echoed BSSID cannot establish
+association. A failed precondition is an untested intervention. Use a
+new build and trial. Exercise both exact deadlines and confirm that the
+post-intervention delays and hold conditions still apply.
+
+### Compare an early factory profile with and without prior discovery
+
+Risk L. In the sealed zero trial the stationary subject detected network A
+by SSID and radio MAC at two cuts after a single zero displacement request.
+Five controls did not. The method returned false and there was no evidence
+of association. Do not treat the return or a configured MAC as a connection.
+
+Compare to the early profile trial. Add only one zero displacement request
+for CAM-01 immediately after the eight SSID assignments, with intent, fresh
+checks and a stationary position requirement. Preserve the 15 and 30 second
+preconditions, both APs, the single DHCP uplink, five controls, unchanged
+security, power and channel, and the original late observation windows.
+Do not proceed to the profile unless a single observed network entry matches
+both identifiers of A, all controls hold and no association is present.
+
+Use one new isolated deployment. No retries or file open. Test the complete
+module, authority loss and negative controls. Withhold a conclusion if the
+profile cannot be applied. After application require independently matched
+automatic lease, receiver, path and control observations before claiming
+service. A comparison of two sessions does not isolate all sources of delay.
+
+Before the zero request require a known empty network list for each
+station, including the final in-memory recheck. Start the two 15-second
+windows at the return of that request. Require exactly one network entry
+on CAM-01 matching both A fields and none on the controls at every cut
+through the conditional write. Record subsequent control drift. This is a
+test of profile application after detection. It does not establish why
+a network was detected.
+
+### Compare a factory SSID path without writing a station profile
+
+Risk L. In PQ, changing the common SSID left six station profiles on a
+different SSID. PE failed near a profile call. Avoid that method entirely
+in the factory control. Require AP-01, CAM-01 and its current profile to
+agree at baseline and leave both devices on their original SSID. Never
+record the SSID or security parameters. Withhold all radio changes if
+baseline does not match. Keep the other six assignments, five controls,
+router uplink and isolated DHCP pool. Observe before and after a single
+zero displacement request on CAM-01. No power, channel or security
+changes, no file opening or retry.
+
+A matching automatic lease and independent receiver reading on A with
+stable controls would support service on the factory path. Treat a prior
+signal, unreadable field or divergent control separately. The experiment
+alone cannot separate SSID choice from avoiding profile writes. Check
+the assembled agent for excluded setters, then run the radio tests and
+the full closed suite before a fresh export.
+
+### Match AP-01 to the factory station profile
+
+Risk L. Use radio-align only if radio-stock stops with a failed joint
+comparison of the AP, client and profile labels. It asks whether AP-01 can adopt the
+label that CAM-01 already holds, without any station or profile write.
+
+Record a baseline matrix with the type of each component and its
+equalities. Null means that one side was unreadable, never an inequality.
+Never record a label. Continue only for one usable profile whose label
+equals the CAM-01 SSID while both APs differ from it. Every other code ends
+without a radio write. Stop codes include MODE_MISMATCH, ALIGNED, PROBE, CLIENT_UNREADABLE, AP_UNREADABLE,
+CONTROL_UNREADABLE, PROFILE_COUNT, PROFILE_UNUSABLE,
+CLIENT_PROFILE_DIFFERENT, CONTROL_NOT_DISTINCT and NO_SETTER.
+
+Require the pinned authentication modes on AP-01 and CAM-01 to agree.
+Observe 15 and 30 simulated seconds first. Any activity, gap or router path
+fault withholds the write. Set the AP-01 SSID once and wait 30 seconds. If
+no station joined, send one zero displacement request to CAM-01. Observe 30,
+60 and 120 seconds later and read the automatic leases once. AP-02 keeps its
+factory SSID and is the negative control. The other five stations are never
+written. They may hold the same profile, so their joining A supports the
+match and is not a failed control.
+
+Keep detection and association apart. Require an AP-01 receiver, an
+automatic lease for the station MAC and the same address on the station.
+No activity at all is inconclusive. One session cannot separate the match
+from elapsed time. Never award verification, retry or open a file.
+
+### Ask all six stations once after the AP-01 match
+
+Risk L. In the radio-align trial no station detected A in the 30 seconds after the
+AP-01 write. After one zero displacement request only CAM-01 joined A and
+got a pool address. The other five held the same profile and got nothing.
+Test whether one request per station is enough for all six.
+
+Keep the radio-align plan, baseline, waits, single AP-01 write and cut at 30
+seconds. Before the write also require every station to hold the measured
+label, one profile and the AP-01 authentication mode. A difference or an
+unread part ends the trial without a write.
+
+Then send one zero request to each station in plan order, one per turn.
+Before each, commit the intent, read all eight radios twice and check
+ownership, positions, profiles, the router path and both APs. A station that
+was already asked may join A or be between states without holding the next one.
+An association of a station not yet asked, any contact outside A, a changed
+control or an unread fact holds all later requests. Drift or lost authority
+ends the session. A request is spent before its call and never repeated.
+
+Judge each station alone 30, 60 and 120 seconds after the last request. JOINED_A
+needs the A receiver, the current AP, no AP-02 receiver and a pool address.
+SERVICE adds a matching automatic lease from the single table query. ALL_SIX
+needs service and three equal cuts for every station and stable controls.
+An unread station IP blocks its pending request. A missing link or protocol
+reading on either AP during any final cut prevents ALL_SIX.
+A foreign lease or loss of the router path at any of the three readings
+or after the query prevents ALL_SIX, even if all six leases match.
+Other codes are SOME, NO_SERVICE, HELD, CONTROL_CHANGED and INCONCLUSIVE.
+
+AP-02 is never written or moved. No station, profile, security, channel or
+power write exists. There is no unasked station left as a control here, so
+elapsed time is only bounded by the radio-align trial. Never award
+verification, retry or open a file. Discard the project after any failure.
+
+### Release each request on the previous station's response
+
+Risk L. The first six-client deployment had six associations but two
+stations shared an IP. The fixed-spacing alternative was exported only.
+Compare directly with the original six-client schedule. Keep its topology,
+order, single AP write, single request per station and final lease query.
+Use the existing nonblocking scheduler. A local response requires two
+consistent readings at least 500 simulated milliseconds apart with the
+expected AP, receiver, DHCP and a unique pool address. Recheck the whole
+confirmed group before each new effect. Do not store addresses in response
+receipts. Hold remaining requests on conflict, drift or a missing response
+after 90 simulated or 120 real seconds per client. The global deadline
+still applies. Report actual final sample times relative to the last
+request. A response releases work only. Service requires three final
+cuts, six distinct addresses before saving and a complete router table.
+
+### Run the same radio flow in one zone of the full plan
+
+Risk L. The six-station bench joins one AP cabled straight to a router. Test
+whether four stations also join and lease when that AP sits behind MLS3 and
+MLS7 in VLAN 30, as in the full plan. Start only after radio-six ends with
+ALL_SIX.
+
+Cut the MLS3 zone from the pinned full plan: one AP, four stations, MLS3,
+MLS7 and Router0, with three cables and three modules. Keep each retained row
+and its order. Leave out phones, PCs, serial links, RIP, voice and the other
+pools. Also leave out the AP address action, which has no channel on this
+build. The pool still reserves the three AP addresses of the site.
+
+Before any radio is read, require both ends of the three cables up with line
+protocol and the VLAN 30 gateway address on Router0. An amber or dark switch
+port is not ready. The path must hold for 60 simulated seconds without a
+break, enough for two forward delays and one maximum age. Then compare the
+hostnames, VLANs, access port, trunk modes and subinterface addresses with
+typed getters. The pool, trunk VLAN lists and STP lines have no typed getter
+here. IOS accepted them, and the receipt says only that. No getter gives the
+STP state of a port in one VLAN, so the wait is time and light, not proof of
+forwarding. After five minutes of real time without a ready path, end with no
+radio reading or write.
+
+Then follow the radio-six flow: baseline, equal stations, one AP SSID write
+and one zero request per station. Repeat the settings check before the write
+and before the only lease query. Every radio reading also reads the wired
+path. ALL_FOUR needs service and three equal cuts for every station, an
+complete table with no foreign leases and a ready path at every sample.
+A path or AP fault immediately after either operation counts even if it
+clears by the next timed sample. Other codes are SOME,
+NO_SERVICE, HELD, CONTROL_CHANGED, INCONCLUSIVE and NOT_APPLIED.
+
+Release each request on the previous station's response, as radio-six does.
+Two consistent readings at least 500 simulated milliseconds apart must show
+the AP, one receiver, DHCP and a pool address that no confirmed station holds.
+Recheck every confirmed station before each new effect. Hold the rest on a
+repeated address, a change, or no response after 90 simulated or 120 real
+seconds for that station. There is no fixed spacing between requests. The
+cuts still count from the last request. A slipped cut that reaches the time of
+the next one, or a confirmed station that changed by any cut, prevents
+ALL_FOUR. Response receipts hold no address.
+
+At each of the three cuts also read the VLAN 30 MAC table of MLS3 once. This
+reading is optional and passive, and this build has never measured it. Keep
+labels and types only: AP port, trunk, other, several, none, unrecognized or
+unknown. With one AP the answer is known, so this checks the reader before a
+second AP relies on it. Router0 must show on the trunk, or no station row is
+compared. An absent, opaque or contradictory table changes no outcome code.
+
+There is no second AP, so nothing here tests how a station picks one. It does
+not test 17 APs, 95 stations, distance or distinct SSIDs. Startup is never
+written. Never award verification, retry or open a file. Discard the project
+after any failure.
