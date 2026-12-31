@@ -98,8 +98,55 @@ def audit_iot(
     plan: dict, require: Callable[[str], dict], check: Callable[..., None]
 ) -> dict:
     """Check record consistency without awarding service or product verification."""
-    aps, clients, routers = _assignment(plan)
     end = require("iot-end")
+    return _walk(plan, require, check, {} if end is None else end)
+
+
+class _Interrupted(Exception):
+    """End of a pinned prefix. Never evidence of execution or cancellation."""
+
+
+def interrupted_iot(plan: dict, records: dict[str, dict]) -> dict:
+    """Read an exact nonterminal radio prefix or raise ValueError on any gap."""
+    remaining = records.copy()
+    if not remaining or "iot-end" in remaining:
+        raise ValueError("Expected interrupted radio journal")
+    label, last = "", {}
+
+    def take(key):
+        nonlocal label, last
+        if not remaining:
+            raise _Interrupted
+        label, last = key, remaining.pop(key)
+        return last
+
+    def invalid(*args):
+        raise ValueError("Invalid radio prefix")
+
+    try:
+        _walk(plan, take, invalid, None)
+    except _Interrupted:
+        status = "PREFIX_ONLY"
+        if label.startswith("iot-intent-"):
+            status = "EFFECT_UNKNOWN"
+        elif label.startswith(("iot-request-", "iot-query-")):
+            status = "RESPONSE_UNKNOWN"
+        return dict(
+            status=status,
+            events=len(records),
+            last_record=label,
+            target=last.get("name") or last.get("router"),
+            method=last.get("method"),
+            station=last.get("station"),
+            expected_ap=last.get("ap"),
+            verified=False,
+            replay_allowed=False,
+        )
+    raise ValueError("Unexpected radio tail")
+
+
+def _walk(plan, require, check, end):
+    aps, clients, routers = _assignment(plan)
     key = "iot-end"
     seq = intent = aligned = stable = cuts = corroborated = last = 0
 
@@ -110,7 +157,7 @@ def audit_iot(
     def take(suffix, *reasons):
         nonlocal key, seq
         key = "iot-end"
-        if seq + 1 == end["seq"]:
+        if end is not None and seq + 1 == end["seq"]:
             expect(end["code"] == "PARTIAL")
             reason = end["reason"]
             expect(reason in _READ_FAILURES or reason in reasons)
@@ -163,7 +210,8 @@ def audit_iot(
             expect(_same(response, dict(name=name, ap=ap, first=first, second=second)))
             # The response journal itself can exhaust the handoff window.
             if (
-                seq + 1 == end["seq"]
+                end is not None
+                and seq + 1 == end["seq"]
                 and end["reason"] == "RESPONSE_TIMEOUT"
                 and end["stable"] == i
             ):
@@ -193,18 +241,25 @@ def audit_iot(
                 expect(end["reason"] == "LEASE_MISMATCH" and seq + 1 == end["seq"])
                 raise _Partial
             corroborated += len(stations)
+        if end is None:
+            require("iot-end")
         if end["reason"] in _READ_FAILURES:
             raise _Partial
 
     try:
-        expect(isinstance(end, dict) and _natural(end.get("seq")))
+        expect(end is None or (isinstance(end, dict) and _natural(end.get("seq"))))
         expect((len(aps), len(clients), len(routers)) == (17, 95, 3))
         try:
-            if end["seq"] == 1 and end["reason"] in (
-                "UNREADABLE",
-                "NO_DISCOVERY",
-                "NO_FILTER_API",
-                "AP_PRESET",
+            if (
+                end is not None
+                and end["seq"] == 1
+                and end["reason"]
+                in (
+                    "UNREADABLE",
+                    "NO_DISCOVERY",
+                    "NO_FILTER_API",
+                    "AP_PRESET",
+                )
             ):
                 raise _Partial
             replay()
