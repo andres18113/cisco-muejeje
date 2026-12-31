@@ -1,0 +1,182 @@
+// Closed-profile synthetic IPC. The station-to-AP oracle is independent of the driver.
+"use strict";
+const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
+const plan = JSON.parse(fs.readFileSync(0, "utf8"));
+const load = name => fs.readFileSync("EXTENSION/deployment/" + name + ".js", "utf8");
+const helpers = load("radio-profile-only");
+const api = vm.createContext({CM_PLAN:plan}, {codeGeneration:{strings:false,wasm:false}});
+vm.runInContext(load("configuration"),api);
+const ok = () => true;
+const head = "IP address       Client-ID/              Lease expiration        Type\n" +
+    "                 Hardware address\n";
+const row = (ip,mac) => ip+"      "+mac+"           --                     Automatic\n";
+const mac = i => "0200.0000."+i.toString(16).padStart(4,"0");
+const table = head + Array.from({length:72},(_,i)=>row("172.16.30."+(22+i),mac(i+1))).join("");
+assert(table.length > 4096);
+function checkQuery(owns, text, code) {
+    const line = {getOwnerDevice:()=>router,getCommandInput:()=>"",getMode:()=>"enable",getPrompt:()=>"Router4#"};
+    let queries=0;
+    const router = {getName:()=>"Router4",getModel:()=>"2811",getType:()=>0,getHostName:()=>"Router4",
+        getPower:ok,isBooting:()=>false,getEnablePassword:()=>"",getEnableSecret:()=>"",
+        getConsoleLine:()=>line,getIpcTerminalLine:()=>line,
+        enterCommand:(command,mode)=>{
+            assert.deepEqual([command,mode],["show ip dhcp binding","enable"]);
+            queries++;return [0,text];
+        }};
+    const config = api.cmClosedConfiguration({network:()=>({getDevice:()=>router})},plan,owns);
+    if(code)assert.throws(()=>config._leases("Router4"),code);
+    else {
+        assert.equal(config._leases("Router4"),text);
+        assert.throws(()=>config._leases("Router4"),/IOS_READ_ORDER/);
+    }
+    assert.equal(queries,owns?1:0);
+}
+checkQuery(ok,table);
+checkQuery(null,table,/IOS_IDENTITY/);
+checkQuery(ok,table+"--More--",/IOS_INCOMPLETE/);
+
+const source = helpers.slice(helpers.indexOf("function cmRadioMac("),helpers.indexOf("function cmRadioFactory(")) +
+    helpers.slice(helpers.indexOf("function cmRadioLeases(")) + load("iot");
+assert(!/setCurrentProfile|addProfile|eval\(|setPower|resetAllAssociations/.test(source));
+const devices = plan.devices.filter(d=>[7,27].includes(d.type));
+const aps = devices.filter(d=>d.type===7).map(d=>d.name).sort();
+const clients = devices.filter(d=>d.type===27).map(d=>d.name).sort();
+const zone = name=>name.split("-").slice(0,-2).join("-");
+const target = name=>{
+    const matches=n=>zone(n)===zone(name), remaining=aps.filter(matches);
+    return remaining[clients.filter(matches).indexOf(name)%remaining.length];
+};
+const site = name=>name.startsWith("LARGE")?["Router4",16]:name.startsWith("MULTI")?["Router0",18]:["Router3",17];
+function setup() {
+    const devicesByName={}, log={}, moves=[], calls=[], tables=[];
+    const f={wall:1000,sim:0,supervised:true,owner:true,log,moves,calls,tables,devicesByName};
+    const event=(tag,name)=>{
+        assert(f.supervised && f.owner); calls.push([tag,name]);
+        if(f.after)f.after(tag,name);
+    };
+    const uuid=i=>"{abababab-0000-0000-0000-"+String(i).padStart(12,"0")+"}";
+    const net={getDevice:n=>devicesByName[n]};
+    const simulation={getCurrentSimTime:()=>f.sim,isSimulationMode:()=>false};
+    for(const [i,d] of devices.entries()) {
+        const ap=d.type===7,n=d.name,addr=mac(i+1),radio=ap?"Port 1":"Wireless0";
+        const device=devicesByName[n]={ssid:ap?"stockAP":"privateLabel",mac:addr,ip:"169.254.1.3",rx:[],allowed:[],mode:false,enabled:false,
+            getModel:()=>d.model,getType:()=>ap?7:39,getPower:ok,getName:()=>n,
+            getGlobalXPhysicalWS:()=>12.5,getGlobalYPhysicalWS:()=>11,
+            getPort:k=>k===radio?port:k==="Port 0"?wire:null,
+            getProcess:k=>k===(ap?"WirelessServer":"WirelessClient")?proc:null,
+            moveByInPhysicalWS:(x,y)=>{assert.deepEqual([x,y],[0,0]);assert(!moves.includes(n));moves.push(n);event("request",n);return false;}};
+        const wire={getOwnerDevice:()=>device,getName:()=>"Port 0",isPortUp:ok,isProtocolUp:ok};
+        const port=device.port={...wire,getName:()=>radio,isWirelessPort:ok,isPowerOn:ok,
+            getMacAddress:()=>device.mac,getObjectUuid:()=>uuid(2*i),getIpAddress:()=>device.ip,
+            isDhcpClientOn:ok,getLink:()=>ant};
+        const ant=device.ant={getPort:()=>port,getObjectUuid:()=>uuid(2*i+1),getReceiverCount:()=>device.rx.length,
+            getReceiverAt:k=>devicesByName[device.rx[k]].ant};
+        const proc=device.proc={getPort:()=>port,getOwnerDevice:()=>device,getAuthenType:()=>0,getEncryptType:()=>0,
+            getSsid:()=>device.ssid,isSsidBrdCastEnabled:ok,getProfileCount:()=>1,getCurrentProfile:()=>({ssid:"privateLabel",isDhcpEnabled:true}),
+            getCurrentApMac:()=>device.current,isMacFilterEnabled:()=>device.enabled,isAccessAllowed:()=>device.mode,
+            getMacAddressCount:()=>device.allowed.length,getMacAddressAt:k=>device.allowed[k],
+            addToMacFilterAddrList:m=>{device.allowed.push(m);event("entry",n);},
+            setAllowAccess:v=>{device.mode=v;event("allow",n);},
+            setMacFilterEnabled:v=>{device.enabled=v;event("enable",n);},
+            setSsid:v=>{assert(device.enabled&&device.mode);device.ssid=v;event("label",n);}};
+    }
+    f.join=n=>{
+        const ap=devicesByName[target(n)],d=devicesByName[n];
+        assert(ap.allowed.includes(d.mac));d.current=ap.mac;ap.rx.push(n);
+        d.ip="172."+site(n)[1]+".30."+(clients.indexOf(n)+22);
+    };
+    f.agent={run:{role:"deploy",step:"apply",settled:"settle-after",filename:"",fileAttempt:false,context:"fresh",
+        physical:{custody:()=>f.owner,owns:(n,x)=>f.owner&&devicesByName[n]===x},
+        config:{_leases:router=>{
+            assert(!tables.includes(router)); tables.push(router);
+            const rows=clients.filter(n=>site(n)[0]===router).map(n=>devicesByName[n]);
+            const text=head+rows.map(d=>row(d.ip,d.mac)).join("")+
+                row("172."+site(rows[0].getName())[1]+".10.15",mac(120+tables.length));
+            return f.damage?f.damage(text,rows):text;
+        }}}};
+    const env={CM_PLAN:plan,ipc:{network:()=>net,simulation:()=>simulation},Date:{now:()=>f.wall},
+        cmRequire:(v,c)=>{if(!v)throw new Error(c);},cmClosedLease:()=>{if(!f.supervised)throw new Error("LOST");},
+        cmClosedContext:()=>"fresh",cmClosedRecord:(a,id,data)=>{
+            assert(!(id in log));log[id]=JSON.parse(JSON.stringify(data));if(f.record)f.record(id);
+        }};
+    vm.runInNewContext(source,env);
+    const engine=env.cmClosedIot(f.agent,f.agent.run);
+    f.poll=(delta=501)=>{f.sim+=delta;f.wall+=100;return engine.poll(f.wall);};
+    f.until=predicate=>{for(let i=0;i<1000&&!predicate();i++){if(f.poll())break;} assert(predicate());};
+    f.finish=()=>{f.until(()=>log["iot-end"]);return log["iot-end"];};
+    return f;
+}
+const auto=()=>{const f=setup();f.after=(tag,n)=>{if(tag==="request")f.join(n);};return f;};
+let f=auto(),end=f.finish();
+assert.equal(end.code,"CORROBORATED");
+assert.equal(end.verified,false);
+assert.equal(end.corroborated,95);
+assert.equal(f.tables.length,3);
+assert.equal(f.moves.length,95);
+assert.equal(f.calls.length,95*2+3*17);
+assert(!/privateLabel|0200\.|172\./.test(JSON.stringify(f.log)));
+assert.throws(()=>f.poll(),/IOT_SPENT/);
+
+// No effect on a partial API, foreign filter, broken link, or a changed owner.
+for (const [fault,reason] of [
+    [d=>delete d.proc.setMacFilterEnabled,"NO_FILTER_API"],
+    [d=>d.allowed.push(mac(700)),"FILTER_MISMATCH"],
+    [d=>d.enabled=true,"FILTER_MISMATCH"],
+    [d=>d.getPort("Port 0").isPortUp=()=>false,"UPLINK_DOWN"],
+    [d=>d.ssid="privateLabel","AP_PRESET"]
+]) {
+    f=setup();fault(f.devicesByName[aps.at(-1)]);
+    assert.equal(f.finish().reason,reason);assert.equal(f.calls.length,0);
+}
+f=setup();f.record=()=>{f.owner=false;};
+assert.throws(()=>f.finish(),/OWNER_CHANGED/);assert.equal(f.calls.length,0);
+f=setup();f.record=()=>{f.devicesByName[aps[0]].allowed.push(mac(600));};
+assert.equal(f.finish().reason,"FILTER_MISMATCH");assert.equal(f.calls.length,0);
+f=setup();f.agent.run.role="reopen";assert.throws(()=>f.poll(),/OWNER_CHANGED/);
+f=setup();f.devicesByName[clients[0]].port.getObjectUuid=f.devicesByName[clients[1]].port.getObjectUuid;
+assert.throws(()=>f.poll(),/IDENTITY_CONFLICT/);
+for(const stage of ["entry","allow","enable","label","request"]) {
+    f=setup();f.after=tag=>{if(stage===tag)throw Error("lost return");};
+    assert.throws(()=>f.finish(),/EFFECT_UNCERTAIN/);
+    const count=f.calls.length;
+    assert.throws(()=>f.poll(),/SPENT/);assert.equal(f.calls.length,count);
+}
+f=setup();f.devicesByName[aps[0]].proc.addToMacFilterAddrList=()=>true;
+assert.throws(()=>f.finish(),/EFFECT_UNCERTAIN/);
+function pending() {
+    const f=setup();
+    f.until(()=>f.moves.length===1);
+    return f;
+}
+f=pending();f.join(f.moves[0]);f.poll(1);f.poll(499);assert(!f.log["iot-response-0"]);
+f.poll(1);assert(f.log["iot-response-0"]);assert.equal(f.moves.length,1);
+f.devicesByName[f.moves[0]].current=mac(600);
+assert.equal(f.finish().reason,"WRONG_AP");assert.equal(f.moves.length,1);
+for(const [ms,elapsed] of [[90000,0],[0,119900]]) {
+    f=pending();f.wall+=elapsed;f.poll(ms);
+    assert.equal(f.log["iot-end"].reason,"RESPONSE_TIMEOUT");assert.equal(f.moves.length,1);
+}
+f=pending();f.join(f.moves[0]);f.devicesByName[aps.at(-1)].rx.push(f.moves[0]);
+assert.equal(f.finish().reason,"FOREIGN_RECEIVER");
+f=pending();f.join(f.moves[0]);f.until(()=>f.moves.length===2);
+f.join(f.moves[1]);f.devicesByName[f.moves[1]].ip=f.devicesByName[f.moves[0]].ip;
+assert.equal(f.finish().reason,"DUPLICATE_IP");assert.equal(f.moves.length,2);
+f=pending();f.join(f.moves[0]);f.until(()=>f.log["iot-response-0"]);
+f.record=id=>{if(id.startsWith("iot-intent-"))f.devicesByName[f.moves[0]].ip="0.0.0.0";};
+assert.equal(f.finish().reason,"RESPONSE_CHANGED");assert.equal(f.moves.length,1);
+f=auto();f.until(()=>f.log["iot-cut-1"]);f.devicesByName[clients[0]].current=undefined;
+assert.equal(f.finish().reason,"RESPONSE_CHANGED");assert(!f.tables.length);
+for(const damage of [(t,rows)=>t+row(rows[0].ip,rows[0].mac), t=>t.slice(0,-3),
+    t=>t+row("172.16.30.230",mac(900)),t=>t.replace("Automatic","Manual"), t=>t.replace("172.16.30.22","172.16.30.2")]) {
+    f=auto();f.damage=damage;end=f.finish();
+    assert.equal(end.code,"PARTIAL");assert.equal(end.reason,"LEASE_MISMATCH");
+    assert.equal(end.corroborated,0);assert.equal(f.tables.length,1);
+}
+f=auto();f.damage=t=>t.replace(/0200\.0000\.007a/,"0200.0000.0079");
+assert.equal(f.finish().reason,"DUPLICATE_LEASE");assert.equal(f.tables.length,2);
+// The response must not authorize a new request if its deadline expired
+// during the journal write. A lost record is fatal, even with a TypeError.
+f=pending();f.join(f.moves[0]);f.record=k=>{if(k==="iot-response-0")f.wall+=120000;};
+assert.equal(f.finish().reason,"RESPONSE_TIMEOUT");assert.equal(f.moves.length,1);
+f=setup();f.record=k=>{if(k.startsWith("iot-intent-"))throw new TypeError("record");};
+assert.throws(()=>f.finish(),/record/);assert.equal(f.calls.length,0);

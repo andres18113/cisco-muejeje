@@ -587,7 +587,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
             check(host === name, "IOS_IDENTITY");
         }
         if (command === "show ip dhcp binding") {
-            check(joined && host === name && d.getModel() === "2811", "IOS_IDENTITY");
+            var integrated = plan.profile === "full" && plan === CM_PLAN &&
+                typeof owns === "function" && /^Router[034]$/.test(name);
+            check((joined || integrated) && host === name && d.getModel() === "2811", "IOS_IDENTITY");
         }
         if (command === "show ip route rip" || command === "show startup-config") {
             check(profile && host === name, "IOS_IDENTITY");
@@ -603,7 +605,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         }
         readings[name + ":" + command] = true;
         var text, after;
-        try { text = submit(d, command, "enable", command === "show ip dhcp binding" ? 4096 : 262144); }
+        try { text = submit(d, command, "enable", command === "show ip dhcp binding" && !integrated ? 4096 : 262144); }
         finally {
             // Do not hide loss of ownership behind an incomplete reply.
             after = exact(name);

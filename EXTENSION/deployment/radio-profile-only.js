@@ -465,7 +465,7 @@ function cmProfileOnlyRow(x, station, a, b, labels, spec, out) {
 // then one Automatic line per lease. No empty table was ever captured, so a
 // reply without lines stays apart from a complete header without leases. A
 // partial table keeps what it showed and never counts as a reading.
-function cmRadioLeases(text, host, stations, spec) {
+function cmRadioLeases(text, host, stations, spec, otherPool) {
     var command = "show ip dhcp binding", header = 0, rows = [], seen = {}, odd = 0, any = false;
     text.split(/\r\n?|\n/).forEach(function (raw) {
         var line = raw.trim();
@@ -483,7 +483,9 @@ function cmRadioLeases(text, host, stations, spec) {
             return;
         }
         seen["i" + m[1]] = seen["m" + id] = true;
-        rows.push({ip:m[1], mac:id});
+        // Only the full deployment has additional approved pools. Keep
+        // their rows in the duplicate checks but out of the CCTV count.
+        if (!otherPool || !otherPool(m[1], id)) rows.push({ip:m[1], mac:id});
     });
     if (!any) return {code:"NO_LINES"};
     var known = 0, result = stations.map(function (station) {

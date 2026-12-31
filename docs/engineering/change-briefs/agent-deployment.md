@@ -1365,3 +1365,25 @@ shared identity or address. Reopening a copy cannot qualify the original
 session. This check gives no call or audio credit. Exercise permutations,
 missing samples, clock faults, contradictory handsets and forged totals.
 Review the integrated source and private closure path before LIVE work.
+
+
+### Integrated IoT convergence
+
+Risk L. For one authorized blank-origin full deployment, keep the 314 devices
+and 219 cables. Assign the 95 stations by name round-robin to the sorted APs
+of their own zone before discovery. Require an empty, disabled AP filter,
+owned radios, one common factory client profile label and working uplinks.
+Journal each allowlist entry, allow mode, filter enable, AP label change and
+zero-distance request before its only call. Reacquire and read back each
+effect. Never write a station profile or change an existing installation.
+
+One station may be pending. Require matching current AP, exclusive AP receiver
+and unique DHCP address twice at least 500 simulated ms apart. Recheck prior
+stations before the next request and across three final cuts. Hold on conflict
+or timeout (90 simulated or 120 real seconds per response). Compare each CCTV
+lease by MAC and IP against the original router once, keeping other pools
+distinct. Retain only named outcomes and counts. Missing capabilities or
+evidence leave a partial result. Custody loss and uncertain writes stop
+dispatch. Use the existing supervised discard procedure without replay.
+Independent review and a fresh run are required before any LIVE claim.
+AP management addressing and physical coverage remain separate checks.
