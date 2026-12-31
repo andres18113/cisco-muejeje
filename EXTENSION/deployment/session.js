@@ -24,6 +24,25 @@ function cmClosedContext(filename) {
     return JSON.stringify([sid, id(file), id(net), id(space), id(space.getLogicalWorkspace())]);
 }
 
+// Read the new slot first. Only an absent slot can fall back to the previous
+// pulse. A torn or foreign marker is never permission to keep dispatching.
+function cmClosedPressure(a, state) {
+    var files = a.files, root = a.dir + "/memory-", slot = Math.floor(Date.now() / 2000);
+    var pulse = root + slot + ".txt", warning = root + "warn";
+    var present = files.fileExists(pulse);
+    if (present === false) {
+        pulse = root + (slot - 1) + ".txt";
+        present = files.fileExists(pulse);
+    }
+    cmRequire(present === true && files.getFileContents(pulse) === a.session,
+        "MEMORY_TELEMETRY_LOST");
+    if (!state.memoryWarning && files.fileExists(warning) !== false) {
+        cmRequire(files.getFileContents(warning) === a.session, "MEMORY_TELEMETRY_LOST");
+        state.memoryWarning = true;
+    }
+    cmRequire(files.fileExists(root + "drain") === false, "MEMORY_DRAIN");
+}
+
 function cmClosedLease(a, state) {
     var now = Date.now(), files = a.files;
     var slot = Math.floor(now / 10000);
@@ -35,6 +54,7 @@ function cmClosedLease(a, state) {
         now < state.deadline && now >= state.lastClock - 1000 &&
         files.fileExists(a.dir + "/cancel") === false &&
         (active(slot) || active(slot - 1)), "SUPERVISION_LOST");
+    if (typeof cmClosedIot === "function") cmClosedPressure(a, state);
     state.lastClock = now;
 }
 
@@ -90,6 +110,9 @@ function cmClosedTick(a) {
         if (a.run && !a.finished) {
             cmClosedLease(a, a.run);
             wait = cmClosedAdvance(a, a.run);
+            // Keep the supervisor's short save acknowledgement window responsive.
+            if (a.run.memoryWarning && !(a.run.step === "save" && wait === 100))
+                wait = Math.max(wait, 500);
         }
     } catch (error) {
         a.finished = true;
@@ -138,6 +161,7 @@ function cmSchedule(a) {
 // Require the same blank-origin document, live supervisor and known inventory.
 // No preservation after ownership loss, I/O ambiguity, or a prior save attempt.
 function cmClosedPreserve(a, r, code) {
+    if (/^MEMORY_/.test(code)) return;
     if (CM_PLAN.profile === "radio-stock" || CM_PLAN.profile === "radio-align" ||
         CM_PLAN.profile === "radio-six") return;
     if (r.step === "devices") {

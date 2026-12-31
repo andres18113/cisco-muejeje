@@ -22,7 +22,7 @@ function fixture() {
         issued:now,deadline:now+60000,lastClock:now,physical:{custody:()=>owned,snapshot:()=>({})}};
     ctx.cmAgent=a;
     files.set("session/watch-"+Math.floor(now/10000)+".txt", a.session);
-    return {labels,saves,files,r, tick:()=>ctx.cmClosedAdvance(a,r),
+    return {labels,saves,files,r,ctx,a, tick:()=>ctx.cmClosedAdvance(a,r),
         acknowledge:(id=a.session,time=now)=>files.set("session/save-watch.txt",id+":"+time),
         advance:t=>{now+=t;}, lose:()=>{owned=false;}, change:()=>{current="another";},
         checks:()=>checked};
@@ -70,3 +70,27 @@ const early=fixture();
 early.acknowledge();
 assert.throws(early.tick,/SAVE_WINDOW_CONFLICT/);
 assert.deepEqual(early.saves,[]);
+
+// A valid supervisor acknowledgement cannot override a drain observed
+// while the final save target is being checked.
+for(const drain of [false,true]) {
+    const f=fixture();
+    f.ctx.cmClosedIot=()=>{};
+    f.files.set("session/memory-900000000.txt",f.a.session);
+    f.a.files.getFileContents=k=>f.files.get(k);
+    f.tick();
+    f.acknowledge();
+    f.a.files.directoryExists=()=>{
+        if(drain)f.files.set("session/memory-drain",f.a.session);
+        return false;
+    };
+    if(drain){
+        assert.throws(f.tick,/MEMORY_DRAIN/);
+        assert.equal(f.r.fileAttempt,undefined);
+        assert.deepEqual(f.saves,[]);
+    }else{
+        f.advance(500);
+        assert.equal(f.tick(),20);
+        assert.deepEqual(f.saves,["result.pkt"]);
+    }
+}

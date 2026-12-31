@@ -428,6 +428,7 @@ function cmClosedAdvance(a, r) {
     cmRequire(p.custody() === true, "INVENTORY_CHANGED");
     before();
     cmRequire(f.directoryExists(r.target) === false && f.fileExists(r.target) === false, "SAVE_CONFLICT");
+    if (typeof cmClosedIot === "function") cmClosedLease(a, r);
     if (plan.profile === "full" || radio) {
         now = Date.now();
         cmRequire(now >= sent && now - sent < 5000, "SAVE_ACK_EXPIRED");

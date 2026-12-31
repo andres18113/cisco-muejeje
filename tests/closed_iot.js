@@ -105,13 +105,25 @@ function setup(integrated) {
         const ctx=vm.createContext({ipc:env.ipc}, {codeGeneration:{strings:false,wasm:false}});
         vm.runInContext(fs.readFileSync(process.argv[2],"utf8"),ctx);
         const r=f.agent.run;
-        Object.assign(r,{position:0,steps:[],seq:0,bytes:123});
+        Object.assign(r,{position:0,steps:[],seq:0,bytes:123,issued:f.wall,lastClock:f.wall});
+        // Keep the real supervisor checks around the integrated radio calls.
+        delete env.cmClosedLease;
+        delete env.cmRequire;
+        const markers=f.markers=new Map();
+        f.agent.files={fileExists:k=>markers.has(k),getFileContents:k=>markers.get(k)};
         Object.assign(f.agent,{state:"ready",panel:{count:0,events:[]},session:"fixture",dir:"fixture"});
         Object.assign(ctx,env,{cmAgent:f.agent,cmClosedVoicePorts:()=>{},cmClosedPersistence:()=>({names:()=>[]}),
-            setTimeout:()=>1,cmPublish:()=>{}});
+            setTimeout:(cb,ms)=>{f.wait=ms;return 1;},cmPublish:()=>{}});
         f.poll=(delta=501)=>{
             f.sim+=delta;f.wall+=100;
+            markers.set("fixture/watch-"+Math.floor(f.wall/10000)+".txt","fixture");
+            if(!f.stale) markers.set("fixture/memory-"+Math.floor(f.wall/2000)+".txt","fixture");
             ctx.cmClosedTick(f.agent);
+            if(f.expectedFailure){
+                assert.equal(log.failure.code,f.expectedFailure);
+                assert(f.agent.finished && f.agent.uncertain && !log.result);
+                return true;
+            }
             assert(!log.failure,JSON.stringify(log.failure));
             if(r.step==="persist"){
                 assert(!f.tables.length);
@@ -251,4 +263,39 @@ for(const key of ["iot-intent-1","iot-intent-147"]) {
     f.record=id=>{if(id===key)f.wall+=5400000;};
     assert.equal(f.finish().reason,"PHASE_TIMEOUT");
     assert.equal(f.calls.length,key==="iot-intent-1"?0:146);
+}
+
+// No new intent after drain or telemetry loss. A returned call can still
+// have taken effect even when supervision failed before its receipt.
+for(const phase of ["scan","issued","stale"]) {
+    const g=setup(true);
+    g.poll();
+    assert.equal(g.wait,200);
+    g.markers.set("fixture/memory-warn","fixture");
+    g.poll();
+    assert.equal(g.wait,500);
+    g.markers.delete("fixture/memory-warn");
+    g.poll();
+    assert.equal(g.wait,500);
+    const before=g.calls.length;
+    const drain=()=>g.markers.set("fixture/memory-drain","fixture");
+    if(phase==="scan"){
+        const station=g.devicesByName[clients.at(-1)];
+        station.port.getIpAddress=()=>{drain();return station.ip;};
+        g.expectedFailure="MEMORY_DRAIN";
+    }else if(phase==="issued"){
+        g.after=drain;
+        g.expectedFailure="IOT_EFFECT_UNCERTAIN";
+    }else{
+        g.stale=true;
+        g.wall+=4000;
+        g.expectedFailure="MEMORY_TELEMETRY_LOST";
+    }
+    g.poll();
+    g.markers.clear();
+    g.stale=false;
+    g.poll();
+    assert.equal(g.calls.length,before+(phase==="issued"?1:0));
+    assert(!g.log["iot-ap-"+(before+1)]);
+    assert.equal(!!g.log["iot-intent-"+(before+1)],phase!=="stale");
 }
