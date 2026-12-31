@@ -1089,7 +1089,7 @@ class _Session:
                 x["address"]
                 for x in self.plan["verification"]["l3"]
                 if x["name"] == site
-                and x["port"] != "FastEthernet0/0.20"
+                and x["port"] == "FastEthernet0/0.10"
                 and x["mask"] == "255.255.255.0"
             }
             targets.append(
@@ -1104,7 +1104,20 @@ class _Session:
                     and x["gateway"].endswith(".1")
                 )
             )
-        paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1))
+        printers = {
+            d["name"] for d in self.plan["devices"] if d["model"] == "Printer-PT"
+        }
+        targets.append(
+            next(
+                x["id"]
+                for x in self.plan["actions"]
+                if x["name"] in printers
+                and x["kind"] == "set_endpoint_static"
+                and x["gateway"] == "172.16.30.1"
+                and x["port"] == "FastEthernet0"
+            )
+        )
+        paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1), (2, 3))
         hits = 0
         totals = [0, 0]
         for i, (src, dst) in enumerate(paths * 2):
@@ -1127,7 +1140,7 @@ class _Session:
                 self.check(count == 4, key, "unexplained_loss")
         self.report["traffic"] = dict(
             scope="DEPLOY_ICMP",
-            expected=12,
+            expected=2 * len(paths),
             matched=hits,
             cold_replies=totals[0],
             warm_replies=totals[1],

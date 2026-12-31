@@ -2,8 +2,9 @@
 // scriptModules_scriptEngine.htm. Poll only the new text appended on each simulated PC.
 function cmClosedTraffic(a, r) {
     var sites = ["Router0", "Router3", "Router4"], nodes = [], active = null;
-    var paths = [[0,1],[1,0],[0,2],[2,0],[1,2],[2,1]], next = 0;
+    var paths = [[0,1],[1,0],[0,2],[2,0],[1,2],[2,1],[2,3]], next = 0;
     // Both rounds are scheduled before observing any reply.
+    var perRound = paths.length;
     paths = paths.concat(paths);
     function guard() {
         cmRequire(r.role === "deploy" && CM_PLAN.profile === "full" &&
@@ -13,7 +14,8 @@ function cmClosedTraffic(a, r) {
     }
     function owned(n, d) {
         cmRequire(d && r.physical.owns(n.action.name, d) === true &&
-            d.getModel() === "PC-PT" && d.getType() === 8, "TRAFFIC_OWNER");
+            (n.printer ? d.getModel() === "Printer-PT" && d.getType() === 10 :
+                d.getModel() === "PC-PT" && d.getType() === 8), "TRAFFIC_OWNER");
     }
     function read(n, pending) {
         var x = n.action, d = ipc.network().getDevice(x.name);
@@ -21,7 +23,7 @@ function cmClosedTraffic(a, r) {
         var p = d.getPort("FastEthernet0");
         owned(n, p.getOwnerDevice());
         var ip = String(p.getIpAddress());
-        cmRequire(p.getName() === x.port && p.isDhcpClientOn() === true &&
+        cmRequire(p.getName() === x.port && p.isDhcpClientOn() === !n.printer && (!n.printer || ip === x.address) &&
             String(p.getSubnetMask()) === "255.255.255.0" &&
             /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip) &&
             /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && ip.split(".").every(function (v) {
@@ -31,6 +33,7 @@ function cmClosedTraffic(a, r) {
             r.trafficAddresses && r.trafficAddresses["@" + ip] === x.id &&
             (!n.ip || n.ip === ip), "TRAFFIC_ADDRESS");
         n.ip = ip;
+        if (n.printer) return;
         var t = d.getCommandPrompt();
         owned(n, t.getOwnerDevice());
         var id = t.getObjectUuid();
@@ -54,7 +57,7 @@ function cmClosedTraffic(a, r) {
                 CM_PLAN.devices.some(function (d) { return d.name === row.name && d.model === "PC-PT"; }) &&
                 CM_PLAN.verification.l3.some(function (l) {
                     return l.name === site && l.address === row.gateway &&
-                        l.port !== "FastEthernet0/0.20" && l.mask === "255.255.255.0";
+                        l.port === "FastEthernet0/0.10" && l.mask === "255.255.255.0";
                 });
         })[0];
         cmRequire(x, "TRAFFIC_PLAN");
@@ -64,6 +67,19 @@ function cmClosedTraffic(a, r) {
         }), "TRAFFIC_DUPLICATE");
         nodes.push(n);
     });
+    // The first printer on Router4's CCTV VLAN is a destination only.
+    var printer = CM_PLAN.actions.filter(function (row) {
+        return row.kind === "set_endpoint_static" && row.port === "FastEthernet0" &&
+            row.mask === "255.255.255.0" &&
+            CM_PLAN.devices.some(function (d) { return d.name === row.name && d.model === "Printer-PT"; }) &&
+            CM_PLAN.verification.l3.some(function (l) {
+                return l.name === "Router4" && l.address === row.gateway &&
+                    l.port === "FastEthernet0/0.30" && l.mask === row.mask;
+            });
+    })[0];
+    cmRequire(printer && printer.gateway !== nodes[2].action.gateway, "TRAFFIC_PLAN");
+    nodes.push({action:printer, printer:true});
+    read(nodes[3]);
     function replies(q) {
         var lines = q.text.replace(/\r/g, "").split("\n").map(function (s) {
             return s.trim();
@@ -95,7 +111,7 @@ function cmClosedTraffic(a, r) {
         cmRequire(next < paths.length, "TRAFFIC_DONE");
         if (!active) {
             var from = nodes[paths[next][0]], to = nodes[paths[next][1]];
-            var label = {round:next < 6 ? 1 : 2, source:from.action.id, destination:to.action.id};
+            var label = {round:next < perRound ? 1 : 2, source:from.action.id, destination:to.action.id};
             cmClosedRecord(a, "traffic-intent-" + next, label);
             read(to);
             var t = read(from);

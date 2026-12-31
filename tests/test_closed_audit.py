@@ -1201,7 +1201,7 @@ def test_restart_boot_waits_and_traffic_share_one_journal(profiles):
     side = _audit(p, m, d)["deploy"]
     # Only the traffic receipts are absent from this session.
     assert set(side["errors"]) == {"missing"}
-    assert len(side["errors"]["missing"]) == 24
+    assert len(side["errors"]["missing"]) == 28
     assert all(k.startswith("traffic-") for k in side["errors"]["missing"])
     assert side["cdp_restart"] == dict(gate="READY", accepted=8)
     assert side["attempts"]["boot_waits"] == 5
@@ -1878,10 +1878,13 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
             )
         )
     assert len(set(endpoints)) == 3
-    paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1))
+    endpoints.append(
+        next(a["id"] for a in plan["actions"] if a.get("address") == "172.16.30.5")
+    )
+    paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1), (2, 3))
     for i, (src, dst) in enumerate(paths * 2):
         label = dict(
-            source=endpoints[src], destination=endpoints[dst], round=i // 6 + 1
+            source=endpoints[src], destination=endpoints[dst], round=i // 7 + 1
         )
         deploy[f"traffic-intent-{i}"] = label
         deploy[f"traffic-{i}"] = dict(
@@ -1889,7 +1892,7 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
         )
     report = _audit(plan, manifest, deploy, reopen)
     assert report["records_consistent"]
-    assert report["deploy"]["traffic"]["matched"] == 12
+    assert report["deploy"]["traffic"]["matched"] == 14
     assert "traffic" not in report["reopen"]
     reopen["traffic-0"] = deploy["traffic-0"]
     assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
@@ -1909,8 +1912,8 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
     deploy["traffic-0"].update(replies=3, code="ICMP_LOSS", echoes="0111")
     result = _audit(plan, manifest, deploy, reopen)
     assert not result["records_consistent"]
-    assert result["deploy"]["traffic"]["cold_replies"] == 23
-    assert result["deploy"]["traffic"]["warm_replies"] == 24
+    assert result["deploy"]["traffic"]["cold_replies"] == 27
+    assert result["deploy"]["traffic"]["warm_replies"] == 28
 
 
 def test_voice_readiness_needs_two_fresh_cuts_and_independent_handsets(profiles):
