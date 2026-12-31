@@ -175,6 +175,7 @@ function cmClosedAdvance(a, r) {
         return r.traffic() ? transition("finish") : 250;
     }
     if (r.step === "finish") {
+        if (r.iot && !r.iot.finish()) return 250;
         cmClosedRecord(a, "result", {role:r.role, session:a.session, trial:CM_TRIAL,
             build:CM_BUILD, attempts:r.seq, bytes:r.bytes, count:a.panel.count, verified:false});
         a.finished = true;
@@ -339,7 +340,6 @@ function cmClosedAdvance(a, r) {
                 if (!r.iot) r.iot = cmClosedIot(a, r);
                 if (!r.iot.poll(now)) return 200;
                 r.iotDone = true;
-                r.iot = null;
             }
             cmClosedVoicePorts(a, r, r.config);
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);

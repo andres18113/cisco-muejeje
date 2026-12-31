@@ -9,7 +9,7 @@ _READ_FAILURES = frozenset(
     UNSUPPORTED_RADIO RADIO_DOWN MODE_MISMATCH RADIO_UNREADABLE SSID_UNREADABLE
     PROFILE_MISMATCH UPLINK_DOWN AP_CHANGED FILTER_MISMATCH RECEIVER_COUNT
     FOREIGN_RECEIVER RECEIVER_CHANGED WRONG_AP IP_UNREADABLE OUTSIDE_POOL
-    DUPLICATE_IP RESPONSE_CHANGED UNREQUESTED
+    DUPLICATE_IP RESPONSE_CHANGED UNREQUESTED PHASE_TIMEOUT
     """.split()
 )
 
@@ -176,8 +176,18 @@ def audit_iot(
             expect(at - before >= 500 and _same(cut, dict(at=at, stable=95)))
             cuts += 1
         for i, (router, stations) in enumerate(routers.items()):
-            expect(_same(take(f"query-{i}"), dict(router=router)))
-            leases = take(f"leases-{i}", "DUPLICATE_LEASE")
+            expect(_same(take(f"query-{i}", "TERMINAL_BLOCKED"), dict(router=router)))
+            leases = take(
+                f"leases-{i}",
+                "DUPLICATE_LEASE",
+                "IOS_INCOMPLETE",
+                "IOS_REJECTED",
+                "IOS_HISTORY",
+                "IOS_NOT_IDLE",
+                "IOS_STATE",
+                "IOS_BUSY",
+                "IOS_UNAVAILABLE",
+            )
             expect(set(leases) == {"router", "result"} and leases["router"] == router)
             if not _lease_table(leases["result"], stations):
                 expect(end["reason"] == "LEASE_MISMATCH" and seq + 1 == end["seq"])

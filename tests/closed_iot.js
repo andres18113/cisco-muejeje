@@ -47,7 +47,7 @@ const target = name=>{
     return remaining[clients.filter(matches).indexOf(name)%remaining.length];
 };
 const site = name=>name.startsWith("LARGE")?["Router4",16]:name.startsWith("MULTI")?["Router0",18]:["Router3",17];
-function setup() {
+function setup(integrated) {
     const devicesByName={}, log={}, moves=[], calls=[], tables=[];
     const f={wall:1000,sim:0,supervised:true,owner:true,log,moves,calls,tables,devicesByName};
     const event=(tag,name)=>{
@@ -87,7 +87,8 @@ function setup() {
     };
     f.agent={run:{role:"deploy",step:"apply",settled:"settle-after",filename:"",fileAttempt:false,context:"fresh",
         physical:{custody:()=>f.owner,owns:(n,x)=>f.owner&&devicesByName[n]===x},
-        config:{_leases:router=>{
+        deadline:10800000,reader:{_leases:router=>{
+            assert.equal(f.agent.run.step,"finish");
             assert(!tables.includes(router)); tables.push(router);
             const rows=clients.filter(n=>site(n)[0]===router).map(n=>devicesByName[n]);
             const text=head+rows.map(d=>row(d.ip,d.mac)).join("")+
@@ -99,14 +100,46 @@ function setup() {
         cmClosedContext:()=>"fresh",cmClosedRecord:(a,id,data)=>{
             assert(!(id in log));log[id]=JSON.parse(JSON.stringify(data));if(f.record)f.record(id);
         }};
+    if (integrated) {
+        // Exercise the actual tick and runner on each side of the save boundary.
+        const ctx=vm.createContext({ipc:env.ipc}, {codeGeneration:{strings:false,wasm:false}});
+        vm.runInContext(fs.readFileSync(process.argv[2],"utf8"),ctx);
+        const r=f.agent.run;
+        Object.assign(r,{position:0,steps:[],seq:0,bytes:123});
+        Object.assign(f.agent,{state:"ready",panel:{count:0,events:[]},session:"fixture",dir:"fixture"});
+        Object.assign(ctx,env,{cmAgent:f.agent,cmClosedVoicePorts:()=>{},cmClosedPersistence:()=>({names:()=>[]}),
+            setTimeout:()=>1,cmPublish:()=>{}});
+        f.poll=(delta=501)=>{
+            f.sim+=delta;f.wall+=100;
+            ctx.cmClosedTick(f.agent);
+            assert(!log.failure,JSON.stringify(log.failure));
+            if(r.step==="persist"){
+                assert(!f.tables.length);
+                Object.assign(r,{step:"finish",target:"project",fileAttempt:true,filename:"project",
+                    inspection:{clearForTraffic:()=>!f.blocked}});
+            }
+            return f.agent.finished;
+        };
+        f.finish=()=>{
+            for(let i=0;i<1000&&!f.agent.finished;i++)f.poll();
+            assert(log.result && !f.agent.uncertain);
+            return log["iot-end"];
+        };
+        return f;
+    }
     vm.runInNewContext(source,env);
     const engine=env.cmClosedIot(f.agent,f.agent.run);
-    f.poll=(delta=501)=>{f.sim+=delta;f.wall+=100;return engine.poll(f.wall);};
+    f.poll=(delta=501)=>{f.sim+=delta;f.wall+=100;const r=f.agent.run;
+        if(r.step==="finish")return engine.finish();
+        if(!engine.poll(f.wall))return false;
+        Object.assign(r,{step:"finish",target:"project",fileAttempt:true,filename:"project",
+            inspection:{clearForTraffic:()=>!f.blocked}});
+        return false;};
     f.until=predicate=>{for(let i=0;i<1000&&!predicate();i++){if(f.poll())break;} assert(predicate());};
     f.finish=()=>{f.until(()=>log["iot-end"]);return log["iot-end"];};
     return f;
 }
-const auto=()=>{const f=setup();f.after=(tag,n)=>{if(tag==="request")f.join(n);};return f;};
+const auto=integrated=>{const f=setup(integrated);f.after=(tag,n)=>{if(tag==="request")f.join(n);};return f;};
 if(process.argv.includes("--journals")) {
     const success=auto(), unavailable=setup(), wrong=auto(), deadline=pending(), mismatch=auto();
     const duplicate=auto(), late=pending(), preset=auto();
@@ -116,7 +149,10 @@ if(process.argv.includes("--journals")) {
     duplicate.damage=t=>t.replace(/0200\.0000\.007a/,"0200.0000.0079");
     late.join(late.moves[0]);late.record=k=>{if(k==="iot-response-0")late.wall+=120000;};
     for(const n of aps)preset.devicesByName[n].mode=true;
-    const logs=[success,preset,unavailable,wrong,deadline,mismatch,duplicate,late].map(g=>{g.finish();return g.log;});
+    const busy=auto(), held=auto(), budget=auto();
+    busy.damage=()=>{throw Error("IOS_BUSY");};
+    held.blocked=true;budget.wall+=5400000;
+    const logs=[success,preset,unavailable,wrong,deadline,mismatch,duplicate,late,busy,held,budget].map(g=>{g.finish();return g.log;});
     process.stdout.write(JSON.stringify(logs));
     return;
 }
@@ -193,3 +229,19 @@ f=pending();f.join(f.moves[0]);f.record=k=>{if(k==="iot-response-0")f.wall+=1200
 assert.equal(f.finish().reason,"RESPONSE_TIMEOUT");assert.equal(f.moves.length,1);
 f=setup();f.record=k=>{if(k.startsWith("iot-intent-"))throw new TypeError("record");};
 assert.throws(()=>f.finish(),/record/);assert.equal(f.calls.length,0);
+
+f=auto(true);f.damage=()=>{throw Error("IOS_INCOMPLETE");};
+assert.equal(f.finish().reason,"IOS_INCOMPLETE");assert.equal(f.tables.length,1);
+f=auto();f.blocked=true;assert.equal(f.finish().reason,"TERMINAL_BLOCKED");assert(!f.tables.length);
+f=auto();f.wall+=5400000;assert.equal(f.finish().reason,"PHASE_TIMEOUT");assert(!f.calls.length);
+for(const drop of ["request","label"]) {
+    f=auto(true);
+    f.after=(tag,n)=>{
+        if(tag==="request")f.join(n);
+        if(tag===drop){
+            let reads=0;
+            f.devicesByName[n].port.isPortUp=()=>++reads>3;
+        }
+    };
+    assert.equal(f.finish().code,"CORROBORATED");assert.equal(f.moves.length,95);
+}

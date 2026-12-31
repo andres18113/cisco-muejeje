@@ -1381,12 +1381,16 @@ One station may be pending. Require matching current AP, exclusive AP receiver
 and unique DHCP address twice at least 500 simulated ms apart. Recheck prior
 stations before the next request and across three final cuts. Hold on conflict
 or timeout (90 simulated or 120 real seconds per response). Compare each CCTV
-lease by MAC and IP against the original router once, keeping other pools
+lease by MAC and IP against the original router once after the save, keeping pools
 distinct. Retain only named outcomes and counts. Missing capabilities or
 evidence leave a partial result. Custody loss and uncertain writes stop
 dispatch. Use the existing supervised discard procedure without replay.
 Independent review and a fresh run are required before any LIVE claim.
 AP management addressing and physical coverage remain separate checks.
+A pending radio may lose carrier while joining. Recheck it without a second
+request. Limit the phase to 90 minutes and reserve at least 30 minutes of
+the trial budget for later work. A refused IOS read ends lease collection
+with its own cause, after the other terminal observations and traffic.
 
 
 ### Closed intersite call routing (risk L)
