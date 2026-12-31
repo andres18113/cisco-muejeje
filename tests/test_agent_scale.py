@@ -1,7 +1,9 @@
 """The page protocol must preserve every target and every uncertainty."""
 
+from collections import Counter
 from dataclasses import replace
-from unittest.mock import Mock
+from ipaddress import IPv4Address
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -144,3 +146,35 @@ def test_cross_process_public_endpoint_sweeps():
         for metric in ("adapter_ms", "dispatch_ms"):
             timings = report[mode][metric]
             assert 0 <= timings["p50"] <= timings["p95"]
+
+
+def test_ipv4_parsing_is_scoped_to_one_receipt():
+    """Parse each distinct literal once per page and again on the next receipt."""
+    targets = _targets(130)
+    first = _reply(2, targets[:128])
+    last = _reply(3, targets[128:])
+    last.value["results"][1]["gateway"] = "0.0.0.0"
+    literals = ["192.0.2.1", "255.255.255.0", "192.0.2.254", "192.0.2.10"]
+    with patch(
+        "packet_tracer_mcp.application.agent_scale.ipaddress.IPv4Address",
+        wraps=IPv4Address,
+    ) as parse:
+        result = observe_endpoints(_agent(first, last), targets)
+    assert result["outcome"] == "COMPLETED"
+    assert result["results"] == first.value["results"] + last.value["results"]
+    assert Counter(call.args[0] for call in parse.call_args_list) == Counter(
+        [*literals, *literals, "0.0.0.0"]
+    )
+
+
+@pytest.mark.parametrize(
+    "invalid", ["192.0.2.1", [], "255.255.0.255", "255.255.255.00"]
+)
+def test_repeated_literals_do_not_bypass_mask_validation(invalid):
+    """A valid host address can still be an invalid mask in the same receipt."""
+    targets = _targets(2)
+    page = _reply(2, targets)
+    page.value["results"][1]["mask"] = invalid
+    report = observe_endpoints(_agent(page), targets)
+    assert report["outcome"] == "UNKNOWN" and report["code"] == "INVALID_READBACK"
+    assert report["results"] == [] and not report["verified"]

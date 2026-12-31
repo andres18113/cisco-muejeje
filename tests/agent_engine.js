@@ -67,6 +67,15 @@ function fixture(withReadback = true) {
                     return {created: true};
                 }
             },
+            "module.observe": {
+                mutates: false,
+                validate: () => true,
+                refusalCode(error) { return error === refusal ? "UNKNOWN_SLOT_PATH" : null; },
+                run() {
+                    if (f.fault === "foreign") throw new Error("UNKNOWN_SLOT_PATH");
+                    throw refusal;
+                }
+            },
             "topology.observe": {
                 mutates: false,
                 validate: a => Object.keys(a).length === 0,
@@ -226,6 +235,16 @@ for (const fail of ["/out/", "/mark/"]) {
     assert.equal(f.send("topology.observe").code, "RESULT_TOO_LARGE");
 }
 {
+    const f = fixture();
+    const rejected = f.send("module.observe");
+    assert.equal(rejected.started, true);
+    assert.equal(rejected.outcome, "REFUSED");
+    assert.equal(rejected.code, "UNKNOWN_SLOT_PATH");
+    f.fault = "foreign";
+    assert.equal(f.send("module.observe").code, "HANDLER_FAILED");
+    assert.equal(f.send("topology.observe").outcome, "COMPLETED");
+}
+{
     // A typed precondition failed inside the handler before its first native mutation.
     const f = fixture();
     f.answer = 0x4000;
@@ -303,4 +322,20 @@ console.log("Agent lifecycle, admission, replay, expiry and failure tests passed
     f.step();
     assert.equal(f.effects, 1);
     assert.equal(JSON.parse(f.disk.get(f.out)).outcome, "COMPLETED");
+}
+
+// Bursts only follow a published receipt. Idle polling stays bounded.
+{
+    const f = fixture();
+    function next() {
+        const before = f.now;
+        f.step();
+        return f.now - before;
+    }
+    assert.deepEqual(Array.from({length: 5}, next), [12, 24, 48, 96, 100]);
+    assert.equal(f.send("topology.observe").outcome, "COMPLETED");
+    assert.equal(next(), 12);
+    assert.equal(next(), 24);
+    assert.equal(f.reads, 1);
+    f.stop();
 }

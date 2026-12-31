@@ -48,7 +48,7 @@ const app = {
 const net = {getDevice: name => devices.get(name)};
 const context = vm.createContext({
     ipc: {appWindow: () => app, systemFileManager: () => files, network: () => net},
-    setTimeout: fn => setTimeout(fn, tick), clearTimeout
+    setTimeout: (fn, delay) => setTimeout(fn, tick || delay), clearTimeout
 }, {codeGeneration: {strings: false, wasm: false}});
 vm.runInContext(source, context, {timeout: 2000});
 context.main();

@@ -1,5 +1,6 @@
 """Single-device creation on the first-party port, with independent readback."""
 
+import math
 import re
 
 from .ports.packet_tracer_agent import AgentError, AgentRequest, PacketTracerAgent
@@ -35,7 +36,20 @@ def _device(row: dict, *, observation: bool = False) -> bool:
     )
 
 
-def _inventory(value: object) -> tuple[dict, list]:
+def _read_device(row: dict) -> bool:
+    # The viewer can observe devices outside the creation catalog or canvas.
+    return (
+        _label(row.get("name"))
+        and _label(row.get("model"))
+        and type(row.get("type")) is int
+        and all(
+            type(n) is int or (type(n) is float and math.isfinite(n))
+            for n in (row.get("x"), row.get("y"))
+        )
+    )
+
+
+def _inventory(value: object, *, read_only: bool = False) -> tuple[dict, list]:
     if (
         not isinstance(value, dict)
         or not isinstance(value.get("devices"), list)
@@ -46,10 +60,14 @@ def _inventory(value: object) -> tuple[dict, list]:
     for row in value["devices"]:
         if (
             not isinstance(row, dict)
-            or not _device(row, observation=True)
+            or not (_read_device(row) if read_only else _device(row, observation=True))
             or row["name"] in devices
             or not isinstance(row.get("ports"), list)
-            or not all(_label(port) for port in row["ports"])
+            or not all(
+                isinstance(port, str)
+                and _label(port.partition("=")[0] if read_only else port)
+                for port in row["ports"]
+            )
         ):
             raise AgentError("INVALID_DEVICE")
         devices[row["name"]] = row

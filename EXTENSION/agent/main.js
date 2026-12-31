@@ -108,7 +108,10 @@ function cmTick(agent) {
         if (agent.pending) {
             /* Retry only the retained bytes. Never re-enter the handler. */
             try {
-                if (cmWrite(agent.files, agent.pending.path, agent.pending.body)) agent.pending = null;
+                if (cmWrite(agent.files, agent.pending.path, agent.pending.body)) {
+                    agent.pending = null;
+                    agent.pollDelay = 12;
+                }
             } catch (writeError) {
                 /* A failed write follows the same bounded retry rule as false. */
             }
@@ -128,7 +131,9 @@ function cmTick(agent) {
 }
 
 function cmSchedule(agent) {
-    agent.timer = setTimeout(function () { cmTick(agent); }, 100);
+    // A controller often reads back immediately. Decay after each idle tick.
+    agent.timer = setTimeout(function () { cmTick(agent); }, agent.pollDelay);
+    agent.pollDelay = Math.min(100, agent.pollDelay * 2);
 }
 
 function main() {
@@ -154,7 +159,7 @@ function main() {
             dir: dir, input: [dir, "in"].join("/"), status: [dir, "engine.json"].join("/"),
             readback: [dir, "loaded.txt"].join("/"), source: null,
             session: session, version: version, state: "ready",
-            timer: null, busy: false, last: 0, seen: {}, pending: null,
+            timer: null, pollDelay: 100, busy: false, last: 0, seen: {}, pending: null,
             retries: 0, greeted: false, uncertain: false
         };
         stage = "MAILBOX";
@@ -167,6 +172,12 @@ function main() {
         stage = "TIMER";
         cmAgent = agent;
         cmSchedule(agent);
+        if (typeof cmPanelOpen === "function") {
+            try { cmPanelOpen(agent); }
+            catch (unavailable) {
+                if (typeof dprint === "function") dprint("Agent panel unavailable.");
+            }
+        }
     } catch (error) {
         if (cmAgent) cleanUp();
         if (typeof dprint === "function") dprint("Agent startup failed at " + stage + ".");
@@ -178,6 +189,12 @@ function cleanUp() {
     var agent = cmAgent;
     cmAgent = null;
     agent.state = "stopped";
+    if (agent.panel) {
+        try { cmPanelClose(agent); }
+        catch (unavailable) {
+            if (typeof dprint === "function") dprint("Check the agent panel.");
+        }
+    }
     if (agent.timer !== null) clearTimeout(agent.timer);
     try { cmPublish(agent); } catch (unavailable) { /* Host freshness expires. */ }
 }

@@ -69,6 +69,8 @@ def _valid_argument(key: str, value: object) -> bool:
         return False
     try:
         if key == "slot":
+            if value == "0/0":
+                return True
             return bool(re.fullmatch("0|[1-9][0-9]{0,2}", value)) and int(value) <= 255
         if key == "hostname":
             return bool(
@@ -110,6 +112,12 @@ def arguments(request: AgentRequest) -> dict[str, object]:
     if request.name in {"lab.connect", "lab.disconnect"} and (
         args.get("cable") in (8107, 8109, 8112)
         or args.get("device_a") == args.get("device_b")
+    ):
+        raise AgentError("INVALID_REQUEST")
+    if (
+        request.name == "module.install"
+        and args.get("slot") == "0/0"
+        and args.get("model") != "HWIC-2T"
     ):
         raise AgentError("INVALID_REQUEST")
     if _FIELDS.get(request.name) != args.keys() or not all(
@@ -260,6 +268,15 @@ _BEFORE_EFFECT["lab.connect"] = _BEFORE_EFFECT["link.create"] | {"LAB_LINK_MISMA
 _BEFORE_EFFECT["lab.disconnect"] = {"LAB_LINK_MISMATCH"}
 for _op, _reasons in _BEFORE_EFFECT.items():
     _BEFORE_EFFECT[_op] = _reasons | _LAB_GUARDS
+
+# This reader reports its own typed guards only. Do not accept write guards.
+_BEFORE_EFFECT["module.observe"] = {
+    "DEVICE_MISSING",
+    "POWER_UNOBSERVABLE",
+    "INVALID_COUNT",
+    "MODULE_UNOBSERVABLE",
+    "UNKNOWN_SLOT_PATH",
+}
 
 
 def receipt(

@@ -55,19 +55,18 @@ const workspace = {
 };
 let version = "9.0.1.0858";
 let factoryCalls = 0;
-const moduleFactory = {getDescriptor: () => ({getType: () => 2, getModel: () => "HWIC-2T"})};
 assert.throws(() => scope.cmOperations({}), /cmLab/);
 const ops = scope.cmRegistry({
     network: () => network,
     appWindow: () => ({getVersion: () => version, getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace})}),
-    hardwareFactory: () => { ++factoryCalls; return {modules: () => moduleFactory}; }
+    hardwareFactory: () => { ++factoryCalls; throw Error("unsafe factory"); }
 }, true);
 const create = {type: 8, model: "PC-PT", x: -1.25, y: 0, name: 'Lab "東京"'};
 const pair = {device_a: create.name, port_a: "Eth1", device_b: "other", port_b: "Eth0", cable: 8100};
 const endpoint = {name: create.name, port: "Eth1"};
 const address = {...endpoint, address: "192.0.2.70", mask: "255.255.255.0",
     gateway: "192.0.2.1", dns: "192.0.2.2"};
-const install = {name: "other", slot: "0", model: "HWIC-2T", power_cycle: true};
+const install = {name: "other", slot: "0/0", model: "HWIC-2T", power_cycle: true};
 const query = {name: "other", query: "show_ip_interface_brief"};
 const samples = {"topology.observe": {}, "device.create": create, "link.create": pair,
     "module.observe": {name: "other"}, "module.install": install,
@@ -156,29 +155,83 @@ assert.deepEqual(effects.slice(3), [
 const router = devices[1];
 let power = true;
 const cards = [];
-const root = {
-    getSlotCount: () => 2, getSlotTypeAt: slot => slot === 0 ? 2 : 1,
+let added = [];
+const board = {
+    getPortCount: () => 3,
+    getModuleType: () => 18, getSlotPath: () => "0", getModuleNameAsString: () => "None",
+    getSlotCount: () => 4, getSlotTypeAt: () => 2,
     getModuleCount: () => cards.length, getModuleAt: i => cards[i]
 };
+const rootTypes = [18, 29, 30, 32, 2000];
+const root = {
+    getSlotCount: () => rootTypes.length, getSlotTypeAt: i => rootTypes[i],
+    getModuleCount: () => 1, getModuleAt: () => board
+};
 const changes = [];
+const stock = ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"];
+const serial = ["Serial0/0/0", "Serial0/0/1"];
+const ports = () => stock.concat(added);
+router.getPortCount = () => ports().length;
+router.getPortAt = i => ({getName: () => ports()[i], getLink: () => null});
 router.getPower = () => power;
+router.isBooting = () => false;
+const linkCount = network.getLinkCount;
+network.getLinkCount = () => 0;
 router.setPower = on => { power = on; changes.push(on); };
 router.getRootModule = () => root;
-router.getDescriptor = () => ({isModuleTypeSupported: type => type === 2});
+router.getDescriptor = () => { throw Error("unsafe descriptor"); };
 router.addModule = (slot, type, model) => {
     changes.push([slot, type, model]);
     assert.equal(power, false);
-    cards.push({
-        getSlotPath: () => slot, getModuleType: () => type,
-        getDescriptor: () => ({getModel: () => model})
-    });
+    added = serial.slice();
     return true;
 };
 const addCard = ops["module.install"];
-for (const slot of ["00", "", 0, "0/0", "256", "0\n"]) {
+for (const slot of ["00", "", 0, "0/1", "256", "0\n"]) {
     assert.equal(addCard.validate({...install, slot}), false);
 }
 assert.equal(addCard.validate({...install, power_cycle: 1}), false);
+assert.equal(addCard.validate(install), true);
+const readModules = () => JSON.parse(JSON.stringify(ops["module.observe"].run({name: "other"})));
+assert.deepEqual(readModules().modules, [{slot: "0", type: 18, model: null}]);
+assert.deepEqual(readModules().slots.slice(0, rootTypes.length), rootTypes.map((type, i) => ({
+    slot: String(i), type
+})));
+assert.deepEqual(readModules().slots[rootTypes.length], {slot: "0/0", type: 2});
+assert.deepEqual(readModules().ports, stock);
+assert.equal(readModules().booting, false);
+for (const [obj, key, value, code] of [
+    [root, "getModuleAt", null, "MODULE_UNOBSERVABLE"],
+    [root, "getSlotTypeAt", 33, "MODULE_UNOBSERVABLE"],
+    [root, "getSlotTypeAt", "29", "MODULE_UNOBSERVABLE"],
+    [board, "getModuleType", 32, "MODULE_TYPE_UNSUPPORTED"],
+    [board, "getPortCount", 2, "MODULE_TYPE_UNSUPPORTED"],
+    [board, "getSlotCount", 0, "SLOT_MISSING"],
+    [board, "getSlotCount", 99999, "INVALID_COUNT"],
+    [board, "getSlotTypeAt", 1, "MODULE_TYPE_UNSUPPORTED"],
+    [board, "getSlotPath", "0/0", "UNKNOWN_SLOT_PATH"],
+    [network, "getLinkCount", 1, "MODULE_INSTALL_UNAVAILABLE"],
+    [router, "isBooting", true, "MODULE_INSTALL_UNAVAILABLE"],
+    [router, "isBooting", 0, "MODULE_UNOBSERVABLE"],
+    [router, "getPower", false, "MODULE_INSTALL_UNAVAILABLE"],
+    [router, "getPower", 1, "POWER_UNOBSERVABLE"],
+    [router, "getModel", "1941", "MODULE_INSTALL_UNAVAILABLE"],
+    [router, "getType", 1, "MODULE_INSTALL_UNAVAILABLE"],
+    [router, "getPortCount", 3, "MODULE_INSTALL_UNAVAILABLE"]
+]) {
+    const old = obj[key];
+    obj[key] = () => value;
+    boundary(addCard, install, 0, code);
+    if (code === "MODULE_UNOBSERVABLE" || code === "UNKNOWN_SLOT_PATH") {
+        boundary(ops["module.observe"], {name: "other"}, 0, code);
+    }
+    obj[key] = old;
+}
+version = "9.0.1";
+boundary(addCard, install, 0, "MODULE_INSTALL_UNAVAILABLE");
+version = "9.0.1.0858";
+boundary(addCard, {...install, power_cycle: false}, 0, "MODULE_INSTALL_UNAVAILABLE");
+boundary(addCard, {...install, slot: "0"}, 0, "MODULE_INSTALL_UNAVAILABLE");
 assert.throws(() => addCard.run({...install, model: "wrong"}));
 assert.throws(() => addCard.run({...install, slot: "1"}));
 assert.throws(() => addCard.run({...install, slot: "2"}));
@@ -194,14 +247,16 @@ assert.deepEqual(changes, [false, true]);
 router.addModule = () => { power = true; throw new Error("device reset"); };
 assert.throws(() => addCard.run(install));
 assert.equal(power, false);
-assert.equal(changes.pop(), false);
+assert.deepEqual(changes, [false, true]);
 power = true;
 router.addModule = add;
-assert.equal(addCard.run(install).installed, true);
+assert.deepEqual(JSON.parse(JSON.stringify(addCard.run(install))), {applied: true, power_restored: true});
 assert.throws(() => addCard.run(install));
-assert.deepEqual(changes, [false, true, false, ["0", 2, "HWIC-2T"], true]);
+assert.deepEqual(changes, [false, true, false, ["0/0", 2, "HWIC-2T"], true]);
 const observed = ops["module.observe"].run({name: "other"});
-assert.equal(observed.modules[0].model, "HWIC-2T");
+assert.deepEqual(readModules().modules, [{slot: "0", type: 18, model: null}]);
+assert.deepEqual(readModules().ports, stock.concat(serial));
+assert.equal(factoryCalls, 0);
 assert.equal(observed.power, true);
 
 router.isBooting = () => false;
@@ -330,7 +385,26 @@ assert.equal(maker.refusalCode({code: "DUPLICATE_NAME"}), null);
 
 // Once power can change, even a successful restoration cannot undo the claim.
 cards.length = 0;
+added = [];
 const setPower = router.setPower;
+let attempted = 0;
+router.addModule = () => { ++attempted; return true; };
+router.setPower = () => {};
+boundary(addCard, install, 1, null);
+assert.equal(attempted, 0);
+router.setPower = value => {
+    setPower(value);
+    if (!value) cards.push({
+        getSlotPath: () => "0/0", getModuleType: () => 2,
+        getModuleNameAsString: () => "None"
+    });
+};
+boundary(addCard, install, 1, null);
+assert.equal(attempted, 0);
+assert.equal(power, true);
+boundary(addCard, install, 0, "SLOT_OCCUPIED");
+cards.length = 0;
+router.addModule = add;
 router.setPower = value => {
     setPower(value);
     if (!value) throw new Error("SLOT_OCCUPIED");
@@ -342,14 +416,145 @@ router.addModule = () => false;
 boundary(addCard, install, 1, null);
 assert.equal(power, true);
 
-// These second checks intentionally encounter a real guard from a preflight
-// path, but only after a mutable call has returned.
+// Acknowledgement covers only the add call and power restoration.
+// A changed module tree belongs to the independent host observation.
+function acknowledge() {
+    let entries = 0;
+    const ack = addCard.run(install, () => { ++entries; });
+    assert.equal(entries, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(ack)), {applied: true, power_restored: true});
+    assert.equal(power, true);
+}
 router.addModule = (slot, type) => {
+    added = serial.slice();
     cards.push({getSlotPath: () => slot, getModuleType: () => type,
-        getDescriptor: () => ({getModel: () => ""})});
+        getModuleNameAsString: () => "None"});
     return true;
 };
+acknowledge();
+assert.equal(readModules().modules.length, 2);
+cards.length = 0;
+added = [];
+router.addModule = add;
+router.setPower = value => { if (!value) power = false; };
 boundary(addCard, install, 1, null);
+assert.equal(power, false);
+router.setPower = setPower;
+power = true;
+cards.length = 0;
+added = [];
+for (const delta of [[], [serial[0]], [serial[1]], [...serial, "Serial0/0/2"], [serial[0], serial[0]]]) {
+    router.addModule = () => { added = delta; return true; };
+    acknowledge();
+    added = [];
+}
+// The hardware may not publish serial ports until boot has completed.
+let booting = false;
+router.isBooting = () => booting;
+router.setPower = on => {
+    setPower(on);
+    booting = on;
+};
+router.addModule = () => true;
+acknowledge();
+assert.equal(readModules().booting, true);
+assert.deepEqual(readModules().ports, stock);
+booting = false;
+added = serial.slice();
+assert.deepEqual(readModules().ports, stock.concat(serial));
+router.addModule = add;
+router.setPower = setPower;
+// Native stock 2911 reports the onboard module with an empty path.
+// Four counted null children are vacant only in this exact layout.
+{
+    const originalRoot = router.getRootModule;
+    const nativeSlots = [2, 2, 2, 2];
+    const occupied = i => ({
+        getSlotPath: () => "0/" + i, getModuleNumber: () => i,
+        getModuleType: () => 2, getModuleNameAsString: () => "None"
+    });
+    let fault = () => ({});
+    const reads = [[], []];
+    router.getRootModule = () => {
+        const bad = fault();
+        const onboard = {
+            getSlotPath: () => "", getModuleNumber: () => 0,
+            getModuleType: () => 18, getModuleNameAsString: () => "None",
+            getPortCount: () => 3, getSlotCount: () => 4,
+            getSlotTypeAt: i => nativeSlots[i], getModuleCount: () => 4,
+            getModuleAt(i) {
+                reads[Number(power)].push(i);
+                return null;
+            },
+            ...bad.board
+        };
+        return {
+            getSlotCount: () => 1, getSlotTypeAt: i => [18][i],
+            getModuleCount: () => 1, getModuleAt: i => [onboard][i],
+            ...bad.root
+        };
+    };
+    added = [];
+    const native = readModules();
+    assert.deepEqual(native.modules, [{slot: "0", type: 18, model: null}]);
+    assert.equal(native.onboardPorts, 3);
+    assert.deepEqual(native.slots, [{slot: "0", type: 18},
+        ...nativeSlots.map((type, i) => ({slot: "0/" + i, type}))]);
+    assert.deepEqual(native.ports, stock);
+    reads[1].length = 0;
+    const start = changes.length;
+    acknowledge();
+    assert.deepEqual(changes.slice(start), [false, ["0/0", 2, "HWIC-2T"], true]);
+    for (const indices of reads) assert.deepEqual([...new Set(indices)].sort(), [0, 1, 2, 3]);
+    added = [];
+    const faults = [
+        {root: {getModuleAt: () => null}},
+        {root: {getSlotTypeAt: () => 2}},
+        {board: {getModuleNumber: () => 1}},
+        {board: {getModuleNumber: () => "0"}},
+        {board: {getModuleType: () => 2}},
+        {board: {getPortCount: () => 2}},
+        {board: {getSlotPath: () => "0/0"}},
+        {board: {getModuleCount: () => 3}},
+        {board: {getSlotCount: () => 5}},
+        {board: {getSlotTypeAt: i => i === 3 ? 1 : 2}},
+        {board: {getModuleAt: i => i === 2 ? undefined : null}},
+        ...nativeSlots.map((_, index) => ({
+            board: {getModuleAt: i => i === index ? occupied(i) : null}
+        }))
+    ];
+    for (const bad of faults) {
+        for (const afterOff of [false, true]) {
+            fault = () => afterOff && power ? {} : bad;
+            const prior = changes.length;
+            let entries = 0;
+            assert.throws(() => addCard.run(install, () => ++entries), error => {
+                const code = addCard.refusalCode(error);
+                return afterOff ? code === null : typeof code === "string";
+            });
+            assert.equal(entries, Number(afterOff));
+            assert.deepEqual(changes.slice(prior), afterOff ? [false, true] : []);
+            assert.equal(power, true);
+        }
+    }
+    for (const path of ["", "0", "0/0", undefined]) {
+        const child = {...occupied(0), getSlotPath: () => path};
+        fault = () => ({board: {getModuleAt: i => i === 0 ? child : null}});
+        const count = changes.length;
+        boundary(addCard, install, 0, "SLOT_OCCUPIED");
+        assert.equal(changes.length, count);
+        added = serial.slice();
+        const after = readModules();
+        assert.deepEqual(after.modules[1], {slot: path === "0/0" ? path : null, type: 2, model: null});
+        assert.deepEqual(after.ports, stock.concat(serial));
+        added = [];
+    }
+    router.getRootModule = originalRoot;
+    added = serial.slice();
+}
+
+assert.equal(factoryCalls, 0);
+network.getLinkCount = linkCount;
 const addDevice = workspace.addDevice;
 workspace.addDevice = (...args) => {
     const nativeName = addDevice(...args);

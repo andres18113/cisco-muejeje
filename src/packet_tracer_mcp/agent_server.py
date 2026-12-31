@@ -13,6 +13,7 @@ from .adapters.mcp.agent_lab_tools import register_lab_tools
 from .adapters.mcp.agent_plan_tools import register_plan_tools
 from .adapters.mcp.agent_service_tools import register_service_tools
 from .adapters.mcp.agent_tools import register_agent_tools
+from .application.agent_link import observed_topology
 from .application.ports.packet_tracer_agent import (
     AgentError,
     AgentRequest,
@@ -23,13 +24,15 @@ from .infrastructure.agent.installation import ControlledInstall
 from .infrastructure.agent.protocol import BUILD, ID, read_object
 
 
-def render_topology(value: object) -> str:
+def render_topology(value: object, *, require_metadata: bool = False) -> str:
     """Render typed inventory in the existing pt_query_topology text format."""
     if not isinstance(value, dict):
         raise AgentError("INVALID_INVENTORY")
     devices, links = value.get("devices"), value.get("links")
     if not isinstance(devices, list) or not isinstance(links, list):
         raise AgentError("INVALID_INVENTORY")
+    if require_metadata:
+        observed_topology(value)
     lines = [f"DEVICES:{len(devices)}|LINKS:{len(links)}", ""]
     for device in devices:
         if not isinstance(device, dict):
@@ -85,12 +88,18 @@ def create_server(agent: MailboxAgent, *, operations: bool = False) -> FastMCP:
 
     @server.tool()
     def pt_query_topology() -> str:
-        """Observe the current devices, ports and link count without changing them."""
+        """Preview devices, ports and total links, including one-ended signals.
+
+        Counts can include simulator-managed devices. This summary omits cable
+        endpoints. Equal counts do not establish that the same ports are connected.
+        """
         try:
             result = agent.dispatch(AgentRequest("topology.observe", {}))
             if result.outcome != "COMPLETED":
                 return _receipt(result)
-            return render_topology(result.value)
+            return render_topology(
+                result.value, require_metadata=result.identity.version == "1.1.0"
+            )
         except AgentError as exc:
             return f"[ERROR] {exc.code}"
 
@@ -174,6 +183,8 @@ def server_from_args(
         parser.error("Unsupported or incomplete agent manifest")
     installation = None
     if args.operations:
+        if "interface" in manifest:
+            parser.error("A separate custom interface supports observation only")
         if (
             manifest["version"] != "1.1.0"
             or not args.artifact

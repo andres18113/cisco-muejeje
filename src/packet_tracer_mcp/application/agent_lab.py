@@ -150,11 +150,18 @@ class _Inventory:
         return {"deleted": True}
 
     def matches(self, other) -> bool:
-        return (
-            self.devices == other.devices
-            and all(other.ports[n] == p for n, p in self.ports.items())
-            and len(self.links) == len(other.links)
-            and all(link in other.links for link in self.links)
+        if (
+            self.devices != other.devices
+            or any(other.ports[n] != p for n, p in self.ports.items())
+            or len(self.links) != len(other.links)
+        ):
+            return False
+        # compare() and expect() require exclusive ports. Use the first end
+        # for lookup, then compare the complete oriented record exactly once.
+        remaining = {(row["device_a"], row["port_a"]): row for row in other.links}
+        return all(
+            remaining.pop((row["device_a"], row["port_a"]), None) == row
+            for row in self.links
         )
 
     def cleanup(self) -> list[dict]:

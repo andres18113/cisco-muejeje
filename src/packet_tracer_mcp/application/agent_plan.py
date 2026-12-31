@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import asdict
 from ipaddress import IPv4Address, IPv4Network
 
+from ..domain.catalog.agent_devices import QUALIFIED_AGENT_TYPES
 from ..domain.enterprise.models.configuration import (
     ConfigurationPlan,
     SetEndpointDhcp,
@@ -12,9 +13,13 @@ from ..domain.enterprise.models.configuration import (
 from ..domain.enterprise.services.configuration_compiler import (
     configuration_plan_semantic_hash,
 )
+from ..domain.enterprise.services.control_plane_planning import (
+    L3_ACTIONS,
+    interface_of,
+)
 from ..domain.enterprise.services.topology_identity import compute_topology_hashes
 from ..domain.models.plans import TopologyPlan
-from .agent_device import _inventory
+from .agent_link import observed_topology, serial_pair
 from .agent_scale import _bound, observe_endpoints
 from .ports.endpoint_page import valid_targets
 from .ports.packet_tracer_agent import AgentError, AgentRequest, PacketTracerAgent
@@ -54,6 +59,8 @@ def _plan_endpoints(plan: TopologyPlan, config: ConfigurationPlan) -> list[_Endp
         or len({a.id for a in config.actions}) != len(config.actions)
     ):
         raise AgentError("UNBOUND_PLAN")
+    for edge in plan.links:
+        serial_pair(edge.port_a, edge.port_b, edge.cable)
     endpoints = [a for a in config.actions if isinstance(a, _Endpoint)]
     for a in endpoints:
         if isinstance(a, SetEndpointDhcp):
@@ -63,24 +70,15 @@ def _plan_endpoints(plan: TopologyPlan, config: ConfigurationPlan) -> list[_Endp
     return endpoints
 
 
-def _physical_differences(plan: TopologyPlan, value: object) -> list[dict]:
-    devices, links = _inventory(value)
-    # describePort may append "=IPv4/subnet mask" to an interface label.
-    available = set()
-    for name, device in devices.items():
-        for raw in device["ports"]:
-            label = raw.partition("=")[0]
-            if not label.strip() or (name, label) in available:
-                raise AgentError("INVALID_PORT_BINDING")
-            available.add((name, label))
-    for link in links:
-        if link["device_b"] is None:
-            continue
-        for end in ("a", "b"):
-            key = link[f"device_{end}"], link[f"port_{end}"]
-            if key not in available:
-                raise AgentError("INVALID_PORT_BINDING")
-            available.remove(key)
+def _physical_differences(
+    plan: TopologyPlan, config: ConfigurationPlan, value: object
+) -> tuple[list[dict], int]:
+    devices, links, addressed = observed_topology(value)
+    for device in devices.values():
+        if device["type"] == 45 and (
+            device["model"] != "Power Distribution Device" or device["ports"]
+        ):
+            raise AgentError("INVALID_DEVICE")
     observed = {name: d["model"] for name, d in devices.items() if d["type"] != 45}
     expected = {d.name: d.model for d in plan.devices}
     changes = [
@@ -92,6 +90,20 @@ def _physical_differences(plan: TopologyPlan, value: object) -> list[dict]:
         for name in sorted(observed.keys() | expected.keys())
         if observed.get(name) != expected.get(name)
     ]
+    for name, model in expected.items():
+        native = QUALIFIED_AGENT_TYPES.get(model)
+        if (
+            native is not None
+            and observed.get(name) == model
+            and devices[name]["type"] != native
+        ):
+            changes.append(
+                {
+                    "device": name,
+                    "expected_type": native,
+                    "observed_type": devices[name]["type"],
+                }
+            )
     planned = Counter(
         _edge(e.device_a, e.port_a, e.device_b, e.port_b) for e in plan.links
     )
@@ -105,7 +117,34 @@ def _physical_differences(plan: TopologyPlan, value: object) -> list[dict]:
         ("unexpected", actual - planned),
     ):
         changes.extend({"cable": kind, "ends": edge} for edge in edges.elements())
-    return changes
+    if changes:
+        return changes, 0
+    compared = 0
+    # Report contradictions only. A missing suffix gives no L3 evidence.
+    for action in config.actions:
+        if not isinstance(action, L3_ACTIONS):
+            continue
+        interface = interface_of(action)
+        suffix = addressed.get((action.device_name, interface))
+        if suffix is None:
+            continue
+        compared += 1
+        address, _, mask = suffix.partition("/")
+        fields = []
+        if address != action.ipv4:
+            fields.append("address")
+        if mask != action.netmask:
+            fields.append("mask")
+        if fields:
+            changes.append(
+                {
+                    "id": action.id,
+                    "name": action.device_name,
+                    "port": interface,
+                    "fields": fields,
+                }
+            )
+    return changes, compared
 
 
 def _differences(action: _Endpoint, row: dict) -> list[str]:
@@ -138,7 +177,9 @@ def reconcile_plan(
 
     Results describe separate snapshots. MATCH does not authorize a mutation
     or certify the deployment. Single-ended antenna signals and simulator
-    power distribution devices are outside the cable-end comparison. Cable types are unobserved.
+    power distribution devices are outside the cable-end comparison. The
+    observation exposes neither cable media nor DCE/DTE roles. Port order
+    is not evidence of serial clock direction.
     """
     evidence: list[dict] = []
     differences: list[dict] = []
@@ -150,7 +191,19 @@ def reconcile_plan(
         "links": len(topology.links),
     }
 
+    eligible: int | None = None
+    compared = 0
+
     def result(outcome: str, code: str) -> dict:
+        if eligible is not None:
+            total = len(configuration.actions)
+            report["scope"] = {
+                "observed_fields_only": True,
+                "configuration_actions": total,
+                "eligible_actions": eligible,
+                "compared_actions": compared,
+                "uncompared_actions": total - compared,
+            }
         return {**report, "outcome": outcome, "code": code}
 
     try:
@@ -162,6 +215,9 @@ def reconcile_plan(
     targets = [{"name": a.device_name, "port": a.interface} for a in endpoints]
     if targets and not valid_targets(targets, 1024):
         return result("NOT_SUBMITTED", "INVALID_TARGETS")
+    eligible = len(targets) + sum(
+        isinstance(a, L3_ACTIONS) for a in configuration.actions
+    )
     report.update(
         physical_hash=topology.physical_topology_hash,
         configuration_hash=configuration.semantic_hash,
@@ -194,7 +250,8 @@ def reconcile_plan(
             return result(reply.outcome, reply.code)
         if reply.started is not True or reply.code != "OK":
             return result("UNKNOWN", "INVALID_READBACK")
-        differences.extend(_physical_differences(topology, reply.value))
+        changes, compared = _physical_differences(topology, configuration, reply.value)
+        differences.extend(changes)
     except AgentError as error:
         return result("UNKNOWN" if evidence else "NOT_SUBMITTED", error.code)
     if differences:
@@ -215,7 +272,12 @@ def reconcile_plan(
         if sweep["outcome"] != "COMPLETED":
             return result("PARTIAL", sweep["code"])
         readings = list(zip(endpoints, sweep["results"], strict=True))
-        addresses = Counter((a.segment_id, item["address"]) for a, item in readings)
+        # 0.0.0.0 means no address, so it cannot conflict with another client.
+        addresses = Counter(
+            (a.segment_id, item["address"])
+            for a, item in readings
+            if item["address"] != "0.0.0.0"
+        )
         for action, row in readings:
             fields = _differences(action, row)
             if addresses[(action.segment_id, row["address"])] > 1:
@@ -229,4 +291,5 @@ def reconcile_plan(
                         "fields": fields,
                     }
                 )
+        compared += len(readings)
     return result("COMPLETED", "DRIFT" if differences else "MATCH")

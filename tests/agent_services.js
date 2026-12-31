@@ -62,6 +62,10 @@ const ipc = {network: () => ({getDevice: key => key === name ? device : null})};
 // Keep actual validation and service handlers. Replace only the lab ledger.
 let admitted = false;
 scope.cmLab = (ipc, api) => {
+    api.markChanged = (requested, fresh) => {
+        assert.equal(requested, name);
+        assert.equal(fresh, false);
+    };
     api.assertOwned = requested => {
         api.requireFact(admitted && requested === name, "LAB_NOT_OWNED");
         return device;

@@ -229,3 +229,149 @@ Keep the product server unchanged. An automated IOS solution needs a
 separate supported way to drive the IPC terminal within the approved
 privilege boundary. A visible prompt alone is insufficient. Defer 1.2.0
 integration and 2.0.0 replacement until the gates above are demonstrated.
+
+## V5 replacement qualification after SP-5
+
+Risk L. Start at 7f2c685c with SP-5 base 6373dac3. Keep the existing
+enterprise default and V5 installation. The owner retains final selection,
+acceptance, release and merge. Inventory both the tracked V5 helper and
+webview surfaces and their MCP callers. Compare typed inputs, outputs,
+side effects and independent observations. Identify dependencies that
+cannot be inventoried from tracked sources. Log compatibility per model
+and operation, separating offline, observed, missing and refused outcomes.
+Never treat a similar tool name or successful dispatch as proof of parity.
+
+Use the existing adapters and explicit first-party route. No evaluating
+source, passing credentials, fallback, or automatic retries. Prove
+hardware expansion on an owned stock device with a vacant compatible
+slot, explicit power-cycle approval and independent module, power and
+port observations. Avoid the previously crashing factory path. Refuse
+other combinations before entry. Exercise wrong identity, unknown slot,
+failed power restoration, partial effects and ambiguous replies.
+Use an optional local status panel with no write authority or external
+resources. Check its import, launch, close and idle behavior. Require
+independent review before native effects. Preserve all prior custody,
+permission, one-use approval, process exit and delayed fault checks.
+Stop on unexpected UI, foreign inventory, missing observations or uncertain
+effects. Reconcile read-only and discard only the bound disposable lab.
+Keep V5 in place until all replacement gates above are met.
+
+For TD-MODULE-SLOT-001, only the change in exposed ports can qualify
+the expansion. On the measured 2911 Cisco may show only onboard module 0.
+Keep exact module identity and placement unobservable. Require one newly
+owned unconfigured 2911 without links, stock ports, compatible 0/0 type 2,
+explicit HWIC-2T power cycle, confirmed off and restored on. Wait for
+boot through bounded independent reads. Compare fresh observations of
+both inventories and both Serial0/0 ports. Quarantine uncertainty. Never
+infer placement from interface labels. Claude Opus 5.6 High challenged
+the original tree and boot assumptions before implementation.
+
+Measure SP-5 and canonical CP-SCALE with equal results before reporting
+latency. Compare the tracked V5 read contract with the typed adapter over
+the same fixture. Separate simulation, native observations and deployment.
+Use shorter polling only during bounded bursts following completed work.
+Preserve idle duty, full validation, claim and receipt semantics, one
+outstanding request, per-operation admission and independent reads.
+The panel is read-only by reviewed code. Keep network changes and control
+requests out of the view. Test the panel separately from expansion.
+Pause status reads while hidden. On return, clear the previous build,
+counts and rows before starting a fresh read. A previous request still
+in flight leaves the panel Unavailable until it settles. Invalidate
+pending samples on hide or after 4.5 seconds without a reply. A timeout
+clears stale results and shows Unavailable. Wait for the existing call to
+settle before another read, even if it never returns. An explicit stopped
+state or final page exit ends this view's polling. A visible document
+without either signal cannot infer a close. Neither a timeout nor page
+exit proves native shutdown. If the view stays unavailable, check the
+host separately.
+
+For a completed agent link creation, compare the requested pair in one
+independent, bound topology read. Require a single port per endpoint on
+the requested pair and on any competing cable touching that pair. Strip
+only a valid IPv4 and mask suffix from a device port. Missing, duplicated
+or reused bindings leave verification UNOBSERVABLE. A unique different
+peer or no link between two clearly identified ports is CONTRADICTED.
+Retain the write receipt and reconcile by observation only. Never replay
+the write. This check does not establish cable media, orientation or
+forwarding, or validate unrelated links.
+
+For the separate `Interface0.htm` experiment, restrict the controller to
+observation. The script pin covers a declaration of the expected page hash.
+It cannot establish the page installed by Cisco. Refuse operation mode for
+a manifest declaring a separate interface and refuse a registered script
+declaring the resource at the single-script installation check. Preserve
+the existing single-script and embedded modes. Compare both editor exports
+against the trusted local build. Retain both raw hashes and allow only
+CRLF to LF conversion in editor exports. Reject lone carriage returns and
+any other difference. Inspect the registered resource ID separately. A missing, renamed or mismatched resource requires
+stopping qualification and checking the selected package. No installation
+claim follows from a successful read-only handshake.
+
+The diagnostic resource comparison requires two independent editor exports
+and three staged files, each a regular file with one link. Use the checkout
+that produced the kit to recalculate the full manifest and both assets.
+Reject a BOM, ambiguous JSON or a different identity before accepting the
+comparison. On failure preserve the original exports and check the kit,
+revision and file origins. This offline comparison cannot attest the
+registration, installed privileges or running code.
+
+For all three diagnostic modes, a staged file cannot serve as its own
+export. A missing or unusable file and a content mismatch both produce
+exit status 1 with separate diagnostics. Single-script comparisons
+require exact bytes. The editor newline exception above applies only to
+the two-file resource comparison in this CLI. Admission checks for the
+running controller remain separate.
+
+### CP-SCALE readback and panel acceptance
+
+The risk is an apparently complete deployment when a response contains only
+counts or a subset of the plan. Keep the public inputs and existing status
+codes. For a valid plan, include an additive `scope` object counting the
+configuration actions supplied, eligible for field comparison, compared and
+left unexamined. Count a contradiction as a comparison. Never infer an
+address from a missing getter. Count endpoint actions only after the whole
+bound sweep returns. A `MATCH` still has `verified=false`. These reads do
+not authorize installation, mutation, recovery or migration from V5.
+
+Reject malformed inventory, impossible port bindings and serial media in
+conflict with the plan. Compare device types only for exact model and type
+pairs supported by the engine. Preserve unknown integral types in the
+topology preview and comparison, independent of creation bounds. Only
+exclude a managed power device with the exact type, model and empty ports.
+Keep the original write guards. Reject repeated device names and unbound
+links before reporting totals. Test missing metadata, a rewired equal-count graph, the
+112 one-ended radio signals, contradictory router addresses, real duplicate
+addresses and unassigned DHCP clients. Keep the timing fixture reproducible.
+
+For the private Windows panel trial, require separate Cisco export and
+stopped import, two independently matching editor exports, one activation
+and only the status handshake and empty topology read. Check repeated
+visible samples against the receipts, stop, removal, restored inventory
+and both process exits. Preserve an inconclusive result on disagreement.
+The temporary permission profile is specific to this trial. Never include
+that registration or an authorized binary in the source kit.
+
+A routing-core control with incorrect IPv4 addresses on all nine
+subinterfaces previously returned `MATCH`. Reuse the compiler's exact
+device and IOS interface identity for routed ports, subinterfaces and
+switch virtual interfaces. Count a Layer 3 action only when its own
+IPv4 and dotted netmask are present. Check swapped gateways, an address
+on another switch, missing fields and a contradictory mask. This adds
+no request and grants no configuration capability.
+
+### Template port exhaustion
+
+Five offline inputs yielded disconnected plans without a warning. Further
+review found that a failed link to a full hub can also reserve a free
+spoke port, preventing a later WAN connection. This is a medium-risk
+planner correction. Allocate each pair together. Preserve link order,
+cable choices and speeds on complete plans. An incomplete plan can now
+use a port previously consumed by a failed request for a later requested
+link. Do not invent connections, substitute speeds or change admission.
+
+Record each attempted connection that could not be allocated. Recheck
+both ends on validation and issue one `INSUFFICIENT_PORTS` warning per
+missing connection when the required port is still unavailable. Exercise
+the MCP round trip, the 2950 without gigabit ports, the last WAN link of
+a five-router star, clients beyond switch capacity, wireless exceptions,
+repaired plans and partial plans. These warnings leave validity unchanged.

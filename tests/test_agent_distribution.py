@@ -63,3 +63,84 @@ def test_authoring_archive_requires_instructions(tmp_path, source):
     (source / "README.md").write_text("  ", encoding="utf-8")
     with pytest.raises(ValueError):
         package(tmp_path / "dist", source)
+
+
+@pytest.mark.parametrize("options", [{}, {"panel": True}, {"panel_resource": True}])
+def test_readback_guidance_travels_with_the_kit(tmp_path, options):
+    """Provide the comparison prerequisites in both documents for every kit."""
+    with ZipFile(package(tmp_path, **options)) as kit:
+        for name in ("BUILD.md", "README.md"):
+            instructions = kit.read(name)
+            assert b"original checkout" in instructions
+            assert b"--verify-loaded" in instructions
+            if options.get("panel_resource"):
+                assert b"--verify-interface" in instructions
+
+
+@pytest.mark.parametrize("variant", ["headless", "inline", "resource"])
+def test_source_kit_excludes_private_files_and_authorized_modules(tmp_path, variant):
+    """Keep only approved source entries, even when replacing an older ZIP."""
+    options = {"panel": variant == "inline", "panel_resource": variant == "resource"}
+    clean = package(tmp_path / "clean", **options)
+    output = tmp_path / "used"
+    output.mkdir()
+    marker = b"synthetic-private-fixture"
+    (output / "local.PTS").write_bytes(marker)
+    (output / "session.json").write_bytes(marker)
+    with ZipFile(output / clean.name, "x") as old:
+        old.writestr("nested/approved.pts", marker)
+        old.writestr("private/receipt.json", marker)
+        old.comment = marker
+
+    rebuilt = package(output, **options)
+    assert rebuilt.read_bytes() == clean.read_bytes()
+    assert (output / "local.PTS").read_bytes() == marker
+    assert (output / "session.json").read_bytes() == marker
+
+    # Independent of the packager's file declarations. Reject duplicates too.
+    expected = [
+        "BUILD.md",
+        "README.md",
+        "main.js",
+        "manifest.json",
+        "source/operations.js",
+        "source/lab.js",
+        "source/ios.js",
+        "source/services.js",
+        "source/scale.js",
+        "source/protocol.js",
+        "source/main.js",
+    ]
+    if variant != "headless":
+        expected.extend(["source/panel/index.html", "source/panel/engine.js"])
+    if variant == "resource":
+        expected.append("Interface0.htm")
+    with ZipFile(rebuilt) as kit:
+        assert kit.testzip() is None
+        assert sorted(kit.namelist()) == sorted(expected)
+        assert not kit.comment
+        for member in kit.infolist():
+            assert not member.extra and not member.comment
+            assert marker not in kit.read(member)
+
+
+@pytest.mark.parametrize("variant", ["inline", "resource"])
+@pytest.mark.parametrize("extra", ["private.PTS", "session.json"])
+def test_panel_input_contamination_keeps_existing_kit(
+    tmp_path, source, monkeypatch, variant, extra
+):
+    """Refuse undeclared UI input before replacing a previous source kit."""
+    panel = tmp_path / "panel"
+    panel.mkdir()
+    for name in ("engine.js", "index.html"):
+        (panel / name).write_bytes(b"synthetic-panel")
+    monkeypatch.setattr("scripts.build_agent.PANEL", panel)
+    monkeypatch.setattr("scripts.package_agent.PANEL", panel)
+    options = {"panel": variant == "inline", "panel_resource": variant == "resource"}
+    target = tmp_path / "dist"
+    saved = package(target, source, **options)
+    original = saved.read_bytes()
+    (panel / extra).write_bytes(b"unexpected")
+    with pytest.raises(ValueError, match="Unexpected panel input"):
+        package(target, source, **options)
+    assert saved.read_bytes() == original

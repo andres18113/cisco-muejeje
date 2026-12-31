@@ -1,9 +1,13 @@
 """One controlled agent creation, with receipts and separate observations."""
 
+import asyncio
+import json
 from dataclasses import replace
 
 import pytest
+from mcp.server.fastmcp import FastMCP
 
+from packet_tracer_mcp.adapters.mcp.agent_tools import register_agent_tools
 from packet_tracer_mcp.application.ports.packet_tracer_agent import (
     AgentError,
     AgentIdentity,
@@ -219,3 +223,27 @@ def test_failed_source_preflight_is_not_a_submission():
     assert result["dispatch"] == "NOT_SUBMITTED"
     assert result["code"] == "LOADED_SOURCE_UNAVAILABLE"
     assert len(agent.calls) == 2
+
+
+@pytest.mark.parametrize("observed_type", [16, 17])
+def test_3650_alias_uses_canonical_multilayer_pair(observed_type):
+    """Route the public alias through creation and independent inventory readback."""
+    agent = _Agent()
+    target = {"name": "MLS3", "model": "3650-24PS", "type": 16, "x": 8460, "y": 620}
+    agent.steps[1] = _reply(
+        3, {"created": True, "name": "MLS3", "type": 16, "model": "3650-24PS"}
+    )
+    agent.steps[2] = _reply(4, _inventory(dict(target, type=observed_type)))
+    server = FastMCP("typed")
+    register_agent_tools(server, agent)
+    request = {"name": "MLS3", "model": "3650", "x": 8460, "y": 620}
+    reply = asyncio.run(server.call_tool("pt_add_device", request))
+    result = reply[1] if isinstance(reply, tuple) else json.loads(reply[0].text)
+    assert [call.name for call in agent.calls] == [
+        "topology.observe",
+        "device.create",
+        "topology.observe",
+    ]
+    assert agent.calls[1].args == target
+    assert result["verified"] is (observed_type == 16)
+    assert result["code"] == ("OK" if observed_type == 16 else "DEVICE_MISMATCH")

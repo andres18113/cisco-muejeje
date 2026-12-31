@@ -252,6 +252,8 @@ function cmLab(ipc, api) {
             enter(function () {
                 endpoint(args.device_a, args.port_a, pId);
                 endpoint(args.device_b, args.port_b, qId);
+                api.markChanged(args.device_a, false);
+                api.markChanged(args.device_b, false);
             });
         });
         // Topology changes can invalidate even an otherwise unchanged port.
@@ -287,6 +289,13 @@ function cmLab(ipc, api) {
         var target = find(name);
         check(target, "LAB_NOT_OWNED");
         return resolveDevice(target);
+    };
+
+    // Only the first mutation on an owned stock device may expand it.
+    api.markChanged = function (name, requireFresh) {
+        var target = find(name);
+        check(target && (!requireFresh || !target.changed), "MODULE_INSTALL_UNAVAILABLE");
+        target.changed = true;
     };
 
     var cableFields = {

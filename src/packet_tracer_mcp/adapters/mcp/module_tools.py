@@ -10,8 +10,9 @@ from mcp.server.fastmcp import FastMCP
 
 from ...application.use_cases.classic_topology import check_topology
 from ...domain.rules.module_rules import validate_module_targets
-from ...infrastructure.catalog.modules import ALL_MODULES, ModuleSpec, resolve_module
+from ...infrastructure.catalog.modules import ModuleSpec, resolve_module
 from .classic_transport import ClassicBridge
+from .module_catalog import pt_list_modules as _catalog
 
 
 def _check_targets(
@@ -22,41 +23,6 @@ def _check_targets(
         query, lambda devices: validate_module_targets(devices, targets), targets[0][0]
     )
     return "\n".join(result.error_messages())
-
-
-def _catalog(router_model: str, category: str) -> str:
-    rm = (router_model or "").strip()
-    cat = (category or "").strip().lower()
-
-    items = []
-    for mod in ALL_MODULES.values():
-        if cat and mod.category.lower() != cat:
-            continue
-        if rm and mod.compatible_with and rm not in mod.compatible_with:
-            continue
-        items.append(
-            {
-                "name": mod.name,
-                "description": mod.description,
-                "category": mod.category,
-                "module_type": mod.module_type,
-                "ports_added": list(mod.ports_added),
-                "compatible_with": list(mod.compatible_with)
-                if mod.compatible_with
-                else "any",
-            }
-        )
-
-    items.sort(key=lambda x: (x["category"], x["name"]))
-    return json.dumps(
-        {
-            "count": len(items),
-            "filter": {"router_model": rm or None, "category": cat or None},
-            "modules": items,
-        },
-        indent=2,
-        ensure_ascii=False,
-    )
 
 
 def _installation_preview(

@@ -71,7 +71,7 @@ function cmRegistry(ipc, primitivesOnly) {
             }
             try { return handler(args, enter); }
             catch (failure) {
-                if (mutates && !started && failure instanceof GuardFailure) {
+                if ((mutates || handler === observeModules) && !started && failure instanceof GuardFailure) {
                     throw new Refusal(failure.code);
                 }
                 throw failure;
@@ -172,9 +172,13 @@ function cmRegistry(ipc, primitivesOnly) {
         return result;
     }
 
-    // Use only stock pairs observed on this build. The factory can crash at exit.
+    // Bounded stock candidates on this build. Never consult the factory at runtime.
     function qualifiedDevice(type, model) {
         return (type === 0 && model === "2911") ||
+            (type === 0 && model === "2811") ||
+            (type === 16 && model === "3560-24PS") ||
+            (type === 16 && model === "3650-24PS") ||
+            (type === 12 && model === "7960") ||
             (type === 1 && model === "2960-24TT") ||
             (type === 8 && model === "PC-PT") ||
             (type === 9 && model === "Server-PT");
@@ -248,64 +252,149 @@ function cmRegistry(ipc, primitivesOnly) {
         return d;
     }
 
-    // Root slots only. The numeric slot index is not a module array index.
-    function moduleInventory(device) {
+    function validSlotType(type) {
+        return integer(0, 32)(type) || type === 2000;
+    }
+
+    // Module array indices are not physical slot numbers. Read the paths
+    // and scalar facts directly, never through hardware descriptors.
+    function inventoryLevel(parent, prefix, result, router) {
+        var slots = parent.getSlotCount();
+        var total = parent.getModuleCount();
+        requireFact(integer(0, 32)(slots) && integer(0, slots)(total), "INVALID_COUNT");
+        var i, type;
+        for (i = 0; i < slots; ++i) {
+            type = parent.getSlotTypeAt(i);
+            requireFact(validSlotType(type), "MODULE_UNOBSERVABLE");
+            result.slots.push({slot: prefix + i, type: type});
+        }
+        // PT 9.0.1.0858 counts four empty HWIC positions as four module
+        // entries. Only the measured onboard layout admits null children.
+        var positions = router && prefix === "0/" && slots === 4 && total === 4 &&
+            result.slots.length === 5 && result.slots[0].type === 18;
+        for (i = 1; positions && i < 5; ++i) positions = result.slots[i].type === 2;
+        var seen = {};
+        for (i = 0; i < total; ++i) {
+            var card = parent.getModuleAt(i);
+            if (positions && card === null) continue;
+            requireFact(card, "MODULE_UNOBSERVABLE");
+            var path = card.getSlotPath();
+            // The stock board has no path. Use its own number, never its
+            // array index. An unlocated child still blocks installation.
+            if (router && prefix === "" && path === "" && total === 1 &&
+                    slots === 1 && result.slots[0].type === 18 &&
+                    card.getModuleNumber() === 0 && card.getModuleType() === 18 &&
+                    card.getPortCount() === 3) path = "0";
+            if (positions && (path === "" || path === "0" || path === undefined)) {
+                path = null;
+            } else {
+                requireFact(label(path) && path.indexOf(prefix) === 0, "UNKNOWN_SLOT_PATH");
+                var index = Number(path.slice(prefix.length));
+                requireFact(integer(0, slots - 1)(index) && prefix + index === path &&
+                    !seen[path], "UNKNOWN_SLOT_PATH");
+                seen[path] = true;
+            }
+            type = card.getModuleType();
+            var model = card.getModuleNameAsString();
+            requireFact(validSlotType(type) && typeof model === "string", "MODULE_UNOBSERVABLE");
+            if (/^(none|null)?$/i.test(model)) model = null;
+            requireFact(model === null || label(model), "MODULE_UNOBSERVABLE");
+            result.modules.push({slot: path, type: type, model: model});
+            if (path === "0" && type === 18) {
+                result.onboardPorts = card.getPortCount();
+                requireFact(integer(0, 256)(result.onboardPorts), "MODULE_UNOBSERVABLE");
+                inventoryLevel(card, "0/", result, router);
+            }
+        }
+        requireFact(parent.getSlotCount() === slots && parent.getModuleCount() === total,
+            "MODULE_UNOBSERVABLE");
+    }
+
+    function moduleInventory(device, isolated) {
         var power = device.getPower();
         requireFact(typeof power === "boolean", "POWER_UNOBSERVABLE");
-        var root = device.getRootModule();
-        var total = count(root.getModuleCount());
-        var modules = [];
-        for (var i = 0; i < total; ++i) {
-            var card = root.getModuleAt(i);
-            var slot = card.getSlotPath();
-            var type = card.getModuleType();
-            var model = card.getDescriptor().getModel();
-            requireFact(label(slot) && number(type) && label(model), "MODULE_UNOBSERVABLE");
-            modules.push({slot: slot, type: type, model: model});
+        var result = {power: power, modules: [], slots: [], ports: []};
+        if (device.getModel() === "2911") {
+            result.booting = device.isBooting();
+            requireFact(typeof result.booting === "boolean", "MODULE_UNOBSERVABLE");
         }
-        return {power: power, modules: modules};
+        inventoryLevel(device.getRootModule(), "", result, result.booting !== undefined);
+        var total = device.getPortCount();
+        requireFact(integer(0, 256)(total), "INVALID_COUNT");
+        for (var i = 0; i < total; ++i) {
+            var port = device.getPortAt(i);
+            var name = port && port.getName();
+            requireFact(label(name) && result.ports.indexOf(name) < 0, "MODULE_UNOBSERVABLE");
+            if (isolated) requireFact(port.getLink() === null, "MODULE_INSTALL_UNAVAILABLE");
+            result.ports.push(name);
+        }
+        requireFact(device.getPortCount() === total && device.getPower() === power,
+            "MODULE_UNOBSERVABLE");
+        return result;
+    }
+
+    function observeModules(args) {
+        return moduleInventory(exactDevice(args.name));
+    }
+
+    function hardwareTarget(name) {
+        return primitivesOnly ? exactDevice(name) : api.assertOwned(name);
+    }
+
+    function sameHardware(before, after) {
+        return after.onboardPorts === before.onboardPorts &&
+            JSON.stringify(after.modules) === JSON.stringify(before.modules) &&
+            JSON.stringify(after.slots) === JSON.stringify(before.slots);
     }
 
     function installModule(args, enter) {
-        var d = exactDevice(args.name);
-        var before = moduleInventory(d);
-        var slot = Number(args.slot);
-        var root = d.getRootModule();
-        requireFact(slot < count(root.getSlotCount()), "SLOT_MISSING");
-        for (var i = 0; i < before.modules.length; ++i) {
-            var path = before.modules[i].slot;
-            requireFact(/^(0|[1-9][0-9]*)(\/|$)/.test(path), "UNKNOWN_SLOT_PATH");
-            requireFact(path.split("/")[0] !== args.slot, "SLOT_OCCUPIED");
-        }
-
-        // Obtain the type from the native slot, never an external model table.
-        var type = root.getSlotTypeAt(slot);
-        requireFact(integer(0, 19)(type) && d.getDescriptor().isModuleTypeSupported(type) === true,
+        var d = hardwareTarget(args.name);
+        requireFact(args.power_cycle === true && args.slot === "0/0" && args.model === "HWIC-2T" &&
+            ipc.appWindow().getVersion() === "9.0.1.0858" && d.getType() === 0 &&
+            d.getModel() === "2911" && ipc.network().getLinkCount() === 0 &&
+            typeof d.addModule === "function" && typeof d.setPower === "function",
+            "MODULE_INSTALL_UNAVAILABLE");
+        var before = moduleInventory(d, true);
+        requireFact(before.power && before.booting === false, "MODULE_INSTALL_UNAVAILABLE");
+        var board = before.modules[0];
+        requireFact(board && board.slot === "0" && board.type === 18 &&
+            before.slots[0].type === 18 && before.onboardPorts === 3,
             "MODULE_TYPE_UNSUPPORTED");
-        var desc = ipc.hardwareFactory().modules().getDescriptor(type, args.model);
-        requireFact(desc && desc.getType() === type && desc.getModel() === args.model,
-            "MODULE_MODEL_UNAVAILABLE");
-        requireFact(typeof d.addModule === "function" && typeof d.setPower === "function",
+        requireFact(before.modules.length === 1, "SLOT_OCCUPIED");
+        var target;
+        for (var i = 0; i < before.slots.length; ++i) {
+            if (before.slots[i].slot === args.slot) target = before.slots[i];
+        }
+        requireFact(target, "SLOT_MISSING");
+        requireFact(target.type === 2, "MODULE_TYPE_UNSUPPORTED");
+
+        // MEG-4 on 9.0.1.0858 exposed only the onboard module even after
+        // expansion. Only the complete port delta is an observable effect.
+        var stock = ["GigabitEthernet0/0", "GigabitEthernet0/1", "GigabitEthernet0/2", "Vlan1"];
+        var serial = ["Serial0/0/0", "Serial0/0/1"];
+        requireFact(before.ports.indexOf(serial[0]) < 0 && before.ports.indexOf(serial[1]) < 0,
+            "SLOT_OCCUPIED");
+        requireFact(JSON.stringify(before.ports.sort()) === JSON.stringify(stock),
             "MODULE_INSTALL_UNAVAILABLE");
         enter();
+        d = hardwareTarget(args.name);
         try {
-            if (before.power) { d.setPower(false); }
+            d.setPower(false);
+            var off = moduleInventory(hardwareTarget(args.name), true);
+            requireFact(off.power === false && sameHardware(before, off) &&
+                JSON.stringify(off.ports.sort()) === JSON.stringify(stock) &&
+                ipc.network().getLinkCount() === 0, "POWER_OFF_UNCONFIRMED");
+            d = hardwareTarget(args.name);
             requireFact(d.getPower() === false, "POWER_OFF_UNCONFIRMED");
-            requireFact(d.addModule(args.slot, type, args.model) === true, "ADD_MODULE_FAILED");
+            requireFact(d.addModule(args.slot, target.type, args.model) === true, "ADD_MODULE_FAILED");
         } finally {
-            if (before.power || d.getPower() !== false) { d.setPower(before.power); }
-            requireFact(d.getPower() === before.power, "POWER_RESTORE_UNCONFIRMED");
+            d = hardwareTarget(args.name);
+            d.setPower(true);
+            requireFact(d.getPower() === true, "POWER_RESTORE_UNCONFIRMED");
         }
-
-        var after = moduleInventory(d);
-        requireFact(after.modules.length === before.modules.length + 1, "MODULE_COUNT_UNCONFIRMED");
-        for (var j = 0; j < after.modules.length; ++j) {
-            var card = after.modules[j];
-            if (card.slot === args.slot && card.model === args.model && card.type === type) {
-                return {installed: true, slot: card.slot, type: card.type, model: card.model};
-            }
-        }
-        throw new Error("INSTALL_UNCONFIRMED");
+        // Ports can appear late. The host compares independent observations
+        // after boot before it can verify the expansion.
+        return {applied: true, power_restored: true};
     }
 
     var commands = {
@@ -452,12 +541,12 @@ function cmRegistry(ipc, primitivesOnly) {
     }
 
     var registry = {
-        "module.observe": operation(false, {name: label},
-            function (args) { return moduleInventory(exactDevice(args.name)); }),
+        "module.observe": operation(false, {name: label}, observeModules),
         "module.install": operation(true, {
             name: label, model: label,
             slot: function (v) {
-                return typeof v === "string" && /^(0|[1-9][0-9]{0,2})$/.test(v) && Number(v) <= 255;
+                return v === "0/0" || (typeof v === "string" &&
+                    /^(0|[1-9][0-9]{0,2})$/.test(v) && Number(v) <= 255);
             },
             power_cycle: function (v) { return v === true; }
         }, installModule),
@@ -510,10 +599,9 @@ function cmRegistry(ipc, primitivesOnly) {
         var run = op.run;
         var guard = operation(true, {}, function (args, enter) {
             api.assertOwned(args.name);
-            // The module factory shares the unsafe native hardware path.
-            requireFact(name !== "module.install", "MODULE_INSTALL_UNAVAILABLE");
             return run(args, function () {
                 api.assertOwned(args.name);
+                api.markChanged(args.name, name === "module.install");
                 enter();
             });
         });

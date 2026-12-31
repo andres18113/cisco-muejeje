@@ -42,7 +42,7 @@ def test_tools_exclude_raw_source_and_bound_query_ids(tools):
     """Only five reviewed queries may enter the IOS request envelope."""
     agent, server = tools
     schemas = {item.name: item.inputSchema for item in asyncio.run(server.list_tools())}
-    assert len(schemas) == 9 and "pt_agent_operation" not in schemas
+    assert len(schemas) == 10 and "pt_agent_operation" not in schemas
     queries = schemas["pt_agent_ios_query"]["properties"]["query"]["enum"]
     assert set(queries) == {
         "show_ip_interface_brief",
@@ -84,7 +84,19 @@ def test_link_requires_matching_fresh_observation(tools, peer, session, expected
     link = {"device_a": "PC", "port_a": peer, "device_b": "SW", "port_b": "Fa1"}
     agent.dispatch.side_effect = [
         _reply(1, {"created": True}),
-        _reply(2, {"links": [link]}, session=session),
+        _reply(
+            2,
+            {
+                "devices": [
+                    dict(name="SW", type=1, model="2960-24TT", x=0, y=0, ports=["Fa1"]),
+                    dict(
+                        name="PC", type=8, model="PC-PT", x=1, y=1, ports=["Fa0", "Fa1"]
+                    ),
+                ],
+                "links": [link],
+            },
+            session=session,
+        ),
     ]
     result = _call(server, "pt_add_link", "SW", "Fa1", "PC", "Fa0", "straight")
     assert result["verified"] is expected
@@ -189,16 +201,32 @@ def test_wrong_module_type_never_verified(tools):
     assert not result["verified"] and result["verification"] == "CONTRADICTED"
 
 
-def test_add_device_maps_catalog_to_explicit_device_type(tools, monkeypatch):
-    """Resolve a legacy model and forward populated-lab consent exactly."""
+@pytest.mark.parametrize(
+    ("model", "canonical", "native_type"),
+    [
+        ("2911", "2911", 0),
+        ("2811", "2811", 0),
+        ("2960-24TT", "2960-24TT", 1),
+        ("3560-24PS", "3560-24PS", 16),
+        ("3560", "3560-24PS", 16),
+        ("3650-24PS", "3650-24PS", 16),
+        ("3650", "3650-24PS", 16),
+        ("7960", "7960", 12),
+        ("ip_phone", "7960", 12),
+    ],
+)
+def test_add_device_maps_catalog_to_explicit_device_type(
+    tools, monkeypatch, model, canonical, native_type
+):
+    """Resolve the canonical pair before the agent checks model admission."""
     agent, server = tools
     creator = Mock(return_value={"verified": True})
     monkeypatch.setattr(
         "packet_tracer_mcp.adapters.mcp.agent_tools.create_device", creator
     )
-    _call(server, "pt_add_device", "R1", "2911")
+    _call(server, "pt_add_device", "R1", model)
     creator.assert_called_once_with(
         agent,
-        {"name": "R1", "model": "2911", "type": 0, "x": 200, "y": 200},
+        {"name": "R1", "model": canonical, "type": native_type, "x": 200, "y": 200},
         allow_existing=False,
     )

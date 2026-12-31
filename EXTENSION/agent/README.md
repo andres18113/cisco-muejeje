@@ -1,7 +1,8 @@
 # Cisco-Muejeje Agent 1.1.0
 
 This is an experimental standalone PT Script Module for **Windows Packet Tracer
-9.0.1.0858**. It has a fixed operation registry and runs without a webview.
+9.0.1.0858**. It has a fixed operation registry. The default build runs
+without a webview.
 There is no V5, V6, PTBuilder, raw JavaScript or legacy HTTP dependency in
 this module. The existing server and mail workflows remain separate.
 
@@ -22,6 +23,51 @@ The offline build concatenates original reviewed sources in a fixed order.
 The build ID identifies those inputs. The manifest also hashes the assembled
 bytes. Cisco's authoring UI must save the actual encrypted `.pts` separately.
 Keep a trusted local copy of the manifest outside the mailbox.
+
+### Check an independent export
+
+Run the diagnostic comparison from the **original checkout** used to build
+the kit. Export the script from a separate stopped import to a new file.
+Keep the original exports and record their raw hashes. Use separate regular
+files without hard links or a byte order mark. A staged file cannot serve
+as its own export.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.build_agent --output dist/lab --verify-loaded readback/main.js
+```
+
+For the default and embedded builds, this command requires byte equality.
+Exit status 1 reports either missing or unusable input, or content that
+differs from the build. Stop in either case and check the file origins
+and selected kit. The controller's separate admission rules appear below.
+
+### Experimental status panel
+
+For a separate experimental build, pass `--panel` to both build and package
+commands and choose a separate output directory. Import only that build's
+assembled `main.js`. The read-only design displays counts from the last
+topology observation and up to 12 recent operations. It has no control for
+sending commands. On `fe75aed6` and `78c123cf`, the embedded page stopped at
+`CREATE` with unchanged permissions. A ready engine alone does not
+establish a visible panel.
+
+To test Cisco's local Custom Interfaces mechanism, use `--panel-resource`
+for both commands in a separate directory. Import exactly `main.js` in
+Script Engine and `Interface0.htm` in Custom Interfaces, with those IDs.
+Keep all global and file interface settings unchanged. From a separate
+stopped import, export both assets and check them before starting.
+The resource check rebuilds the manifest and both assets in memory from
+the original checkout. Only the exported files may differ by CRLF to LF
+conversion. The comparison preserves their bytes.
+
+```bash
+python -m scripts.build_agent --panel-resource --output dist/agent-resource \
+  --verify-loaded readback/main.js --verify-interface readback/Interface0.htm
+```
+
+This variant is for observation only. Check that the panel shows Ready
+and records both reads, that its own window closes when stopped, and that
+Packet Tracer exits cleanly. A hash match proves only the files inspected.
 
 ## Controller
 
@@ -47,13 +93,36 @@ unsaved lab under exclusive control. A power cycle can lose unsaved changes.
 The module refuses writes to pre-existing devices. No general CLI, mail
 credentials or automatic recovery of partially applied changes are supported.
 
-On the stock 9.0.1.0858 lab build, creation accepts only 2911 (0),
-2960-24TT (1), PC-PT (8) and Server-PT (9). These pairs were observed on
-the target installation. The preflight no longer consults the native device
-factory because even a read-only lookup reproduced a shutdown crash.
-Do not use this catalog as proof of availability on a modified installation.
-Module installation returns MODULE_INSTALL_UNAVAILABLE before entry.
-Keep the existing default backend for workloads outside this lab scope.
+On stock 9.0.1.0858, the creation guard accepts eight exact model/type
+pairs. These are admission rules. Confirm each native result independently.
+
+| Native type | Models | Scope |
+| --- | --- | --- |
+| 0 | 2811, 2911 | Only the 2911 has a bounded expansion path. |
+| 1 | 2960-24TT | Stock creation |
+| 8 | PC-PT | Stock creation and separate IPv4 readback |
+| 9 | Server-PT | Stock creation and a subset of service settings |
+| 12 | 7960 | One stock creation on `bd99fcfd`, with PC, Switch and Vlan1. PoE and voice remain unqualified. |
+| 16 | 3560-24PS, 3650-24PS | Separate native imports observed 27 and 29 ports respectively. |
+
+The agent resolves the public alias `3650` to `3650-24PS` type 16.
+The alias mapping was tested offline. The native trial used the exact pair.
+
+Creation avoids the hardware factory because even a read-only lookup
+reproduced a shutdown crash. The table cannot establish availability on
+modified installations. Hardware changes require explicit power-cycle
+consent and a newly created, owned, unlinked stock 2911. For HWIC-2T
+requested at `0/0`, two imports of the same export verified restored power
+and the addition of `Serial0/0/0` and `Serial0/0/1`. Card identity and
+placement remain unobservable. The host waits for boot completion and
+checks the full port inventories independently.
+
+CP-SCALE requires NM-4A/S in slot `1` on three 2811 routers. This expansion
+and serial DCE/DTE verification remain unavailable. The offline fixture
+admits 191 of 314 device requests and both endpoint models for 191 of 219
+links. These counts cannot establish deployment or performance. Keep V5
+as the default. See `docs/engineering/v5-compatibility.md` in the repository
+for each export's scope and the remaining model and workload gaps.
 
 1. Protect the source manifest and independently recorded .pts SHA-256
    outside the mailbox. Inspect the registered On Demand module with all
@@ -144,8 +213,10 @@ authorized for the current attempt after local checks and independent review.
    stronger property pending until a dedicated measurement demonstrates it.
 4. **Idle, 10 minutes.** Observe heartbeat freshness and idle CPU against an
    unloaded baseline. Check UI responsiveness and continued access to the
-   empty workspace. This build requests 100 ms timers. Measure actual behavior
-   before tuning. No mutation should be requested or confirmed during T2.
+   empty workspace. Polling starts at 100 ms. After a receipt is published,
+   the requested delay drops to 12 ms and doubles on idle ticks up to 100 ms.
+   Measure actual behavior before tuning. No mutation should be requested
+   or confirmed during T2.
 5. **Cleanup, 5 minutes.** Stop and remove only the module from this attempt,
    retain the exported artifact and evidence, and compare workspace and module
    inventory to the starting state. Observe `state: stopped` if published.
@@ -267,7 +338,7 @@ native validation in the target runtime. No code from PTBuilder was imported.
 | class_hardware_factory.html, class_device_factory.html, class_device_descriptor.html | devices(), getDescriptor(type,model), getModel(), getType() |
 
 The existing MCP topology and export tools establish display requirements for
-port labels and antenna links. The first-party creation path uses the four stock pairs
+port labels and antenna links. The first-party creation path uses the pairs
 listed above and checks the live result after creation. The factory
 references in the table are for the shutdown investigation only.
 
@@ -300,9 +371,10 @@ ios.hostname. None is qualified for production by these offline tests.
   getModuleType(), getSlotCount(), getSlotTypeAt(slot) and getDescriptor().
   class_hardware_factory.html and class_module_factory.html provide modules()
   and getDescriptor(type,model). class_module_descriptor.html supplies getType()
-  and getModel(). These references describe Cisco's API. In this build
-  module.install refuses the request before a factory lookup, slot change
-  or power cycle. The power_cycle flag cannot enable installation.
+  and getModel(). These references describe Cisco's API. This build uses
+  scalar inventory and a fixed request without factory or descriptor calls.
+  Acknowledgement alone cannot establish a port change. Do not retry after
+  a lost response, a boot timeout or a failed restoration of power.
 - class_cisco_device.html documents getConsoleLine(), getIpcTerminalLine(),
   enterCommand(string,string), getHostName() and setHostName(string).
   class_terminal_line.html provides getPrompt(), getOwnerDevice(), getMode()

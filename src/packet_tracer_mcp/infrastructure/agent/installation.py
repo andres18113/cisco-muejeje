@@ -155,3 +155,7 @@ class ControlledInstall:
             or hashlib.sha256(body).hexdigest() != self.build
         ):
             raise AgentError("INSTALL_BUILD_MISMATCH")
+        # The single-script verifier has no independent Custom Interface export.
+        # Check the bound script even when a caller omitted manifest metadata.
+        if b"\nvar CM_PANEL_SHA256 = " in source:
+            raise AgentError("INSTALL_EXTERNAL_INTERFACE")

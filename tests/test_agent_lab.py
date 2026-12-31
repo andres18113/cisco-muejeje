@@ -1,15 +1,28 @@
 """Independent lab observations, safe cleanup planning and uncertain execution."""
 
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
 
-from packet_tracer_mcp.application.agent_lab import lab_change, lab_reconcile
+from packet_tracer_mcp.application.agent_lab import (
+    _Inventory,
+    lab_change,
+    lab_reconcile,
+)
 from packet_tracer_mcp.application.ports.packet_tracer_agent import (
     AgentError,
     AgentIdentity,
     DispatchResult,
     RequestKey,
+)
+from packet_tracer_mcp.infrastructure.catalog.measured_port_inventories import (
+    MEASURED_BACKEND_VERSION,
+)
+from packet_tracer_mcp.shared.constants import PT_CONNECT_TYPE
+from tests.agent_deviceplan import _device
+from tests.poe_delivery_capabilities import (
+    compose_delivery_qualified_cp_scale_canonical,
 )
 
 _A = {"name": "A", "type": 8, "model": "PC-PT", "x": 10, "y": 20}
@@ -330,3 +343,92 @@ def test_type_45_is_never_a_mutation_target_or_unknown_inventory_exception():
     owned, live = _reads()
     live["devices"].append(dict(target, ports=[]))
     assert lab_reconcile(_Agent([owned, live]))["code"] == "INVALID_DEVICE"
+
+
+@pytest.fixture(scope="module")
+def canonical_link_change():
+    """Replay the last canonical cable with reversed native enumeration."""
+    plan = compose_delivery_qualified_cp_scale_canonical(
+        packet_tracer_version=MEASURED_BACKEND_VERSION
+    )
+    assert plan.valid
+    devices = [_device(d.name, d.model, d.x, d.y) for d in plan.topology.devices]
+    assert len(devices) == 314 and len(plan.topology.links) == 219
+    live = {d["name"]: dict(d, ports=[]) for d in devices}
+    links = []
+    for edge in plan.topology.links:
+        live[edge.device_a]["ports"].append(edge.port_a)
+        live[edge.device_b]["ports"].append(edge.port_b)
+        links.append(
+            dict(
+                device_a=edge.device_a,
+                port_a=edge.port_a,
+                device_b=edge.device_b,
+                port_b=edge.port_b,
+                cable=PT_CONNECT_TYPE[edge.cable],
+            )
+        )
+
+    def reads(rows):
+        observed = [
+            dict(
+                device_a=e["device_b"],
+                port_a=e["port_b"],
+                device_b=e["device_a"],
+                port_b=e["port_a"],
+            )
+            for e in rows
+        ]
+        return [
+            dict(state="OWNED", code="OK", devices=devices, links=rows),
+            dict(devices=list(live.values()), links=observed),
+        ]
+
+    return reads(links[:-1]), links[-1], reads(links[::-1])
+
+
+def test_canonical_link_comparison_work(canonical_link_change):
+    """Bound complete row comparisons independently of timing or host load."""
+    before, change, after = canonical_link_change
+    expected, observed = _Inventory.compare(*before), _Inventory.compare(*after)
+    expected.expect("lab.connect", change)
+    comparisons = 0
+
+    class Link(dict):
+        def __eq__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__eq__(other)
+
+    observed.links = [Link(row) for row in observed.links]
+    assert expected.matches(observed)
+    assert comparisons == len(expected.links)
+
+
+@pytest.mark.parametrize("fault", [None, "extra", "duplicate", "orientation", "cable"])
+def test_canonical_link_postcondition(canonical_link_change, fault):
+    """Preserve full ownership semantics and cleanup order after a change."""
+    before, change, post = canonical_link_change
+    after = deepcopy(post)
+    links = after[0]["links"]
+    row = links[-1]
+    if fault == "extra":
+        row["extra"] = "invalid"
+    elif fault == "duplicate":
+        links[-1] = links[0].copy()
+    elif fault == "orientation":
+        row.update(after[1]["links"][-1])
+    elif fault == "cable":
+        row["cable"] = 8100 if row["cable"] != 8100 else 8101
+    agent = _Agent([*before, {"created": True}, *after])
+    report = lab_change(agent, "lab.connect", change)
+    assert report["verified"] is (fault is None)
+    assert len(agent.calls) == 5 and agent.calls[2] == ("lab.connect", change)
+    if fault:
+        assert not report["cleanup"]
+        assert report["code"] == (
+            "INVALID_LAB" if fault in ("extra", "duplicate") else "INVENTORY_DRIFT"
+        )
+    else:
+        assert report["lab"]["links"] == links
+        assert [s["args"] for s in report["cleanup"][:219]] == links[::-1]

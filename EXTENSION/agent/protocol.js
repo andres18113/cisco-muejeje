@@ -134,7 +134,8 @@ function cmExecute(agent, request, raw, paths, marker) {
     catch (failure) {
         /* A handler start is observable even when a typed prerequisite refuses
          * the operation. Never infer safety from a native exception's text. */
-        if (operation.mutates && !effectPossible && typeof operation.refusalCode === "function") {
+        if ((operation.mutates || request.name === "module.observe") &&
+                !effectPossible && typeof operation.refusalCode === "function") {
             var reason = null;
             try { reason = operation.refusalCode(failure); }
             catch (unreadable) { /* Keep the result ambiguous. */ }
@@ -163,8 +164,13 @@ function cmAdmit(agent, paths, request, raw) {
         agent.state = "blocked";
         return;
     }
+    var start = Date.now();
     agent.pending = {
         path: paths.output,
         body: cmExecute(agent, request, raw, paths, marker)
     };
+    if (agent.panel) {
+        try { cmPanelRecord(agent, request, agent.pending.body, start); }
+        catch (unavailable) { /* The display cannot change a receipt. */ }
+    }
 }

@@ -6,15 +6,19 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import StrictBool, StrictInt, StrictStr
 
 from ...application.agent_device import create_device
+from ...application.agent_link import check_serial_ports, link_matches, serial_pair
+from ...application.agent_module import install_hwic, root_cards
 from ...application.ports.packet_tracer_agent import (
     AgentError,
     AgentRequest,
     DispatchResult,
     PacketTracerAgent,
 )
+from ...domain.catalog.agent_devices import agent_device_type
 from ...domain.catalog.cables import infer_cable
 from ...domain.catalog.devices import resolve_model
-from ...shared.constants import PT_CONNECT_TYPE, PT_DEVICE_TYPE
+from ...shared.constants import PT_CONNECT_TYPE
+from .module_catalog import pt_list_modules
 
 _Query = Literal[
     "show_vlan_brief",
@@ -93,32 +97,12 @@ def _infer(inventory: dict, names: tuple[str, str]) -> str:
     return infer_cable(*categories)
 
 
-def _link_matches(inventory: dict, args: dict) -> bool:
-    links = inventory.get("links")
-    if not isinstance(links, list):
-        raise AgentError("INVALID_LINKS")
-    requested = ((args["device_a"], args["port_a"]), (args["device_b"], args["port_b"]))
-    matches = 0
-    for item in links:
-        if not isinstance(item, dict):
-            raise AgentError("INVALID_LINK")
-        peers = (
-            (item.get("device_a"), item.get("port_a")),
-            (item.get("device_b"), item.get("port_b")),
-        )
-        if peers in (requested, requested[::-1]):
-            matches += 1
-        elif any(peer in requested for peer in peers):
-            return False
-    return matches == 1
-
-
 def _acknowledged(request: AgentRequest, reply: DispatchResult) -> bool:
     ack = reply.value
     if reply.started is not True or reply.code != "OK" or not isinstance(ack, dict):
         return False
     if request.name == "link.create":
-        return ack.get("created") is True
+        return ack.keys() == {"created"} and ack["created"] is True
     return (
         ack.get("installed") is True
         and ack.get("model") == request.args["model"]
@@ -157,31 +141,21 @@ def _checked_change(
                 raise AgentError("UNBOUND_OBSERVATION")
         args = request.args
         if request.name == "link.create":
-            matched = _link_matches(inventory, args)
+            matched = link_matches(inventory, args)
         else:
-            cards = inventory.get("modules")
             if (
                 prior is None
                 or not isinstance(prior.value, dict)
                 or not isinstance(reply.value, dict)
             ):
                 raise AgentError("INVALID_MODULE_INVENTORY")
-            power = prior.value["power"]
-            if not isinstance(cards, list) or not isinstance(
-                inventory.get("power"), bool
-            ):
-                raise AgentError("INVALID_MODULE_INVENTORY")
-            installed = [
-                card
-                for card in cards
-                if isinstance(card, dict) and card.get("slot") == args["slot"]
-            ]
+            if prior.key.op == observed.key.op:
+                raise AgentError("UNBOUND_OBSERVATION")
+            expected = root_cards(prior.value)
+            expected[str(args["slot"])] = (str(args["model"]), reply.value["type"])
             matched = (
-                len(installed) == 1
-                and installed[0].get("model") == args["model"]
-                and type(installed[0].get("type")) is int
-                and installed[0]["type"] == reply.value["type"]
-                and inventory["power"] is power
+                root_cards(inventory) == expected
+                and inventory["power"] is prior.value["power"]
             )
         report.update(
             verified=matched, verification="VERIFIED" if matched else "CONTRADICTED"
@@ -193,6 +167,7 @@ def _checked_change(
 
 def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
     """Expose one approved operation per call. The host and module enforce admission."""
+    server.add_tool(pt_list_modules)
 
     def send(operation: str, **args: object) -> dict:
         try:
@@ -210,12 +185,12 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
     ) -> dict:
         """Create one catalog device in an empty lab, or explicitly opt in to a populated lab."""
         device = resolve_model(model)
-        if not device or device.category not in PT_DEVICE_TYPE:
+        if device is None or (native_type := agent_device_type(device)) is None:
             return _refused("UNKNOWN_MODEL")
         args = {
             "name": name,
             "model": device.pt_type,
-            "type": PT_DEVICE_TYPE[device.category],
+            "type": native_type,
             "x": x,
             "y": y,
         }
@@ -233,12 +208,20 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         read = AgentRequest("topology.observe", {})
         prior = None
         cable = _ALIASES.get(cable_type.lower(), cable_type.lower())
-        if not cable:
-            try:
+        try:
+            if serial_pair(port1, port2, cable):
+                if device1 == device2:
+                    return _refused("INCOMPATIBLE_CABLE")
+                prior, inventory = _read(agent, read)
+                if prior.identity.session != prior.key.session:
+                    return _refused("UNBOUND_OBSERVATION")
+                check_serial_ports(inventory, (device1, port1), (device2, port2))
+                cable = "serial"
+            elif not cable:
                 prior, inventory = _read(agent, read)
                 cable = _infer(inventory, (device1, device2))
-            except AgentError as exc:
-                return _refused(exc.code)
+        except AgentError as exc:
+            return _refused(exc.code)
         if cable not in PT_CONNECT_TYPE:
             return _refused("UNKNOWN_CABLE")
         request = AgentRequest(
@@ -265,16 +248,22 @@ def register_agent_tools(server: FastMCP, agent: PacketTracerAgent) -> None:
         module_name: StrictStr,
         power_cycle: StrictBool,
     ) -> dict:
-        """Install one module in an empty root slot. Explicitly authorize power cycling."""
+        """Require power consent. For 2911 HWIC-2T at 0/0 verify the serial port effect."""
         if power_cycle is not True:
             return _refused("POWER_CYCLE_REQUIRED")
+        if "/" in slot or module_name == "HWIC-2T":
+            if slot != "0/0" or module_name != "HWIC-2T":
+                return _refused("MODULE_INSTALL_UNAVAILABLE")
+            return install_hwic(agent, device_name, power_cycle=power_cycle)
         read = AgentRequest("module.observe", {"name": device_name})
         try:
             prior, inventory = _read(agent, read)
+            if prior.identity.session != prior.key.session:
+                return _refused("UNBOUND_OBSERVATION")
+            if slot in root_cards(inventory):
+                return _refused("SLOT_OCCUPIED")
         except AgentError as exc:
             return _refused(exc.code)
-        if not isinstance(inventory.get("power"), bool):
-            return _refused("POWER_UNOBSERVABLE")
         request = AgentRequest(
             "module.install",
             {

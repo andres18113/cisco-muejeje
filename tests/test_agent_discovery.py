@@ -108,3 +108,16 @@ def test_new_journal_seen_on_second_inspection(tmp_path):
     with patch.object(session, "read_object", side_effect=busy):
         with pytest.raises(AgentError, match="PRIOR_MUTATION_UNRESOLVED"):
             session.discover(tmp_path, BUILD, mutation=True)
+
+
+@pytest.mark.parametrize("diagnostic", [b'{"stage":"MANAGER"}', b"{"])
+@pytest.mark.parametrize("mutation", [False, True])
+def test_optional_panel_diagnostic_is_not_authority(tmp_path, mutation, diagnostic):
+    """A local diagnostic cannot replace an identity or suppress a pending write."""
+    folder = make_session(tmp_path, last_seq=3)
+    (folder / "panel.json").write_bytes(diagnostic)
+    identity, seq = session.discover(tmp_path, BUILD, mutation=mutation)
+    assert (identity.session, seq) == (SESSION, 3)
+    (folder / "mutation-old.pending").touch()
+    with pytest.raises(AgentError, match="PRIOR_MUTATION_UNRESOLVED"):
+        session.discover(tmp_path, BUILD, mutation=True)
