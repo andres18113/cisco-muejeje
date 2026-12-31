@@ -21,7 +21,9 @@ def _constant(name: str, value: object) -> bytes:
     return b"var " + name.encode("ascii") + b" = " + literal.encode("ascii") + b";"
 
 
-def render(profile: str, trial: str, *, traffic: bool = False) -> dict[str, bytes]:
+def render(
+    profile: str, trial: str, *, traffic: bool = False, integrated: bool = False
+) -> dict[str, bytes]:
     """Bind one specific reviewed plan and private output slot to the engine."""
     if profile not in (
         *PROFILES,
@@ -121,7 +123,25 @@ def render(profile: str, trial: str, *, traffic: bool = False) -> dict[str, byte
         if profile == "radio-six":
             pieces.append(load("deployment/radio-align.js"))
         pieces.append(load(f"deployment/{profile}.js"))
-    if traffic:
+    if integrated:
+        if profile != "full":
+            raise ValueError("Integrated deployment requires full")
+        helpers = load("deployment/radio-profile-only.js")
+        start, end, leases = (
+            b"function cmRadioMac(",
+            b"function cmRadioFactory(",
+            b"function cmRadioLeases(",
+        )
+        if any(helpers.count(fn) != 1 for fn in (start, end, leases)):
+            raise ValueError("Review shared radio helpers")
+        pieces.extend(
+            [
+                helpers[helpers.index(start) : helpers.index(end)],
+                helpers[helpers.index(leases) :],
+                load("deployment/iot.js"),
+            ]
+        )
+    if traffic or integrated:
         if profile != "full":
             raise ValueError("Traffic requires full")
         pieces.append(load("deployment/traffic.js"))
@@ -200,11 +220,14 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-loaded", type=Path)
     parser.add_argument("--verify-interface", type=Path)
+    parser.add_argument("--integrated", action="store_true")
     parser.add_argument("--traffic", action="store_true")
     args = parser.parse_args()
     if bool(args.verify_loaded) != bool(args.verify_interface):
         parser.error("Supply both readbacks together")
-    assets = render(args.profile, args.trial, traffic=args.traffic)
+    assets = render(
+        args.profile, args.trial, traffic=args.traffic, integrated=args.integrated
+    )
     if args.verify_loaded:
         check_exports(assets, args.output, args.verify_loaded, args.verify_interface)
     else:

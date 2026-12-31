@@ -242,3 +242,20 @@ def test_closed_simulated_traffic(tmp_path: Path) -> None:
     script.write_bytes(bundle)
     subprocess.run([node, "--check", str(script)], check=True, timeout=10)
     subprocess.run([node, "tests/closed_traffic.js"], check=True, timeout=10)
+
+
+def test_single_session_bundle(tmp_path: Path) -> None:
+    """An integrated trial has one executable authority and no reopening role."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required")
+    for profile in ("hardware", "radio-zone", "routing-core"):
+        with pytest.raises(ValueError, match="requires full"):
+            render(profile, "3" * 32, integrated=True)
+    assets = render("full", "3" * 32, integrated=True)
+    script = tmp_path / "integrated.js"
+    script.write_bytes(assets["main.js"])
+    subprocess.run([node, "--check", str(script)], check=True, timeout=10)
+    subprocess.run(
+        [node, "tests/closed_integrated.js", str(script)], check=True, timeout=10
+    )

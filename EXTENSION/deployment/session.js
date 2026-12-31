@@ -49,7 +49,7 @@ function cmClosedBegin(a, raw) {
     cmRequire(cmRecord(ticket) &&
         Object.keys(ticket).sort().join(",") === "build,issued,role,session,trial" &&
         ticket.build === CM_BUILD && ticket.session === a.session && ticket.trial === CM_TRIAL &&
-        (ticket.role === "deploy" || (CM_PLAN.profile !== "radio-sample" &&
+        (ticket.role === "deploy" || (typeof cmClosedIot !== "function" && CM_PLAN.profile !== "radio-sample" &&
             CM_PLAN.profile !== "radio-cross" && CM_PLAN.profile !== "radio-discovery" &&
             CM_PLAN.profile !== "radio-profile-only" && CM_PLAN.profile !== "radio-stock" &&
             CM_PLAN.profile !== "radio-align" && CM_PLAN.profile !== "radio-six" &&

@@ -332,6 +332,12 @@ function cmClosedAdvance(a, r) {
         if (radio && i === r.steps.length)
             return transition(plan.profile === "radio-zone" ? "network" : "radio");
         if (i === r.steps.length) {
+            if (plan.profile === "full" && typeof cmClosedIot === "function" && !r.iotDone) {
+                if (!r.iot) r.iot = cmClosedIot(a, r);
+                if (!r.iot.poll(now)) return 200;
+                r.iotDone = true;
+                r.iot = null;
+            }
             cmClosedVoicePorts(a, r, r.config);
             r.memory = cmClosedPersistence(ipc, plan, r.config, r.role);
             r.ios = r.memory.names();

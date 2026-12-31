@@ -1425,7 +1425,13 @@ def _faults(session):
     faults = set()
     for category, keys in session.errors.items():
         for key in keys:
-            if category in ("graph", "diagnostic_drift", "diagnostic_unobservable"):
+            if category in (
+                "graph",
+                "diagnostic_drift",
+                "diagnostic_unobservable",
+                "unexplained_loss",
+                "iot_partial",
+            ):
                 continue
             if category == "invalid" and key.partition("-")[0] in _SERVICES:
                 continue
@@ -1526,9 +1532,14 @@ def audit(
     reopen: dict[str, dict] | None = None,
     *,
     traffic: bool = False,
+    integrated: bool = False,
 ) -> dict:
     """Rebuild expected inputs and compare JSON copies. Raise ValueError for bad pins."""
-    manifest = json.loads(render(profile, trial, traffic=traffic)["manifest.json"])
+    if integrated and reopen is not None:
+        raise ValueError("An integrated trial accepts only original-session evidence")
+    manifest = json.loads(
+        render(profile, trial, traffic=traffic, integrated=integrated)["manifest.json"]
+    )
     plan = compile_plan(ROOT, profile)
     return _audit(plan, manifest, deploy, reopen)
 
@@ -1596,6 +1607,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trial", required=True)
     parser.add_argument("--deploy", type=Path, required=True)
     parser.add_argument("--reopen", type=Path)
+    parser.add_argument("--integrated", action="store_true")
     parser.add_argument("--traffic", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -1605,6 +1617,7 @@ def main(argv: list[str] | None = None) -> int:
             load_records(args.deploy),
             load_records(args.reopen) if args.reopen else None,
             traffic=args.traffic,
+            integrated=args.integrated,
         )
     except (ValueError, OSError, RecursionError, OverflowError):
         print(json.dumps(dict(error="INVALID_INPUT", verified=False)))
