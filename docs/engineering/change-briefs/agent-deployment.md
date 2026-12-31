@@ -1417,3 +1417,19 @@ Offline replay checks the exact typed journal against the pinned assignment,
 ordered intents, response windows, cuts and all three router comparisons.
 A well-formed partial remains partial. The reader cannot independently prove
 the simulator's MACs or addresses from redacted records.
+
+### Integrated deployment memory and custody
+
+The first trial at `cc8ced4c` ended in a native crash after two stable
+observations of 107 wired clients and 69 handset addresses. Registration
+was never read. The process peaked 36 KiB below the 5 GiB limit. The
+thirtieth AP intent has no receipt. Keep that effect unresolved. No save,
+replay or acceptance credit. Memory pressure is a hypothesis.
+
+For the newly authorized trial, bind one network receiver per synchronous
+inventory check. Compare its UUID against the owner at both boundaries,
+resolve every device and port again and retain no native object across
+turns. Test a network change at the final check. Use a fresh private
+process, export and trial, with 8 GiB process and 10 GiB job caps for
+deployment. Require 12 GiB physical and virtual headroom before launch.
+Preserve the same plan, evidence requirements and controlled closure.

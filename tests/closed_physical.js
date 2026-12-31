@@ -165,7 +165,11 @@ function run() {
         assert.ok(f.api.complete(m));
     }
     for (const e of plan.links) assert.ok(f.api.link(e).created);
+    let acquisitions = 0;
+    f.ipc.network = () => { acquisitions++; return f.net; };
     assert.equal(f.api.custody(), true);
+    assert.equal(acquisitions, 2, "one local network and one final ownership check");
+    f.ipc.network = () => f.net;
     const reopened = physical(f.ipc, clone(plan));
     assert.equal(reopened.owns(plan.devices[0].name,f.devices[0]), false);
     for (const m of plan.modules) {
@@ -323,7 +327,7 @@ function exercise() {
         assert.throws(() => f.api.link(e), /PHYSICAL_BLOCKED/);
         assert.equal(f.links.length, Number(!["occupied", "reversed"].includes(fault)));
     }
-    for (const change of ["replace", "extra", "pdu", "signal", "signal_owner", "duplicate"]) {
+    for (const change of ["replace", "extra", "pdu", "signal", "signal_owner", "duplicate", "network"]) {
         const f = simulation(plan), add = f.ws.addDevice;
         const ap = plan.devices.find(d => d.type === 7);
         const pdu = {getName: () => "PD-1", getPortCount: () => 0, getType: () => 45,
@@ -351,6 +355,20 @@ function exercise() {
         if (change === "signal") port.link = null;
         if (change === "signal_owner") port.getOwnerDevice = () => pdu;
         if (change === "duplicate") f.links.push(radio);
+        if (change === "network") {
+            let first = true;
+            const changed = {...f.net, getObjectUuid: () => "{00000000-1000-0000-0000-000000001114}"};
+            f.ipc.network = () => {
+                if (!first) return changed;
+                first = false;
+                return f.net;
+            };
+            assert.throws(() => f.api.custody(), /CUSTODY_CHANGED/);
+            assert.throws(() => f.api.custody(), /CUSTODY_INVENTORY_CHANGED/);
+            assert.throws(() => f.api.create(ap), /PHYSICAL_BLOCKED/);
+            assert.equal(f.writes.length, 1);
+            continue;
+        }
         assert.throws(() => f.api.custody());
         assert.equal(f.writes.length, change === "extra" ? 2 : 1);
     }
