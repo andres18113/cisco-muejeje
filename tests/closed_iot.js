@@ -245,3 +245,10 @@ for(const drop of ["request","label"]) {
     };
     assert.equal(f.finish().code,"CORROBORATED");assert.equal(f.moves.length,95);
 }
+
+for(const key of ["iot-intent-1","iot-intent-147"]) {
+    f=auto();
+    f.record=id=>{if(id===key)f.wall+=5400000;};
+    assert.equal(f.finish().reason,"PHASE_TIMEOUT");
+    assert.equal(f.calls.length,key==="iot-intent-1"?0:146);
+}

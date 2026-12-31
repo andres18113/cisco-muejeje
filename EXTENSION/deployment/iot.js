@@ -223,6 +223,7 @@ function cmClosedIot(a, r) {
         var address = station && endpoint(station).raw, p = filter(d).proc;
         cmRequire(physical.owns(d.name, p.getOwnerDevice()) === true, "IOT_OWNER_CHANGED");
         guard(false);
+        check(Date.now() < limit, "PHASE_TIMEOUT");
         issued = true;
         if (station) {
             p.addToMacFilterAddrList(address);
@@ -257,6 +258,7 @@ function cmClosedIot(a, r) {
         cmRequire(physical.owns(d.name, device) === true, "IOT_OWNER_CHANGED");
         if (index) timely();
         guard(false);
+        check(Date.now() < limit, "PHASE_TIMEOUT");
         issued = true;
         device.moveByInPhysicalWS(0, 0);
         guard(false);
