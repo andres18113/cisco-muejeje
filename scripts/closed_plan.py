@@ -85,7 +85,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "6f21e5bbcd2661287cc243a633d3a4925191a7353373a1265b67888ae1c75088",
+    "full": "2e53360d6f1bb40d7ed26f45a089fa0e1e506383f6603d3e820edad80b29c757",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -365,7 +365,7 @@ def _radio_zone(full: dict) -> dict:
     l3 = [t for t in l3 if t["name"] == "Router0"]
     entry = next(t for t in l3 if t["address"] == gateway)
     plan = dict(
-        full,
+        {k: v for k, v in full.items() if k != "cdp_refresh"},
         profile="radio-zone",
         devices=devices,
         modules=[m for m in full["modules"] if m["name"] in names],
@@ -625,6 +625,14 @@ def compile_plan(root: Path, profile: str) -> dict:
         voice_signals=signals,
         verification=verification,
     )
+    if profile == "full":
+        # Restart CDP once on every switch with phones. Keep these rows apart
+        # from the actions because no saved configuration can show a restart.
+        workload["cdp_refresh"] = [
+            dict(name=name, commands=["no cdp run", "cdp run"])
+            for name in dict.fromkeys(s["name"] for s in signals)
+        ]
+        _require(len(workload["cdp_refresh"]) == 8)
     encoded = json.dumps(
         workload, sort_keys=True, separators=(",", ":"), allow_nan=False
     )

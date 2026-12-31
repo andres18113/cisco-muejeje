@@ -214,6 +214,21 @@ def test_voice_signal_barrier_and_observed_mac_only(full, composition):
     assert "0200.0000.0001" not in json.dumps(full)
 
 
+def test_cdp_restart_covers_each_voice_switch_once(full):
+    """Pin one fixed pair for the eight switches with phones and no other device."""
+    rows = full["cdp_refresh"]
+    names = [row["name"] for row in rows]
+    assert len(names) == len(set(names)) == 8
+    assert set(names) == {s["name"] for s in full["voice_signals"]}
+    assert all(row["commands"] == ["no cdp run", "cdp run"] for row in rows)
+    models = {d["name"]: d["model"] for d in full["devices"]}
+    assert Counter(models[n] for n in names) == {"3560-24PS": 6, "3650-24PS": 2}
+    # Neither the actions nor the startup comparison contain a restart.
+    assert "cdp" not in json.dumps(full["actions"] + full["voice_signals"])
+    for profile in ("hardware", "routing-core"):
+        assert "cdp_refresh" not in closed_plan.compile_plan(ROOT, profile)
+
+
 def test_mac_source_is_limited_to_the_full_bindings(full):
     """Add the MAC source to 69 bindings and leave every phone cable on Switch."""
     rows = [a for a in full["actions"] if "mac_port" in a]

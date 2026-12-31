@@ -1,0 +1,72 @@
+"use strict";
+const fs = require("node:fs"), vm = require("node:vm"), assert = require("node:assert/strict");
+function run(change) {
+    let clock = 0, sent = [], records = {}, alive = true;
+    const sites = ["Router0", "Router3", "Router4"], pcs = {}, plan = {
+        profile:"full", actions:[], devices:[], verification:{l3:[]}
+    };
+    sites.forEach((site,i)=>{
+        const name="P"+i, gateway="10."+i+".1.1", ip="10."+i+".1.2";
+        plan.actions.push({name,kind:"set_endpoint_dhcp",id:"a"+i,port:"FastEthernet0",prefix:24,gateway});
+        plan.devices.push({name,model:"PC-PT"});
+        plan.verification.l3.push({name:site,port:"FastEthernet0/0.10",address:gateway,mask:"255.255.255.0"});
+        const id="{00000000-0000-0000-0000-00000000000"+(i+1)+"}";
+        const pc=pcs[name]={getType:()=>8,getModel:()=>"PC-PT",getPort:()=>port,getCommandPrompt:()=>line};
+        const port={getOwnerDevice:()=>pc,getName:()=>"FastEthernet0",getIpAddress:()=>ip,
+            getSubnetMask:()=>"255.255.255.0",isDhcpClientOn:()=>true};
+        let history = "Cisco Packet Tracer PC Command Line 1.0\nC:\\>";
+        const line={getOwnerDevice:()=>pc,getObjectUuid:()=>id,getOutput:()=>history,
+            enterCommand(inputCommand) {
+                sent.push([name,inputCommand]);
+                const target=inputCommand.slice(5);
+                if(change==="timeout") return;
+                if(change==="lost") alive=false;
+                if(change==="changed") port.getIpAddress=()=>"10.0.1.3";
+
+                let text="Pinging "+target+" with 32 bytes of data:\r\n"+
+                    ("Reply from "+target+": bytes=32 time<1ms TTL=126\r\n").repeat(4)+
+                    "Ping statistics for "+target+":\nPackets: Sent = 4, Received = 4, Lost = 0 (0% loss),\n";
+                if(change==="cold" && sent.length<=6) text=text.replace(/Reply from .+/, "Request timed out.")
+                    .replace("Received = 4, Lost = 0 (0%", "Received = 3, Lost = 1 (25%");
+                if(change==="wrong")text=text.replace("Reply from "+target,"Reply from 10.99.0.5");
+                if(change==="loss")text=text.replace("Received = 4","Received = 3");
+                if(change==="unreachable")text=text.replace(/Reply from .+/, "Destination host unreachable.");
+                if(change==="stale") history="";
+                if(change!=="noecho") history+=inputCommand+"\n";
+                history+=text+(change==="error"?"Invalid\n":"")+"C:\\>";
+            }};
+    });
+    const ctx=vm.createContext({CM_PLAN:plan,Date:{now:()=>clock},ipc:{network:()=>({getDevice:n=>pcs[n]})},
+        cmRequire:(v,c)=>{if(!v)throw Error(c);},cmClosedContext:()=>1,cmClosedLease:()=>{if(!alive)throw Error("LOST");},
+        cmClosedRecord:(a,k,v)=>{assert.ok(!records[k]);records[k]=v;}});
+    for(const f of ["traffic","runner"])vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+f+".js","utf8"),ctx);
+    const r={role:change==="reopen"?"reopen":"deploy",physical:{owns:(n,d)=>pcs[n]===d},
+        step:"diagnose",position:0,inspection:{count:0,clearForTraffic:()=>change!=="blocked"},
+        trafficAddresses:{"@10.0.1.2":"a0","@10.1.1.2":"a1","@10.2.1.2":"a2"},
+        filename:"sealed",target:"sealed",context:1};
+    if(change==="duplicate")r.trafficAddresses["@10.1.1.2"]="DUPLICATE_OR_UNCONFIRMED";
+    const a={};
+    function drive(){
+        for(let t=0;t<150&&r.step!=="finish";t++)clock+=ctx.cmClosedAdvance(a,r);
+        assert.equal(r.step,"finish");
+    }
+    if(change==="reopen"){drive();assert.equal(sent.length,0);return;}
+    if(change && change!=="cold"){
+        assert.throws(drive,/TRAFFIC_|LOST/);
+        assert.equal(sent.length,change==="blocked"||change==="duplicate"?0:1);
+        assert.ok(!records["traffic-0"]);return;
+    }
+    drive();
+    assert.equal(Object.keys(records).length,24);
+    for(let i=0;i<12;i++) {
+        const lost=change==="cold" && i<6;
+        assert.equal(records["traffic-"+i].round,i<6?1:2);
+        assert.equal(records["traffic-"+i].echoes,lost?"0111":"1111");
+        assert.equal(records["traffic-"+i].code,lost?"ICMP_LOSS":"ICMP_ECHO");
+        assert.equal(records["traffic-"+i].replies,lost?3:4);
+    }
+    const paths=[[0,1],[1,0],[0,2],[2,0],[1,2],[2,1]];
+    assert.deepEqual(sent,paths.concat(paths).map(([s,d])=>["P"+s,"ping 10."+d+".1.2"]));
+}
+for(const c of ["","cold","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
+console.log("14 synthetic traffic cases passed");

@@ -144,7 +144,14 @@ def _network(plan, name):
     )
 
 
-def _session(plan, m, role):
+def _view(phones, **values):
+    view = dict(phones=phones, vlan20=0, neighbors=0, unread=0, ports=phones)
+    view.update(values)
+    clean = view["vlan20"] == view["neighbors"] == view["unread"] == 0
+    return dict(view, ready=clean and view["ports"] == phones)
+
+
+def _session(plan, m, role, restart=False):
     deploy = role == "deploy"
     session = ("a" if deploy else "b") * 32
     graph = _readback(plan)
@@ -222,7 +229,28 @@ def _session(plan, m, role):
                 attempt("links", i)
             count += 1
         signals = [i for i, a in enumerate(steps) if a["kind"] == "voice_signal"]
+        control = next(
+            (i for i, a in enumerate(steps) if a["phase"] == "control"), None
+        )
+        if "deployment/discovery.js" in inputs:
+            before = _view(69, **({} if restart else dict(vlan20=69, neighbors=69)))
+            data["discovery-gate"] = dict(
+                code="READY" if restart else "WITHHELD", verified=False, before=before
+            )
         for i, a in enumerate(steps):
+            if restart and i == control:
+                for k, row in enumerate(plan["cdp_refresh"]):
+                    for _ in range(3):
+                        attempt("discovery", k)
+                    n = sum(s["name"] == row["name"] for s in plan["voice_signals"])
+                    data[f"discovery-{k}"] = dict(
+                        name=row["name"],
+                        code="ACCEPTED",
+                        accepted=3,
+                        verified=False,
+                        before=_view(n, total=2),
+                    )
+                    count += 1
             code, n = "ACCEPTED", len(a["commands"]) + 1
             if ap(a):
                 code, n = "AP_NO_ADDRESS_CHANNEL", 0
@@ -444,6 +472,120 @@ def test_voice_port_values_and_totals_must_agree(profiles, role):
     ok, side = audit(lambda x: x.pop("voice-ports"))
     assert not ok
     assert "voice-ports" in side["errors"]["missing"]
+
+
+def test_cdp_restarts_follow_one_consistent_gate(profiles):
+    """Accept a withheld or complete restart but no invented or misplaced one."""
+    p, m = profiles["full"]
+    r = _session(p, m, "reopen")
+
+    def audit(change=lambda x: None, restart=True):
+        d = _session(p, m, "deploy", restart)
+        change(d)
+        report = _audit(p, m, d, r)
+        return report["records_consistent"], report["deploy"]
+
+    ok, side = audit()
+    assert ok, side["errors"]
+    assert side["cdp_restart"] == dict(gate="READY", accepted=8)
+    attempts, completed = (side[k] for k in ("attempts", "expected_completed"))
+    ok, side = audit(restart=False)
+    assert ok, side["errors"]
+    assert side["cdp_restart"] == dict(gate="WITHHELD", accepted=0)
+    assert attempts["recorded"] == side["attempts"]["recorded"] + 24
+    assert completed == side["expected_completed"] + 8
+
+    def skipped(x):
+        """Withhold the last switch, whose one attempt block is then absent."""
+        row = x["discovery-7"]
+        row.update(code="WITHHELD", accepted=0)
+        row["before"].update(vlan20=1, ready=False)
+
+    def without_attempts(x):
+        skipped(x)
+        keys = [f"attempt-{n}" for n in range(1, attempts["recorded"] + 1)]
+        rows = [x.pop(k) for k in keys]
+        rows = [a for a in rows if (a["step"], a["index"]) != ("discovery", 7)]
+        x.update(zip(keys, rows, strict=False))
+        x["result"]["attempts"] = len(rows)
+
+    ok, side = audit(without_attempts)
+    assert ok, side["errors"]
+    assert side["cdp_restart"] == dict(gate="READY", accepted=7)
+    # A journal that still shows the skipped switch contradicts its record.
+    ok, side = audit(skipped)
+    assert not ok and side["errors"]["attempt_order"]
+
+    def swap(x):
+        """Move the first restart after the first control command."""
+        n = next(
+            k
+            for k, v in x.items()
+            if isinstance(v, dict) and v.get("step") == "discovery"
+        )
+        n = int(n.partition("-")[2])
+        for k in range(n, n + 24):
+            one, two = x[f"attempt-{k}"], x[f"attempt-{k + 1}"]
+            for f in ("step", "index"):
+                one[f], two[f] = two[f], one[f]
+
+    ok, side = audit(swap)
+    assert not ok and side["errors"]["attempt_order"]
+
+    def early(x):
+        x["settle-before"], x["settle-after"] = (
+            _voiceless_window(),
+            _voiceless_window(3),
+        )
+
+    # After any restart the final window cannot end early for missing voice.
+    ok, side = audit(early)
+    assert not ok and side["errors"]["invalid"] == ["settle-after"]
+
+    def gate(**values):
+        return lambda x: x["discovery-gate"]["before"].update(values)
+
+    def row(k, **values):
+        return lambda x: x[f"discovery-{k}"].update(values)
+
+    def view(k, **values):
+        return lambda x: x[f"discovery-{k}"]["before"].update(values)
+
+    for change in (
+        gate(vlan20=1),
+        gate(neighbors=1),
+        gate(unread=1),
+        gate(ports=68),
+        gate(phones=68),
+        gate(ready=False),
+        gate(ready=1),
+        gate(vlan20=False),
+        gate(text="private"),
+        lambda x: x["discovery-gate"].update(verified=True),
+        lambda x: x["discovery-gate"].update(code="WITHHELD"),
+        lambda x: x["discovery-gate"].update(before=None),
+        row(0, accepted=2),
+        row(0, accepted=True),
+        row(0, code="WITHHELD"),
+        row(0, name="Switch4"),
+        row(0, verified=True),
+        row(7, reply="private"),
+        view(3, vlan20=1),
+        view(3, total=-1),
+        view(3, total="2"),
+        view(3, phones=69),
+    ):
+        ok, side = audit(change)
+        assert not ok
+        assert side["errors"]["invalid"]
+    for key in ("discovery-gate", "discovery-0", "discovery-7"):
+        ok, side = audit(lambda x, key=key: x.pop(key))
+        assert not ok and key in side["errors"]["missing"]
+    # Neither an extra record nor the journal may show an unapproved restart.
+    ok, side = audit(
+        lambda x: x.update({"discovery-0": dict(code="ACCEPTED")}), restart=False
+    )
+    assert not ok and side["errors"]["unexpected_records"]
 
 
 def test_address_waits_are_advisory_and_bounded(profiles):
@@ -971,21 +1113,75 @@ def test_incomplete_hardware_and_fractional_positions(profiles, tmp_path):
     assert set(errors["missing"]) == {"attempt-17", "permit", "entry"}
 
 
-def test_boot_attempts_are_not_additional_credit(profiles):
-    """Count unexplained early IOS calls separately and reject observation drift."""
-    p, m = profiles["routing-core"]
-    d = _session(p, m, "deploy")
-    attempts = d["result"]["attempts"]
-    first = next(
-        i for i in range(1, attempts + 1) if d[f"attempt-{i}"]["step"] == "apply"
+def _boot_polls(d, step, index, polls, skip=0):
+    """Insert marked boot polls ahead of one command and renumber the journal."""
+    total = d["result"]["attempts"]
+    at = skip + next(
+        n
+        for n in range(1, total + 1)
+        if (d[f"attempt-{n}"]["step"], d[f"attempt-{n}"]["index"]) == (step, index)
     )
-    for i in reversed(range(first, attempts + 1)):
-        d[f"attempt-{i + 1}"] = dict(d[f"attempt-{i}"])
-        d[f"attempt-{i + 1}"]["time"] += 400
-    d["result"]["attempts"] += 1
+    for n in reversed(range(at, total + 1)):
+        d[f"attempt-{n + polls}"] = dict(
+            d[f"attempt-{n}"], time=d[f"attempt-{n}"]["time"] + 400 * polls
+        )
+        if mark := d.pop(f"boot-wait-{n}", None):
+            d[f"boot-wait-{n + polls}"] = mark
+    start = d[f"attempt-{at + polls}"]["time"] - 400 * polls
+    for k in range(polls):
+        d[f"attempt-{at + k}"] = dict(step=step, index=index, time=start + 400 * k)
+        d[f"boot-wait-{at + k}"] = dict(index=index, code="WAIT_BOOT")
+    d["result"]["attempts"] += polls
+    return at
+
+
+def test_boot_attempts_are_not_additional_credit(profiles):
+    """Count marked boot polls apart from commands and reject unmarked attempts."""
+    p, m = profiles["routing-core"]
+
+    def audit(change=lambda d, n: None, **where):
+        d = _session(p, m, "deploy")
+        where = dict(dict(step="apply", index=0, polls=3), **where)
+        change(d, _boot_polls(d, **where))
+        report = _audit(p, m, d)
+        return report["records_consistent"], report["deploy"]
+
+    d = _session(p, m, "deploy")
+    second = next(
+        i for i, a in enumerate(p["actions"]) if a["name"] != p["actions"][0]["name"]
+    )
+    for index in (0, second):
+        _boot_polls(d, "apply", index, 2)
     report = _audit(p, m, d)
-    assert report["records_consistent"]
-    assert report["deploy"]["attempts"]["unclassified_extra_ios_calls"] == 1
+    assert report["records_consistent"], report["deploy"]["errors"]
+    attempts = report["deploy"]["attempts"]
+    assert (attempts["boot_waits"], attempts["unclassified_extra_ios_calls"]) == (4, 0)
+    assert attempts["recorded"] == attempts["minimum"] + 4
+
+    # A missing marker leaves an ambiguous attempt, whichever poll lost it.
+    for k in range(3):
+        ok, side = audit(lambda d, n, k=k: d.pop(f"boot-wait-{n + k}"))
+        assert not ok and side["errors"]["attempt_count"]
+        assert side["attempts"]["unclassified_extra_ios_calls"] == 1
+        assert side["attempts"]["boot_waits"] == 0
+    for change in (
+        lambda d, n: d[f"boot-wait-{n}"].update(index=1),
+        lambda d, n: d[f"boot-wait-{n}"].update(code="NEXT"),
+        lambda d, n: d[f"boot-wait-{n}"].update(text="private"),
+        # The first real command cannot also be a poll.
+        lambda d, n: d.update({f"boot-wait-{n + 3}": dict(d[f"boot-wait-{n}"])}),
+        lambda d, n: d.update({"boot-wait-1": dict(index=0, code="WAIT_BOOT")}),
+        lambda d, n: d.update({"boot-wait-99999": dict(index=0, code="WAIT_BOOT")}),
+        lambda d, n: d[f"attempt-{n + 3}"].update(time=d[f"attempt-{n}"]["time"] - 1),
+    ):
+        assert not audit(change)[0]
+    # A poll between two commands, or on a step that never waits, is refused.
+    assert not audit(skip=1)[0]
+    assert not audit(step="persist")[0]
+    assert not audit(step="save", polls=1)[0]
+    assert not audit(polls=500)[0]
+
+    d = _session(p, m, "deploy")
     d["observed-0"]["result"] = dict(code="DRIFT", verified=False)
     d["action-1"]["result"]["done"] = False
     report = _audit(p, m, d)
@@ -994,6 +1190,23 @@ def test_boot_attempts_are_not_additional_credit(profiles):
         "observed-0": p["actions"][0]["id"],
         "action-1": p["actions"][1]["id"],
     }
+
+
+def test_restart_boot_waits_and_traffic_share_one_journal(profiles):
+    """Accept all three together, but never a boot poll inside a CDP restart."""
+    p, _ = profiles["full"]
+    m = json.loads(render("full", _TRIAL, traffic=True)["manifest.json"])
+    d = _session(p, m, "deploy", restart=True)
+    _boot_polls(d, "apply", 0, 5)
+    side = _audit(p, m, d)["deploy"]
+    # Only the traffic receipts are absent from this session.
+    assert set(side["errors"]) == {"missing"}
+    assert len(side["errors"]["missing"]) == 24
+    assert all(k.startswith("traffic-") for k in side["errors"]["missing"])
+    assert side["cdp_restart"] == dict(gate="READY", accepted=8)
+    assert side["attempts"]["boot_waits"] == 5
+    _boot_polls(d, "discovery", 2, 1)
+    assert "attempt_count" in _audit(p, m, d)["deploy"]["errors"]
 
 
 @pytest.mark.parametrize(
@@ -1642,3 +1855,59 @@ def test_separate_evidence_is_additive(profiles, profile):
     # This older fixture supplies no cable types, so it earns no structural match.
     expected = "MATCH" if profile == "hardware" else "INCOMPLETE"
     assert separate["structure"]["code"] == expected
+
+
+def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
+    """Require all six fresh directed measurements and refuse copied receipts."""
+    plan, _ = profiles["full"]
+    manifest = json.loads(render("full", _TRIAL, traffic=True)["manifest.json"])
+    deploy = _session(plan, manifest, "deploy")
+    reopen = _session(plan, manifest, "reopen")
+    assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    pcs = {d["name"] for d in plan["devices"] if d["model"] == "PC-PT"}
+    endpoints = []
+    for name in ("Router0", "Router3", "Router4"):
+        gates = {x["address"] for x in plan["verification"]["l3"] if x["name"] == name}
+        endpoints.append(
+            next(
+                x["id"]
+                for x in plan["actions"]
+                if x["kind"] == "set_endpoint_dhcp"
+                and x["name"] in pcs
+                and x["gateway"] in gates
+            )
+        )
+    assert len(set(endpoints)) == 3
+    paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1))
+    for i, (src, dst) in enumerate(paths * 2):
+        label = dict(
+            source=endpoints[src], destination=endpoints[dst], round=i // 6 + 1
+        )
+        deploy[f"traffic-intent-{i}"] = label
+        deploy[f"traffic-{i}"] = dict(
+            label, code="ICMP_ECHO", sent=4, replies=4, echoes="1111"
+        )
+    report = _audit(plan, manifest, deploy, reopen)
+    assert report["records_consistent"]
+    assert report["deploy"]["traffic"]["matched"] == 12
+    assert "traffic" not in report["reopen"]
+    reopen["traffic-0"] = deploy["traffic-0"]
+    assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    del reopen["traffic-0"]
+    for change in (
+        dict(replies=3),
+        dict(destination=endpoints[0]),
+        dict(sent=True),
+        dict(round=2),
+        dict(echoes="0111"),
+    ):
+        saved = deploy["traffic-0"]
+        deploy["traffic-0"] = dict(saved, **change)
+        assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+        deploy["traffic-0"] = saved
+
+    deploy["traffic-0"].update(replies=3, code="ICMP_LOSS", echoes="0111")
+    result = _audit(plan, manifest, deploy, reopen)
+    assert not result["records_consistent"]
+    assert result["deploy"]["traffic"]["cold_replies"] == 23
+    assert result["deploy"]["traffic"]["warm_replies"] == 24

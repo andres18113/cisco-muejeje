@@ -6,6 +6,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
     var expected = null, boundMac = null, claimed = {}, readings = {};
     var submitted = 0, accepted = 0, queries = 0, last = null;
     var iosByName = {}, readPhones = {}, clients = {}, behind = {}, held = [], bound = {};
+    var restarts = [], restarted = 0, restarting = null;
 
     var fault, uncabled = null;
     function check(ok, code) {
@@ -196,6 +197,20 @@ function cmClosedConfiguration(ipc, plan, owns) {
         else admit(a);
     });
     check(inserted || !(held.length || (plan.voice_signals || []).length), "VOICE_SIGNAL_ORDER");
+    // One fixed CDP restart for each switch with a voice signal. These rows
+    // stay outside the sequence because startup cannot show a restart.
+    var speakers = {};
+    (plan.voice_signals || []).forEach(function (signal) { speakers["@" + signal.name] = true; });
+    (plan.cdp_refresh || []).forEach(function (row) {
+        check(plan.profile === "full" && speakers["@" + row.name] === true &&
+            /^(3560-24PS|3650-24PS)$/.test(item(row.name).model) &&
+            JSON.stringify(row.commands) === '["no cdp run","cdp run"]', "CDP_SCOPE");
+        speakers["@" + row.name] = false;
+        restarts.push({row:row, pin:JSON.stringify(row)});
+    });
+    check(plan.profile !== "full" || !plan.cdp_refresh || Object.keys(speakers).every(function (key) {
+        return speakers[key] === false;
+    }), "CDP_SCOPE");
 
     function pinned(a) {
         var key = "@" + a.id;
@@ -407,7 +422,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
     function apply(a) {
         return protectedCall(function () {
             check(typeof owns === "function", "CONFIG_READ_ONLY");
-            check(a && a === sequence[position], "CONFIG_ORDER");
+            check(a && a === sequence[position] && !restarting, "CONFIG_ORDER");
             pinned(a);
             var d = exact(a.name), done;
             if (boot) {
@@ -436,6 +451,30 @@ function cmClosedConfiguration(ipc, plan, owns) {
             step++;
             accepted++;
             return progress(done, done ? "ACCEPTED" : "NEXT");
+        });
+    }
+
+    // One command per call, only between the last voice step and the first
+    // control step. A row can be skipped but never repeated or reordered.
+    function restart(row) {
+        return protectedCall(function () {
+            check(typeof owns === "function", "CONFIG_READ_ONLY");
+            var index = restarts.map(function (r) { return r.row; }).indexOf(row);
+            check(index >= 0 && JSON.stringify(row) === restarts[index].pin, "CONFIG_CHANGED");
+            check(position > 0 && position < sequence.length && boot === null &&
+                sequence[position - 1].phase !== "control" && sequence[position].phase === "control" &&
+                (restarting ? restarting === row : step === 0 && index >= restarted), "CONFIG_ORDER");
+            restarted = index + 1;
+            restarting = row;
+            var d = exact(row.name);
+            check(!booting(d), "IOS_REBOOTED");
+            var done = iosStep(row, d), count = ++step;
+            accepted++;
+            if (done) {
+                step = 0;
+                expected = restarting = null;
+            }
+            return {done: done, accepted: count};
         });
     }
 
@@ -689,7 +728,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         _leases: function (name) { return protectedCall(function () { return query(name, "show ip dhcp binding"); }); },
         _startup: function (name) { return protectedCall(function () { return query(name, "show startup-config"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },
-        apply: apply, observe: observe, serial: serial, wire: wire,
+        apply: apply, restart: restart, observe: observe, serial: serial, wire: wire,
         running: running
     };
 }

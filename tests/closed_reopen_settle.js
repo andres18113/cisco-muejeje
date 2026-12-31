@@ -143,8 +143,9 @@ for (const end of [10000, 120000]) {
     ctx.cmClosedPersistence=()=>({names:()=>[]});
     const a={files:{},panel:{count:0,events:[]}}, r={step:"apply",position:0,seq:0,
         role:"deploy",filename:"",context:"bound",steps,cabled:true,
-        physical:{owns:(name,d)=>net.get(name)===d},
+        physical:{owns:(name,d)=>net.get(name)===d,custody:()=>true},
         config:{apply:()=>({done:true}), observe:()=>({code:"MATCH"})}};
+    ctx.cmClosedDiscovery=()=>({gate:()=>({ready:false})});
     const tick=()=>ctx.cmClosedAdvance(a,r);
     for (const [i,label] of [[0,null],[1,"settle-wired"],[2,null],[3,"settle-before"],[4,"settle-after"]]) {
         if (label) {
@@ -160,6 +161,12 @@ for (const end of [10000, 120000]) {
             assert.equal(r.position,i);
             assert.equal(r.seq,i);
             assert.equal(a.panel.count,i);
+        }
+        if (label==="settle-before") {
+            // One withheld reading precedes control and consumes no step.
+            assert.equal(tick(),20);
+            assert.deepEqual(log.at(-1),["discovery-gate","WITHHELD"]);
+            assert.deepEqual([r.step,r.position,r.seq,a.panel.count],["apply",i,i,i]);
         }
         tick();
     }

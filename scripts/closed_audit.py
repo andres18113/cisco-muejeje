@@ -593,6 +593,28 @@ def _valid_settle(row, wired_only=False, short_window=False, late=False):
     )
 
 
+def _restart_view(view, phones, keys=()):
+    """Recompute readiness from the counts, or return None for a bad reading."""
+    fields = ("phones", "vlan20", "neighbors", "unread", "ports")
+    if (
+        not isinstance(view, dict)
+        or any(not _natural(view.get(k)) or view[k] > phones for k in fields)
+        or view["phones"] != phones
+        or view["neighbors"] + view["unread"] > phones
+        or any(
+            view.get(k) is not None and not (_natural(view[k]) and view[k] <= 1024)
+            for k in keys
+        )
+    ):
+        return None
+    ready = (
+        view["vlan20"] == view["neighbors"] == view["unread"] == 0
+        and view["ports"] == phones
+    )
+    expected = {k: view.get(k) for k in (*fields, *keys)} | dict(ready=ready)
+    return ready if _same(view, expected) else None
+
+
 def _voice_ports(plan, record):
     """Derive every code and total from the bounded port values, or return None."""
     rows = record.get("rows")
@@ -840,6 +862,46 @@ class _Session:
                 key,
             )
 
+    def discovery(self):
+        """Check the one gate and each CDP restart that it allowed."""
+        self.restarts = []
+        self.restart_rows = 0
+        if not self.deploy or "deployment/discovery.js" not in self.inputs:
+            return
+        rows = self.plan["cdp_refresh"]
+        phones = Counter(s["name"] for s in self.plan["voice_signals"])
+        gate = self.require("discovery-gate")
+        view = gate.get("before")
+        ready = _restart_view(view, phones.total())
+        code = "READY" if ready else "WITHHELD"
+        valid = ready is not None and _same(
+            gate, dict(code=code, verified=False, before=view)
+        )
+        self.check(valid, "discovery-gate")
+        self.report["cdp_restart"] = dict(gate=code if valid else None, accepted=0)
+        if not valid or not ready:
+            return
+        self.restart_rows = len(rows)
+        for i, row in enumerate(rows):
+            key = f"discovery-{i}"
+            rec = self.require(key)
+            view = rec.get("before")
+            sent = _restart_view(view, phones[row["name"]], ("total",))
+            valid = sent is not None and _same(
+                rec,
+                dict(
+                    name=row["name"],
+                    code="ACCEPTED" if sent else "WITHHELD",
+                    accepted=len(row["commands"]) + 1 if sent else 0,
+                    verified=False,
+                    before=view,
+                ),
+            )
+            self.check(valid, key)
+            if valid and sent:
+                self.restarts.append(("discovery", i, len(row["commands"]) + 1, False))
+        self.report["cdp_restart"]["accepted"] = len(self.restarts)
+
     def modules(self):
         for i, module in enumerate(self.plan["modules"]):
             if self.deploy:
@@ -905,8 +967,13 @@ class _Session:
             default=0,
         )
         cables = [("cables", i, 1, False) for i in sorted(late)]
+        # CDP restarts precede the first control action.
+        control = next(
+            (i for i, a in enumerate(self.steps) if a["phase"] == "control"), len(rows)
+        )
+        middle = cables + rows[cut:control] + self.restarts + rows[control:]
         sequence = (
-            sequence + rows[:cut] + cables + rows[cut:] + [("save", 0, 1, False)]
+            sequence + rows[:cut] + middle + [("save", 0, 1, False)]
             if self.deploy
             else [("entry", 0, 1, False)]
         )
@@ -939,16 +1006,26 @@ class _Session:
         blocks = [list(group) for _, group in groupby(actual, key=lambda a: a[0])]
         if [a[0][0] for a in blocks] != [r[:2] for r in sequence]:
             self.errors["attempt_order"].append("sequence")
-        waits = 0
+        waits = unmarked = 0
         expected = {r[:2]: r[2:] for r in sequence}
         for block in blocks:
             required, ios = expected.get(block[0][0], (0, False))
             extra = len(block) - required
-            # Additional rows can only be pre-command boot polls. The
-            # journal does not distinguish waits from dispatched commands.
-            if extra and not (
+            # An additional row must be a boot poll with its own marker, and
+            # every marker must precede the first command of the same action.
+            polls = [
+                key
+                for (_, index), _, attempt in block
+                if (key := "boot-wait-" + attempt.partition("-")[2]) in self.data
+                and _same(self.data[key], dict(index=index, code="WAIT_BOOT"))
+            ]
+            first = ["boot-wait-" + a[2].partition("-")[2] for a in block]
+            self.expected.update(polls)
+            unmarked += max(0, extra - len(polls))
+            if (extra or polls) and not (
                 ios
                 and 0 < extra <= 1200
+                and polls == first[:extra]
                 and block[extra][1] - block[0][1] < 180000
                 and all(block[i][1] >= block[i - 1][1] for i in range(1, extra + 1))
             ):
@@ -956,9 +1033,64 @@ class _Session:
             elif extra:
                 waits += extra
         self.report["attempts"] = dict(
-            recorded=len(indices), minimum=minimum, unclassified_extra_ios_calls=waits
+            recorded=len(indices),
+            minimum=minimum,
+            boot_waits=waits,
+            unclassified_extra_ios_calls=unmarked,
         )
         return len(indices)
+
+    def traffic(self):
+        pcs = {d["name"] for d in self.plan["devices"] if d["model"] == "PC-PT"}
+        targets = []
+        for site in ("Router0", "Router3", "Router4"):
+            gates = {
+                x["address"]
+                for x in self.plan["verification"]["l3"]
+                if x["name"] == site
+                and x["port"] != "FastEthernet0/0.20"
+                and x["mask"] == "255.255.255.0"
+            }
+            targets.append(
+                next(
+                    x["id"]
+                    for x in self.plan["actions"]
+                    if x["kind"] == "set_endpoint_dhcp"
+                    and x["name"] in pcs
+                    and x["port"] == "FastEthernet0"
+                    and x["prefix"] == 24
+                    and x["gateway"] in gates
+                    and x["gateway"].endswith(".1")
+                )
+            )
+        paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1))
+        hits = 0
+        totals = [0, 0]
+        for i, (src, dst) in enumerate(paths * 2):
+            block = i // len(paths)
+            label = dict(source=targets[src], destination=targets[dst], round=block + 1)
+            intent, key = f"traffic-intent-{i}", f"traffic-{i}"
+            started = _same(self.require(intent), label)
+            row = self.require(key)
+            bits = row.get("echoes") if type(row) is dict else None
+            valid = isinstance(bits, str) and re.fullmatch("[01]{4}", bits)
+            count = bits.count("1") if valid else 0
+            code = "ICMP_ECHO" if count == 4 else "ICMP_LOSS"
+            expected = dict(label, sent=4, replies=count, echoes=bits, code=code)
+            self.check(started, intent)
+            bound = bool(valid) and _same(row, expected)
+            self.check(bound, key)
+            if started and bound:
+                totals[block] += count
+                hits += int(count == 4)
+                self.check(count == 4, key, "unexplained_loss")
+        self.report["traffic"] = dict(
+            scope="DEPLOY_ICMP",
+            expected=12,
+            matched=hits,
+            cold_replies=totals[0],
+            warm_replies=totals[1],
+        )
 
     def observations(self):
         assigned = {p: key for key, p in self.ports.items()}
@@ -1090,6 +1222,7 @@ class _Session:
         self.identity()
         self.graph()
         self.modules()
+        self.discovery()
         if "deployment/settle.js" in self.inputs:
             windows = (
                 ("settle-wired", "settle-before", "settle-after")
@@ -1103,7 +1236,9 @@ class _Session:
                     sample,
                     key == "settle-wired",
                     key in ("settle-before", "settle"),
-                    key in ("settle-before", "settle-after"),
+                    # After a restart the last window never ends early.
+                    key == "settle-before"
+                    or (key == "settle-after" and not self.restarts),
                 ):
                     self.report["settling"][key] = sample
                 else:
@@ -1120,6 +1255,8 @@ class _Session:
             clients = _clients(self.plan, self.steps, self.require)
             self.report["client_starts"] = clients
             self.check(clients is not None, "network-ready")
+        if self.deploy and "deployment/traffic.js" in self.inputs:
+            self.traffic()
         attempts = self.attempts(self.actions())
         self.observations()
         expected = (
@@ -1130,6 +1267,7 @@ class _Session:
                 sum(len(self.plan[k]) for k in ("devices", "modules", "links"))
                 + len(self.steps)
                 + len(self.persist)
+                + self.restart_rows
             )
         result = self.require("result")
         self.report["expected_completed"] = expected
@@ -1330,9 +1468,11 @@ def audit(
     trial: str,
     deploy: dict[str, dict],
     reopen: dict[str, dict] | None = None,
+    *,
+    traffic: bool = False,
 ) -> dict:
     """Rebuild expected inputs and compare JSON copies. Raise ValueError for bad pins."""
-    manifest = json.loads(render(profile, trial)["manifest.json"])
+    manifest = json.loads(render(profile, trial, traffic=traffic)["manifest.json"])
     plan = compile_plan(ROOT, profile)
     return _audit(plan, manifest, deploy, reopen)
 
@@ -1375,6 +1515,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trial", required=True)
     parser.add_argument("--deploy", type=Path, required=True)
     parser.add_argument("--reopen", type=Path)
+    parser.add_argument("--traffic", action="store_true")
     args = parser.parse_args(argv)
     try:
         report = audit(
@@ -1382,6 +1523,7 @@ def main(argv: list[str] | None = None) -> int:
             args.trial,
             load_records(args.deploy),
             load_records(args.reopen) if args.reopen else None,
+            traffic=args.traffic,
         )
     except (ValueError, OSError, RecursionError, OverflowError):
         print(json.dumps(dict(error="INVALID_INPUT", verified=False)))

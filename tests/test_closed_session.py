@@ -224,3 +224,21 @@ def test_closed_radio_zone(tmp_path: Path) -> None:
         ([node, "tests/closed_radio_zone.js", str(script)], None),
     ):
         subprocess.run(command, input=data, check=True, timeout=60)
+
+
+def test_closed_simulated_traffic(tmp_path: Path) -> None:
+    """Restrict the probe to opt-in full deployments and test the six windows."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node required to exercise the traffic reader")
+    for name in ("hardware", "routing-core"):
+        with pytest.raises(ValueError, match="Traffic requires full"):
+            render(name, "2" * 32, traffic=True)
+    probe = b"function cmClosedTraffic("
+    assert probe not in render("full", "2" * 32)["main.js"]
+    bundle = render("full", "2" * 32, traffic=True)["main.js"]
+    assert bundle.count(probe) == 1
+    script = tmp_path / "traffic.js"
+    script.write_bytes(bundle)
+    subprocess.run([node, "--check", str(script)], check=True, timeout=10)
+    subprocess.run([node, "tests/closed_traffic.js"], check=True, timeout=10)

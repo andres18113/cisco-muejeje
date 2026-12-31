@@ -21,7 +21,7 @@ def _constant(name: str, value: object) -> bytes:
     return b"var " + name.encode("ascii") + b" = " + literal.encode("ascii") + b";"
 
 
-def render(profile: str, trial: str) -> dict[str, bytes]:
+def render(profile: str, trial: str, *, traffic: bool = False) -> dict[str, bytes]:
     """Bind one specific reviewed plan and private output slot to the engine."""
     if profile not in (
         *PROFILES,
@@ -98,6 +98,7 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
                 load("deployment/settle.js"),
                 load("deployment/reopen-settle.js"),
                 load("deployment/clients.js"),
+                load("deployment/discovery.js"),
             ]
         )
     if profile.startswith("radio-"):
@@ -120,6 +121,10 @@ def render(profile: str, trial: str) -> dict[str, bytes]:
         if profile == "radio-six":
             pieces.append(load("deployment/radio-align.js"))
         pieces.append(load(f"deployment/{profile}.js"))
+    if traffic:
+        if profile != "full":
+            raise ValueError("Traffic requires full")
+        pieces.append(load("deployment/traffic.js"))
     pieces.append(load("deployment/runner.js"))
     body = b"\n".join(pieces)
     if profile in ("radio-stock", "radio-align", "radio-six", "radio-zone") and (
@@ -195,10 +200,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-loaded", type=Path)
     parser.add_argument("--verify-interface", type=Path)
+    parser.add_argument("--traffic", action="store_true")
     args = parser.parse_args()
     if bool(args.verify_loaded) != bool(args.verify_interface):
         parser.error("Supply both readbacks together")
-    assets = render(args.profile, args.trial)
+    assets = render(args.profile, args.trial, traffic=args.traffic)
     if args.verify_loaded:
         check_exports(assets, args.output, args.verify_loaded, args.verify_interface)
     else:

@@ -144,7 +144,7 @@ function cmClosedPreserve(a, r, code) {
         var creation = r.physical.creationEvidence();
         if (creation) cmClosedRecord(a, "creation-evidence", creation);
     }
-    if (r.step === "apply" && r.config && /^(IOS|CONFIG)_/.test(code)) {
+    if (/^(apply|discovery)$/.test(r.step) && r.config && /^(IOS|CONFIG)_/.test(code)) {
         cmClosedRecord(a, "ios-state", r.config.status());
     }
     // Keep the two scalar records above, never a partial project of the zone.

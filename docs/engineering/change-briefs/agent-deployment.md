@@ -1318,3 +1318,32 @@ There is no second AP, so nothing here tests how a station picks one. It does
 not test 17 APs, 95 stations, distance or distinct SSIDs. Startup is never
 written. Never award verification, retry or open a file. Discard the project
 after any failure.
+
+### Integrated CP-SCALE in one running process
+
+Risk L. Keep the original 314 devices and 219 cables. The owner authorizes
+one new private deployment even if the bridge AP management addresses or
+an in-plan server remain unobservable. Those gaps still block acceptance.
+Do not replace devices, activate V5, alter its registration, or reuse an
+old grant or export. Only the full, freshly pinned deployment gets the new
+steps. No reload. Keep SP-5 and the default entry point unchanged.
+
+Adapt the seven-phone CDP observation, the response-paced IoT pilots and
+the paired traffic probe. Refresh discovery once per owned voice switch
+only if all 69 ports match and phones have neither a voice interface nor
+a CDP neighbor. Recheck each group before changing it. Require fresh
+address stability and three independent CME tables for registration.
+A controlled call needs two identified phones observed through ringing,
+connection and termination. Audio needs separate direct evidence.
+Pin both traffic rounds before the first echo, preserve reply order and
+account for losses in each direction. A warm success cannot erase a cold
+loss. Keep intersite, inter-VLAN and server evidence separate.
+
+Exercise ownership drift, partial replies, delayed convergence, duplicate
+leases, changed identities, interrupted commands and stale observations.
+Require exact independent review, process isolation, private inventory,
+editor readback, monitor custody and a fresh trial before native effects.
+Stop on an uncertain effect and reconcile the original evidence only.
+Seal evidence, remove only the temporary module, verify restoration,
+close the owned instance normally and confirm both exits and fault checks.
+Leave acceptance to the owner.

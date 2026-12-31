@@ -35,6 +35,7 @@ def _run(plan: dict | None = None) -> str:
         "closed_reopen_settle",
         "closed_voice_ports",
         "closed_late_cables",
+        "closed_discovery",
         "closed_clients",
         "closed_save_window",
     ],

@@ -390,7 +390,8 @@ ios.hostname. None is qualified for production by these offline tests.
   An unrecognized result or a failure after dispatch requires reconciliation.
   Use independent state reads before reporting behavior. Only registered
   query text is accepted and no console history is returned.
-  The hostname operation uses the typed setter and checks getHostName(). This
+  The hostname operation issues the IOS hostname command followed by end.
+  It checks getHostName(). This
   changes the device hostname and does not imply a saved startup configuration.
 - Qualification must measure availability of those methods, terminal modes,
   pair representation, slot numbering, restoration and readback on the exact

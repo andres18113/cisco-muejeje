@@ -19,7 +19,7 @@ function deployment(options = {}) {
     let now = 1000000, seq = 0, commands = 0;
     const ctx = vm.createContext({CM_PLAN: plan, Date: {now: () => now}},
         {codeGeneration: {strings: false, wasm: false}});
-    for (const file of ["session", "running", "configuration", "settle", "clients", "runner"]) {
+    for (const file of ["session", "running", "configuration", "settle", "clients", "discovery", "runner"]) {
         vm.runInContext(fs.readFileSync("EXTENSION/deployment/" + file + ".js", "ascii"), ctx);
     }
     const reads = {Vlan1: 0, Switch: 0, PC: 0};
@@ -138,6 +138,10 @@ function deployment(options = {}) {
     }
     return {f, r, a, log, records, error, commands, cabled, reads};
 }
+if (require.main !== module) {
+    module.exports = {deployment, plan, uplinks};
+    return;
+}
 {
     const {f, r, a, log, records, error, commands, cabled, reads} = deployment();
     assert.equal(error, null);
@@ -194,6 +198,40 @@ function deployment(options = {}) {
     assert.equal(a.panel.count, 219 + 884);
     assert.equal(records.filter(([k]) => /^action-/.test(k)).length, 884);
     assert.equal(r.step, "persist");
+}
+// Each pre-command boot poll marks its own attempt. No command changes.
+{
+    const slow = {Router4: 2, Switch5: 3, MLS3: 1}, normal = deployment();
+    const cold = polls => ({before: f => {
+        for (const [name, n] of Object.entries(polls)) {
+            let left = n;
+            f.net.getDevice(name).isBooting = () => left-- > 0;
+        }
+    }});
+    const d = deployment(cold(slow));
+    assert.equal(d.error, null);
+    const ios = x => x.log.filter(e => e.kind === "ios");
+    assert.equal(JSON.stringify(ios(d)), JSON.stringify(ios(normal)));
+    const marks = d.records.filter(([k]) => /^boot-wait-/.test(k));
+    assert.equal(marks.length, 6);
+    assert.ok(!normal.records.some(([k]) => /^boot-wait-/.test(k)));
+    const attempts = new Map(d.records.filter(([k]) => /^attempt-/.test(k)));
+    assert.equal(attempts.size, normal.records.filter(([k]) => /^attempt-/.test(k)).length + 6);
+    for (const [key, body] of marks) {
+        const attempt = attempts.get(key.replace("boot-wait", "attempt"));
+        assert.deepEqual([attempt.step, body.code], ["apply", "WAIT_BOOT"]);
+        assert.deepEqual(Object.keys(body), ["index", "code"]);
+        assert.equal(body.index, attempt.index);
+        assert.ok(d.r.steps[body.index].name in slow);
+        // The marker directly follows its attempt, so nothing was sent.
+        const at = d.records.findIndex(([k]) => k === key);
+        assert.equal(d.records[at - 1][0], key.replace("boot-wait", "attempt"));
+    }
+    const stuck = deployment(cold({Router4: Infinity}));
+    assert.equal(stuck.error, "WAIT_EXPIRED");
+    assert.ok(!ios(stuck).some(e => e.name === "Router4"));
+    // About 150 seconds of polls, all marked.
+    assert.ok(stuck.records.filter(([k]) => /^boot-wait-/.test(k)).length < 380);
 }
 // No phone ever gains a voice interface. Both late windows end after four
 // samples with their own status. Every cable, client and command stays the same.

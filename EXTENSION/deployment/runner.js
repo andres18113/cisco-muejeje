@@ -149,7 +149,14 @@ function cmClosedAdvance(a, r) {
     }
     if (r.step === "observe") return cmClosedObserve(a, r, transition, completed);
     if (r.step === "diagnose") {
-        if (i === r.inspection.count) return transition("finish");
+        if (i === r.inspection.count) {
+            if (r.role === "deploy" && plan.profile === "full" &&
+                    typeof cmClosedTraffic === "function") {
+                cmRequire(r.inspection.clearForTraffic(), "TRAFFIC_BLOCKED");
+                return transition("traffic");
+            }
+            return transition("finish");
+        }
         if (!r.inspection.ready(i)) return wait(150000);
         var resultRow = r.inspection.read(i, Date.now() - r.since);
         if (!resultRow) return wait(150000);
@@ -159,6 +166,10 @@ function cmClosedAdvance(a, r) {
         var code = resultRow.record.result.code;
         var unavailable = code === "UNOBSERVABLE" || code === "INCOMPLETE_TABLE";
         return completed(resultRow.kind + ".observe", unavailable ? "UNOBSERVABLE" : null);
+    }
+    if (r.step === "traffic") {
+        if (!r.traffic) r.traffic = cmClosedTraffic(a, r);
+        return r.traffic() ? transition("finish") : 250;
     }
     if (r.step === "finish") {
         cmClosedRecord(a, "result", {role:r.role, session:a.session, trial:CM_TRIAL,
@@ -229,6 +240,33 @@ function cmClosedAdvance(a, r) {
         cmRequire(r.config.linked(r.late[i]) === true, "PHONE_CHANGED");
         return completed("link.create");
     }
+    if (r.step === "discovery") {
+        if (i === plan.cdp_refresh.length) {
+            r.discovery = null;
+            transition("apply");
+            r.position = r.resume;
+            return 20;
+        }
+        step = plan.cdp_refresh[i];
+        if (!r.restart) {
+            r.restart = r.discovery.local(step);
+            if (!r.restart.ready) {
+                cmClosedLease(a, r);
+                cmClosedRecord(a, "discovery-" + i, {name:step.name, code:"WITHHELD", accepted:0,
+                    verified:false, before:r.restart});
+                r.restart = null;
+                return completed("cdp.restart", "WITHHELD");
+            }
+        }
+        before();
+        result = r.config.restart(step);
+        if (!result.done) return 20;
+        r.restarted = (r.restarted || 0) + 1;
+        cmClosedRecord(a, "discovery-" + i, {name:step.name, code:"ACCEPTED",
+            accepted:result.accepted, verified:false, before:r.restart});
+        r.restart = null;
+        return completed("cdp.restart");
+    }
     if (r.step === "apply") {
         if (!r.cabled && i && r.steps[i - 1].kind === "voice_signal" &&
                 (i === r.steps.length || r.steps[i].kind !== "voice_signal")) {
@@ -262,7 +300,10 @@ function cmClosedAdvance(a, r) {
                     r.steps[i].kind === "voice_signal") key = "settle-wired";
             if (key && r.settled !== key) {
                 if (!r.settling) r.settling = cmClosedSettle(ipc, plan, p.owns,
-                    key === "settle-wired", key === "settle-before", key !== "settle-wired");
+                    key === "settle-wired", key === "settle-before",
+                    // After a restart the last window must not end early for
+                    // missing voice, or it would close before CDP can recover.
+                    key === "settle-before" || (key === "settle-after" && !r.restarted));
                 var windowResult = r.settling.poll(now);
                 cmClosedLease(a, r);
                 cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
@@ -272,6 +313,22 @@ function cmClosedAdvance(a, r) {
                 r.settled = key;
                 r.since = Date.now();
                 return 20;
+            }
+            if (key === "settle-before" && !r.discovered) {
+                r.discovered = true;
+                cmRequire(p.custody() === true, "INVENTORY_CHANGED");
+                r.discovery = cmClosedDiscovery(ipc, plan, p.owns, r.config);
+                var gate = r.discovery.gate();
+                cmClosedLease(a, r);
+                cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");
+                cmClosedRecord(a, "discovery-gate", {code:gate.ready ? "READY" : "WITHHELD",
+                    verified:false, before:gate});
+                if (!gate.ready) {
+                    r.discovery = null;
+                    return 20;
+                }
+                r.resume = i;
+                return transition("discovery");
             }
         }
         if (radio && i === r.steps.length)
@@ -286,6 +343,10 @@ function cmClosedAdvance(a, r) {
         before();
         result = r.config.apply(step);
         cmRequire(result && typeof result.done === "boolean", "COMMAND_UNCERTAIN");
+        // Tie this attempt to a boot poll. No command was sent for it.
+        if (result.code === "WAIT_BOOT") {
+            cmClosedRecord(a, "boot-wait-" + r.seq, {index:i, code:result.code});
+        }
         if (!result.done) return result.code === "WAIT_BOOT" ? wait(150000) : 20;
         cmClosedRecord(a, "action-" + i, {id:step.id, result:result});
         var delay = completed(step.kind);
@@ -401,6 +462,14 @@ function cmClosedObserve(a, r, transition, completed) {
         if (result.code === "WAIT_BOOT") {
             cmRequire(Date.now() - r.since < 150000, "WAIT_EXPIRED");
             return 400;
+        }
+        if (r.role === "deploy" && typeof cmClosedTraffic === "function" &&
+                (row.kind === "set_endpoint_dhcp" || row.kind === "set_endpoint_static") &&
+                result.address) {
+            if (!r.trafficAddresses) r.trafficAddresses = {};
+            var slot = "@" + result.address;
+            r.trafficAddresses[slot] = !r.trafficAddresses[slot] && result.code === "MATCH" ?
+                row.id : "DUPLICATE_OR_UNCONFIRMED";
         }
         cmClosedRecord(a, "observed-" + i, {id:row.id, result:result});
         return completed("action.observe");

@@ -43,6 +43,7 @@ function cmClosedInspection(ipc, plan, reader, memory) {
     }
     return {
         count: todo.length,
+        clearForTraffic: function () { return next === todo.length && !terminalBlocked; },
         ready: function (i) {
             cmRequire(i === next && i < todo.length, "INSPECTION_ORDER");
             return reader.available(todo[i].name);
