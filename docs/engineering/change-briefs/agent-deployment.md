@@ -1433,3 +1433,27 @@ turns. Test a network change at the final check. Use a fresh private
 process, export and trial, with 8 GiB process and 10 GiB job caps for
 deployment. Require 12 GiB physical and virtual headroom before launch.
 Preserve the same plan, evidence requirements and controlled closure.
+
+### Controlled memory and interrupted radio operations (risk L)
+
+The second independent trial at `7be0287e` reached the 8 GiB process
+limit during the second discovery. The first response had no router
+corroboration. Both trials failed. The high water marks justify preventive
+controls but do not identify the allocating subsystem.
+
+For integrated deployments only, sample the retained Windows job under
+the existing owner and cap checks. Record bounded, identity-bound process
+and job peaks outside the lab mailbox. Escalate monotonically from normal
+to warning (slow dispatch) to drain (stop at a cooperative boundary,
+retain the journal and publish a terminal failure). Require fresh
+supervision and fail closed on missing telemetry. Never interrupt an
+in-flight native call, replay, save a partial project or force process
+exit. Quiescence is separate from authorized owner cleanup and independent
+proof of restoration. No change to V5, runner authority or the plan.
+
+Reconcile interrupted AP and discovery journals read-only against trusted
+digests and identities. Distinguish missing effects, requests and stable
+responses without inferring registration or acceptance. Reject gaps and
+mismatches. Test each threshold, stale supervision, in-flight transitions,
+journal loss and both historical prefixes. Require independent review
+and a new authorized native trial before claiming efficacy.
