@@ -1544,6 +1544,16 @@ def audit(
     return _audit(plan, manifest, deploy, reopen)
 
 
+def _peers_matched(plan, startup):
+    """Compare all six complete startup rows independently of registration."""
+    peers = [a for a in plan["actions"] if a["kind"] == "remote_dial_peer"]
+    return len(peers) == 6 and all(
+        (row := startup.get(a["id"], {})).get("state") == "MATCH"
+        and row["matched"] == row["total"] == 3
+        for a in peers
+    )
+
+
 def _voice_ready(session):
     """Require a stable original deployment and complete, independent CME reads."""
     settle = session.report.get("settling", {}).get("settle-after", {})
@@ -1587,6 +1597,9 @@ def _audit(plan, manifest, deploy, reopen=None):
     )
     if plan["profile"] == "full":
         report["deploy"]["voice_ready"] = _voice_ready(left)
+        report["deploy"]["remote_peers_matched"] = not _faults(left) and _peers_matched(
+            plan, left.startup
+        )
     ok = not left.errors
     if reopen is not None:
         right = _Session(plan, manifest, reopen, "reopen")

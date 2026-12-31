@@ -55,7 +55,7 @@ module.exports = (ctx, mock, finish, compiled) => {
                 let section = "";
                 for (let c of target.commands) {
                     if (c==="exit") { section=""; continue; }
-                    if (/^(interface |vlan |ip dhcp pool |router rip$|telephony-service$|ephone(-dn)? )/.test(c)) {
+                    if (/^(interface |vlan |ip dhcp pool |router rip$|dial-peer voice |telephony-service$|ephone(-dn)? )/.test(c)) {
                         section=c;
                         if (!blocks.has(c)) blocks.set(c,[]);
                         continue;

@@ -69,6 +69,7 @@ function mock(plan) {
                 }
                 for (const [cmd, suffix] of [
                     ["ip dhcp pool ", "dhcp-config"], ["vlan ", "config-vlan"],
+                    ["dial-peer voice ", "config-dial-peer"],
                     ["router rip", "config-router"], ["telephony-service", "config-telephony"],
                     ["ephone-dn ", "config-ephone-dn"], ["ephone ", "config-ephone"]
                 ]) {
@@ -450,6 +451,35 @@ if (process.argv.includes("--persistence")) {
     require("./closed_persistence.js")(context,mock,finish,plan);
 } else if (process.argv.includes("--compiled")) {
     const plan=JSON.parse(fs.readFileSync(0,"utf8"));
+    const peers = plan.actions.filter(a => a.kind === "remote_dial_peer");
+    if (peers.length) {
+        assert.equal(peers.length, 6);
+        const sample={profile:"full",devices:plan.devices,links:[],voice_signals:[]};
+        for (const index of peers.keys()) {
+            for (const change of [
+                a => a.name = "Router9",
+                a => a.id += "/foreign",
+                a => a.commands[0] = "dial-peer voice 501 voip",
+                a => a.commands[1] = "destination-pattern ....",
+                a => a.commands[2] = "session target ipv4:192.0.2.11",
+                a => a.commands[3] = "end"
+            ]) {
+                const actions = peers.map(a => ({...a, commands:[...a.commands]}));
+                change(actions[index]);
+                assert.throws(() => mock({...sample, actions}), /DIAL_PLAN|CONFIG_PLAN/);
+            }
+        }
+        assert.throws(() => mock({...sample, actions:peers.slice(0,5)}), /DIAL_PLAN/);
+        assert.throws(() => mock({...sample, actions:peers.slice().reverse()}), /DIAL_PLAN/);
+        assert.throws(() => mock({...sample, actions:peers, profile:"routing-core"}), /DIAL_PLAN/);
+        // A wrong prompt after entering peer mode forbids the remaining commands.
+        const incomplete=mock({...sample, actions:peers});
+        const host=incomplete.all.get(peers[0].name);
+        host.fail=()=>{host.mode="global"; host.suffix="(config)#"; return [0,""];};
+        assert.throws(()=>incomplete.api.apply(peers[0]),/IOS_PROMPT/);
+        assert.throws(()=>incomplete.api.apply(peers[0]),/CONFIG_BLOCKED/);
+        assert.deepEqual(incomplete.events,[peers[0].commands[0]]);
+    }
     const env=mock(plan);
     const bindings=plan.actions.filter(a=>a.kind==="bind_phone_to_extension");
     assert.equal(env.api.phones(),bindings.length);

@@ -112,6 +112,27 @@ function cmClosedConfiguration(ipc, plan, owns) {
         return typeof s === "string" && /^\d{1,3}(\.\d{1,3}){3}$/.test(s) &&
             s.split(".").every(function (n) { return String(+n) === n && +n < 256; });
     }
+    // The six ordered remote peers are exclusive to this sealed topology.
+    // Validate against the fixed prefixes independently of the host compiler.
+    var sites = ["Router0", "Router3", "Router4"], peers = 0;
+    var routes = {
+        Router0: [400, "40..", "172.18.20.1"],
+        Router3: [500, "500.", "172.17.20.1"],
+        Router4: [300, "30..", "172.16.20.1"]
+    };
+    function peer(a, d, lines) {
+        var from = sites[Math.floor(peers / 2)];
+        var to = sites.filter(function (name) { return name !== from; })[peers % 2];
+        var route = routes[to];
+        check(plan.profile === "full" && d.model === "2811" && d.type === 0 &&
+            a.phase === "control" && peers < 6 && a.name === from &&
+            a.id === "peer/" + from + "/" + to && lines.length === 4 &&
+            lines[0] === "dial-peer voice " + route[0] + " voip" &&
+            lines[1] === "destination-pattern " + route[1] &&
+            lines[2] === "session target ipv4:" + route[2] && lines[3] === "exit",
+            "DIAL_PLAN");
+        peers++;
+    }
     function admit(a) {
         var key = "@" + a.id, d = item(a.name), lines = a.commands;
         check(typeof a.id === "string" && a.id && !pins[key] && d && Array.isArray(lines),
@@ -132,6 +153,8 @@ function cmClosedConfiguration(ipc, plan, owns) {
                      (d.model === "Laptop-PT" && d.type === 17)), "ENDPOINT_TARGET");
                 clients["@" + a.name] = true;
             }
+        } else if (a.kind === "remote_dial_peer") {
+            peer(a, d, lines);
         } else if (a.kind === "configure_dial_rule") {
             check(d.model === "2811" && a.phase === "voice" && !lines.length &&
                 a.local === true, "DIAL_PLAN");
@@ -182,6 +205,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
     });
     var inserted = false, stage = 0;
     plan.actions.forEach(function (a) {
+        check(!peers || a.kind === "remote_dial_peer", "DIAL_PLAN");
         var index = ["configuration", "voice", "control"].indexOf(a.phase);
         check(index >= stage && a.kind !== "voice_signal", "CONFIG_PHASE");
         stage = index;
@@ -196,6 +220,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
         if (a.kind === "set_endpoint_dhcp" && behind["@" + a.name]) held.push(a);
         else admit(a);
     });
+    check(peers === 0 || peers === 6, "DIAL_PLAN");
     check(inserted || !(held.length || (plan.voice_signals || []).length), "VOICE_SIGNAL_ORDER");
     // One fixed CDP restart for each switch with a voice signal. These rows
     // stay outside the sequence because startup cannot show a restart.
@@ -301,6 +326,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
             suffix = c.indexOf(".") >= 0 ? "(config-subif)#" : "(config-if)#";
         } else if (c.indexOf("vlan ") === 0) suffix = "(config-vlan)#";
         else if (c.indexOf("ip dhcp pool ") === 0) suffix = "(dhcp-config)#";
+        else if (c.indexOf("dial-peer voice ") === 0) suffix = "(config-dial-peer)#";
         else if (c === "router rip") suffix = "(config-router)#";
         else if (c === "telephony-service") suffix = "(config-telephony)#";
         else if (c.indexOf("ephone-dn ") === 0) suffix = "(config-ephone-dn)#";

@@ -129,7 +129,7 @@ function compiled(plan) {
         let scope="";
         for (let c of a.commands) {
             if (c==="exit") { scope=""; continue; }
-            if (/^(interface |vlan |ip dhcp pool |router rip$|telephony-service$|ephone(-dn)? )/.test(c)) {
+            if (/^(interface |vlan |ip dhcp pool |router rip$|dial-peer voice |telephony-service$|ephone(-dn)? )/.test(c)) {
                 scope=c;
                 if (!table.has(c)) table.set(c,[]);
                 continue;
@@ -159,3 +159,15 @@ function compiled(plan) {
 }
 console.log(process.argv.includes("--compiled") ?
     JSON.stringify(compiled(JSON.parse(fs.readFileSync(0,"utf8")))) : "closed running checks passed");
+
+{
+    const commands=["dial-peer voice 300 voip", "destination-pattern 30..",
+        "session target ipv4:172.16.20.1", "exit"];
+    const lines=[commands[0], " "+commands[1], " "+commands[2]];
+    const check=rows=>compare(rows,commands,"remote_dial_peer");
+    assert.equal(check(lines).state,"MATCH");
+    assert.equal(check([...lines,lines[2]]).state,"AMBIGUOUS");
+    assert.equal(check([...lines,commands[0]]).state,"AMBIGUOUS");
+    assert.equal(check([lines[0],lines[1]," session target ipv4:172.17.20.1"]).state,"DRIFT");
+    assert.equal(check([lines[0],lines[1],"dial-peer voice 400 voip",lines[2]]).state,"PARTIAL");
+}

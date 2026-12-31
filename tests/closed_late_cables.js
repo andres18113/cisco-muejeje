@@ -195,8 +195,8 @@ if (require.main !== module) {
     assert.deepEqual(Object.values(windows).map(w => w.code), ["OBSERVED", "OBSERVED", "OBSERVED"]);
     assert.deepEqual([windows["settle-wired"].last.wired_ipv4, windows["settle-wired"].last.svi], [105, 0]);
     assert.deepEqual([windows["settle-before"].last.wired_ipv4, windows["settle-before"].last.svi], [107, 69]);
-    assert.equal(a.panel.count, 219 + 884);
-    assert.equal(records.filter(([k]) => /^action-/.test(k)).length, 884);
+    assert.equal(a.panel.count, 219 + 890);
+    assert.equal(records.filter(([k]) => /^action-/.test(k)).length, 890);
     assert.equal(r.step, "persist");
 }
 // Each pre-command boot poll marks its own attempt. No command changes.

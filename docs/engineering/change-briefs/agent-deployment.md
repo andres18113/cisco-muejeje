@@ -1387,3 +1387,23 @@ evidence leave a partial result. Custody loss and uncertain writes stop
 dispatch. Use the existing supervised discard procedure without replay.
 Independent review and a fresh run are required before any LIVE claim.
 AP management addressing and physical coverage remain separate checks.
+
+
+### Closed intersite call routing (risk L)
+
+Only the full CP-SCALE plan may append one directed VoIP peer for each
+of six site pairs. Bind each destination to its pinned four-digit extension
+range and voice gateway. Keep SP-5 and generic voice rendering unchanged.
+Packet Tracer 9.0.1 help, `commandReference/2800_advip_12.4.html` and
+`2800_advip_15.1.html`, lists the VoIP peer, destination pattern and
+session target. Cisco's [H.323 guide](https://www.cisco.com/c/en/us/td/docs/ios/voice/h323/configuration/guide/15_1/vh_15_1_book/vh_h323_gwconfig.pdf)
+documents the dial-peer prompt and wildcard syntax. Their behavior on
+this exact build remains unmeasured.
+
+Admit only the complete fixed sequence. Stop on a changed peer, rejected
+command or unexpected prompt and never replay. Independently compare the
+section, pattern and session target in the startup read. Missing, ambiguous
+or conflicting fields block a peer claim. Require new two-ended call
+observations for signaling, answer and termination. Keep audio separate.
+Review the new command set, grant, tests and closure before use. Discard
+only the owned trial on failure.

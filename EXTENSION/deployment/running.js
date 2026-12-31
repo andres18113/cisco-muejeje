@@ -5,7 +5,7 @@
 function cmClosedRunning(text, host, targets, check) {
     var sections = {}, lines = {}, scope = "", ended = false, prompted = false;
     var started = false, priorityRows = 0;
-    var sectionPattern = /^(interface \S+|vlan \d+|ip dhcp pool \S+|router rip|telephony-service|ephone(-dn)? \d+)$/i;
+    var sectionPattern = /^(interface \S+|vlan \d+|ip dhcp pool \S+|router rip|dial-peer voice \d+ voip|telephony-service|ephone(-dn)? \d+)$/i;
     var fields = [
         "hostname", "name", "switchport mode", "switchport access vlan",
         "switchport voice vlan", "switchport trunk encapsulation",
@@ -14,6 +14,7 @@ function cmClosedRunning(text, host, targets, check) {
         "spanning-tree mode", "spanning-tree vlan", "spanning-tree portfast",
         "spanning-tree bpduguard", "version", "auto-summary", "passive-interface",
         "max-ephones", "max-dn", "auto-reg-ephone", "ip source-address",
+        "destination-pattern", "session target",
         "number", "mac-address", "type", "button", "create cnf-files"
     ];
     function section(s) {

@@ -34,7 +34,7 @@ def test_persistence_guards() -> None:
 
 @pytest.mark.parametrize(
     ("profile", "devices", "actions"),
-    [("hardware", 0, 0), ("routing-core", 3, 21), ("full", 18, 749)],
+    [("hardware", 0, 0), ("routing-core", 3, 21), ("full", 18, 755)],
 )
 def test_persistence_compiled(profile: str, devices: int, actions: int) -> None:
     """Save once after all steps and read each startup reply once in each role."""

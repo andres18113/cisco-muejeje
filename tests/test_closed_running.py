@@ -40,7 +40,7 @@ def test_configured_state() -> None:
     [
         ("hardware", {}, 0),
         ("routing-core", {"MATCH": 21}, 3),
-        ("full", {"MATCH": 746, "UNOBSERVABLE": 3}, 18),
+        ("full", {"MATCH": 752, "UNOBSERVABLE": 3}, 18),
     ],
 )
 def test_compiled_running(profile: str, counts: dict[str, int], queries: int) -> None:

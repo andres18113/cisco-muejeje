@@ -656,7 +656,7 @@ def test_complete_copies_and_missing_observations(profiles, profile):
     else:
         if profile == "full":
             assert report["deploy"]["actions"] == dict(
-                ACCEPTED=864, AP_NO_ADDRESS_CHANNEL=17, LOCAL_DIAL_RULE=3
+                ACCEPTED=870, AP_NO_ADDRESS_CHANNEL=17, LOCAL_DIAL_RULE=3
             )
             assert report["reopen"]["reported_matches"] == 133
         del r["observed-0"]
@@ -759,7 +759,7 @@ def test_phone_cables_follow_every_voice_signal_once(profiles):
     assert last - first == 68 and steps.count("links") == 150
     signals = [
         i
-        for i in range(884)
+        for i in range(890)
         if base[f"action-{i}"]["id"].endswith("/voice")
         and base[f"action-{i}"]["result"]["accepted"] == 6
     ]
@@ -1211,7 +1211,7 @@ def test_restart_boot_waits_and_traffic_share_one_journal(profiles):
 
 @pytest.mark.parametrize(
     ("profile", "hosts", "completed", "readbacks"),
-    [("routing-core", 3, 74, 41), ("full", 18, 2297, 856)],
+    [("routing-core", 3, 74, 41), ("full", 18, 2309, 862)],
 )
 def test_persistence_receipts_and_reopen(
     profiles, profile, hosts, completed, readbacks
@@ -1233,7 +1233,7 @@ def test_persistence_receipts_and_reopen(
         assert "running" not in diag["expected"]
         assert diag["serial_states"] == {"LINE_UP": 6}
         assert diag["startup_states"] == (
-            {"MATCH": 21} if hosts == 3 else {"MATCH": 746, "UNOBSERVABLE": 3}
+            {"MATCH": 21} if hosts == 3 else {"MATCH": 752, "UNOBSERVABLE": 3}
         )
     if profile == "full":
         key = next(
@@ -1959,3 +1959,29 @@ def test_voice_readiness_needs_two_fresh_cuts_and_independent_handsets(profiles)
             assert not ready()
             row[field] = True
     assert ready()
+
+
+def test_remote_peers_need_all_six_startup_sections(profiles):
+    """A startup row with missing lines cannot qualify remote call routing."""
+    from scripts.closed_audit import _peers_matched
+    from scripts.closed_dial import remote_peers
+
+    p, m = profiles["full"]
+    p = deepcopy(p)
+    if not any(a["kind"] == "remote_dial_peer" for a in p["actions"]):
+        p["actions"].extend(remote_peers(p))
+    else:
+        assert _audit(p, m, _session(p, m, "deploy"))["deploy"]["remote_peers_matched"]
+    rows = {
+        a["id"]: _startup(a) for a in p["actions"] if a["kind"] == "remote_dial_peer"
+    }
+    assert _peers_matched(p, rows)
+    for row in rows.values():
+        row.update(matched=2, code="PARTIAL")
+        assert not _peers_matched(p, rows)
+        row.update(matched=3, code="LINES_PRESENT")
+        row["ambiguous"] = ["session_target"]
+        row["state"] = "AMBIGUOUS"
+        assert not _peers_matched(p, rows)
+        row.update(ambiguous=[], state="MATCH")
+    assert _peers_matched(p, rows)

@@ -134,7 +134,8 @@ def test_routing_core_l3_and_clocks_are_not_guessed(full):
 
 def test_all_typed_actions_covered_with_prerequisites(full, composition):
     """Verify every typed action, phase, dependency and endpoint program."""
-    rows = full["actions"]
+    rows = full["actions"][:-6]
+    assert [a["kind"] for a in full["actions"][-6:]] == ["remote_dial_peer"] * 6
     assert [r["phase"] for r in rows] == ["configuration"] * 445 + ["voice"] * 153 + [
         "control"
     ] * 217

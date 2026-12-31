@@ -73,7 +73,7 @@ def test_compiled_steps() -> None:
     for profile, counts in (
         ("hardware", (0, 0, 0)),
         ("routing-core", (21, 120, 21)),
-        ("full", (884, 3858, 864)),
+        ("full", (890, 3888, 870)),
     ):
         data = compile_plan(ROOT, profile)
         result = json.loads(_run(data))
@@ -83,10 +83,10 @@ def test_compiled_steps() -> None:
             result["statuses"].get("ACCEPTED", 0),
         ) == counts
         if profile == "full":
-            assert len(data["actions"]) == 815
+            assert len(data["actions"]) == 821
             assert len(data["voice_signals"]) == 69
             assert result["statuses"] == {
-                "ACCEPTED": 864,
+                "ACCEPTED": 870,
                 "AP_NO_ADDRESS_CHANNEL": 17,
                 "LOCAL_DIAL_RULE": 3,
             }

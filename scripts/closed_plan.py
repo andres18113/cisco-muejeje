@@ -85,7 +85,7 @@ _CORE = (
 # Bind rendered effects as well as semantic inputs. Expanding a renderer or
 # changing a model mapping requires a fresh review of the resulting workload.
 _RENDERED = {
-    "full": "2e53360d6f1bb40d7ed26f45a089fa0e1e506383f6603d3e820edad80b29c757",
+    "full": "bcd1ba92e30e8de7515e4ba967b3d0af8ffbbedb52af54c4d15f623207ca677e",
     "hardware": "5d82e30998a496cacb1c5f12a39130731f0a3a7eeb44d84c47f73f1f3332b2a3",
     "routing-core": "4329e131b9523abebf16d7cc007d42aceb61cfc30570af6d51178fe993e3ddb2",
 }
@@ -626,6 +626,8 @@ def compile_plan(root: Path, profile: str) -> dict:
         verification=verification,
     )
     if profile == "full":
+        peers = runpy.run_path(str(Path(__file__).with_name("closed_dial.py")))
+        actions.extend(peers["remote_peers"](workload))
         # Restart CDP once on every switch with phones. Keep these rows apart
         # from the actions because no saved configuration can show a restart.
         workload["cdp_refresh"] = [
