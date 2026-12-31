@@ -1,0 +1,376 @@
+// Run against the actual module source with a deliberately small Cisco IPC surface.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const file = path.resolve(__dirname, "../EXTENSION/agent/operations.js");
+const scope = vm.createContext({});
+vm.runInContext(fs.readFileSync(file, "utf8"), scope, {filename: file});
+const effects = [];
+const devices = [];
+const links = [];
+const byName = name => devices.find(d => d.getName() === name);
+function device(name, type, model, x, y) {
+    const ports = [];
+    const dev = {
+        getName: () => name, getType: () => type, getModel: () => model,
+        getXCoordinate: () => x, getYCoordinate: () => y,
+        setName: next => { effects.push("rename"); name = next; },
+        getPort: id => ports.find(p => p.getName() === id),
+        getPortCount: () => ports.length, getPortAt: i => ports[i]
+    };
+    function port(id) {
+        return {
+            getName: () => id, getOwnerDevice: () => dev, getLink: () => null,
+            setDhcpClientFlag: on => effects.push([id, "dhcp", on]),
+            setIpSubnetMask: (ip, mask) => effects.push([id, ip, mask]),
+            setDefaultGateway: ip => effects.push([id, "gateway", ip]),
+            setDnsServerIp: ip => effects.push([id, "dns", ip])
+        };
+    }
+    ports.push(port("Eth0"), port("Eth1"));
+    ports[0].getIpAddress = () => "192.0.2.3";
+    ports[0].getSubnetMask = () => "255.255.255.0";
+    return dev;
+}
+const network = {
+    getDeviceCount: () => devices.length, getDeviceAt: i => devices[i],
+    getDevice: byName, getLinkCount: () => links.length, getLinkAt: i => links[i]
+};
+const workspace = {
+    addDevice(type, model, x, y) {
+        effects.push("add");
+        devices.push(device("PC0", type, model, x, y));
+        return "PC0";
+    },
+    createLink(a, p, b, q, cable) {
+        effects.push(["link", a, p, b, q, cable]);
+        const first = byName(a).getPort(p), second = byName(b).getPort(q);
+        const link = {getPort1: () => first, getPort2: () => second};
+        links.push(link);
+        first.getLink = second.getLink = () => link;
+        return true;
+    }
+};
+let version = "9.0.1.0858";
+let factoryCalls = 0;
+const moduleFactory = {getDescriptor: () => ({getType: () => 2, getModel: () => "HWIC-2T"})};
+assert.throws(() => scope.cmOperations({}), /cmLab/);
+const ops = scope.cmRegistry({
+    network: () => network,
+    appWindow: () => ({getVersion: () => version, getActiveWorkspace: () => ({getLogicalWorkspace: () => workspace})}),
+    hardwareFactory: () => { ++factoryCalls; return {modules: () => moduleFactory}; }
+}, true);
+const create = {type: 8, model: "PC-PT", x: -1.25, y: 0, name: 'Lab "東京"'};
+const pair = {device_a: create.name, port_a: "Eth1", device_b: "other", port_b: "Eth0", cable: 8100};
+const endpoint = {name: create.name, port: "Eth1"};
+const address = {...endpoint, address: "192.0.2.70", mask: "255.255.255.0",
+    gateway: "192.0.2.1", dns: "192.0.2.2"};
+const install = {name: "other", slot: "0", model: "HWIC-2T", power_cycle: true};
+const query = {name: "other", query: "show_ip_interface_brief"};
+const samples = {"topology.observe": {}, "device.create": create, "link.create": pair,
+    "module.observe": {name: "other"}, "module.install": install,
+    "ios.state": {name: "other"}, "ios.query": query, "ios.hostname": {name: "other", hostname: "Edge-2"},
+    "endpoint.dhcp": endpoint, "endpoint.static": address};
+
+assert.deepEqual(Object.keys(ops).sort(), Object.keys(samples).sort());
+for (const [key, args] of Object.entries(samples)) {
+    assert.equal(ops[key].mutates, !key.endsWith(".observe") && key !== "ios.state");
+    assert.equal(ops[key].validate(args), true);
+    for (const malformed of [null, [], true, "", {...args, source: "text"},
+        JSON.parse(JSON.stringify(args).replace(/^\{/, '{"__proto__":null' + (Object.keys(args).length ? ',' : '')))]) {
+        assert.equal(ops[key].validate(malformed), false, key);
+    }
+    for (const field of Object.keys(args)) {
+        const partial = {...args};
+        delete partial[field];
+        assert.equal(ops[key].validate(partial), false);
+    }
+}
+assert.deepEqual(effects, []);
+const observe = () => JSON.parse(JSON.stringify(ops["topology.observe"].run({})));
+assert.deepEqual(observe(), {devices: [], links: []});
+const maker = ops["device.create"];
+for (const patch of [{type: "8"}, {type: 41}, {type: -1}, {type: 1.2}, {model: ""},
+    {name: "\u0000"}, {name: "a\n"}, {x: Infinity}, {y: 100001}]) {
+    assert.equal(maker.validate({...create, ...patch}), false);
+}
+// Risk L. The W1 build and exact type/model pair must match before entry.
+for (const bad of ["9.0.1", "9.0.1.0859", null, undefined, new String("9.0.1.0858")]) {
+    version = bad;
+    boundary(maker, create, 0, "MODEL_UNAVAILABLE");
+}
+version = "9.0.1.0858";
+for (const [type, model] of [[0, "2911"], [1, "2960-24TT"], [8, "PC-PT"], [9, "Server-PT"]]) {
+    for (const other of [0, 1, 8, 9]) {
+        if (other !== type) boundary(maker, {...create, type: other, model}, 0, "MODEL_UNAVAILABLE");
+    }
+    for (const invalid of [model + " ", model.toLowerCase() + "x", "__proto__", "other"]) {
+        boundary(maker, {...create, type, model: invalid}, 0, "MODEL_UNAVAILABLE");
+    }
+    // Stop at entry to verify acceptance without adding to the shared inventory.
+    const stop = new Error("entered");
+    assert.throws(() => maker.run({...create, type, model}, () => { throw stop; }), e => e === stop);
+}
+assert.equal(factoryCalls, 0);
+assert.deepEqual(effects, []);
+assert.equal(maker.run(create).created, true);
+assert.equal(factoryCalls, 0);
+assert.throws(() => maker.run(create));
+assert.deepEqual(effects, ["add", "rename"]);
+assert.deepEqual(observe().devices, [{...create, ports: ["Eth0=192.0.2.3/255.255.255.0", "Eth1"]}]);
+devices.push(device("other", 0, "2911", 0, 0));
+const linker = ops["link.create"];
+assert.equal(linker.validate({...pair, cable: 8115}), false);
+assert.throws(() => linker.run({...pair, port_a: "missing"}));
+assert.equal(linker.run(pair).created, true);
+assert.throws(() => linker.run(pair));
+assert.deepEqual(effects.slice(2), [["link", create.name, "Eth1", "other", "Eth0", 8100]]);
+links.push({getPort: () => devices[0].getPort("Eth0")});
+assert.deepEqual(observe().links, [
+    {device_a: create.name, port_a: "Eth1", device_b: "other", port_b: "Eth0"},
+    {device_a: create.name, port_a: "Eth0", device_b: null, port_b: null}
+]);
+links.push({getPort1: () => null});
+assert.throws(observe);
+links.pop();
+const fixed = ops["endpoint.static"];
+for (const patch of [{mask: "255.0.255.0"}, {address: "01.2.3.4"}, {gateway: "1.2.3.256"}, {dns: 0}]) {
+    assert.equal(fixed.validate({...address, ...patch}), false);
+}
+assert.throws(() => fixed.run({...address, port: "Eth2"}));
+const port = devices[0].getPort("Eth1");
+const setDns = port.setDnsServerIp;
+delete port.setDnsServerIp;
+assert.throws(() => fixed.run(address));
+assert.equal(effects.length, 3);
+port.setDnsServerIp = setDns;
+assert.equal(fixed.run(address).configured, true);
+assert.equal(ops["endpoint.dhcp"].run(endpoint).configured, true);
+assert.deepEqual(effects.slice(3), [
+    ["Eth1", "dhcp", false], ["Eth1", address.address, address.mask],
+    ["Eth1", "gateway", address.gateway], ["Eth1", "dns", address.dns], ["Eth1", "dhcp", true]
+]);
+
+const router = devices[1];
+let power = true;
+const cards = [];
+const root = {
+    getSlotCount: () => 2, getSlotTypeAt: slot => slot === 0 ? 2 : 1,
+    getModuleCount: () => cards.length, getModuleAt: i => cards[i]
+};
+const changes = [];
+router.getPower = () => power;
+router.setPower = on => { power = on; changes.push(on); };
+router.getRootModule = () => root;
+router.getDescriptor = () => ({isModuleTypeSupported: type => type === 2});
+router.addModule = (slot, type, model) => {
+    changes.push([slot, type, model]);
+    assert.equal(power, false);
+    cards.push({
+        getSlotPath: () => slot, getModuleType: () => type,
+        getDescriptor: () => ({getModel: () => model})
+    });
+    return true;
+};
+const addCard = ops["module.install"];
+for (const slot of ["00", "", 0, "0/0", "256", "0\n"]) {
+    assert.equal(addCard.validate({...install, slot}), false);
+}
+assert.equal(addCard.validate({...install, power_cycle: 1}), false);
+assert.throws(() => addCard.run({...install, model: "wrong"}));
+assert.throws(() => addCard.run({...install, slot: "1"}));
+assert.throws(() => addCard.run({...install, slot: "2"}));
+assert.deepEqual(changes, []);
+const add = router.addModule;
+router.addModule = () => { throw new Error("native failure"); };
+assert.throws(() => addCard.run(install));
+assert.deepEqual(changes, [false, true]);
+router.addModule = () => false;
+power = false;
+assert.throws(() => addCard.run(install));
+assert.deepEqual(changes, [false, true]);
+router.addModule = () => { power = true; throw new Error("device reset"); };
+assert.throws(() => addCard.run(install));
+assert.equal(power, false);
+assert.equal(changes.pop(), false);
+power = true;
+router.addModule = add;
+assert.equal(addCard.run(install).installed, true);
+assert.throws(() => addCard.run(install));
+assert.deepEqual(changes, [false, true, false, ["0", 2, "HWIC-2T"], true]);
+const observed = ops["module.observe"].run({name: "other"});
+assert.equal(observed.modules[0].model, "HWIC-2T");
+assert.equal(observed.power, true);
+
+router.isBooting = () => false;
+router.getEnableSecret = router.getEnablePassword = () => "";
+const cli = [];
+let hostname = "R1";
+let prompt = "R1#";
+let mode = "enable";
+let output = "R1#";
+let input = "";
+const terminal = {
+    getOwnerDevice: () => router, getMode: () => mode, getPrompt: () => prompt,
+    getCommandInput: () => input, getOutput: () => output
+};
+router.getIpcTerminalLine = router.getConsoleLine = () => terminal;
+router.getHostName = () => hostname;
+router.setHostName = next => { cli.push(next); hostname = next; };
+router.enterCommand = (cmd, commandMode) => {
+    cli.push([cmd, commandMode]);
+    return [0, "Interface IP-Address OK?"];
+};
+const show = ops["ios.query"];
+const rename = ops["ios.hostname"];
+for (const id of ["show running-config", "constructor", "show_ip_interface_brief\nreload"]) {
+    assert.equal(show.validate({name: "other", query: id}), false);
+}
+for (const value of ["a\nshutdown", "-bad", "a-", "a".repeat(64), "a b"]) {
+    assert.equal(rename.validate({name: "other", hostname: value}), false);
+}
+for (const tail of ["R1#show\n--More--", "R1#\n--More--\n%SYS-1-NOTICE: log", "Password:"]) {
+    output = tail;
+    assert.throws(() => show.run(query));
+}
+output = "R1#";
+input = "conf";
+assert.throws(() => show.run(query));
+input = "";
+mode = "global";
+assert.throws(() => show.run(query));
+mode = "enable";
+assert.deepEqual(cli, []);
+assert.equal(show.run(query).status, 0);
+assert.deepEqual(cli, [["show ip interface brief", "enable"]]);
+router.enterCommand = () => [2, "invalid"];
+assert.throws(() => show.run(query));
+router.enterCommand = () => [0, "partial\n--More--"];
+assert.throws(() => show.run(query));
+router.enterCommand = () => null;
+assert.throws(() => show.run(query));
+// Cisco's direct hostname setter leaves the old IPC prompt on active lines.
+function renameScenario(fault) {
+    hostname = "R1";
+    prompt = output = "R1#";
+    mode = "enable";
+    router.enterCommand = (cmd, commandMode) => {
+        cli.push([cmd, commandMode]);
+        if (cmd === "hostname Edge-2") {
+            hostname = "Edge-2";
+            mode = fault === "wrong-mode" ? "user" : "global";
+            prompt = output = fault === "stale" ? "R1(config)#" : "Edge-2(config)#";
+            if (fault === "rejected") return [2, "invalid"];
+        } else if (cmd === "end") {
+            mode = "enable";
+            prompt = output = fault === "old-end" ? "R1#" : "Edge-2#";
+            if (fault === "pager") return [0, "--More--"];
+        } else return [0, "Interface IP-Address OK?"];
+        return [0, ""];
+    };
+}
+const renamed = {name: "other", hostname: "Edge-2"};
+renameScenario("");
+assert.equal(rename.run(renamed).hostname, "Edge-2");
+assert.equal(show.run(query).status, 0);
+assert.deepEqual(cli.slice(1), [["hostname Edge-2", "global"], ["end", ""],
+    ["show ip interface brief", "enable"]]);
+// Reproduce the internal no-history logged-out line, separate from a
+// visible console that is still displaying the startup dialog.
+renameScenario("");
+const {getOutput, ...ipcLine} = terminal;
+router.getIpcTerminalLine = () => ipcLine;
+router.getConsoleLine = () => ({...terminal, getOutput: () => "initial configuration dialog?"});
+mode = "logout";
+prompt = "";
+assert.equal(rename.run(renamed).hostname, "Edge-2");
+assert.equal(show.run(query).status, 0);
+router.getIpcTerminalLine = router.getConsoleLine = () => terminal;
+for (const fault of ["wrong-mode", "stale", "rejected", "old-end", "pager"]) {
+    renameScenario(fault);
+    let entered = 0;
+    const before = cli.length;
+    assert.throws(() => rename.run(renamed, () => { entered++; }));
+    assert.equal(entered, 1);
+    assert.equal(cli.length - before, ["old-end", "pager"].includes(fault) ? 2 : 1);
+}
+renameScenario("");
+// Explicitly recreate the stale setter state for the pre-effect guards below.
+hostname = "Edge-2";
+
+// A handler may report a refusal only before crossing the effect boundary.
+// Include faults with the same text as a known guard to exercise provenance.
+function boundary(operation, args, starts, code) {
+    let entered = 0;
+    let failure;
+    try {
+        operation.run(args, () => { ++entered; });
+    } catch (caught) {
+        failure = caught;
+    }
+    assert.ok(failure);
+    assert.equal(entered, starts);
+    assert.equal(operation.refusalCode(failure), code);
+}
+const noEffect = [effects.length, changes.length, cli.length];
+boundary(maker, create, 0, "DUPLICATE_NAME");
+boundary(linker, {...pair, port_a: "bad"}, 0, "PORT_MISSING");
+boundary(linker, pair, 0, "PORT_NOT_FREE");
+boundary(fixed, {...address, port: "bad"}, 0, "PORT_MISSING");
+boundary(addCard, install, 0, "SLOT_OCCUPIED");
+input = "pending";
+boundary(show, query, 0, "CONSOLE_BUSY");
+input = "";
+boundary(show, query, 0, "IPC_LINE_BUSY");
+boundary(rename, {name: "missing", hostname: "A"}, 0, "DEVICE_MISSING");
+assert.deepEqual([effects.length, changes.length, cli.length], noEffect);
+assert.equal(maker.refusalCode({code: "DUPLICATE_NAME"}), null);
+
+// Once power can change, even a successful restoration cannot undo the claim.
+cards.length = 0;
+const setPower = router.setPower;
+router.setPower = value => {
+    setPower(value);
+    if (!value) throw new Error("SLOT_OCCUPIED");
+};
+boundary(addCard, install, 1, null);
+assert.equal(power, true);
+router.setPower = setPower;
+router.addModule = () => false;
+boundary(addCard, install, 1, null);
+assert.equal(power, true);
+
+// These second checks intentionally encounter a real guard from a preflight
+// path, but only after a mutable call has returned.
+router.addModule = (slot, type) => {
+    cards.push({getSlotPath: () => slot, getModuleType: () => type,
+        getDescriptor: () => ({getModel: () => ""})});
+    return true;
+};
+boundary(addCard, install, 1, null);
+const addDevice = workspace.addDevice;
+workspace.addDevice = (...args) => {
+    const nativeName = addDevice(...args);
+    network.getDevice = name => name === "race" ? router : byName(name);
+    return nativeName;
+};
+boundary(maker, {...create, name: "race"}, 1, null);
+network.getDevice = byName;
+
+const free = {...pair, port_a: "Eth0", port_b: "Eth1"};
+workspace.createLink = () => false;
+boundary(linker, free, 1, null);
+port.setDhcpClientFlag = () => { throw new Error("PORT_MISSING"); };
+boundary(fixed, address, 1, null);
+boundary(ops["endpoint.dhcp"], endpoint, 1, null);
+
+hostname = "R1";
+router.enterCommand = () => null;
+boundary(show, query, 1, null);
+router.enterCommand = () => { throw new Error("CONSOLE_BUSY"); };
+boundary(rename, {name: "other", hostname: "Edge-3"}, 1, null);
+router.getPower = () => { throw new Error("CONSOLE_BUSY"); };
+boundary(show, query, 0, null);
+console.log("PASS native operations, pre-effect refusals and post-entry uncertainty");

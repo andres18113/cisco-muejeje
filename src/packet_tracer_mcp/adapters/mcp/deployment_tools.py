@@ -174,32 +174,12 @@ def _deploy_classic(
             )
             link_fail_objs.append(lnk)
 
-    # --- Reconcile (fix F16): re-encola los comandos de los items faltantes y re-verifica.
-    # pt_live_deploy a veces dropea silenciosamente algunos dispositivos (típicamente
-    # Laptop-PT). Reusamos los `commands` ya generados, filtrando los que referencian a
-    # los dispositivos/enlaces fallidos (su nombre aparece entre comillas en lwAddDevice,
-    # lwAddLink y configurePcIp/configureIosDevice).
-    reconciled: dict[str, list[str]] = {"devices": [], "links": []}
+    # Recheck only the affected observations. A missing read never permits replay.
     if dev_fail or link_fail_objs:
-        names = set(dev_fail)
-        for lnk in link_fail_objs:
-            names.add(lnk.device_a)
-            names.add(lnk.device_b)
-        retry_cmds = [c for c in commands if any(f'"{n}"' in c for n in names)]
-        for cmd in retry_cmds:
-            if not submit(fire_and_forget_guard(cmd)):
-                return (
-                    "[ERROR] Falló el reconcile por el transporte fijado "
-                    f"'{operation_channel}'. No se intentó otro canal."
-                )
-            time.sleep(command_delay)
-
-        # Re-verificar dispositivos fallidos
         still_missing_dev = []
         for name in dev_fail:
             if _device_present(name, request):
                 dev_ok += 1
-                reconciled["devices"].append(name)
             else:
                 still_missing_dev.append(name)
         dev_fail = still_missing_dev
@@ -210,7 +190,6 @@ def _deploy_classic(
             verification = _verify_link(lnk)
             if verification.verified:
                 link_ok += 1
-                reconciled["links"].append(f"{lnk.device_a}:{lnk.port_a}")
             else:
                 still_failed_links.append(
                     f"{lnk.device_a}:{lnk.port_a} <-> "
@@ -230,11 +209,6 @@ def _deploy_classic(
         f"  Comandos enviados: {sent}",
         f"  Dispositivos: {dev_ok}/{len(plan.devices)} verificados",
     ]
-    if reconciled["devices"] or reconciled["links"]:
-        report.append(
-            f"  [OK] Reconciliados: {len(reconciled['devices'])} dispositivo(s), "
-            f"{len(reconciled['links'])} enlace(s) re-agregados tras drop."
-        )
     if dev_fail:
         report.append(f"  FAILED devices: {', '.join(dev_fail)}")
     report.append(f"  Enlaces: {link_ok}/{len(plan.links)} verificados")
