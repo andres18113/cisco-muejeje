@@ -1457,3 +1457,39 @@ responses without inferring registration or acceptance. Reject gaps and
 mismatches. Test each threshold, stale supervision, in-flight transitions,
 journal loss and both historical prefixes. Require independent review
 and a new authorized native trial before claiming efficacy.
+
+The private provisioner dot-sources `scripts/closed_memory_controls.ps1`
+and calls `Set-ClosedMemoryControls $patch $new 'diagnostic'` after the
+8/10 GiB cap checks, before script validation and sealing. It replaces
+the reviewed monitor, driver and both driver pins in memory. Use only a
+newly assembled controller. The profile must match the reviewed scope.
+Keep diagnostics outside the module. The Windows job already provides
+the cap measurements. A Rust or C allocator in another process would
+not govern Qt allocations.
+
+| Profile | Warn | Drain |
+| --- | ---: | ---: |
+| diagnostic | 50% | 65% |
+| scale | 70% | 80% |
+
+These provisional thresholds use the higher fraction of process and job
+peaks. The monitor samples every 500 ms while the retained owner is valid,
+records current private bytes and peaks in `monitor/memory.csv` when
+archived, and publishes a session pulse every two seconds. The engine
+accepts only the current or preceding slot, slows dispatch to at least
+500 ms on warning, and preserves the short read-only save handshake.
+A direct jump to drain stops admission immediately at the next check.
+A synchronous native call can outlast the reserve. Keep the hard limits.
+
+Seal the trace alongside the original observations. For an interrupted
+pre-save radio phase with zero active job processes, run
+`python -m scripts.closed_reconcile FOLDER --trial ID --sha256 DIGEST`
+using the separately retained digest of `SHA256SUMS`. A consistent prefix
+classifies the last operation only. A missing receipt or response remains
+unknown. Preserve the spent grant and require independent disposition.
+
+Independent review by the native memory reviewer found log writes before
+drain, stale pulses hiding drain, inconsistent pulse selection at entry
+and unchecked permit copies. The revised controls reserve the stop marker
+before admitting work, move it before tracing, check drain first and bind
+the issued, published and recorded permits byte for byte.

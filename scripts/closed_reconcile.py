@@ -79,7 +79,11 @@ def reconcile(folder: Path, trial: str, sha256: str) -> dict:
     files = _inventory(Path(os.path.abspath(folder)), sha256)
     plan = compile_plan(ROOT, "full")
     try:
-        entry = _object(files["records/entry.json"])
+        ticket = files["records/entry.json"]
+        _require(ticket == files["monitor/issued.txt"] == files["records/permit.json"])
+        entry = _object(ticket)
+        _require(set(entry) == {"trial", "session", "role", "build", "issued"})
+        _require(type(entry["issued"]) is int and 0 < entry["issued"] < 2**53)
         manifest = _object(files["provenance/manifest.json"])
         run = files["provenance/grant-panel.txt"].decode("utf-8-sig").splitlines()[0]
         session = files["monitor/session.txt"].decode("utf-8-sig").strip()

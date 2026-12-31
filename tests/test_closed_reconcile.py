@@ -123,6 +123,9 @@ def copy(tmp_path, plan, manifest):
         ),
         "records/iot-intent-1.json": journal(plan)["iot-intent-1"],
     }
+    items["monitor/issued.txt"] = items["records/permit.json"] = items[
+        "records/entry.json"
+    ]
     for k, value in items.items():
         p = root / k
         p.parent.mkdir(exist_ok=True, parents=True)
@@ -168,6 +171,8 @@ def test_reject_evidence_drift(copy):
 @pytest.mark.parametrize(
     "name, field, value",
     [
+        ("monitor/issued.txt", "issued", 124),
+        ("records/permit.json", "trial", RUN),
         ("monitor/FAILED.json", "jobActive", False),
         ("monitor/FAILED.json", "run", SESSION),
         ("records/entry.json", "build", "1" * 64),
@@ -231,5 +236,13 @@ def test_bounded_external_profile(copy):
     assert reconcile(copy, TRIAL, seal(copy))["status"] == "EFFECT_UNKNOWN"
     with profile.open("ab") as stream:
         stream.write(b"\n")
+    with pytest.raises(ValueError):
+        reconcile(copy, TRIAL, seal(copy))
+
+
+@pytest.mark.parametrize("name", ["monitor/issued.txt", "records/permit.json"])
+def test_no_missing_ticket_copy(copy, name):
+    """Every independently captured copy of the permit must be present."""
+    (copy / name).unlink()
     with pytest.raises(ValueError):
         reconcile(copy, TRIAL, seal(copy))

@@ -29,6 +29,8 @@ function cmClosedContext(filename) {
 function cmClosedPressure(a, state) {
     var files = a.files, root = a.dir + "/memory-", slot = Math.floor(Date.now() / 2000);
     var pulse = root + slot + ".txt", warning = root + "warn";
+    // Drain is durable. A slow native call may outlive the last valid pulse.
+    cmRequire(files.fileExists(root + "drain") === false, "MEMORY_DRAIN");
     var present = files.fileExists(pulse);
     if (present === false) {
         pulse = root + (slot - 1) + ".txt";

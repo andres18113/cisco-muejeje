@@ -54,3 +54,11 @@ for(const slot of [6171,6172]) {
     assert.equal(f.host.writes.length,1);
     assert.equal(f.saves.length,0);
 }
+
+// A slow synchronous call may return long after the last pulse expired.
+{
+    const f=fixture();
+    f.files.set(f.path("memory-drain"),f.a.session);
+    assert.equal(f.run().code,"MEMORY_DRAIN");
+    assert(!f.dirs.has(f.base+"/deploy.claim"));
+}
