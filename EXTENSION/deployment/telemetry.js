@@ -151,13 +151,15 @@ function cmClosedTelemetry(ipc, plan, owns) {
     function endpoint(a, row) {
         var phone = ipc.network().getDevice(a.phone);
         requireFact(phone && phone.getModel() === "7960" && phone.getType() === 12 &&
-            phone.getName() === a.phone, "TELEMETRY_PHONE");
+            phone.getName() === a.phone && (!owns || owns(a.phone, phone) === true), "TELEMETRY_PHONE");
         // Apply the source rule here too, without the configuration reader.
         var total = phone.getPortCount(), deviceMac = null, cableMac = null, svi = null;
         requireFact(total % 1 === 0 && total >= 1 && total <= 32, "TELEMETRY_PHONE_PORTS");
         for (var i = 0; i < total; i++) {
             var p = phone.getPortAt(i);
-            requireFact(p && p.getOwnerDevice().getName() === a.phone, "TELEMETRY_PORT_OWNER");
+            var owner = p && p.getOwnerDevice();
+            requireFact(owner && owner.getName() === a.phone && (!owns || owns(a.phone, owner) === true),
+                "TELEMETRY_PORT_OWNER");
             if (!deviceMac && typeof p.getMacAddress === "function") {
                 var raw = p.getMacAddress(), text = String(raw).replace(/[.:-]/g, "");
                 if (/^[a-f\d]{12}$/i.test(text) && !/^0+$/.test(text)) {

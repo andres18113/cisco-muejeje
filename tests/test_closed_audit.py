@@ -1911,3 +1911,48 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
     assert not result["records_consistent"]
     assert result["deploy"]["traffic"]["cold_replies"] == 23
     assert result["deploy"]["traffic"]["warm_replies"] == 24
+
+
+def test_voice_readiness_needs_two_fresh_cuts_and_independent_handsets(profiles):
+    """Registration totals cannot substitute for consistent handset observations."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+
+    def ready():
+        return _audit(p, m, d)["deploy"]["voice_ready"]
+
+    assert not ready()
+    window = d["settle-after"]
+    window["first"]["sim_ms"] = 100
+    window["last"]["sim_ms"] = 600
+    window.update(
+        samples=2,
+        elapsed_ms=10000,
+        duplicate_samples=0,
+        stable=dict(prior=dict(window["first"]), elapsed_ms=0, matched=176),
+    )
+    assert ready()
+    for field, value in (
+        ("matched", 175),
+        ("matched", True),
+        ("elapsed_ms", 1),
+        ("prior", dict(window["first"], sim_ms=101)),
+        ("prior", dict(window["first"], phones_dhcp=68)),
+    ):
+        was = window["stable"][field]
+        window["stable"][field] = value
+        assert not ready()
+        window["stable"][field] = was
+    window["last"]["sim_ms"] = 599
+    assert not ready()
+    window["last"]["sim_ms"] = 600
+    window["duplicate_samples"] = 1
+    assert not ready()
+    window["duplicate_samples"] = 0
+    for i in range(3):
+        row = d[f"registration-{i}"]["result"]["rows"][-1]
+        for field in ("sviDhcp", "sviMatches", "binding", "sviPresent"):
+            row[field] = False
+            assert not ready()
+            row[field] = True
+    assert ready()

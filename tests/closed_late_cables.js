@@ -55,7 +55,7 @@ function deployment(options = {}) {
                 }
                 if (c === "switchport voice vlan 20") voice.add(d.getName() + "|" + ios.scope);
                 for (const [cmd, s] of [["ip dhcp pool ", "dhcp-config"], ["vlan ", "config-vlan"],
-                    ["router rip", "config-router"], ["telephony-service", "config-telephony"],
+                    ["dial-peer voice ", "config-dial-peer"], ["router rip", "config-router"], ["telephony-service", "config-telephony"],
                     ["ephone-dn ", "config-ephone-dn"], ["ephone ", "config-ephone"]]) {
                     if (c.startsWith(cmd)) [ios.mode, ios.suffix] = [s, "(" + s + ")#"];
                 }
@@ -244,12 +244,13 @@ if (require.main !== module) {
     assert.equal(quiet.error, null);
     const windows = quiet.log.filter(x => /^settle/.test(x.kind));
     assert.deepEqual(windows.map(x => [x.kind, x.code]), [["settle-wired", "OBSERVED"],
-        ["settle-before", "VOICE_MISSING"], ["settle-after", "VOICE_MISSING"]]);
+        ["settle-before", "VOICE_MISSING"], ["settle-after", "TIMEOUT"]]);
     const effects = d => JSON.stringify(d.log.filter(x => !/^settle/.test(x.kind)));
     assert.equal(effects(quiet), effects(normal));
     const labels = d => d.records.map(([k]) => k);
     assert.deepEqual(labels(quiet), labels(normal));
     for (const [key, body] of quiet.records.filter(([k]) => /^settle-(before|after)$/.test(k))) {
+        if (key === "settle-after") { assert.ok(body.elapsed_ms >= 120000); continue; }
         assert.equal(body.missing.map(x => x.sample).join(), "1,2,3,4", key);
         assert.ok(body.elapsed_ms >= 30000 && body.elapsed_ms < 32000, key);
     }
@@ -260,7 +261,7 @@ if (require.main !== module) {
             const make = ctx.cmClosedSettle;
             let ended = false;
             ctx.cmClosedSettle = (...args) => {
-                const w = make(...args), wanted = args[5] === true && args[4] === (key === "settle-before");
+                const w = make(...args), wanted = args[key === "settle-before" ? 5 : 6] === true;
                 return {poll: t => { const v = w.poll(t); ended = wanted && v !== null; return v; }};
             };
             ctx.cmClosedLease = () => { if (ended) throw Error("SUPERVISION_LOST"); };

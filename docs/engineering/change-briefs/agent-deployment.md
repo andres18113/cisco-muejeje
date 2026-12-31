@@ -1347,3 +1347,21 @@ Stop on an uncertain effect and reconcile the original evidence only.
 Seal evidence, remove only the temporary module, verify restoration,
 close the owned instance normally and confirm both exits and fault checks.
 Leave acceptance to the owner.
+
+
+### CP-SCALE voice convergence during deployment (risk L)
+
+After the bounded discovery and control phases, require two consecutive
+complete DHCP observations of the same 69 handsets and 107 wired clients,
+at least 500 simulated milliseconds apart. Compare addresses in fixed
+plan order against freshly owned devices. Keep values private. Record
+elapsed times, counts and any duplicate readings. Drift resets the pair.
+An unavailable clock or timeout withholds readiness. Preserve the final
+readings and continue independent observations without replay.
+
+Before considering a call, audit the same deployment's three ordered
+CME tables against all bindings and current Vlan20 addresses. Require no
+shared identity or address. Reopening a copy cannot qualify the original
+session. This check gives no call or audio credit. Exercise permutations,
+missing samples, clock faults, contradictory handsets and forged totals.
+Review the integrated source and private closure path before LIVE work.

@@ -301,9 +301,7 @@ function cmClosedAdvance(a, r) {
             if (key && r.settled !== key) {
                 if (!r.settling) r.settling = cmClosedSettle(ipc, plan, p.owns,
                     key === "settle-wired", key === "settle-before",
-                    // After a restart the last window must not end early for
-                    // missing voice, or it would close before CDP can recover.
-                    key === "settle-before" || (key === "settle-after" && !r.restarted));
+                    key === "settle-before", key === "settle-after");
                 var windowResult = r.settling.poll(now);
                 cmClosedLease(a, r);
                 cmRequire(r.context === cmClosedContext(""), "LOST_WORKSPACE");

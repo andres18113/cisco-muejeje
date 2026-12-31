@@ -418,3 +418,16 @@ if (process.argv.includes("--compiled")) {
     }
     console.log(JSON.stringify({counts:counts.sort((a,b)=>a-b),up,queries:m.log.length}));
 } else console.log("closed telemetry checks passed");
+
+// Deployment alone has ownership receipts. A same-name replacement or
+// borrowed port is ineligible even if every displayed value agrees.
+for (const change of ["device", "port"]) {
+    const m = simulate(demo), original = new Map(m.network);
+    const code = make(m.ipc, demo, (name,d) => original.get(name) === d);
+    const phone = m.network.get("phone2");
+    if (change === "device") m.network.set("phone2", {...phone});
+    else phone.ports.at(-1).getOwnerDevice = () => ({...phone});
+    assert.throws(() => code.registrations("Router0"), /TELEMETRY_PHONE|TELEMETRY_PORT_OWNER/);
+    assert.throws(() => code.registrations("Router0"), /TELEMETRY_BLOCKED/);
+    assert.deepEqual(m.log, ["show ephone"]);
+}

@@ -100,6 +100,7 @@ const normal = run(), baseline = run({change: w => w.neighbors.set(uplinks[0].ph
     });
     assert.equal(record(normal, "settle-before").code, "VOICE_MISSING");
     assert.equal(record(normal, "settle-after").code, "OBSERVED");
+    assert.equal(record(normal, "settle-after").stable.matched, 176);
     assert.equal(record(normal, "voice-ports").matched, 69);
     assert.doesNotMatch(JSON.stringify(normal.records.filter(([k]) => /^discovery/.test(k))), /0200[.:]/);
     assert.equal(normal.a.panel.count, baseline.a.panel.count + 8);
@@ -155,7 +156,7 @@ for (const [label, wrong, change, late] of gates) {
     assert.ok(!d.records.some(([k]) => /^discovery-\d/.test(k)), label);
     assert.equal(d.a.panel.count, baseline.a.panel.count, label);
     assert.ok(d.log.some(x => /^spanning-tree/.test(x.command || "")), label);
-    if (!late) assert.equal(record(d, "settle-after").code, "VOICE_MISSING", label);
+    if (!late) assert.equal(record(d, "settle-after").code, "TIMEOUT", label);
 }
 // A switch whose phones recover by themselves after the gate is skipped alone.
 for (const at of [0, 3, 7]) {

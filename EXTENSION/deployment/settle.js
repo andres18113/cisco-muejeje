@@ -1,9 +1,11 @@
 // One advisory observation window in an owned full deployment. Never use
 // these counts as proof of leases, forwarding, power, or registration.
-function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing) {
+function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing, finalWindow) {
     var models = {}, phones = {}, gateways = {}, targets = [], seen = {};
     var started = null, previous = null, next = null, first = null, last = null;
     var samples = 0, busy = false, done = false, fault, missing = [];
+    var candidate = null, addresses = null, duplicateSamples = 0;
+    var clockLost = false, previousSim = 0;
     function check(ok, code) {
         if (!ok) {
             fault = new Error(code);
@@ -22,7 +24,7 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing) {
         targets.push({name:name, model:model, voice:voice, prefix:gateway.slice(0, -1)});
     }
     check(plan.profile === "full" && typeof owns === "function" &&
-        !(wiredOnly && endMissing), "SETTLE_PLAN");
+        !(wiredOnly && endMissing) && !(finalWindow && (wiredOnly || shortWindow || endMissing)), "SETTLE_PLAN");
     plan.devices.forEach(function (d) {
         check(!models["@" + d.name], "SETTLE_PLAN");
         models["@" + d.name] = d.model;
@@ -134,6 +136,14 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing) {
                 view[t.voice ? "phones_ipv4" : "wired_ipv4"]++;
             }
         });
+        if (finalWindow) {
+            if (view.duplicates) duplicateSamples++;
+            if (view.sim_ms === null || view.sim_ms < previousSim) clockLost = true;
+            previousSim = view.sim_ms;
+            // Plan order fixes the correspondence with each freshly owned
+            // endpoint. Never persist an address or a native wrapper.
+            addresses = values;
+        }
         return view;
     }
     // Every wired client holds its own lease and no phone has a voice
@@ -177,13 +187,33 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing) {
                             samples:samples, first:first, last:last, missing:missing};
                     }
                 }
-                if (last.wired_dhcp !== wired || last.wired_ipv4 !== wired) return null;
-                if (!wiredOnly && (last.svi !== 69 || last.phones_dhcp !== 69 ||
-                        last.phones_ipv4 !== 69)) return null;
+                if (last.wired_dhcp !== wired || last.wired_ipv4 !== wired ||
+                        (!wiredOnly && (last.svi !== 69 || last.phones_dhcp !== 69 ||
+                        last.phones_ipv4 !== 69))) {
+                    candidate = null;
+                    return null;
+                }
+                if (finalWindow) {
+                    var prior = candidate;
+                    candidate = clockLost ? null :
+                        {elapsed:elapsed, view:last, addresses:addresses};
+                    if (!prior || !candidate || last.sim_ms - prior.view.sim_ms < 500 ||
+                            !addresses.every(function (ip, i) { return ip === prior.addresses[i]; })) {
+                        return null;
+                    }
+                }
                 code = "OBSERVED";
             }
             done = true;
-            return {code:code, verified:false, elapsed_ms:elapsed, samples:samples, first:first, last:last};
+            var result = {code:code, verified:false, elapsed_ms:elapsed, samples:samples, first:first, last:last};
+            if (finalWindow) {
+                result.duplicate_samples = duplicateSamples;
+                if (code === "OBSERVED") {
+                    result.stable = {prior:prior.view, elapsed_ms:prior.elapsed, matched:addresses.length};
+                }
+                candidate = addresses = null;
+            }
+            return result;
         } catch (error) {
             done = true;
             if (error && error === fault) throw error;

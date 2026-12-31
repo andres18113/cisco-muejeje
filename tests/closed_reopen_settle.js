@@ -145,6 +145,7 @@ for (const end of [10000, 120000]) {
         role:"deploy",filename:"",context:"bound",steps,cabled:true,
         physical:{owns:(name,d)=>net.get(name)===d,custody:()=>true},
         config:{apply:()=>({done:true}), observe:()=>({code:"MATCH"})}};
+    if (end === 10000) ipc.simulation=()=>({getCurrentSimTime:()=>clock,isSimulationMode:()=>false});
     ctx.cmClosedDiscovery=()=>({gate:()=>({ready:false})});
     const tick=()=>ctx.cmClosedAdvance(a,r);
     for (const [i,label] of [[0,null],[1,"settle-wired"],[2,null],[3,"settle-before"],[4,"settle-after"]]) {
@@ -156,6 +157,11 @@ for (const end of [10000, 120000]) {
             assert.equal(log.length,size);
             clock+=end;
             state.ready=true;
+            if (label==="settle-after" && end===10000) {
+                assert.equal(tick(),400);
+                assert.equal(log.length,size);
+                clock+=10000;
+            }
             assert.equal(tick(),20);
             assert.deepEqual(log.at(-1),[label,end===10000?"OBSERVED":"TIMEOUT"]);
             assert.equal(r.position,i);

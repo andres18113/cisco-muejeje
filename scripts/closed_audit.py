@@ -535,6 +535,13 @@ def _valid_missing(row):
 def _valid_settle(row, wired_only=False, short_window=False, late=False):
     ceiling = 120000 if wired_only else 180000 if short_window else 300000
     fields = {"code", "verified", "elapsed_ms", "samples", "first", "last"}
+    final = "duplicate_samples" in row
+    if final:
+        if not late or short_window or wired_only:
+            return False
+        fields.add("duplicate_samples")
+        if row.get("code") == "OBSERVED":
+            fields.add("stable")
     ended = late and not wired_only and row.get("code") == "VOICE_MISSING"
     if set(row) != (fields | {"missing"} if ended else fields):
         return False
@@ -575,15 +582,49 @@ def _valid_settle(row, wired_only=False, short_window=False, late=False):
             return view["wired_dhcp"] == view["wired_ipv4"] == 105
         return all(view[key] == expected for key, expected in _ACQUIRED.items())
 
-    if n > 1 and acquired(row["first"]):
+    if not final and n > 1 and acquired(row["first"]):
         return False
     start, end = (row[key]["sim_ms"] for key in ("first", "last"))
     if start is None and n > 12:
         return False
     limit = 120000 if start is None else ceiling
+    if final:
+        duplicates = row["duplicate_samples"]
+        if not _natural(duplicates) or not 0 <= duplicates <= n:
+            return False
+        visible = int(bool(row["first"]["duplicates"]))
+        if n > 1:
+            visible += bool(row["last"]["duplicates"])
+        if duplicates < visible or duplicates > visible + max(0, n - 2):
+            return False
+        if row["code"] == "OBSERVED":
+            pair = row["stable"]
+            if not isinstance(pair, dict) or set(pair) != {
+                "elapsed_ms",
+                "prior",
+                "matched",
+            }:
+                return False
+            at, prior = pair["elapsed_ms"], pair["prior"]
+            return (
+                n >= 2
+                and elapsed < limit
+                and _natural(at)
+                and 10000 * (n - 2) <= at <= elapsed - 10000
+                and isinstance(prior, dict)
+                and _natural(prior.get("sim_ms"))
+                and _same(prior, _ACQUIRED | {"sim_ms": prior["sim_ms"]})
+                and (n != 2 or (at == 0 and _same(prior, row["first"])))
+                and _natural(start)
+                and _natural(end)
+                and start <= prior["sim_ms"] <= end - 500
+                and _same(pair["matched"], 176)
+                and acquired(row["last"])
+                and (n == 2 or duplicates <= visible + n - 3)
+            )
     if ended:
-        return elapsed < limit and _valid_missing(row)
-    if acquired(row["last"]):
+        return not final and elapsed < limit and _valid_missing(row)
+    if not final and acquired(row["last"]):
         return row["code"] == "OBSERVED" and elapsed < limit
     enough = start is None or end is None or end - start >= 90000
     return (
@@ -1232,13 +1273,15 @@ class _Session:
             self.report["settling"] = {}
             for key in windows:
                 sample = self.require(key)
-                if _valid_settle(
+                if not (
+                    self.restarts
+                    and key == "settle-after"
+                    and sample.get("code") == "VOICE_MISSING"
+                ) and _valid_settle(
                     sample,
                     key == "settle-wired",
                     key in ("settle-before", "settle"),
-                    # After a restart the last window never ends early.
-                    key == "settle-before"
-                    or (key == "settle-after" and not self.restarts),
+                    key in ("settle-before", "settle-after"),
                 ):
                     self.report["settling"][key] = sample
                 else:
@@ -1477,6 +1520,29 @@ def audit(
     return _audit(plan, manifest, deploy, reopen)
 
 
+def _voice_ready(session):
+    """Require a stable original deployment and complete, independent CME reads."""
+    settle = session.report.get("settling", {}).get("settle-after", {})
+    network = session.report.get("registration_network", {})
+    if (
+        not session.deploy
+        or _faults(session)
+        or not settle.get("stable")
+        or settle["duplicate_samples"]
+        or network.get("verified") is not True
+        or network["confirmed"] != 69
+        or len(session.extras.get("registration", ())) != 3
+    ):
+        return False
+    # The in-order, cumulative network was reconstructed only after checking
+    # every expected extension, handset identity, SVI and cross-site collision.
+    return all(
+        row["sviDhcp"] is True
+        for i in range(3)
+        for row in session.data[f"registration-{i}"]["result"]["rows"]
+    )
+
+
 def _audit(plan, manifest, deploy, reopen=None):
     left = _Session(plan, manifest, deploy, "deploy")
     report = dict(
@@ -1495,6 +1561,8 @@ def _audit(plan, manifest, deploy, reopen=None):
             voice_signals=len(plan["voice_signals"]),
         ),
     )
+    if plan["profile"] == "full":
+        report["deploy"]["voice_ready"] = _voice_ready(left)
     ok = not left.errors
     if reopen is not None:
         right = _Session(plan, manifest, reopen, "reopen")

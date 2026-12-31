@@ -298,3 +298,77 @@ for (const recovers of [false,true]) {
     }
     show();
 }
+
+// Final deployment only. A release needs the same address on each owned
+// endpoint in two consecutive samples, even when all totals still match.
+function finalWindow() {
+    return make(f.ipc,plan,x,false,false,false,true);
+}
+let sim=5000;
+f.ipc.simulation=()=>({getCurrentSimTime:()=>sim,isSimulationMode:()=>false});
+for (const group of [phones, pcs]) {
+    // Exercise identity-preserving swaps in every pool and both device classes.
+    const pairs=new Map();
+    for (const p of group) {
+        const prefix=p.ip.slice(0,p.ip.lastIndexOf("."));
+        if (!pairs.has(prefix)) pairs.set(prefix,[]);
+        pairs.get(prefix).push(p);
+    }
+    for (const hosts of pairs.values()) {
+        if (hosts.length<2) continue;
+        const a=hosts[0], b=hosts.at(-1), w=finalWindow();
+        assert.equal(w.poll(0),null);
+        [a.ip,b.ip]=[b.ip,a.ip];
+        sim+=500;
+        assert.equal(w.poll(10000),null);
+        sim+=500;
+        const r=w.poll(20000);
+        assert.equal(r.code,"OBSERVED");
+        assert.equal(r.stable.matched,176);
+        assert.equal(r.stable.elapsed_ms,10000);
+        assert.equal(r.stable.prior.sim_ms,sim-500);
+        assert.equal(r.duplicate_samples,0);
+        assert.doesNotMatch(JSON.stringify(r),/\d+\.\d+\.\d+\.\d+|Router|FastEthernet|[0-9a-f]{8}-/i);
+        [a.ip,b.ip]=[b.ip,a.ip];
+    }
+}
+{
+    const w=finalWindow();
+    assert.equal(w.poll(0),null);
+    sim+=500;
+    const restore=swap(pcs.at(-1),"ip",pcs[0].ip);
+    assert.equal(w.poll(10000),null);
+    restore();
+    sim+=500;
+    assert.equal(w.poll(20000),null);
+    sim+=500;
+    const r=w.poll(30000);
+    assert.equal(r.duplicate_samples,1);
+    assert.equal(r.stable.elapsed_ms,20000);
+}
+for (const increment of [0, 499, null]) {
+    const w=finalWindow();
+    sim=increment===null ? null : 0;
+    for (let t=0;t<300000;t+=10000) {
+        const r=w.poll(t);
+        if (r) {
+            assert.equal(r.code,"TIMEOUT");
+            assert.equal(r.stable,undefined);
+            break;
+        }
+        if (sim!==null) sim+=increment;
+        if (t===290000) assert.equal(w.poll(300000).code,"TIMEOUT");
+    }
+}
+for (const broken of [null, 0]) {
+    sim=5000;
+    const w=finalWindow();
+    assert.equal(w.poll(0),null);
+    sim=broken;
+    assert.equal(w.poll(10000),null);
+    sim=6000;
+    assert.equal(w.poll(20000),null);
+    sim=7000;
+    assert.equal(w.poll(30000),null);
+    assert.equal(w.poll(300000).code,"TIMEOUT");
+}
