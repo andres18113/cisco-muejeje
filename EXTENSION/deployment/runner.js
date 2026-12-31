@@ -152,7 +152,10 @@ function cmClosedAdvance(a, r) {
         if (i === r.inspection.count) {
             if (r.role === "deploy" && plan.profile === "full" &&
                     typeof cmClosedTraffic === "function") {
-                cmRequire(r.inspection.clearForTraffic(), "TRAFFIC_BLOCKED");
+                if (!r.inspection.clearForTraffic()) {
+                    cmClosedRecord(a, "traffic-held", {code:"TERMINAL_BLOCKED", verified:false});
+                    return transition("finish");
+                }
                 return transition("traffic");
             }
             return transition("finish");

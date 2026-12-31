@@ -1121,6 +1121,7 @@ class _Session:
         paths = ((0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1), (2, 3))
         hits = 0
         totals = [0, 0]
+        previous_end = 0
         for i, (src, dst) in enumerate(paths * 2):
             block = i // len(paths)
             label = dict(source=targets[src], destination=targets[dst], round=block + 1)
@@ -1131,7 +1132,25 @@ class _Session:
             valid = isinstance(bits, str) and re.fullmatch("[01]{4}", bits)
             count = bits.count("1") if valid else 0
             code = "ICMP_ECHO" if count == 4 else "ICMP_LOSS"
-            expected = dict(label, sent=4, replies=count, echoes=bits, code=code)
+            times = (
+                {k: row.get(k) for k in ("start_ms", "end_ms", "sim_ms")}
+                if type(row) is dict
+                else {}
+            )
+            valid = (
+                valid
+                and all(_natural(t) for t in times.values())
+                and previous_end
+                <= times["start_ms"]
+                <= times["end_ms"]
+                < times["start_ms"] + 180000
+                and times["sim_ms"] < 45000
+            )
+            if valid:
+                previous_end = times["end_ms"]
+            expected = dict(
+                label, sent=4, replies=count, echoes=bits, code=code, **times
+            )
             self.check(started, intent)
             bound = bool(valid) and _same(row, expected)
             self.check(bound, key)

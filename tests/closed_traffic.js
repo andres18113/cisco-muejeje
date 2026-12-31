@@ -20,6 +20,11 @@ function run(change) {
                 sent.push([name,inputCommand]);
                 const target=inputCommand.slice(5);
                 if(change==="timeout") return;
+                if(change==="slow") clock+=45000;
+                if(change==="partial"){
+                    history+=inputCommand+"\nPinging "+target+" with 32 bytes of data:\nRequest timed out.\n";
+                    return;
+                }
                 if(change==="lost") alive=false;
                 if(change==="changed") port.getIpAddress=()=>"10.0.1.3";
 
@@ -45,7 +50,7 @@ function run(change) {
     plan.verification.l3.push({name:"Router4",address:"10.2.30.1",mask:"255.255.255.0",port:"FastEthernet0/0.30"});
     plan.actions.push({name:"Printer",id:"pr",kind:"set_endpoint_static",port:"FastEthernet0",
         address:"10.2.30.5", mask:"255.255.255.0", gateway:"10.2.30.1"});
-    const ctx=vm.createContext({CM_PLAN:plan,Date:{now:()=>clock},ipc:{network:()=>({getDevice:n=>pcs[n]})},
+    const ctx=vm.createContext({CM_PLAN:plan,Date:{now:()=>clock},ipc:{simulation:()=>({isSimulationMode:()=>false,getCurrentSimTime:()=>Math.floor(clock/5)}),network:()=>({getDevice:n=>pcs[n]})},
         cmRequire:(v,c)=>{if(!v)throw Error(c);},cmClosedContext:()=>1,cmClosedLease:()=>{if(!alive)throw Error("LOST");},
         cmClosedRecord:(a,k,v)=>{assert.ok(!records[k]);records[k]=v;}});
     for(const f of ["traffic","runner"])vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+f+".js","utf8"),ctx);
@@ -56,13 +61,20 @@ function run(change) {
     if(change==="duplicate")r.trafficAddresses["@10.1.1.2"]="DUPLICATE_OR_UNCONFIRMED";
     const a={};
     function drive(){
-        for(let t=0;t<150&&r.step!=="finish";t++)clock+=ctx.cmClosedAdvance(a,r);
+        for(let t=0;t<900&&r.step!=="finish";t++)clock+=ctx.cmClosedAdvance(a,r);
         assert.equal(r.step,"finish");
     }
     if(change==="reopen"){drive();assert.equal(sent.length,0);return;}
-    if(change && change!=="cold"){
+    if(change==="blocked"){
+        drive();assert.equal(sent.length,0);assert.equal(records["traffic-held"].code,"TERMINAL_BLOCKED");return;
+    }
+    if(change && change!=="cold" && change!=="slow"){
         assert.throws(drive,/TRAFFIC_|LOST/);
         assert.equal(sent.length,["blocked","duplicate","printer-drift"].includes(change)?0:1);
+        if(change==="timeout"||change==="partial"){
+            assert.equal(records["traffic-incomplete"].echoes,change==="partial"?"0":"");
+            assert.ok(clock>=180000);
+        }
         assert.ok(!records["traffic-0"]);return;
     }
     drive();
@@ -79,5 +91,5 @@ function run(change) {
     one.push(["P2","ping 10.2.30.5"]);
     assert.deepEqual(sent,one.concat(one));
 }
-for(const c of ["","cold","printer-drift","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
-console.log("15 synthetic traffic cases passed");
+for(const c of ["","slow","partial","cold","printer-drift","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
+console.log("17 synthetic traffic cases passed");

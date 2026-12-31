@@ -148,7 +148,7 @@ function cmClosedPreserve(a, r, code) {
         cmClosedRecord(a, "ios-state", r.config.status());
     }
     // Keep the two scalar records above, never a partial project of the zone.
-    if (CM_PLAN.profile === "radio-zone") return;
+    if (CM_PLAN.profile === "radio-zone" || typeof cmClosedIot === "function") return;
     if (r.role !== "deploy" || r.fileAttempt || r.filename !== "" ||
         !r.seq || /LOST|WORKSPACE|CONTEXT|INVENTORY|RECORD|CONFLICT|_CHANGED/.test(code)) return;
     function checkOwner() {

@@ -80,6 +80,18 @@ function cmClosedTraffic(a, r) {
     cmRequire(printer && printer.gateway !== nodes[2].action.gateway, "TRAFFIC_PLAN");
     nodes.push({action:printer, printer:true});
     read(nodes[3]);
+    function simTime() {
+        var sim = ipc.simulation(), stamp = sim.getCurrentSimTime();
+        cmRequire(sim.isSimulationMode() === false && typeof stamp === "number" &&
+            stamp >= 0 && stamp % 1 === 0 && stamp < 9007199254740992, "TRAFFIC_CLOCK");
+        return stamp;
+    }
+    function incomplete(code, elapsed) {
+        guard();
+        cmClosedRecord(a, "traffic-incomplete", {index:next, code:code,
+            echoes:active.echoes || "", elapsed_ms:elapsed, verified:false});
+        throw new Error(code);
+    }
     function replies(q) {
         var lines = q.text.replace(/\r/g, "").split("\n").map(function (s) {
             return s.trim();
@@ -88,10 +100,10 @@ function cmClosedTraffic(a, r) {
         if (lines.shift() !== "Pinging " + q.to.ip + " with 32 bytes of data:") return false;
         var good = 0, echoes = "";
         for (var i = 0; i < 4; ++i) {
-            if (lines[0] === "Request timed out.") { lines.shift(); echoes += "0"; continue; }
+            if (lines[0] === "Request timed out.") { lines.shift(); echoes += "0"; q.echoes = echoes; continue; }
             var m = /^Reply from ([\d.]+): bytes=32 time[=<]\d+ms TTL=(\d{1,3})$/.exec(lines.shift());
             if (!m || m[1] !== q.to.ip || +m[2] < 1 || +m[2] > 255) return false;
-            ++good; echoes += "1";
+            ++good; echoes += "1"; q.echoes = echoes;
         }
         if (lines.shift() !== "Ping statistics for " + q.to.ip + ":") return false;
         var lost = 4 - good;
@@ -103,7 +115,6 @@ function cmClosedTraffic(a, r) {
             lines.shift();
             if (!/^Minimum = \d+ms, Maximum = \d+ms, Average = \d+ms$/.test(lines.shift())) return false;
         }
-        q.echoes = echoes;
         return lines.length === 1 && lines[0] === "C:\\>" ? good : false;
     }
     return function () {
@@ -117,24 +128,29 @@ function cmClosedTraffic(a, r) {
             var t = read(from);
             guard();
             active = {from:from, to:to, command:"ping " + to.ip, text:"",
-                label:label, at:Date.now(), before:from.history};
+                label:label, at:Date.now(), sim:simTime(), before:from.history};
             t.enterCommand(active.command);
             return false;
         }
         var elapsed = Date.now() - active.at;
-        cmRequire(elapsed >= 0 && elapsed < 30000, "TRAFFIC_TIMEOUT");
+        var simulated = simTime() - active.sim;
+        cmRequire(elapsed >= 0 && simulated >= 0, "TRAFFIC_CLOCK");
+        if (elapsed >= 180000 || simulated >= 45000) {
+            replies(active);
+            incomplete("TRAFFIC_TIMEOUT", elapsed);
+        }
         read(active.from, true);
         var after = active.from.history;
         cmRequire(after.indexOf(active.before) === 0, "TRAFFIC_STALE");
-        if (after === active.before || !/\nC:\\>$/.test(after)) return false;
         active.text = after.slice(active.before.length);
+        if (after === active.before || !/\nC:\\>$/.test(after)) return false;
         read(active.to);
         guard();
         var count = replies(active);
-        cmRequire(count !== false, "TRAFFIC_UNCONFIRMED");
+        if (count === false) incomplete("TRAFFIC_UNCONFIRMED", elapsed);
         cmClosedRecord(a, "traffic-" + next, {source:active.label.source,
             destination:active.label.destination, sent:4, replies:count,
-            round:active.label.round, echoes:active.echoes,
+            round:active.label.round, echoes:active.echoes, start_ms:active.at, end_ms:active.at+elapsed, sim_ms:simulated,
             code:count === 4 ? "ICMP_ECHO" : "ICMP_LOSS"});
         active = null;
         return ++next === paths.length;

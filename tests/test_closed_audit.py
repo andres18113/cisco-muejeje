@@ -1888,7 +1888,14 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
         )
         deploy[f"traffic-intent-{i}"] = label
         deploy[f"traffic-{i}"] = dict(
-            label, code="ICMP_ECHO", sent=4, replies=4, echoes="1111"
+            label,
+            code="ICMP_ECHO",
+            sent=4,
+            replies=4,
+            echoes="1111",
+            start_ms=1000 * i,
+            end_ms=1000 * i + 400,
+            sim_ms=100,
         )
     report = _audit(plan, manifest, deploy, reopen)
     assert report["records_consistent"]
@@ -1903,6 +1910,8 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
         dict(sent=True),
         dict(round=2),
         dict(echoes="0111"),
+        dict(end_ms=2000),
+        dict(sim_ms=45000),
     ):
         saved = deploy["traffic-0"]
         deploy["traffic-0"] = dict(saved, **change)
