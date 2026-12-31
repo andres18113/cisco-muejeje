@@ -35,7 +35,12 @@ def _run(plan: dict | None = None) -> str:
         "closed_reopen_settle",
         "closed_voice_ports",
         "closed_late_cables",
-        "closed_discovery",
+        "closed_discovery:positive",
+        "closed_discovery:ports",
+        "closed_discovery:neighbors",
+        "closed_discovery:dispatch",
+        "closed_discovery:custody",
+        "closed_discovery:order",
         "closed_clients",
         "closed_save_window",
     ],
@@ -47,8 +52,9 @@ def test_address_windows(probe: str) -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node required for synthetic IPC")
+    script, *args = probe.split(":")
     subprocess.run(
-        [node, f"tests/{probe}.js"],
+        [node, f"tests/{script}.js", *args],
         cwd=ROOT,
         input=json.dumps(compile_plan(ROOT, "full")),
         text=True,

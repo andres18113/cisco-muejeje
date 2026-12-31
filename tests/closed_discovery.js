@@ -78,59 +78,20 @@ const all = targets.flatMap(n => [n + "|no cdp run", n + "|cdp run"]);
 const zero = {phones: 69, vlan20: 0, neighbors: 0, unread: 0, ports: 69, ready: true};
 const plain = x => JSON.parse(JSON.stringify(x));
 
-// All eight, once each, in place, with every other effect unchanged.
-const normal = run(), baseline = run({change: w => w.neighbors.set(uplinks[0].phone, () => null)});
-{
-    assert.equal(normal.error, null);
-    assert.deepEqual(normal.restarts, all);
-    const {log} = normal, first = log.findIndex(x => x.command === "no cdp run");
-    const last = log.findLastIndex(x => x.command === "cdp run");
-    const before = log.findIndex(x => x.kind === "settle-before"), stp = log.findIndex(x => /^spanning-tree/.test(x.command || ""));
-    assert.ok(before >= 0 && before < first && last < stp);
-    // Nothing but the restart itself happens between the window and control.
-    assert.deepEqual(log.slice(before + 1, stp).filter(x => x.kind !== "attempt").map(x => x.name + "|" + x.command),
-        targets.flatMap(n => ["no cdp run", "cdp run", "end"].map(c => n + "|" + c)));
-    assert.deepEqual(log.slice(before + 1, stp).filter(x => x.step === "discovery").map(x => x.index),
-        targets.flatMap((_, i) => [i, i, i]));
-    assert.deepEqual(plain(record(normal, "discovery-gate")), {code: "READY", verified: false, before: zero});
-    targets.forEach((name, i) => {
-        const n = own(name).length;
-        assert.deepEqual(plain(record(normal, "discovery-" + i)), {name, code: "ACCEPTED", accepted: 3, verified: false,
-            before: {phones: n, vlan20: 0, neighbors: 0, unread: 0, ports: n, ready: true, total: 2}});
-    });
-    assert.equal(record(normal, "settle-before").code, "VOICE_MISSING");
-    assert.equal(record(normal, "settle-after").code, "OBSERVED");
-    assert.equal(record(normal, "settle-after").stable.matched, 176);
-    assert.equal(record(normal, "voice-ports").matched, 69);
-    assert.doesNotMatch(JSON.stringify(normal.records.filter(([k]) => /^discovery/.test(k))), /0200[.:]/);
-    assert.equal(normal.a.panel.count, baseline.a.panel.count + 8);
-    const status = normal.r.config.status(), plainStatus = baseline.r.config.status();
-    assert.deepEqual([status.accepted, status.submitted, status.index, status.step, status.blocked],
-        [plainStatus.accepted + 24, status.accepted, plainStatus.index, 0, false]);
-    // Same effects apart from the 24 added commands.
-    const effects = d => d.log.filter(x => /^(ios|link|dhcp)$/.test(x.kind));
-    const start = effects(normal).findIndex(x => x.command === "no cdp run"), rest = effects(normal);
-    rest.splice(start, 24);
-    assert.deepEqual(plain(rest), plain(effects(baseline)));
-    assert.deepEqual(normal.reads, baseline.reads);
-}
-// The last window waits for a slow recovery instead of ending after 30 s.
-{
-    const slow = run({delay: 200000}), none = run({repair: false});
-    assert.equal(slow.error, null);
-    assert.equal(record(slow, "settle-after").code, "OBSERVED");
-    assert.ok(record(slow, "settle-after").elapsed_ms > 32000);
-    assert.equal(none.error, null);
-    assert.deepEqual(none.restarts, all);
-    assert.equal(record(none, "settle-after").code, "TIMEOUT");
-    assert.ok(record(none, "settle-after").elapsed_ms >= 120000);
-    assert.ok(record(none, "settle-after").elapsed_ms < 312000);
-}
+// Full deployments are CPU intensive on shared CI runners. Keep the same
+// assertions and one 30 s subprocess budget per independent fault family.
+const group = process.argv[2] || "all";
+const selected = name => group === "all" || group === name;
+const groups = ["positive", "ports", "neighbors", "dispatch", "custody", "order"];
+assert(group === "all" || groups.includes(group), "unknown discovery group");
+const normal = selected("positive") || selected("order") ? run() : null;
+const baseline = selected("positive") || selected("ports") || selected("neighbors") ?
+    run({change: w => w.neighbors.set(uplinks[0].phone, () => null)}) : null;
 // Any contradiction or unreadable value withholds all eight. Control goes on.
 const last = uplinks[68], head = uplinks[0];
 const port = (key, value) => w => { w.ports.get(last.phone)[key] = value; };
 const count = (phone, fn) => w => w.neighbors.set(phone, fn);
-const gates = [
+const ports = [
     ...["up", "protocol"].flatMap(k => [false, null].map(v => [k+" "+v, {ports:68}, port(k,v)])),
     ["one Vlan20 anywhere", {vlan20: 1, neighbors: 1}, null, w => raise(w, last.phone)],
     ["Vlan20 without a neighbour", {vlan20: 1}, count(last.phone, () => 0), w => raise(w, last.phone)],
@@ -138,6 +99,8 @@ const gates = [
     ["first phone neighbour", {neighbors: 1}, count(head.phone, () => 3)],
     ["voice VLAN", {ports: 68}, port("voice", 1)], ["data VLAN", {ports: 68}, port("access", 30)],
     ["trunk mode", {ports: 68}, port("mode", 2)], ["unreadable VLAN", {ports: 68}, port("voice", undefined)],
+];
+const neighbors = [
     ["missing process", {unread: 1}, w => { w.f.net.getDevice(last.phone).getProcess = () => null; }],
     ["foreign process", {unread: 1}, w => { w.f.net.getDevice(last.phone).getProcess =
         w.f.net.getDevice(head.phone).getProcess; }],
@@ -145,6 +108,7 @@ const gates = [
     ...[null, undefined, "0", -1, 0.5, 2000, false].map(v =>
         ["count " + v, {unread: 1}, count(last.phone, () => v)])
 ];
+const gates = (selected("ports") ? ports : []).concat(selected("neighbors") ? neighbors : []);
 for (const [label, wrong, change, late] of gates) {
     let done = false;
     const d = run({change, tick: late && ((w, r) => {
@@ -159,125 +123,180 @@ for (const [label, wrong, change, late] of gates) {
     assert.ok(d.log.some(x => /^spanning-tree/.test(x.command || "")), label);
     if (!late) assert.equal(record(d, "settle-after").code, "TIMEOUT", label);
 }
-// A switch whose phones recover by themselves after the gate is skipped alone.
-for (const at of [0, 3, 7]) {
-    const d = run({tick: (w, r) => {
-        if (r.step === "discovery" && r.position === at && !r.restart) raise(w, own(targets[at])[0]);
-    }});
-    assert.equal(d.error, null);
-    assert.deepEqual(d.restarts, all.filter(x => !x.startsWith(targets[at] + "|")));
-    const row = record(d, "discovery-" + at);
-    assert.deepEqual([row.code, row.accepted, row.before.vlan20, row.before.ready], ["WITHHELD", 0, 1, false]);
-    assert.equal(d.a.panel.count, normal.a.panel.count);
-}
-// An unavailable total on the switch itself is recorded and never decides.
-{
-    const d = run({change: count(targets[2], () => { throw Error("private"); })});
-    assert.deepEqual(d.restarts, all);
-    assert.equal(record(d, "discovery-2").before.total, null);
-}
-// A refused or uncertain reply stops at that command. Nothing follows it.
-for (const name of [targets[0], targets[4], targets[7]]) for (const command of ["no cdp run", "cdp run"]) {
-    for (const [reply, code] of [[{first: 2, second: ""}, "IOS_INCOMPLETE"],
-        [{first: 0, second: "% Invalid input detected"}, "IOS_REJECTED"], [null, "IOS_INCOMPLETE"]]) {
-        const d = run({on: (n, c, ok) => n === name && c === command ? reply : ok});
-        assert.equal(d.error, code);
-        assert.deepEqual(d.restarts, all.slice(0, all.indexOf(name + "|" + command) + 1));
-        assert.equal(d.log.filter(x => x.kind === "ios").at(-1).command, command);
-        assert.equal(d.r.step, "discovery");
-        assert.ok(!record(d, "discovery-" + targets.indexOf(name)));
+if (selected("positive")) {
+    // All eight, once each, in place, with every other effect unchanged.
+    {
+        assert.equal(normal.error, null);
+        assert.deepEqual(normal.restarts, all);
+        const {log} = normal, first = log.findIndex(x => x.command === "no cdp run");
+        const last = log.findLastIndex(x => x.command === "cdp run");
+        const before = log.findIndex(x => x.kind === "settle-before"), stp = log.findIndex(x => /^spanning-tree/.test(x.command || ""));
+        assert.ok(before >= 0 && before < first && last < stp);
+        // Nothing but the restart itself happens between the window and control.
+        assert.deepEqual(log.slice(before + 1, stp).filter(x => x.kind !== "attempt").map(x => x.name + "|" + x.command),
+            targets.flatMap(n => ["no cdp run", "cdp run", "end"].map(c => n + "|" + c)));
+        assert.deepEqual(log.slice(before + 1, stp).filter(x => x.step === "discovery").map(x => x.index),
+            targets.flatMap((_, i) => [i, i, i]));
+        assert.deepEqual(plain(record(normal, "discovery-gate")), {code: "READY", verified: false, before: zero});
+        targets.forEach((name, i) => {
+            const n = own(name).length;
+            assert.deepEqual(plain(record(normal, "discovery-" + i)), {name, code: "ACCEPTED", accepted: 3, verified: false,
+                before: {phones: n, vlan20: 0, neighbors: 0, unread: 0, ports: n, ready: true, total: 2}});
+        });
+        assert.equal(record(normal, "settle-before").code, "VOICE_MISSING");
+        assert.equal(record(normal, "settle-after").code, "OBSERVED");
+        assert.equal(record(normal, "settle-after").stable.matched, 176);
+        assert.equal(record(normal, "voice-ports").matched, 69);
+        assert.doesNotMatch(JSON.stringify(normal.records.filter(([k]) => /^discovery/.test(k))), /0200[.:]/);
+        assert.equal(normal.a.panel.count, baseline.a.panel.count + 8);
+        const status = normal.r.config.status(), plainStatus = baseline.r.config.status();
+        assert.deepEqual([status.accepted, status.submitted, status.index, status.step, status.blocked],
+            [plainStatus.accepted + 24, status.accepted, plainStatus.index, 0, false]);
+        // Same effects apart from the 24 added commands.
+        const effects = d => d.log.filter(x => /^(ios|link|dhcp)$/.test(x.kind));
+        const start = effects(normal).findIndex(x => x.command === "no cdp run"), rest = effects(normal);
+        rest.splice(start, 24);
+        assert.deepEqual(plain(rest), plain(effects(baseline)));
+        assert.deepEqual(normal.reads, baseline.reads);
+    }
+    // The last window waits for a slow recovery instead of ending after 30 s.
+    {
+        const slow = run({delay: 200000}), none = run({repair: false});
+        assert.equal(slow.error, null);
+        assert.equal(record(slow, "settle-after").code, "OBSERVED");
+        assert.ok(record(slow, "settle-after").elapsed_ms > 32000);
+        assert.equal(none.error, null);
+        assert.deepEqual(none.restarts, all);
+        assert.equal(record(none, "settle-after").code, "TIMEOUT");
+        assert.ok(record(none, "settle-after").elapsed_ms >= 120000);
+        assert.ok(record(none, "settle-after").elapsed_ms < 312000);
+    }
+    // A switch whose phones recover by themselves after the gate is skipped alone.
+    for (const at of [0, 3, 7]) {
+        const d = run({tick: (w, r) => {
+            if (r.step === "discovery" && r.position === at && !r.restart) raise(w, own(targets[at])[0]);
+        }});
+        assert.equal(d.error, null);
+        assert.deepEqual(d.restarts, all.filter(x => !x.startsWith(targets[at] + "|")));
+        const row = record(d, "discovery-" + at);
+        assert.deepEqual([row.code, row.accepted, row.before.vlan20, row.before.ready], ["WITHHELD", 0, 1, false]);
+        assert.equal(d.a.panel.count, normal.a.panel.count);
+    }
+    // An unavailable total on the switch itself is recorded and never decides.
+    {
+        const d = run({change: count(targets[2], () => { throw Error("private"); })});
+        assert.deepEqual(d.restarts, all);
+        assert.equal(record(d, "discovery-2").before.total, null);
     }
 }
-// Lost supervision, document, inventory or identity stops before a command.
-const losses = [
-    ["lease", w => { w.ctx.cmClosedLease = () => { throw Error("SUPERVISION_LOST"); }; }, "SUPERVISION_LOST"],
-    ["document", w => { w.ctx.cmClosedContext = () => "other"; }, "LOST_WORKSPACE"]
-];
-for (const [label, act, code] of losses) for (const at of [0, 1, 2, 3, 23]) {
-    let n = 0;
-    const d = run({before: w => {
-        const write = w.ctx.cmClosedRecord;
-        w.ctx.cmClosedRecord = (a, key, body) => {
-            write(a, key, body);
-            if (/^attempt/.test(key) && body.step === "discovery" && n++ === at) act(w);
+if (selected("dispatch")) {
+    // A refused or uncertain reply stops at that command. Nothing follows it.
+    for (const name of [targets[0], targets[4], targets[7]]) for (const command of ["no cdp run", "cdp run"]) {
+        for (const [reply, code] of [[{first: 2, second: ""}, "IOS_INCOMPLETE"],
+            [{first: 0, second: "% Invalid input detected"}, "IOS_REJECTED"], [null, "IOS_INCOMPLETE"]]) {
+            const d = run({on: (n, c, ok) => n === name && c === command ? reply : ok});
+            assert.equal(d.error, code);
+            assert.deepEqual(d.restarts, all.slice(0, all.indexOf(name + "|" + command) + 1));
+            assert.equal(d.log.filter(x => x.kind === "ios").at(-1).command, command);
+            assert.equal(d.r.step, "discovery");
+            assert.ok(!record(d, "discovery-" + targets.indexOf(name)));
+        }
+    }
+}
+if (selected("custody")) {
+    // Lost supervision, document, inventory or identity stops before a command.
+    const losses = [
+        ["lease", w => { w.ctx.cmClosedLease = () => { throw Error("SUPERVISION_LOST"); }; }, "SUPERVISION_LOST"],
+        ["document", w => { w.ctx.cmClosedContext = () => "other"; }, "LOST_WORKSPACE"]
+    ];
+    for (const [label, act, code] of losses) for (const at of [0, 1, 2, 3, 23]) {
+        let n = 0;
+        const d = run({before: w => {
+            const write = w.ctx.cmClosedRecord;
+            w.ctx.cmClosedRecord = (a, key, body) => {
+                write(a, key, body);
+                if (/^attempt/.test(key) && body.step === "discovery" && n++ === at) act(w);
+            };
+        }});
+        assert.equal(d.error, code, label);
+        const sent = d.log.slice(d.log.findIndex(x => x.kind === "settle-before")).filter(x => x.kind === "ios");
+        assert.equal(sent.length, at, label);
+    }
+    {
+        const lost = change => {
+            let done = false;
+            return run({tick: (w, r) => {
+                if (!done && r.step === "discovery" && r.position === 1) { done = true; change(w); }
+            }});
         };
-    }});
-    assert.equal(d.error, code, label);
-    const sent = d.log.slice(d.log.findIndex(x => x.kind === "settle-before")).filter(x => x.kind === "ios");
-    assert.equal(sent.length, at, label);
-}
-{
-    const lost = change => {
+        const phone = own(targets[1])[0];
+        let d = lost(w => { w.f.net.getDevice(phone).getObjectUuid = () => uuid(999); });
+        assert.match(d.error, /CHANGED|OWNER/);
+        assert.equal(d.restarts.length, 2);
+        d = lost(w => { w.f.net.getDevice(targets[1]).getObjectUuid = () => uuid(998); });
+        assert.match(d.error, /CHANGED|OWNER/);
+        assert.equal(d.restarts.length, 2);
+        d = lost(w => { w.f.net.getDevice(targets[1]).isBooting = () => true; });
+        // Skipped while it boots. The existing control step then waits and expires.
+        assert.equal(d.error, "WAIT_EXPIRED");
+        assert.deepEqual(d.restarts, all.filter(x => !x.startsWith(targets[1] + "|")));
+        assert.equal(record(d, "discovery-1").before.ports, 0);
+        d = run({on: (name, c, reply, w) => {
+            if (name === targets[1] && c === "no cdp run") w.f.net.getDevice(name).isBooting = () => true;
+            return reply;
+        }});
+        assert.equal(d.error, "IOS_REBOOTED");
+        assert.deepEqual(d.restarts, all.slice(0, 3));
         let done = false;
-        return run({tick: (w, r) => {
-            if (!done && r.step === "discovery" && r.position === 1) { done = true; change(w); }
+        d = run({tick: (w, r) => {
+            if (!done && r.settling && r.resume) { done = true; w.f.links.pop(); }
         }});
-    };
-    const phone = own(targets[1])[0];
-    let d = lost(w => { w.f.net.getDevice(phone).getObjectUuid = () => uuid(999); });
-    assert.match(d.error, /CHANGED|OWNER/);
-    assert.equal(d.restarts.length, 2);
-    d = lost(w => { w.f.net.getDevice(targets[1]).getObjectUuid = () => uuid(998); });
-    assert.match(d.error, /CHANGED|OWNER/);
-    assert.equal(d.restarts.length, 2);
-    d = lost(w => { w.f.net.getDevice(targets[1]).isBooting = () => true; });
-    // Skipped while it boots. The existing control step then waits and expires.
-    assert.equal(d.error, "WAIT_EXPIRED");
-    assert.deepEqual(d.restarts, all.filter(x => !x.startsWith(targets[1] + "|")));
-    assert.equal(record(d, "discovery-1").before.ports, 0);
-    d = run({on: (name, c, reply, w) => {
-        if (name === targets[1] && c === "no cdp run") w.f.net.getDevice(name).isBooting = () => true;
-        return reply;
-    }});
-    assert.equal(d.error, "IOS_REBOOTED");
-    assert.deepEqual(d.restarts, all.slice(0, 3));
-    let done = false;
-    d = run({tick: (w, r) => {
-        if (!done && r.settling && r.resume) { done = true; w.f.links.pop(); }
-    }});
-    assert.match(d.error, /CUSTODY|INVENTORY|LINK/);
-    assert.deepEqual(d.restarts, []);
+        assert.match(d.error, /CUSTODY|INVENTORY|LINK/);
+        assert.deepEqual(d.restarts, []);
+    }
 }
-// The sequencer itself refuses other rows, repeats, order changes and readers.
-{
-    const d = run({tick: (w, r) => {
-        if (r.step !== "discovery" || w.seen) return;
-        w.seen = true;
-        const make = owns => w.ctx.cmClosedConfiguration(w.ctx.ipc, plan, owns);
+if (selected("order")) {
+    // The sequencer itself refuses other rows, repeats, order changes and readers.
+    {
+        const d = run({tick: (w, r) => {
+            if (r.step !== "discovery" || w.seen) return;
+            w.seen = true;
+            const make = owns => w.ctx.cmClosedConfiguration(w.ctx.ipc, plan, owns);
+            const rows = plan.cdp_refresh;
+            assert.throws(() => make(null).restart(rows[0]), /CONFIG_READ_ONLY/);
+            assert.throws(() => make(w.f.api.owns).restart(rows[0]), /CONFIG_ORDER/);
+            assert.throws(() => make(w.f.api.owns).restart({...rows[0]}), /CONFIG_CHANGED/);
+        }});
+        assert.equal(d.error, null);
+        for (const pick of [1, 0]) {
+            const e = run({tick: (w, r) => {
+                // Replay the first row, or send a control action in mid-restart.
+                if (r.step !== "discovery" || r.config.status().step !== (pick ? 0 : 1) || r.position !== pick) return;
+                assert.throws(() => pick ? r.config.restart(plan.cdp_refresh[0]) :
+                    r.config.apply(r.steps[r.resume]), /CONFIG_ORDER/);
+            }});
+            assert.equal(e.error, "CONFIG_BLOCKED");
+        }
+        // Even an unused row is refused before the voice signals and after control starts.
+        for (const at of [r => r.position === 5, r => r.settled === "settle-before" && r.position === r.steps.length - 1]) {
+            let tried = false;
+            const e = run({change: count(head.phone, () => null), tick: (w, r) => {
+                if (tried || r.step !== "apply" || !at(r) || r.config.status().step) return;
+                tried = true;
+                assert.throws(() => r.config.restart(plan.cdp_refresh[0]), /CONFIG_ORDER/);
+            }});
+            assert.equal(tried, true);
+            assert.equal(e.error, "CONFIG_BLOCKED");
+            assert.deepEqual(e.restarts, []);
+        }
+        const make = rows => normal.world.ctx.cmClosedConfiguration(normal.world.ctx.ipc, {...plan, cdp_refresh: rows}, null);
         const rows = plan.cdp_refresh;
-        assert.throws(() => make(null).restart(rows[0]), /CONFIG_READ_ONLY/);
-        assert.throws(() => make(w.f.api.owns).restart(rows[0]), /CONFIG_ORDER/);
-        assert.throws(() => make(w.f.api.owns).restart({...rows[0]}), /CONFIG_CHANGED/);
-    }});
-    assert.equal(d.error, null);
-    for (const pick of [1, 0]) {
-        const e = run({tick: (w, r) => {
-            // Replay the first row, or send a control action in mid-restart.
-            if (r.step !== "discovery" || r.config.status().step !== (pick ? 0 : 1) || r.position !== pick) return;
-            assert.throws(() => pick ? r.config.restart(plan.cdp_refresh[0]) :
-                r.config.apply(r.steps[r.resume]), /CONFIG_ORDER/);
-        }});
-        assert.equal(e.error, "CONFIG_BLOCKED");
-    }
-    // Even an unused row is refused before the voice signals and after control starts.
-    for (const at of [r => r.position === 5, r => r.settled === "settle-before" && r.position === r.steps.length - 1]) {
-        let tried = false;
-        const e = run({change: count(head.phone, () => null), tick: (w, r) => {
-            if (tried || r.step !== "apply" || !at(r) || r.config.status().step) return;
-            tried = true;
-            assert.throws(() => r.config.restart(plan.cdp_refresh[0]), /CONFIG_ORDER/);
-        }});
-        assert.equal(tried, true);
-        assert.equal(e.error, "CONFIG_BLOCKED");
-        assert.deepEqual(e.restarts, []);
-    }
-    const make = rows => normal.world.ctx.cmClosedConfiguration(normal.world.ctx.ipc, {...plan, cdp_refresh: rows}, null);
-    const rows = plan.cdp_refresh;
-    make(rows);
-    for (const wrong of [rows.slice(1), [...rows, rows[0]], [{...rows[0], commands: ["no cdp run"]}, ...rows.slice(1)],
-        [{...rows[0], commands: ["no cdp run", "cdp run", "exit"]}, ...rows.slice(1)],
-        [{...rows[0], name: "Switch4"}, ...rows.slice(1)], [{...rows[0], name: "Router3"}, ...rows.slice(1)], []]) {
-        assert.throws(() => make(wrong), /CDP_SCOPE/);
+        make(rows);
+        for (const wrong of [rows.slice(1), [...rows, rows[0]], [{...rows[0], commands: ["no cdp run"]}, ...rows.slice(1)],
+            [{...rows[0], commands: ["no cdp run", "cdp run", "exit"]}, ...rows.slice(1)],
+            [{...rows[0], name: "Switch4"}, ...rows.slice(1)], [{...rows[0], name: "Router3"}, ...rows.slice(1)], []]) {
+            assert.throws(() => make(wrong), /CDP_SCOPE/);
+        }
     }
 }
-console.log("CDP restart checks passed");
+console.log("CDP restart checks passed", group);
