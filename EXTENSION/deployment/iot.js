@@ -257,7 +257,7 @@ function cmClosedIot(a, r) {
     }
     function begin(d, method) {
         var row = {name:d.name, method:method, station:method === "entry" ? d.clients[d.entries].name : null};
-        if (!intent) row.activation = "ROTATE_8";
+        if (!intent) { row.activation = "ROTATE_8"; row.diagnostics = 1; }
         if (method === "discovery" && !index) row.schedule = "AP_ROUNDS";
         record("intent-" + (++intent), row);
         stable();
@@ -267,6 +267,30 @@ function cmClosedIot(a, r) {
             scan(null, index > 0);
             filter(d.ap);
         }
+    }
+    // Report callable methods only. A getter or an SVI is not an address.
+    function surface(d, x) {
+        function methods(obj) {
+            return (typeof obj.getIpAddress === "function" ? 1 : 0) +
+                (typeof obj.setIpSubnetMask === "function" ? 2 : 0);
+        }
+        function process(name) {
+            var p;
+            try { p = x.device.getProcess(name); }
+            catch (unavailable) { return undefined; }
+            if (p) cmRequire(physical.owns(d.name, p.getOwnerDevice()) === true, "IOT_DEVICE_CHANGED");
+            return p;
+        }
+        var wire = x.device.getPort("Port 0"), host = null, count = null;
+        cmRequire(wire && wire.getName() === "Port 0" &&
+            physical.owns(d.name, wire.getOwnerDevice()) === true, "IOT_PORT_CHANGED");
+        var ip = process("HostIpProcess"), alias = ip || process("HostIp"), vlan = process("VlanManager");
+        if (alias || (ip === null && alias === null)) host = !!alias;
+        if (vlan && typeof vlan.getVlanIntCount === "function") {
+            var n = vlan.getVlanIntCount();
+            if (typeof n === "number" && n % 1 === 0 && n >= 0 && n <= 4096) count = n;
+        }
+        return {device:methods(x.device), wire:methods(wire), radio:methods(x.port), host:host, svis:count};
     }
     function align() {
         var d = setupOrder[apIndex], station = d.clients[d.entries];
@@ -297,10 +321,12 @@ function cmClosedIot(a, r) {
             apIndex++;
         }
         guard(false);
-        var up = filter(d, true).up;
+        var current = filter(d, true), up = current.up;
         issued = false;
         settling = {ap:d, fast:!!station && up, wall:Date.now(), sim:time()};
-        record("ap-" + intent, {name:d.name, method:method, entries:d.entries, aligned:!!d.aligned});
+        var result = {name:d.name, method:method, entries:d.entries, aligned:!!d.aligned};
+        if (d.aligned) result.surface = surface(d, current);
+        record("ap-" + intent, result);
         if (apIndex === aps.length) phase = "request";
         return false;
     }
@@ -347,6 +373,43 @@ function cmClosedIot(a, r) {
             return {count:count, aps:ordinals};
         } catch (unavailable) { return null; }
     }
+    // PhysicalObject types from Cisco's installed IpcAPI. UUIDs stay local.
+    function closet(device) {
+        try {
+            var obj = device.getPhysicalObject();
+            if (!obj || obj.getType() !== 6) return null;
+            for (var i = 0; i < 5; i++) {
+                obj = obj.getParent();
+                if (!obj) return null;
+                if (obj.getType() === 3) {
+                    var key = obj.getPathUuid();
+                    if (typeof key !== "string") return null;
+                    if (key.charAt(0) === "{" && key.slice(-1) === "}") key = key.slice(1, -1);
+                    return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(key) &&
+                        /[1-9a-f]/i.test(key) ? key.toLowerCase() : null;
+                }
+            }
+        } catch (unavailable) {}
+        return null;
+    }
+    function channel(proc) {
+        try {
+            var value = proc.getStandardChannel();
+            if (typeof value === "number" && value % 1 === 0 && value >= 0 && value <= 255) return value;
+        } catch (unavailable) {}
+        return null;
+    }
+    function location(d, x) {
+        var station = closet(x.device), known = 0, shared = 0, target = null, apChannel = null;
+        aps.forEach(function (ap) {
+            var item = filter(ap), key = closet(item.device);
+            if (key) known++;
+            if (key && key === station) shared++;
+            if (d.ap === ap) { target = key; apChannel = channel(item.proc); }
+        });
+        return {same:station && target ? station === target : null, known:known,
+            shared:station ? shared : null, apChannel:apChannel, clientChannel:channel(x.proc)};
+    }
     function timeout(d, x, state) {
         stable();
         var seen = receivers(ipc.network(), false);
@@ -355,7 +418,7 @@ function cmClosedIot(a, r) {
         var visible = list && list.aps.indexOf(aps.indexOf(d.ap) + 1) >= 0;
         pending = {index:index, carrier:x.up, associated:state ? state.active : null,
             address:state ? state.kind : "UNKNOWN", receiver:!!seen[d.name],
-            scan:list, visible:list ? (visible ? "YES" : "NO") : "UNKNOWN",
+            location:location(d, x), scan:list, visible:list ? (visible ? "YES" : "NO") : "UNKNOWN",
             distance:Math.round(Math.sqrt(dx*dx + dy*dy)),
             polls:polls, simMs:last - start, wallMs:Date.now() - wall};
         return end("RESPONSE_TIMEOUT");
@@ -434,29 +497,49 @@ function cmClosedIot(a, r) {
     }
     // On timeout use only the affected router's unused read slot. It
     // cannot contribute to the successful three-router acceptance path.
+    function recheck(d) {
+        try { scan(d); return true; }
+        catch (e) {
+            if (!held || held !== e) throw e;
+            return false;
+        }
+    }
     function timeoutBinding() {
         var d = clients[pending.index], site = map.hosts.filter(function (h) {
             return h.stations.indexOf(d) !== -1;
         })[0];
         afterSave = true;
-        var state = "BLOCKED";
+        var state = "BLOCKED", table = null, before = null, after = null;
         if (r.inspection.clearForTraffic()) {
             record("timeout-query", {router:site.router});
             guard(true);
+            before = recheck(d);
+            guard(false);
             var text;
             try { text = r.reader._leases(site.router); }
             catch (e) {
                 if (!e || !/^IOS_(INCOMPLETE|REJECTED|HISTORY|NOT_IDLE|STATE|BUSY|UNAVAILABLE)$/.test(e.message)) throw e;
             }
             guard(false);
+            after = recheck(d);
+            guard(true);
             state = "UNKNOWN";
             if (text) {
-                var table = cmRadioLeases(text, site.router, [d], site.CCTV);
-                if (table.code === "LEASES" || table.code === "EMPTY_TABLE")
-                    state = table.rows[0].lease === "NONE" ? "ABSENT" : "PRESENT";
+                // Compare only prior two-sample clients at this router. The last
+                // row is the stalled MAC, which has no accepted IP. No retry.
+                var prior = clients.slice(0, pending.index).filter(function (station) {
+                    return site.stations.indexOf(station) !== -1;
+                });
+                table = cmRadioLeases(text, site.router, prior.concat([d]), site.CCTV, function (ip, mac) {
+                    return !pins[mac] && (cmRadioPool(ip, site.DATA) || cmRadioPool(ip, site.VOICE));
+                });
+                if (before && after && !table.foreign &&
+                        (table.code === "LEASES" || table.code === "EMPTY_TABLE") &&
+                        table.rows.slice(0, -1).every(function (row) { return row.lease === "MATCH"; }))
+                    state = table.rows[prior.length].lease === "NONE" ? "ABSENT" : "PRESENT";
             }
         }
-        record("timeout-binding", {router:site.router, state:state});
+        record("timeout-binding", {router:site.router, state:state, table:table, before:before, after:after});
     }
     var finished = false;
     function advance(now, saved) {

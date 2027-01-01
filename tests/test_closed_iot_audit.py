@@ -188,3 +188,25 @@ def test_activation_and_scan(journals):
             else changed["iot-end"]["pending"]
         )[field]
         assert replay(plan, changed)[0]["code"] == "INVALID"
+
+
+def test_timeout_corroboration(journals):
+    """One safe router snapshot is diagnostic evidence, never full verification."""
+    plan, logs = journals
+    result, errors = replay(plan, logs[-1])
+    assert result["prefix"] == {"eligible": 8, "matches": 8}
+    assert result["corroborated"] == result["cuts"] == 0
+    assert errors == [("iot_partial", "iot-end")]
+    for field, value in (("before", False), ("after", 1), ("state", "PRESENT")):
+        damaged = deepcopy(logs[-1])
+        damaged["iot-timeout-binding"][field] = value
+        assert replay(plan, damaged)[0]["code"] == "INVALID"
+    for index in (0, -1):
+        damaged = deepcopy(logs[-1])
+        table = damaged["iot-timeout-binding"]["table"]
+        table["rows"][index]["lease"] = "OTHER" if index == 0 else "MATCH"
+        table["total"] += index == -1
+        assert replay(plan, damaged)[0]["code"] == "INVALID"
+    damaged = deepcopy(logs[-1])
+    next(row for row in damaged.values() if "surface" in row)["surface"]["wire"] = 4
+    assert replay(plan, damaged)[0]["code"] == "INVALID"

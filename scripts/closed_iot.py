@@ -162,7 +162,81 @@ def _valid_scan(sample, target):
     )
 
 
-def _valid_sample(sample, index, target):
+def _location(row):
+    if not isinstance(row, dict) or set(row) != {
+        "same",
+        "known",
+        "shared",
+        "apChannel",
+        "clientChannel",
+    }:
+        return False
+    known, shared, same = row["known"], row["shared"], row["same"]
+    if not _natural(known) or known > 17:
+        return False
+    if any(
+        x is not None and (not _natural(x) or x > 255)
+        for x in (row["apChannel"], row["clientChannel"])
+    ):
+        return False
+    if shared is None:
+        return same is None
+    if not _natural(shared) or shared > known:
+        return False
+    if same is None:
+        return known < 17
+    return type(same) is bool and (shared > 0 if same else known > shared)
+
+
+def _surface(row):
+    if not isinstance(row, dict) or set(row) != {
+        "device",
+        "wire",
+        "radio",
+        "host",
+        "svis",
+    }:
+        return False
+    return (
+        all(_natural(row[k]) and row[k] <= 3 for k in ("device", "wire", "radio"))
+        and (row["host"] is None or type(row["host"]) is bool)
+        and (row["svis"] is None or (_natural(row["svis"]) and row["svis"] <= 4096))
+    )
+
+
+def _prefix(binding, names):
+    """Compare only rechecked clients of the affected router, never a final cut."""
+    state, table = binding["state"], binding["table"]
+    checks = (binding["before"], binding["after"])
+    checked = len(names) - 1
+    matches = None
+    expected = "UNKNOWN"
+    if state == "BLOCKED":
+        if checks != (None, None) or table is not None:
+            raise ValueError
+        expected = "BLOCKED"
+    elif any(type(value) is not bool for value in checks):
+        raise ValueError
+    elif table is not None:
+        _lease_table(table, names)
+        if "rows" in table:
+            last = table["rows"][-1]["lease"]
+            if last == "MATCH":
+                raise ValueError
+            if (
+                all(checks)
+                and not table["foreign"]
+                and table["code"] in ("LEASES", "EMPTY_TABLE")
+                and all(row["lease"] == "MATCH" for row in table["rows"][:-1])
+            ):
+                matches = checked
+                expected = "ABSENT" if last == "NONE" else "PRESENT"
+    if state != expected:
+        raise ValueError
+    return dict(eligible=checked, matches=matches)
+
+
+def _valid_sample(sample, index, target, diagnostics):
     counts = ("index", "distance", "polls", "simMs", "wallMs")
     keys = {
         *counts,
@@ -172,9 +246,13 @@ def _valid_sample(sample, index, target):
         "receiver",
         "visible",
     }
+    if diagnostics:
+        keys.add("location")
     if target is not None:
         keys.add("scan")
     if not isinstance(sample, dict) or set(sample) != keys:
+        return False
+    if diagnostics and not _location(sample["location"]):
         return False
     if target is not None and not _valid_scan(sample, target):
         return False
@@ -231,16 +309,20 @@ def _walk(plan, require, check, end):
         return value
 
     waiting = None
-    rotated = False
+    rotated = diagnostics = False
+    prior = []
 
     def replay():
-        nonlocal waiting, rotated
+        nonlocal waiting, rotated, diagnostics
         nonlocal intent, aligned, stable, cuts, corroborated, key
         first = take("intent-1")
         rotated = first.get("activation") == "ROTATE_8"
         setup = list(aps)
         if rotated:
             del first["activation"]
+            if "diagnostics" in first:
+                expect(_same(first.pop("diagnostics"), 1))
+                diagnostics = True
             setup = setup[8:] + setup[:8]
         for ap in setup:
             group = aps[ap]
@@ -256,6 +338,8 @@ def _walk(plan, require, check, end):
                 station = group[n - 1] if method == "entry" else None
                 expect(_same(row, dict(name=ap, method=method, station=station)))
                 result = take(f"ap-{intent}")
+                if diagnostics and method == "label":
+                    expect(_surface(result.pop("surface")))
                 expect(
                     _same(
                         result,
@@ -297,6 +381,7 @@ def _walk(plan, require, check, end):
                 and end["stable"] == i
             ):
                 raise _Partial
+            prior.append(name)
             stable += 1
         for i in range(1, 4):
             cut = take(f"cut-{i}", "CUT_TIMEOUT")
@@ -361,7 +446,7 @@ def _walk(plan, require, check, end):
             expect(reason == "RESPONSE_TIMEOUT" and waiting is not None)
             sample = end["pending"]
             target = list(aps).index(clients[waiting]) + 1 if rotated else None
-            expect(_valid_sample(sample, stable, target))
+            expect(_valid_sample(sample, stable, target, diagnostics))
             result["pending"] = sample
         expect(_same(end, dict(result, seq=seq + 1)))
         if "pending" in end:
@@ -373,7 +458,14 @@ def _walk(plan, require, check, end):
                 query = require("iot-timeout-query")
                 expect(_same(query, dict(router=router, seq=seq + 2)))
             final = seq + (2 if state == "BLOCKED" else 3)
-            expect(_same(binding, dict(router=router, state=state, seq=final)))
+            expected = dict(router=router, state=state, seq=final)
+            if diagnostics:
+                names = [name for name in prior if name in routers[router]]
+                expected.update(
+                    {key: binding[key] for key in ("table", "before", "after")}
+                )
+                result["prefix"] = _prefix(binding, [*names, waiting])
+            expect(_same(binding, expected))
             result["binding"] = state
         check(code == "CORROBORATED", key, "iot_partial")
         return result

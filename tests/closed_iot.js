@@ -179,6 +179,7 @@ if(process.argv.includes("--journals")) {
     busy.damage=()=>{throw Error("IOS_BUSY");};
     held.blocked=true;budget.wall+=5400000;
     const logs=[success,preset,unavailable,wrong,deadline,mismatch,duplicate,late,busy,held,budget].map(g=>{g.finish();return g.log;});
+    logs.push(prefix(rows=>head+rows.join(""),true));
     process.stdout.write(JSON.stringify(logs));
     return;
 }
@@ -192,6 +193,10 @@ assert.deepEqual(f.moves.slice(0,17).map(target),aps);
 assert.equal(f.moves[8],"LARGE-BRANCH-CAMPUS-FLOOR-3-ZONE-C-MOTION-01");
 assert.equal(f.calls.length,95*2+3*17);
 assert.equal(f.log["iot-intent-1"].activation,"ROTATE_8");
+assert.equal(f.log["iot-intent-1"].diagnostics,1);
+const surfaces=Object.values(f.log).filter(v=>v.surface);
+assert.equal(surfaces.length,17);
+assert.deepEqual(surfaces[0].surface,{device:0,wire:0,radio:1,host:false,svis:null});
 assert.deepEqual(f.calls.filter(c=>c[0]==="label").map(c=>c[1]),aps.slice(8).concat(aps.slice(0,8)));
 const pacing=setup();
 pacing.poll();pacing.poll();
@@ -249,6 +254,11 @@ function pending() {
 // No DHCP at the ninth AP. Record RF and address separately, once.
 f=auto();f.until(()=>f.moves.length===9);
 const stalled=f.devicesByName[f.moves[8]];
+const closet={getType:()=>3,getPathUuid:()=>"{f0012345-0000-0000-0000-000000000001}"};
+for(const d of Object.values(f.devicesByName)){
+    d.getPhysicalObject=()=>({getType:()=>6,getParent:()=>closet});
+    d.proc.getStandardChannel=()=>0;
+}
 stalled.ip="169.254.9.1";
 stalled.proc.getCurrentNetworkCount=()=>1;
 stalled.proc.getCurrentNetworkAt=()=>({macAddress:stalled.current});
@@ -257,6 +267,7 @@ f.poll(90000);
 const stalledEnd=f.log["iot-end"];
 assert.equal(stalledEnd.reason,"RESPONSE_TIMEOUT");
 assert.equal(stalledEnd.pending.index,8);
+assert.deepEqual(stalledEnd.pending.location,{same:true,known:17,shared:17,apChannel:0,clientChannel:0});
 assert.equal(stalledEnd.pending.visible,"YES");
 assert.deepEqual(stalledEnd.pending.scan,{count:1,aps:[9]});
 for(const [ids,expected] of [[[],{count:0,aps:[]}],[[1,0,99],{count:3,aps:[1,2]}],[[1,1],null]]) {
@@ -277,7 +288,40 @@ f.finish();assert.deepEqual(f.tables,["Router4"]);
 assert.equal(f.log["iot-timeout-binding"].state,"UNKNOWN");
 assert.equal(f.log["iot-end"].verified,false);
 assert(!/privateLabel|0200\.|169\.254/.test(JSON.stringify(f.log)));
-f=pending();f.damage=()=>head+row("172.16.30.24",mac(800));f.poll(90000);f.finish();
+// Only the affected site's earlier observations can be compared. The pending
+// station is last. Unrequested stations must not produce extra leases.
+function prefix(damage, journal) {
+    const q=auto();
+    q.until(()=>q.moves.length===9);
+    const delayed=q.devicesByName[q.moves[8]];
+    q.devicesByName[target(q.moves[8])].rx=[];
+    delayed.ip="169.254.1.10";delayed.current="";
+    q.damage=()=>{
+        const body=q.moves.slice(0,8).map(n=>row(q.devicesByName[n].ip,q.devicesByName[n].mac));
+        return damage(body,q,delayed);
+    };
+    q.poll(90000);q.finish();
+    assert.deepEqual(q.tables,["Router4"]);
+    assert.equal(q.log["iot-end"].corroborated,0);
+    assert.equal(q.log["iot-end"].stable,8);
+    assert.equal(q.log["iot-end"].code,"PARTIAL");
+    return journal?q.log:q.log["iot-timeout-binding"];
+}
+const good=prefix(rows=>head+rows.join("")+row("172.16.10.22",mac(700)));
+assert.equal(good.state,"ABSENT");
+assert.equal(good.table.total,8);
+assert.deepEqual(good.table.rows.map(x=>x.lease),[...Array(8).fill("MATCH"),"NONE"]);
+assert(!/0200[.]|172[.]16/.test(JSON.stringify(good)));
+assert.equal(prefix(rows=>head+rows.join("")+rows[0]).state,"UNKNOWN");
+assert.equal(prefix(rows=>head+rows.join("")+row("172.16.30.234",mac(700))).table.foreign,1);
+assert.equal(prefix((rows,q,d)=>head+rows.join("")+row("172.16.30.234",d.mac)).state,"PRESENT");
+const drift=prefix((rows,q)=>{
+    q.devicesByName[q.moves[0]].ip="169.254.1.2";
+    return head+rows.join("");
+});
+assert.equal(drift.state,"UNKNOWN");assert(drift.before && !drift.after);
+assert.equal(prefix(rows=>head+rows.slice(1).join("")).state,"UNKNOWN");
+f=pending();f.damage=()=>head;f.poll(90000);f.finish();
 assert.equal(f.log["iot-timeout-binding"].state,"ABSENT");
 f=setup(true);
 for(let i=0;i<340 && !f.agent.finished;i++)f.poll(3000);
