@@ -1082,6 +1082,36 @@ class _Session:
         )
         return len(indices)
 
+    def _arp_sample(self, i, destination, phase, earliest, latest=None):
+        slot = f"{i}-{phase}"
+        label = dict(
+            index=i,
+            phase=phase,
+            router="Router3" if i == 0 else "Router4",
+            port="FastEthernet0/0.30" if i == 6 else "FastEthernet0/0.10",
+            destination=destination,
+        )
+        intent = f"traffic-arp-intent-{slot}"
+        started = _same(self.require(intent), label)
+        self.check(started, intent)
+        key = f"traffic-arp-{slot}"
+        row = self.require(key)
+        stamp = row.get("at_ms")
+        state = row.get("state")
+        valid = (
+            started
+            and _natural(stamp)
+            and earliest <= stamp
+            and (latest is None or stamp <= latest)
+            and state in ("MATCH", "ABSENT", "CONFLICT", "UNREADABLE")
+            and _same(row, dict(label=label, at_ms=stamp, state=state, verified=False))
+        )
+        self.check(valid, key)
+        if valid:
+            self.report.setdefault("traffic_arp", {})[slot] = state
+            return stamp
+        return earliest
+
     def traffic(self):
         if "traffic-held" in self.data:
             key = "traffic-held"
@@ -1160,7 +1190,13 @@ class _Session:
                 and times["sim_ms"] < 45000
             )
             if valid:
-                previous_end = times["end_ms"]
+                end = times["end_ms"]
+                if "deployment/traffic-arp.js" in self.inputs and i in (0, 2, 6):
+                    self._arp_sample(
+                        i, targets[dst], "before", previous_end, times["start_ms"]
+                    )
+                    end = self._arp_sample(i, targets[dst], "after", end)
+                previous_end = end
             expected = dict(
                 label, sent=4, replies=count, echoes=bits, code=code, **times
             )

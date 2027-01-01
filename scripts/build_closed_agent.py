@@ -139,6 +139,7 @@ def render(
                 helpers[helpers.index(start) : helpers.index(end)],
                 helpers[helpers.index(leases) :],
                 load("deployment/iot.js"),
+                load("deployment/traffic-arp.js"),
             ]
         )
     if traffic or integrated:

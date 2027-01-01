@@ -1918,6 +1918,40 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
         assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
         deploy["traffic-0"] = saved
 
+    # This control is mandatory only for a manifest that contains its code.
+    manifest["inputs"].append(dict(file="deployment/traffic-arp.js"))
+    assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    for i in (0, 2, 6):
+        for phase in ("before", "after"):
+            slot = f"{i}-{phase}"
+            label = dict(
+                router="Router3" if i == 0 else "Router4",
+                port="FastEthernet0/0.30" if i == 6 else "FastEthernet0/0.10",
+                destination=endpoints[paths[i][1]],
+                index=i,
+                phase=phase,
+            )
+            deploy[f"traffic-arp-intent-{slot}"] = label
+            deploy[f"traffic-arp-{slot}"] = dict(
+                label=label,
+                at_ms=i * 1000 + (450 if phase == "after" else 0),
+                state="MATCH" if phase == "after" else "ABSENT",
+                verified=False,
+            )
+    assert _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    key = "traffic-arp-2-before"
+    saved = deploy[key]
+    for change in (
+        dict(state="EXPLAINED"),
+        dict(label=dict(saved["label"], router="Router0")),
+        dict(at_ms=True),
+        dict(at_ms=2001),
+        dict(at_ms=1000),
+        dict(verified=True),
+    ):
+        deploy[key] = dict(saved, **change)
+        assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    deploy[key] = saved
     deploy["traffic-0"].update(replies=3, code="ICMP_LOSS", echoes="0111")
     result = _audit(plan, manifest, deploy, reopen)
     assert not result["records_consistent"]

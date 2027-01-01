@@ -605,8 +605,10 @@ function cmClosedConfiguration(ipc, plan, owns) {
         });
     }
 
-    function query(name, command) {
-        check(step === 0 && boot === null && !readings[name + ":" + command], "IOS_READ_ORDER");
+    var arpIndex = 0;
+    function query(name, command, slot) {
+        var key = name + ":" + command + (slot ? ":" + slot : "");
+        check(step === 0 && boot === null && !readings[key], "IOS_READ_ORDER");
         var d = exact(name);
         check(/^(2811|3560-24PS|3650-24PS|2960-24TT)$/.test(d.getModel()) &&
             !booting(d), "IOS_UNAVAILABLE");
@@ -620,9 +622,9 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 typeof owns === "function" && /^Router[034]$/.test(name);
             check((joined || integrated) && host === name && d.getModel() === "2811", "IOS_IDENTITY");
         }
-        if (command === "show ip route rip" || command === "show startup-config") {
+        if (command === "show ip route rip" || command === "show startup-config" || command === "show arp") {
             check(profile && host === name, "IOS_IDENTITY");
-            if (command === "show ip route rip") {
+            if (command !== "show startup-config") {
                 check(/^Router[034]$/.test(name) && d.getModel() === "2811", "IOS_IDENTITY");
             } else {
                 check(plan === CM_PLAN && iosByName["@" + name], "IOS_TARGET");
@@ -632,7 +634,7 @@ function cmClosedConfiguration(ipc, plan, owns) {
                 /^\{[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\}$/i.test(identity) &&
                 /[1-9a-f]/i.test(identity), "IOS_IDENTITY");
         }
-        readings[name + ":" + command] = true;
+        readings[key] = true;
         var text, after;
         try { text = submit(d, command, "enable", command === "show ip dhcp binding" && !integrated ? 4096 : 262144); }
         finally {
@@ -756,6 +758,17 @@ function cmClosedConfiguration(ipc, plan, owns) {
         // Internal fixed queries for cmClosedTelemetry. Never journal the table text.
         _ephones: function (name) { return protectedCall(function () { return query(name, "show ephone"); }); },
         _rip: function (name) { return protectedCall(function () { return query(name, "show ip route rip"); }); },
+        _arp: function (name, slot) {
+            return protectedCall(function () {
+                var order = ["Router3:0-before","Router3:0-after","Router4:2-before",
+                    "Router4:2-after","Router4:6-before","Router4:6-after"];
+                check(typeof cmTrafficArp === "function" && plan === CM_PLAN && plan.profile === "full" &&
+                    typeof owns === "function" && typeof slot === "string" &&
+                    order[arpIndex] === name + ":" + slot, "IOS_READ_ORDER");
+                ++arpIndex;
+                return query(name, "show arp", slot);
+            });
+        },
         _leases: function (name) { return protectedCall(function () { return query(name, "show ip dhcp binding"); }); },
         _startup: function (name) { return protectedCall(function () { return query(name, "show startup-config"); }); },
         _brief: function (name) { return protectedCall(function () { return query(name, "show ip interface brief"); }); },

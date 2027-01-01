@@ -1,6 +1,6 @@
 "use strict";
 const fs = require("node:fs"), vm = require("node:vm"), assert = require("node:assert/strict");
-function run(change) {
+function run(change, integrated=false) {
     let clock = 0, sent = [], records = {}, alive = true;
     const sites = ["Router0", "Router3", "Router4"], pcs = {}, plan = {
         profile:"full", actions:[], devices:[], verification:{l3:[]}
@@ -12,7 +12,7 @@ function run(change) {
         plan.verification.l3.push({name:site,port:"FastEthernet0/0.10",address:gateway,mask:"255.255.255.0"});
         const id="{00000000-0000-0000-0000-00000000000"+(i+1)+"}";
         const pc=pcs[name]={getType:()=>8,getModel:()=>"PC-PT",getPort:()=>port,getCommandPrompt:()=>line};
-        const port={getOwnerDevice:()=>pc,getName:()=>"FastEthernet0",getIpAddress:()=>ip,
+        const port={getMacAddress:()=>"0011.2233.440"+i,getOwnerDevice:()=>pc,getName:()=>"FastEthernet0",getIpAddress:()=>ip,
             getSubnetMask:()=>"255.255.255.0",isDhcpClientOn:()=>true};
         let history = "Cisco Packet Tracer PC Command Line 1.0\nC:\\>";
         const line={getOwnerDevice:()=>pc,getObjectUuid:()=>id,getOutput:()=>history,
@@ -42,7 +42,7 @@ function run(change) {
             }};
     });
     const printer = {getType:()=>10,getModel:()=>"Printer-PT",getPort:()=>({
-        getOwnerDevice:()=>printer,getName:()=>"FastEthernet0",isDhcpClientOn:()=>false,
+        getMacAddress:()=>"0011.2233.4403",getOwnerDevice:()=>printer,getName:()=>"FastEthernet0",isDhcpClientOn:()=>false,
         getSubnetMask:()=>"255.255.255.0", getIpAddress:()=>change==="printer-drift"?"10.2.30.6":"10.2.30.5"
     })};
     pcs["Printer"]=printer;
@@ -58,6 +58,23 @@ function run(change) {
         step:"diagnose",position:0,inspection:{count:0,clearForTraffic:()=>change!=="blocked"},
         trafficAddresses:{"@10.2.30.5":"pr","@10.0.1.2":"a0","@10.1.1.2":"a1","@10.2.1.2":"a2"},
         filename:"sealed",target:"sealed",context:1};
+    const queries=[];
+    if(integrated) {
+        for(const f of ["radio-profile-only","traffic-arp"])
+            vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+f+".js","utf8"),ctx);
+        r.reader={_arp(name,slot) {
+            queries.push([name,slot,sent.length]);
+            assert.ok(records["traffic-arp-intent-"+slot]);
+            const idx=+slot[0], n=idx===0?1:2, printer=idx===6;
+            const prefix="10."+n+(printer?".30.":".1."), port="FastEthernet0/0."+(printer?30:10);
+            if(change==="arp-fail" || (change==="arp-after" && slot==="0-after")) throw Error("TRAFFIC_REFUSED");
+            if(change==="arp-drift") pcs.P1.getPort().getMacAddress=()=>"0022.1234.5577";
+            const header="Protocol  Address  Age (min) Hardware Addr Type Interface\n";
+            const own="Internet "+prefix+"1 - 0011.3344.5566 ARPA "+port+"\n";
+            const row="Internet "+prefix+(printer?5:2)+" 0 0011.2233.440"+(printer?3:n)+" ARPA "+port+"\n";
+            return header+own+(slot.endsWith("before")?"":row);
+        }};
+    }
     if(change==="duplicate")r.trafficAddresses["@10.1.1.2"]="DUPLICATE_OR_UNCONFIRMED";
     const a={run:change==="replaced"?{}:r};
     function drive(){
@@ -70,15 +87,31 @@ function run(change) {
     }
     if(change && change!=="cold" && change!=="slow"){
         assert.throws(drive,/TRAFFIC_|LOST/);
-        assert.equal(sent.length,["blocked","duplicate","printer-drift","custody","after-intent","replaced"].includes(change)?0:1);
+        assert.equal(sent.length,["arp-drift","arp-fail","blocked","duplicate","printer-drift","custody","after-intent","replaced"].includes(change)?0:1);
         if(change==="timeout"||change==="partial"){
             assert.equal(records["traffic-incomplete"].echoes,change==="partial"?"0":"");
             assert.ok(clock>=180000);
         }
-        assert.ok(!records["traffic-0"]);return;
+        if(change==="arp-after") {
+            assert.equal(records["traffic-0"].echoes,"1111");
+            assert.ok(!records["traffic-arp-0-after"]);
+        } else assert.ok(!records["traffic-0"]);
+        return;
     }
     drive();
-    assert.equal(Object.keys(records).length,28);
+    assert.equal(Object.keys(records).length,integrated?40:28);
+    if(integrated) {
+        const expected=[];
+        for(const i of [0,2,6]) for(const phase of ["before","after"]) {
+            const slot=i+"-"+phase;
+            expected.push([i===0?"Router3":"Router4",slot,i+(phase==="before"?0:1)]);
+            const row=records["traffic-arp-"+slot];
+            assert.equal(row.state,phase==="before"?"ABSENT":"MATCH");
+            assert.equal(row.verified,false);
+            assert.ok(!JSON.stringify(row).includes("0011"));
+        }
+        assert.deepEqual(queries,expected);
+    }
     for(let i=0;i<14;i++) {
         const lost=change==="cold" && i<7;
         assert.equal(records["traffic-"+i].round,i<7?1:2);
@@ -92,4 +125,43 @@ function run(change) {
     assert.deepEqual(sent,one.concat(one));
 }
 for(const c of ["","custody","after-intent","replaced","slow","partial","cold","printer-drift","reopen","blocked","duplicate","wrong","loss","unreachable","error","stale","changed","noecho","timeout","lost"])run(c);
-console.log("20 synthetic traffic cases passed");
+for(const c of ["cold","arp-fail","arp-drift","arp-after"])run(c,true);
+
+// Exercise the real guarded IOS entry point independently of the PC scheduler.
+for(const fault of ["","order","busy","identity","pager","reopen"]) {
+    const plan={profile:"full",devices:[{name:"Router3",type:0,model:"2811"}],actions:[],links:[]};
+    const ctx=vm.createContext({CM_PLAN:plan});
+    for(const file of ["traffic-arp","configuration","radio-profile-only"])
+        vm.runInContext(fs.readFileSync("EXTENSION/deployment/"+file+".js","utf8"),ctx);
+    let calls=0;
+    const line={getOwnerDevice:()=>d,getCommandInput:()=>fault==="busy"?"x":"",
+        getMode:()=>"enable",getPrompt:()=>"Router3#"};
+    const d={getName:()=>"Router3",getType:()=>0,getModel:()=>"2811",getPower:()=>true,
+        isBooting:()=>false,getHostName:()=>"Router3",getEnablePassword:()=>"",getEnableSecret:()=>"",
+        getObjectUuid:()=>"{00000000-0000-0000-0000-00000000000"+(fault==="identity"&&calls?2:1)+"}",
+        getConsoleLine:()=>line,getIpcTerminalLine:()=>line,
+        enterCommand(cmd,mode) {
+            calls++;
+            assert.equal(cmd,"show arp");
+            assert.equal(mode,"enable");
+            return [0,fault==="pager"?"--More--":"ok"];
+        }};
+    const reader=ctx.cmClosedConfiguration({network:()=>({getDevice:()=>d})},plan,
+        fault==="reopen"?null:(name,device)=>device===d);
+    const send=()=>reader._arp("Router3",fault==="order"?"0-after":"0-before");
+    if(fault) assert.throws(send,/IOS_(BUSY|READ_ORDER|IDENTITY|INCOMPLETE)/);
+    else {
+        assert.equal(send(),"ok");
+        assert.throws(send,/IOS_READ_ORDER/);
+    }
+    assert.throws(send,/CONFIG_BLOCKED/);
+    assert.equal(calls,["busy","order","reopen"].includes(fault)?0:1);
+
+    const parse=rows=>ctx.cmTrafficArpState("Protocol Address Age (min) Hardware Addr Type Interface\n"+rows,
+        {action:{gateway:"10.1.1.1"},ip:"10.1.1.2",mac:"001122334401"},"FastEthernet0/0.10");
+    const own="Internet 10.1.1.1 - 0000.1234.5678 ARPA FastEthernet0/0.10\n";
+    const bad="Internet 10.1.1.2 0 0011.ffff.ff01 ARPA FastEthernet0/0.10\n";
+    assert.equal(parse(own+bad),"CONFLICT");
+    for(const rows of [bad,own+bad+bad,own+"truncated",own+"--More--"])
+        assert.equal(parse(rows),"UNREADABLE");
+}

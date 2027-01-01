@@ -33,6 +33,12 @@ function cmClosedTraffic(a, r) {
             r.trafficAddresses && r.trafficAddresses["@" + ip] === x.id &&
             (!n.ip || n.ip === ip), "TRAFFIC_ADDRESS");
         n.ip = ip;
+        if (!pending && typeof cmTrafficArp === "function") {
+            var mac = cmRadioMac(p.getMacAddress());
+            cmRequire(mac && !/^0+$/.test(mac) && !(parseInt(mac.slice(0,2),16) & 1) &&
+                (!n.mac || n.mac === mac), "TRAFFIC_MAC");
+            n.mac = mac;
+        }
         if (n.printer) return;
         var t = d.getCommandPrompt();
         owned(n, t.getOwnerDevice());
@@ -127,6 +133,7 @@ function cmClosedTraffic(a, r) {
             cmClosedRecord(a, "traffic-intent-" + next, label);
             cmRequire(r.physical.custody() === true, "TRAFFIC_CUSTODY");
             read(to);
+            if (typeof cmTrafficArp === "function") cmTrafficArp(a, r, next, "before", to, guard, read);
             var t = read(from);
             guard();
             active = {from:from, to:to, command:"ping " + to.ip, text:"",
@@ -154,6 +161,7 @@ function cmClosedTraffic(a, r) {
             destination:active.label.destination, sent:4, replies:count,
             round:active.label.round, echoes:active.echoes, start_ms:active.at, end_ms:active.at+elapsed, sim_ms:simulated,
             code:count === 4 ? "ICMP_ECHO" : "ICMP_LOSS"});
+        if (typeof cmTrafficArp === "function") cmTrafficArp(a, r, next, "after", active.to, guard, read);
         active = null;
         return ++next === paths.length;
     };
