@@ -1545,3 +1545,24 @@ times. After a pending timeout, permit one diagnostic DHCP table read on
 that site's router instead of the three normal queries, only after save
 and terminal clearance. Record the intent and result separately. Neither
 a row nor its absence converts a timed-out request into a success.
+
+### Isolate AP activation order and measure visibility (risk L)
+
+The same motion sensor stalled as request 39 and request 9. At the
+second deadline it had carrier, a link-local address, no receiver and
+no target in the network list. The AP was activated ninth both times.
+Keep creation and station order, profiles, filters, coordinates and
+assignments fixed. Rotate only the AP setup sequence by eight places.
+Pin this order in the first intent and replay both journal generations.
+After a confirmed allowlist insert with carrier up, yield 20 ms to the
+next turn. Preserve the full readback, slower waits on transition or
+carrier loss, warning floor, single outstanding effect and drain rules.
+
+At timeout distinguish empty and incomplete scans from a visible target
+using only ordinals in the original sorted AP list and counts. Treat
+unavailable or ambiguous scans as unknown. Check the same symptom on
+the ninth station and track whether the failure moves. No scan can
+qualify an association. Test altered schedules, scan contradictions,
+interruptions, prior journals and bounded dispatch before independent
+review. Require fresh authorization, native export, original-session
+readback and clean closure. Preserve partial outcomes without replay.
