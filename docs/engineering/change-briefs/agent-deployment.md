@@ -1595,3 +1595,26 @@ three calls conditional on registration, peers, unique inventory and
 owned views. Preserve withdrawal and cleanup. Independently review the
 pinned candidate and controller before a fresh blank Windows trial.
 The sealed topology has no Server-PT. Qualify that integration separately.
+
+### Compare radios at the ninth discovery timeout (risk L)
+
+The same motion detector previously timed out with 38 and eight stable
+predecessors. The last attempt lost process exclusivity before discovery.
+After verified closure, require a new reviewed grant, export, exclusive
+Windows session and unchanged full plan. Keep the original stop, recovery,
+memory, V5 and single-use rules. Do not resume the interrupted deployment.
+
+If request nine expires, compare the pending pair with two earlier pairs
+in that same timeout walk. Request six uses the same station model.
+Request eight uses the adjacent AP on Switch9 in VLAN 30. Resolve fresh
+owners, ports and filters. Record channel, band, network type, closet
+comparisons, distance, scan visibility, receiver, association and address
+class. Store no raw identifiers from the radio or physical workspace.
+Preserve identity failures and mark unavailable getters unknown. Never
+move a control, change a profile, restart, resend or add a router query.
+
+Bind both controls to prior receipts in replay. Test missing, reordered,
+foreign and contradictory samples and the unchanged positive path.
+A stable control with an empty scan limits the interpretation of that
+scan. A difference suggests a follow-up experiment. Neither result can
+satisfy the 95-client lease check or explain a failure on its own.
