@@ -1618,3 +1618,25 @@ foreign and contradictory samples and the unchanged positive path.
 A stable control with an empty scan limits the interpretation of that
 scan. A difference suggests a follow-up experiment. Neither result can
 satisfy the 95-client lease check or explain a failure on its own.
+
+### Qualify the original-session phone workspace (risk L)
+
+One run showed duplicate addresses in six of thirteen settlement samples.
+Two earlier runs withheld calls on a grid of 227 links. The owner approved
+one new trial on the same plan. Keep discovery order, all voice gates,
+one supervisor, custody, new export, single-use grants and controlled exit.
+No call with any duplicate sample. Retain sample numbers and colliding
+endpoint ordinals in plan order, without addresses or native references.
+Preserve the six original ARP reads. Classify unreadable table shapes
+without retaining terminal text, warming traffic or inferring causation.
+
+For the new public layout require the exact 314 device identities, one
+empty grid and 227 links. Verify every endpoint twice against the frozen
+219 cables and eight radio pairs. Require all eight independently matched
+leases. Pin layout and repeat checks for each phone and rescan. Refuse
+missing, private, duplicate, ambiguous or changing inputs. Counts cannot
+authorize interaction. Test the positive path as well as drift, partial
+and stale measurements. Use only the three authorized calls after
+registration and routing checks. Preserve paired frames, termination
+checks, withdrawal and no replay. Any unresolved effect requires separate
+reconciliation. Do not upgrade audio, service or topology acceptance.
