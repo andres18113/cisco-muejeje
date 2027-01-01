@@ -1566,3 +1566,32 @@ qualify an association. Test altered schedules, scan contradictions,
 interruptions, prior journals and bounded dispatch before independent
 review. Require fresh authorization, native export, original-session
 readback and clean closure. Preserve partial outcomes without replay.
+
+### Attribute incomplete CP-SCALE observations (risk L)
+
+The same sensor missed its AP after changing activation order. Its final
+scan was empty. A router query checked only that station. Keep all effects,
+station order, memory limits and success criteria. On timeout, use the one
+authorized site query to compare the already stable stations of that site
+and the pending MAC. Separate exact prefix matches from full corroboration.
+Reject malformed, foreign or duplicate rows as evidence of a clean prefix.
+Capture only counts, plan identities and categorical results. Check the
+stock AP address surface against a wired positive control and compare
+physical parent and channel observations without moving or retuning a
+device. Missing APIs leave those diagnostics unknown. No SVI creation.
+
+Three first echoes were lost in both trials. Compare the last router's
+ARP entry for each affected destination immediately before and after
+the original first-round probe, using scoped, one-shot read-only IOS
+queries. Keep all fourteen probes, order, timestamps and losses. No
+prewarming, retries, cache writes or causal attribution from a table
+transition. Refuse on terminal or identity drift. Exercise failure and
+success fixtures, reject altered evidence and preserve older journals.
+
+The phone worker found all devices and refused an unfamiliar auxiliary
+grid. Identify public columns and link endpoints before considering
+a new layout. Counts alone never authorize UI input. Keep the same
+three calls conditional on registration, peers, unique inventory and
+owned views. Preserve withdrawal and cleanup. Independently review the
+pinned candidate and controller before a fresh blank Windows trial.
+The sealed topology has no Server-PT. Qualify that integration separately.
