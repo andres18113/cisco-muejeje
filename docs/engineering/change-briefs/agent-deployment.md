@@ -1513,3 +1513,22 @@ during actual observation and bound IPC reads with the full fixture.
 Review the exact change independently before one freshly exported scale
 trial at 70% warning and 80% drain. Preserve controlled closure, unknown
 effects and no replay. Only matching LIVE evidence qualifies a station.
+
+### Radio convergence and memory pressure after save (risk L)
+
+The full trial timed out on station 39 with a link-local address. The
+saved graph matched, then observation stopped at 570 of 821 on pressure.
+Keep the physical plan, factory profiles, identities, two positive samples,
+three final cuts, router proof and single-use journals. Reduce duplicate
+radio reads within a synchronous sample only. During a wait, use bounded
+adaptive intervals and capture redacted association, receiver and address
+state independently. No native references cross ticks. Never replay a
+request. A timeout is partial even when a later read finds a lease.
+
+Under warning only, group up to eight already permitted read-only action
+observations within 40 ms. Check supervision and context for each, stop on
+a wait, phase transition or fault and keep the 500 ms warning floor between
+turns. No mutation batching. Measure synthetic call counts, stall and
+pressure faults, then independently review before a fresh authorized
+export. Compare native memory and the full 95-client outcome in the
+original session. Retain the same drain and saved/unsaved closure rules.
