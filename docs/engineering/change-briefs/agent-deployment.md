@@ -1493,3 +1493,23 @@ drain, stale pulses hiding drain, inconsistent pulse selection at entry
 and unchecked permit copies. The revised controls reserve the stop marker
 before admitting work, move it before tracing, check drain first and bind
 the issued, published and recorded permits byte for byte.
+
+### Bounded IoT observations (risk L)
+
+The supervised diagnostic gained 1,119 MiB over its first 40 AP writes.
+Test the cost of repeated IPC walks on the unchanged full plan. In the
+exclusive workspace, check full physical custody at probe, transition to
+discovery, final cuts and router observations. Between walks require the
+same network UUID and inventory counts, fresh pinned effect endpoints,
+full target filter, journal and lease guards. Same-count substitutions
+outside the observed radios can be detected later at the next full walk.
+A mismatch stops dispatch. Keep no native wrapper between ticks.
+
+Reject unexpected receivers during alignment. Check all AP receivers and
+station association and address on positive samples and before each request.
+While awaiting carrier or DHCP, inspect the pending radio first. Retain the
+two timed samples, three full cuts and router comparisons. Inject drain
+during actual observation and bound IPC reads with the full fixture.
+Review the exact change independently before one freshly exported scale
+trial at 70% warning and 80% drain. Preserve controlled closure, unknown
+effects and no replay. Only matching LIVE evidence qualifies a station.
