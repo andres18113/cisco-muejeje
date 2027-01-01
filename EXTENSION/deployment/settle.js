@@ -4,7 +4,7 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing, fin
     var models = {}, phones = {}, gateways = {}, targets = [], seen = {};
     var started = null, previous = null, next = null, first = null, last = null;
     var samples = 0, busy = false, done = false, fault, missing = [];
-    var candidate = null, addresses = null, duplicateSamples = 0;
+    var candidate = null, addresses = null, collisions = [];
     var clockLost = false, previousSim = 0;
     function check(ok, code) {
         if (!ok) {
@@ -137,7 +137,18 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing, fin
             }
         });
         if (finalWindow) {
-            if (view.duplicates) duplicateSamples++;
+            if (view.duplicates) {
+                var byIp = {}, groups = [];
+                values.forEach(function (ip, i) {
+                    if (!ip || counts[ip] < 2) return;
+                    if (!byIp[ip]) {
+                        byIp[ip] = [];
+                        groups.push({link_local:/^169[.]254[.]/.test(ip), members:byIp[ip]});
+                    }
+                    byIp[ip].push(i + 1);
+                });
+                collisions.push({sample:samples + 1, groups:groups});
+            }
             if (view.sim_ms === null || view.sim_ms < previousSim) clockLost = true;
             previousSim = view.sim_ms;
             // Plan order fixes the correspondence with each freshly owned
@@ -207,7 +218,8 @@ function cmClosedSettle(ipc, plan, owns, wiredOnly, shortWindow, endMissing, fin
             done = true;
             var result = {code:code, verified:false, elapsed_ms:elapsed, samples:samples, first:first, last:last};
             if (finalWindow) {
-                result.duplicate_samples = duplicateSamples;
+                result.duplicate_samples = collisions.length;
+                result.collisions = collisions;
                 if (code === "OBSERVED") {
                     result.stable = {prior:prior.view, elapsed_ms:prior.elapsed, matched:addresses.length};
                 }

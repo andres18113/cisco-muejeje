@@ -2004,6 +2004,47 @@ def test_voice_readiness_needs_two_fresh_cuts_and_independent_handsets(profiles)
     assert ready()
 
 
+def test_collision_attribution_keeps_transient_duplicates_blocking(profiles):
+    """A fresh stable pair cannot erase a preceding address collision."""
+    p, m = profiles["full"]
+    d = _session(p, m, "deploy")
+    window = d["settle-after"]
+    window["first"].update(sim_ms=100, phones_ipv4=68, wired_ipv4=106, duplicates=2)
+    window["last"]["sim_ms"] = 1100
+    group = dict(link_local=False, members=[1, 70])
+    window.update(
+        samples=4,
+        elapsed_ms=30000,
+        duplicate_samples=2,
+        collisions=[dict(sample=i, groups=[group]) for i in (1, 2)],
+        stable=dict(
+            prior=dict(window["last"], sim_ms=600), elapsed_ms=20000, matched=176
+        ),
+    )
+    assert _valid_settle(window, late=True)
+    assert not _audit(p, m, d)["deploy"]["voice_ready"]
+    for samples in ((1, 1), (1, 3), (2, 1), (True, 2)):
+        events = [dict(sample=i, groups=[group]) for i in samples]
+        assert not _valid_settle(dict(window, collisions=events), late=True)
+    for groups in (
+        [],
+        [group, group],
+        [dict(group, link_local=True)],
+        [dict(group, link_local=0)],
+        [dict(group, address="redacted")],
+        *(
+            [dict(group, members=xs)]
+            for xs in ([1], [1, 1], [1, 2], [70, 1], [True, 70], [0, 70], [1, 177])
+        ),
+    ):
+        bad = deepcopy(window)
+        bad["collisions"][0]["groups"] = groups
+        assert not _valid_settle(bad, late=True)
+    del window["collisions"]
+    assert _valid_settle(window, late=True)
+    assert not _audit(p, m, d)["deploy"]["voice_ready"]
+
+
 def test_remote_peers_need_all_six_startup_sections(profiles):
     """A startup row with missing lines cannot qualify remote call routing."""
     from scripts.closed_audit import _peers_matched

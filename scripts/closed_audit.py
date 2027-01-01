@@ -533,6 +533,57 @@ def _valid_missing(row):
     return n > 5 or not _voiceless(row["first"])
 
 
+def _valid_collisions(row):
+    """Check anonymous plan ordinals, including both retained boundary samples."""
+    events = row["collisions"]
+    if not isinstance(events, list) or len(events) != row["duplicate_samples"]:
+        return False
+    last = row["samples"]
+    limit = last - 2 if row["code"] == "OBSERVED" else last
+    bounds = {1: row["first"], last: row["last"]}
+    previous = 0
+    for event in events:
+        if not isinstance(event, dict) or set(event) != {"sample", "groups"}:
+            return False
+        sample, groups = event["sample"], event["groups"]
+        if not _natural(sample) or not previous < sample <= limit:
+            return False
+        previous = sample
+        if not isinstance(groups, list) or not groups:
+            return False
+        seen = set()
+        local = first = 0
+        for group in groups:
+            if not isinstance(group, dict) or set(group) != {"link_local", "members"}:
+                return False
+            members = group["members"]
+            if (
+                not isinstance(group["link_local"], bool)
+                or not isinstance(members, list)
+                or not 2 <= len(members) <= 176
+                or not all(_natural(x) and 1 <= x <= 176 for x in members)
+                or members != sorted(set(members))
+                or first >= members[0]
+                or seen.intersection(members)
+            ):
+                return False
+            first = members[0]
+            seen.update(members)
+            if group["link_local"]:
+                local += len(members)
+        view = bounds.pop(sample, None)
+        if view:
+            phones = sum(x <= 69 for x in seen)
+            if (
+                len(seen) != view["duplicates"]
+                or local > view["link_local"]
+                or phones + view["phones_ipv4"] > view["svi"]
+                or len(seen) - phones + view["wired_ipv4"] > 107
+            ):
+                return False
+    return all(view["duplicates"] == 0 for view in bounds.values())
+
+
 def _valid_settle(row, wired_only=False, short_window=False, late=False):
     ceiling = 120000 if wired_only else 180000 if short_window else 300000
     fields = {"code", "verified", "elapsed_ms", "samples", "first", "last"}
@@ -541,6 +592,8 @@ def _valid_settle(row, wired_only=False, short_window=False, late=False):
         if not late or short_window or wired_only:
             return False
         fields.add("duplicate_samples")
+        if "collisions" in row:
+            fields.add("collisions")
         if row.get("code") == "OBSERVED":
             fields.add("stable")
     ended = late and not wired_only and row.get("code") == "VOICE_MISSING"
@@ -592,6 +645,8 @@ def _valid_settle(row, wired_only=False, short_window=False, late=False):
     if final:
         duplicates = row["duplicate_samples"]
         if not _natural(duplicates) or not 0 <= duplicates <= n:
+            return False
+        if "collisions" in row and not _valid_collisions(row):
             return False
         visible = int(bool(row["first"]["duplicates"]))
         if n > 1:

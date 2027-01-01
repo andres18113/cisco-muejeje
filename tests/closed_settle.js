@@ -345,6 +345,21 @@ for (const group of [phones, pcs]) {
     const r=w.poll(30000);
     assert.equal(r.duplicate_samples,1);
     assert.equal(r.stable.elapsed_ms,20000);
+    assert.deepEqual(clone(r.collisions),[{sample:2,groups:[{link_local:false,members:[70,176]}]}]);
+}
+{
+    const w=finalWindow();
+    const restore=[swap(phone,"ip","169.254.4.2"),swap(pc,"ip","169.254.4.2"),
+        swap(pcs[2],"ip",phones[1].ip),swap(pcs[3],"ip",phones[1].ip)];
+    assert.equal(w.poll(0),null);
+    restore.forEach(fn=>fn());
+    sim+=500;
+    assert.equal(w.poll(10000),null);
+    sim+=500;
+    const r=w.poll(20000);
+    assert.deepEqual(clone(r.collisions),[{sample:1,groups:[
+        {link_local:true,members:[1,70]},{link_local:false,members:[2,72,73]}]}]);
+    assert.doesNotMatch(JSON.stringify(r),/169[.]254|Router|FastEthernet/i);
 }
 for (const increment of [0, 499, null]) {
     const w=finalWindow();
