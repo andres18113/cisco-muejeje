@@ -1153,17 +1153,38 @@ class _Session:
         row = self.require(key)
         stamp = row.get("at_ms")
         state = row.get("state")
+        expected = dict(label=label, at_ms=stamp, state=state, verified=False)
+        # Only the original ARP reader predates failure descriptors.
+        legacy = [
+            item.get("sha256")
+            for item in self.manifest["inputs"]
+            if item["file"] == "deployment/traffic-arp.js"
+        ] == ["97635b1b1864d949dbae8abaa46cd10b995039fd55e0d574c0c84b7a5ef722cd"]
+        if state == "UNREADABLE" and not legacy:
+            shape = row.get("shape")
+            categories = (
+                "CR_ONLY NO_ROWS ROW_LIMIT ECHO SYSLOG HEADER_AGE HEADER_HARDWARE "
+                "HEADER BLANK PROMPT INCOMPLETE ROW_WIDTH PROTOCOL ADDRESS "
+                "DUPLICATE AGE MAC TYPE INTERFACE GATEWAY_MISSING GATEWAY_AGE "
+                "GATEWAY_PARENT GATEWAY_PORT"
+            ).split()
+            if shape not in categories:
+                self.check(False, key)
+                return earliest
+            expected["shape"] = shape
         valid = (
             started
             and _natural(stamp)
             and earliest <= stamp
             and (latest is None or stamp <= latest)
             and state in ("MATCH", "ABSENT", "CONFLICT", "UNREADABLE")
-            and _same(row, dict(label=label, at_ms=stamp, state=state, verified=False))
+            and _same(row, expected)
         )
         self.check(valid, key)
         if valid:
             self.report.setdefault("traffic_arp", {})[slot] = state
+            if "shape" in expected:
+                self.report.setdefault("traffic_arp_shapes", {})[slot] = row["shape"]
             return stamp
         return earliest
 

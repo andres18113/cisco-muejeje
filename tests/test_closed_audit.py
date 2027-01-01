@@ -1952,6 +1952,30 @@ def test_simulated_pc_traffic_is_bound_to_deploy_only(profiles):
         deploy[key] = dict(saved, **change)
         assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
     deploy[key] = saved
+    # The previous integrated source emitted no descriptor. A new source must.
+    arp_input = manifest["inputs"][-1]
+    arp_input["sha256"] = (
+        "97635b1b1864d949dbae8abaa46cd10b995039fd55e0d574c0c84b7a5ef722cd"
+    )
+    deploy[key] = dict(saved, state="UNREADABLE")
+    assert _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    deploy[key]["shape"] = "GATEWAY_PARENT"
+    assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    arp_input["sha256"] = "a" * 64
+    report = _audit(plan, manifest, deploy, reopen)
+    assert report["records_consistent"]
+    assert report["deploy"]["traffic_arp"]["2-before"] == "UNREADABLE"
+    assert report["deploy"]["traffic_arp_shapes"] == {"2-before": "GATEWAY_PARENT"}
+    for change in (
+        dict(state="UNREADABLE"),
+        dict(state="UNREADABLE", shape="unknown raw text"),
+        dict(state="UNREADABLE", shape=True),
+        dict(state="UNREADABLE", shape="ECHO", raw="text"),
+        dict(state="MATCH", shape="ECHO"),
+    ):
+        deploy[key] = dict(saved, **change)
+        assert not _audit(plan, manifest, deploy, reopen)["records_consistent"]
+    deploy[key] = dict(saved, state="UNREADABLE", shape="ECHO")
     deploy["traffic-0"].update(replies=3, code="ICMP_LOSS", echoes="0111")
     result = _audit(plan, manifest, deploy, reopen)
     assert not result["records_consistent"]
