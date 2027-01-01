@@ -349,6 +349,7 @@ function exercise() {
             {device_a: ap.name, port_a: "Port 1", device_b: null, port_b: null}
         ]);
         assert.equal(f.api.custody(), true);
+        assert.equal(f.api.inventoryStable(), true);
         if (change === "replace") f.devices[0].getObjectUuid = () => "{00000000-1000-0000-0000-000000001113}";
         if (change === "extra") add(0, "2811", 10, 20);
         if (change === "pdu") pdu.getPortCount = () => 1;
@@ -369,6 +370,7 @@ function exercise() {
             assert.equal(f.writes.length, 1);
             continue;
         }
+        if (change === "extra" || change === "duplicate") assert.equal(f.api.inventoryStable(), false);
         assert.throws(() => f.api.custody());
         assert.equal(f.writes.length, change === "extra" ? 2 : 1);
     }

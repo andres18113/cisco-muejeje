@@ -396,6 +396,12 @@ function cmClosedPhysical(ipc, plan) {
 
     // A name in the plan is not proof of ownership. Include only confirmed
     // cable receipts, not attempted steps, even when preserving partial work.
+    var checkedLinks = null;
+    function inventoryStable() {
+        var net = ipc.network();
+        return !blocked && checkedLinks !== null && uuid(net) === owner &&
+            net.getDeviceCount() === total && net.getLinkCount() === checkedLinks;
+    }
     function custody() {
         // Keep the receiver local to this synchronous inventory walk. Reacquire
         // the active network below before accepting any of these observations.
@@ -450,6 +456,7 @@ function cmClosedPhysical(ipc, plan) {
         }
         check(wires === Object.keys(connected).length && n === net.getLinkCount() &&
             total === net.getDeviceCount() && owner === uuid(ipc.network()), "CUSTODY_CHANGED");
+        checkedLinks = n;
         return true;
     }
 
@@ -481,5 +488,5 @@ function cmClosedPhysical(ipc, plan) {
         install: call(install, true), link: call(link, true),
         ready: call(ready, false), complete: call(complete, false), observed: call(observed, false),
         supplyIdentity: call(supplyIdentity, false), custody: call(custody, false),
-        snapshot: call(snapshot, false)};
+        inventoryStable: call(inventoryStable, false), snapshot: call(snapshot, false)};
 }

@@ -118,6 +118,7 @@ function cmClosedIot(a, r) {
                 cmRequire(!pins[v], "IOT_IDENTITY_CONFLICT");
                 pins[v] = d;
             });
+            d.portId = id(port);
             d.antenna = id(ant);
             d.pin = key;
             d.mac = mac;
@@ -174,59 +175,92 @@ function cmClosedIot(a, r) {
         phase = "align";
         return false;
     }
-    // Each AP must see precisely its own clients. A missing receiver is never
-    // counted as a join, and an extra receiver cannot be explained by DHCP.
-    function scan(pending) {
-        var received = {}, used = {}, result = "";
+    // Compact walks read only current identity, association and IP. Retain
+    // the full endpoint checks for targets, phase boundaries and final cuts.
+    function radio(net, d) {
+        var device = net.getDevice(d.name), port = device && device.getPort(d.ap ? "Wireless0" : "Port 1");
+        cmRequire(port && id(port) === d.portId && physical.owns(d.name, device) === true,
+            "IOT_DEVICE_CHANGED");
+        return {device:device, port:port};
+    }
+    function receivers(net, empty) {
+        var received = {};
         aps.forEach(function (ap) {
-            var ant = filter(ap).ant, count = ant.getReceiverCount();
+            var ant = net ? radio(net, ap).port.getLink() : filter(ap).ant;
+            cmRequire(id(ant) === ap.antenna, "IOT_IDENTITY_CHANGED");
+            var count = ant.getReceiverCount();
             check(typeof count === "number" && count % 1 === 0 && count >= 0 &&
                 count <= ap.clients.length, "RECEIVER_COUNT");
+            check(!empty || !count, "UNREQUESTED");
             for (var j = 0; j < count; j++) {
                 var rx = ant.getReceiverAt(j), port = rx.getPort(), d = pins[id(port)];
-                check(d && d.ap === ap && id(rx) === d.antenna && !received[d.name], "FOREIGN_RECEIVER");
+                check(d && d.ap === ap && id(port) === d.portId && id(rx) === d.antenna && !received[d.name], "FOREIGN_RECEIVER");
                 cmRequire(physical.owns(d.name, port.getOwnerDevice()) === true, "IOT_RECEIVER_CHANGED");
                 received[d.name] = true;
             }
             check(ant.getReceiverCount() === count, "RECEIVER_CHANGED");
         });
+        return received;
+    }
+    function address(d, x) {
+        var proc = x.proc || x.device.getProcess("WirelessClient") || x.device.getProcess("WirelessClientProcess");
+        check(proc, "UNSUPPORTED_RADIO");
+        var raw = proc.getCurrentApMac();
+        var mac = raw === undefined || raw === null || raw === "" ? "000000000000" : cmRadioMac(raw);
+        var ip = cmRadioIp(String(x.port.getIpAddress())), active = mac !== "000000000000";
+        check(mac && (!active || mac === d.ap.mac), "WRONG_AP");
+        check(ip, "IP_UNREADABLE");
+        var pool = cmRadioPool(ip,d.pool);
+        check(pool || ip === "0.0.0.0" || /^169[.]254[.]/.test(ip), "OUTSIDE_POOL");
+        return {ip:pool ? ip : "", active:active};
+    }
+    function scan(pending, compact) {
+        var net = compact && ipc.network(), received = receivers(net, false), used = {}, result = "";
         clients.forEach(function (d) {
-            var x = endpoint(d, d === pending);
-            if (!x.up) return;
-            var raw = x.proc.getCurrentApMac();
-            var mac = raw === undefined || raw === null || raw === "" ? "000000000000" : cmRadioMac(raw);
-            var ip = cmRadioIp(String(x.port.getIpAddress())), active = mac !== "000000000000";
-            check(mac && (!active || mac === d.ap.mac), "WRONG_AP");
-            check(ip, "IP_UNREADABLE");
-            var pool = cmRadioPool(ip,d.pool), seen = !!received[d.name];
-            check(pool || ip === "0.0.0.0" || /^169[.]254[.]/.test(ip), "OUTSIDE_POOL");
-            if (pool) {
+            var x = net && d !== pending ? radio(net, d) : endpoint(d, d === pending);
+            if (x.up === false) return;
+            var state = address(d, x), ip = state.ip, seen = !!received[d.name];
+            if (ip) {
                 check(!used[ip], "DUPLICATE_IP");
                 used[ip] = true;
             }
-            if (d.ip) check(active && seen && d.ip === ip, "RESPONSE_CHANGED");
-            else if (d === pending) result = active && seen && pool ? ip : "";
-            else check(!active && !seen && !pool, "UNREQUESTED");
+            if (d.ip) check(state.active && seen && d.ip === ip, "RESPONSE_CHANGED");
+            else if (d === pending) result = state.active && seen ? ip : "";
+            else check(!state.active && !seen && !ip, "UNREQUESTED");
         });
         return result;
+    }
+    function stable() {
+        cmRequire(physical.inventoryStable() === true, "IOT_OWNER_CHANGED");
+        guard(false);
     }
     function begin(d, method) {
         record("intent-" + (++intent), {name:d.name, method:method,
             station:method === "entry" ? d.clients[d.entries].name : null});
-        guard(true);
-        scan(null);
+        stable();
+        if (method !== "discovery") receivers(ipc.network(), true);
+        else {
+            if (!index) guard(true);
+            scan(null, index > 0);
+            filter(d.ap);
+        }
     }
     function align() {
         var d = aps[apIndex], station = d.clients[d.entries];
         var method = station ? "entry" : !d.allow ? "allow" : !d.enabled ? "enable" : "label";
         begin(d, method);
-        var address = station && endpoint(station).raw, p = filter(d).proc;
+        var target = station && endpoint(station);
+        if (station) {
+            var state = address(station, target);
+            check(!state.active && !state.ip, "UNREQUESTED");
+        }
+        var p = filter(d).proc;
         cmRequire(physical.owns(d.name, p.getOwnerDevice()) === true, "IOT_OWNER_CHANGED");
-        guard(false);
+        stable();
         check(Date.now() < limit, "PHASE_TIMEOUT");
         issued = true;
         if (station) {
-            p.addToMacFilterAddrList(address);
+            p.addToMacFilterAddrList(target.raw);
             d.entries++;
         } else if (!d.allow) {
             p.setAllowAccess(true);
@@ -257,7 +291,7 @@ function cmClosedIot(a, r) {
         var device = endpoint(d).device;
         cmRequire(physical.owns(d.name, device) === true, "IOT_OWNER_CHANGED");
         if (index) timely();
-        guard(false);
+        stable();
         check(Date.now() < limit, "PHASE_TIMEOUT");
         issued = true;
         device.moveByInPhysicalWS(0, 0);
@@ -272,7 +306,16 @@ function cmClosedIot(a, r) {
         return false;
     }
     function response() {
-        var d = clients[index], ip = scan(d), now = time();
+        var d = clients[index], x = endpoint(d, true);
+        timely();
+        var state = x.up && address(d, x);
+        if (!state || !state.active || !state.ip) {
+            first = null;
+            return false;
+        }
+        if (first && first.ip === state.ip && last - first.at < 500) return false;
+        filter(d.ap);
+        var ip = scan(d, true), now = time();
         timely();
         if (!ip) first = null;
         else if (!first || first.ip !== ip) first = {ip:ip, at:now};
@@ -289,6 +332,7 @@ function cmClosedIot(a, r) {
     function observe() {
         check(Date.now() - wall < 120000, "CUT_TIMEOUT");
         if (time() - start < 500) return false;
+        guard(true);
         scan(null);
         start = time();
         record("cut-" + (++cuts), {stable:index, at:start});
@@ -348,6 +392,7 @@ function cmClosedIot(a, r) {
                 settling = null;
             }
             if (phase === "probe") {
+                guard(true);
                 probeOnly = true;
                 var result = probe();
                 probeOnly = false;

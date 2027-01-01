@@ -55,7 +55,14 @@ function setup(integrated) {
         if(f.after)f.after(tag,name);
     };
     const uuid=i=>"{abababab-0000-0000-0000-"+String(i).padStart(12,"0")+"}";
-    const net={getDevice:n=>devicesByName[n]};
+    // Count every synthetic IPC call apart from full physical custody walks.
+    f.cost={ipc:0,custody:0};
+    const meter=o=>{
+        for(const [k,call] of Object.entries(o))if(typeof call==="function")
+            o[k]=(...args)=>{f.cost.ipc++;return call(...args);};
+        return o;
+    };
+    const net=meter({getDevice:n=>devicesByName[n]});
     const simulation={getCurrentSimTime:()=>f.sim,isSimulationMode:()=>false};
     for(const [i,d] of devices.entries()) {
         const ap=d.type===7,n=d.name,addr=mac(i+1),radio=ap?"Port 1":"Wireless0";
@@ -79,6 +86,7 @@ function setup(integrated) {
             setAllowAccess:v=>{device.mode=v;event("allow",n);},
             setMacFilterEnabled:v=>{device.enabled=v;event("enable",n);},
             setSsid:v=>{assert(device.enabled&&device.mode);device.ssid=v;event("label",n);}};
+        [device,wire,port,ant,proc].forEach(meter);
     }
     f.join=n=>{
         const ap=devicesByName[target(n)],d=devicesByName[n];
@@ -86,7 +94,7 @@ function setup(integrated) {
         d.ip="172."+site(n)[1]+".30."+(clients.indexOf(n)+22);
     };
     f.agent={run:{role:"deploy",step:"apply",settled:"settle-after",filename:"",fileAttempt:false,context:"fresh",
-        physical:{custody:()=>f.owner,owns:(n,x)=>f.owner&&devicesByName[n]===x},
+        physical:{custody:()=>{f.cost.custody++;return f.owner;},inventoryStable:()=>f.owner,owns:(n,x)=>f.owner&&devicesByName[n]===x},
         deadline:10800000,reader:{_leases:router=>{
             assert.equal(f.agent.run.step,"finish");
             assert(!tables.includes(router)); tables.push(router);
@@ -175,6 +183,7 @@ assert.equal(end.corroborated,95);
 assert.equal(f.tables.length,3);
 assert.equal(f.moves.length,95);
 assert.equal(f.calls.length,95*2+3*17);
+assert(f.cost.custody<=10 && f.cost.ipc<=450000,"IOT_READ_COST "+JSON.stringify(f.cost));
 assert(!/privateLabel|0200\.|172\./.test(JSON.stringify(f.log)));
 assert.throws(()=>f.poll(),/IOT_SPENT/);
 
@@ -196,6 +205,13 @@ assert.equal(f.finish().reason,"FILTER_MISMATCH");assert.equal(f.calls.length,0)
 f=setup();f.agent.run.role="reopen";assert.throws(()=>f.poll(),/OWNER_CHANGED/);
 f=setup();f.devicesByName[clients[0]].port.getObjectUuid=f.devicesByName[clients[1]].port.getObjectUuid;
 assert.throws(()=>f.poll(),/IDENTITY_CONFLICT/);
+// The journal callback can invalidate the network or a non-target radio.
+f=setup();f.record=()=>{f.agent.run.physical.inventoryStable=()=>false;};
+assert.throws(()=>f.finish(),/OWNER_CHANGED/);assert(!f.calls.length);
+f=setup();f.record=()=>{f.devicesByName[aps.at(-1)].rx.push(clients.at(-1));};
+assert.equal(f.finish().reason,"UNREQUESTED");assert(!f.calls.length);
+f=setup();f.poll();f.devicesByName[aps.at(-1)].port.getObjectUuid=f.devicesByName[aps.at(-1)].ant.getObjectUuid;
+assert.throws(()=>f.poll(),/DEVICE_CHANGED/);assert(!f.calls.length);
 for(const stage of ["entry","allow","enable","label","request"]) {
     f=setup();f.after=tag=>{if(stage===tag)throw Error("lost return");};
     assert.throws(()=>f.finish(),/EFFECT_UNCERTAIN/);
@@ -209,6 +225,13 @@ function pending() {
     f.until(()=>f.moves.length===1);
     return f;
 }
+f=pending();
+const cost=f.cost.ipc;
+for(let i=0;i<20;i++)f.poll(200);
+assert(f.cost.ipc-cost<1500);assert.equal(f.moves.length,1);
+f.join(f.moves[0]);f.poll(1);
+f.devicesByName[aps.at(-1)].rx.push(f.moves[0]);
+assert.equal(f.finish().reason,"FOREIGN_RECEIVER");assert(!f.log["iot-response-0"]);
 f=pending();f.join(f.moves[0]);f.poll(1);f.poll(499);assert(!f.log["iot-response-0"]);
 f.poll(1);assert(f.log["iot-response-0"]);assert.equal(f.moves.length,1);
 f.devicesByName[f.moves[0]].current=mac(600);
@@ -280,8 +303,8 @@ for(const phase of ["scan","issued","stale"]) {
     const before=g.calls.length;
     const drain=()=>g.markers.set("fixture/memory-drain","fixture");
     if(phase==="scan"){
-        const station=g.devicesByName[clients.at(-1)];
-        station.port.getIpAddress=()=>{drain();return station.ip;};
+        const ap=g.devicesByName[aps.at(-1)];
+        ap.ant.getReceiverCount=()=>{drain();return ap.rx.length;};
         g.expectedFailure="MEMORY_DRAIN";
     }else if(phase==="issued"){
         g.after=drain;
