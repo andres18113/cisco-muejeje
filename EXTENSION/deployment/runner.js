@@ -338,7 +338,7 @@ function cmClosedAdvance(a, r) {
         if (i === r.steps.length) {
             if (plan.profile === "full" && typeof cmClosedIot === "function" && !r.iotDone) {
                 if (!r.iot) r.iot = cmClosedIot(a, r);
-                if (!r.iot.poll(now)) return 200;
+                if (!r.iot.poll(now)) return r.iot.waitMs();
                 r.iotDone = true;
             }
             cmClosedVoicePorts(a, r, r.config);

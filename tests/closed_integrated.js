@@ -12,7 +12,7 @@ const r={role:"deploy",filename:"",context:"blank",step:"apply",steps:[{}],posit
 let count=0,starts=0;
 ctx.cmClosedLease=()=>{};
 ctx.cmClosedContext=()=>"blank";
-ctx.cmClosedIot=()=>{starts++;return {poll:()=>++count===3};};
+ctx.cmClosedIot=()=>{starts++;return {poll:()=>++count===3,waitMs:()=>200};};
 ctx.cmClosedVoicePorts=()=>assert.equal(count,3);
 ctx.cmClosedPersistence=()=>({names:()=>[]});
 while(count<3) {

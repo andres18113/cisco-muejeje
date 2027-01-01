@@ -42,13 +42,20 @@ function cmIotMap(plan) {
     });
     requirePlan(aps.length === 17 && stations.length === 95 && hosts.length === 3 &&
         aps.every(function (ap) { return ap.clients.length && ap.clients.length <= 10; }));
-    return {aps:aps, stations:stations, hosts:hosts};
+    // Visit every AP before returning to one. Membership and router table
+    // order stay lexical. There is still only one outstanding discovery.
+    var rounds = [];
+    for (var n = 0; n < 10; n++) {
+        aps.forEach(function (ap) { if (ap.clients[n]) rounds.push(ap.clients[n]); });
+    }
+    return {aps:aps, stations:rounds, hosts:hosts};
 }
 
 function cmClosedIot(a, r) {
     var map = cmIotMap(CM_PLAN), aps = map.aps, clients = map.stations, physical = r.physical;
     var label, auth, pins = {}, leases = {}, index = 0, apIndex = 0, host = 0, phase = "probe";
     var limit = Math.min(Date.now() + 5400000, r.deadline - 1800000), settling, afterSave = false;
+    var pending = null, delay = 200, lastState = "", polls = 0;
     var previous = 0, probeOnly = false, sequence = 0;
     var intent = 0, busy = false, issued = false, held, last = 0, start, wall, first, cuts = 0, matched = 0;
     function guard(inventory) {
@@ -67,8 +74,10 @@ function cmClosedIot(a, r) {
     }
     function end(reason) {
         phase = "done";
-        record("end", {code:reason ? "PARTIAL" : "CORROBORATED", reason:reason || null,
-            aligned:apIndex, stable:index, cuts:cuts, corroborated:matched, verified:false});
+        var row = {code:reason ? "PARTIAL" : "CORROBORATED", reason:reason || null,
+            aligned:apIndex, stable:index, cuts:cuts, corroborated:matched, verified:false};
+        if (pending) row.pending = pending;
+        record("end", row);
         return true;
     }
     function check(ok, reason) {
@@ -100,8 +109,10 @@ function cmClosedIot(a, r) {
         var process = device.getProcess(base) || device.getProcess(base + "Process");
         check(port && process, "UNSUPPORTED_RADIO");
         var ant = port.getLink(), addr = port.getMacAddress(), mac = cmRadioMac(addr);
-        cmRequire(owned(port) && owned(process) && port.getName() === radio && id(port) === id(process.getPort()) &&
-            ant && id(ant.getPort()) === id(port) && owned(ant.getPort()), "IOT_PORT_CHANGED");
+        var portId = id(port), back = ant && ant.getPort();
+        cmRequire(owned(port) && owned(process) && port.getName() === radio &&
+            portId === id(process.getPort()) &&
+            back && id(back) === portId && owned(back), "IOT_PORT_CHANGED");
         var mode = process.getAuthenType(), x = device.getGlobalXPhysicalWS(), y = device.getGlobalYPhysicalWS();
         check(device.getPower() === true && port.isWirelessPort() === true && port.isPowerOn() === true,
             "RADIO_DOWN");
@@ -112,14 +123,17 @@ function cmClosedIot(a, r) {
         auth = mode;
         check(mac && mac !== "000000000000" && !(parseInt(mac.slice(0,2),16) & 1) &&
             typeof x === "number" && typeof y === "number" && isFinite(x) && isFinite(y), "RADIO_UNREADABLE");
-        var key = [id(port), id(ant), mac, x, y].join("/");
+        var antenna = id(ant);
+        var key = [portId, antenna, mac, x, y].join("/");
         if (!d.pin) {
-            [id(port),id(ant),mac].forEach(function (v) {
+            [portId,antenna,mac].forEach(function (v) {
                 cmRequire(!pins[v], "IOT_IDENTITY_CONFLICT");
                 pins[v] = d;
             });
-            d.portId = id(port);
-            d.antenna = id(ant);
+            d.x = x;
+            d.y = y;
+            d.portId = portId;
+            d.antenna = antenna;
             d.pin = key;
             d.mac = mac;
         }
@@ -145,8 +159,9 @@ function cmClosedIot(a, r) {
     }
     // Check the entire filter, including no extra entries or duplicates, on a
     // freshly resolved receiver. Cisco exposes MAC strings on both methods.
-    function filter(d, transient) {
-        var x = endpoint(d, transient), p = x.proc, seen = {};
+    // Only probe() passes the endpoint it resolved in the same synchronous step.
+    function filter(d, transient, resolved) {
+        var x = resolved || endpoint(d, transient), p = x.proc, seen = {};
         check(p.isMacFilterEnabled() === d.enabled && p.isAccessAllowed() === d.allow &&
             p.getMacAddressCount() === d.entries, "FILTER_MISMATCH");
         for (var i = 0; i < d.entries; i++) seen[cmRadioMac(p.getMacAddressAt(i))] = true;
@@ -169,7 +184,7 @@ function cmClosedIot(a, r) {
             d.entries = 0;
             d.enabled = false;
             check(typeof d.allow === "boolean" && d.initial !== label, "AP_PRESET");
-            filter(d);
+            filter(d, false, x);
         });
         scan(null);
         phase = "align";
@@ -193,10 +208,12 @@ function cmClosedIot(a, r) {
                 count <= ap.clients.length, "RECEIVER_COUNT");
             check(!empty || !count, "UNREQUESTED");
             for (var j = 0; j < count; j++) {
-                var rx = ant.getReceiverAt(j), port = rx.getPort(), d = pins[id(port)];
-                check(d && d.ap === ap && id(port) === d.portId && id(rx) === d.antenna && !received[d.name], "FOREIGN_RECEIVER");
-                cmRequire(physical.owns(d.name, port.getOwnerDevice()) === true, "IOT_RECEIVER_CHANGED");
-                received[d.name] = true;
+                var rx = ant.getReceiverAt(j), port = rx.getPort(), portId = id(port), d = pins[portId];
+                check(d && d.ap === ap && portId === d.portId && id(rx) === d.antenna && !received[d.name], "FOREIGN_RECEIVER");
+                var owner = port.getOwnerDevice();
+                cmRequire(physical.owns(d.name, owner) === true, "IOT_RECEIVER_CHANGED");
+                // Proven for this synchronous walk only. Callers never retain it.
+                received[d.name] = {device:owner, port:port};
             }
             check(ant.getReceiverCount() === count, "RECEIVER_CHANGED");
         });
@@ -212,12 +229,13 @@ function cmClosedIot(a, r) {
         check(ip, "IP_UNREADABLE");
         var pool = cmRadioPool(ip,d.pool);
         check(pool || ip === "0.0.0.0" || /^169[.]254[.]/.test(ip), "OUTSIDE_POOL");
-        return {ip:pool ? ip : "", active:active};
+        return {ip:pool ? ip : "", active:active,
+            kind:pool ? "POOL" : ip === "0.0.0.0" ? "NONE" : "LINK_LOCAL"};
     }
     function scan(pending, compact) {
         var net = compact && ipc.network(), received = receivers(net, false), used = {}, result = "";
         clients.forEach(function (d) {
-            var x = net && d !== pending ? radio(net, d) : endpoint(d, d === pending);
+            var x = net && d !== pending ? received[d.name] || radio(net, d) : endpoint(d, d === pending);
             if (x.up === false) return;
             var state = address(d, x), ip = state.ip, seen = !!received[d.name];
             if (ip) {
@@ -235,8 +253,9 @@ function cmClosedIot(a, r) {
         guard(false);
     }
     function begin(d, method) {
-        record("intent-" + (++intent), {name:d.name, method:method,
-            station:method === "entry" ? d.clients[d.entries].name : null});
+        var row = {name:d.name, method:method, station:method === "entry" ? d.clients[d.entries].name : null};
+        if (method === "discovery" && !index) row.schedule = "AP_ROUNDS";
+        record("intent-" + (++intent), row);
         stable();
         if (method !== "discovery") receivers(ipc.network(), true);
         else {
@@ -301,24 +320,58 @@ function cmClosedIot(a, r) {
         start = time();
         wall = Date.now();
         first = null;
+        delay = 400;
+        polls = 0;
+        lastState = "";
         phase = "response";
         record("request-" + index, {name:d.name, ap:d.ap.name, at:start});
         return false;
     }
+    // A scan list is diagnostic only. Neither a visible BSSID nor a
+    // configured filter is evidence of a live receiver.
+    function visible(proc, ap) {
+        try {
+            var count = proc.getCurrentNetworkCount(), found = false;
+            if (typeof count !== "number" || count % 1 !== 0 || count < 0 || count > aps.length) return "UNKNOWN";
+            for (var i = 0; i < count; i++) {
+                var mac = cmRadioMac(proc.getCurrentNetworkAt(i).macAddress);
+                if (!mac || mac === "000000000000") return "UNKNOWN";
+                if (mac === ap.mac) found = true;
+            }
+            return proc.getCurrentNetworkCount() !== count ? "UNKNOWN" : found ? "YES" : "NO";
+        } catch (unavailable) { return "UNKNOWN"; }
+    }
+    function timeout(d, x, state) {
+        stable();
+        var seen = receivers(ipc.network(), false);
+        var dx = d.x - d.ap.x, dy = d.y - d.ap.y;
+        pending = {index:index, carrier:x.up, associated:state ? state.active : null,
+            address:state ? state.kind : "UNKNOWN", receiver:!!seen[d.name],
+            visible:visible(x.proc, d.ap), distance:Math.round(Math.sqrt(dx*dx + dy*dy)),
+            polls:polls, simMs:last - start, wallMs:Date.now() - wall};
+        return end("RESPONSE_TIMEOUT");
+    }
     function response() {
         var d = clients[index], x = endpoint(d, true);
-        timely();
         var state = x.up && address(d, x);
+        polls++;
+        if (time() - start >= 90000 || Date.now() - wall >= 120000) return timeout(d, x, state);
         if (!state || !state.active || !state.ip) {
+            var status = state ? state.kind + "/" + state.active : "DOWN";
+            delay = status === lastState ? Math.min(delay * 2, 1600) : 400;
+            lastState = status;
             first = null;
             return false;
         }
+        delay = 200;
         if (first && first.ip === state.ip && last - first.at < 500) return false;
         filter(d.ap);
         var ip = scan(d, true), now = time();
         timely();
-        if (!ip) first = null;
-        else if (!first || first.ip !== ip) first = {ip:ip, at:now};
+        if (!ip) {
+            first = null;
+            delay = 800;
+        } else if (!first || first.ip !== ip) first = {ip:ip, at:now};
         else if (now - first.at >= 500) {
             d.ip = ip;
             record("response-" + index, {name:d.name, ap:d.ap.name, first:first.at, second:now});
@@ -370,6 +423,32 @@ function cmClosedIot(a, r) {
         scan(null);
         return end("");
     }
+    // On timeout use only the affected router's unused read slot. It
+    // cannot contribute to the successful three-router acceptance path.
+    function timeoutBinding() {
+        var d = clients[pending.index], site = map.hosts.filter(function (h) {
+            return h.stations.indexOf(d) !== -1;
+        })[0];
+        afterSave = true;
+        var state = "BLOCKED";
+        if (r.inspection.clearForTraffic()) {
+            record("timeout-query", {router:site.router});
+            guard(true);
+            var text;
+            try { text = r.reader._leases(site.router); }
+            catch (e) {
+                if (!e || !/^IOS_(INCOMPLETE|REJECTED|HISTORY|NOT_IDLE|STATE|BUSY|UNAVAILABLE)$/.test(e.message)) throw e;
+            }
+            guard(false);
+            state = "UNKNOWN";
+            if (text) {
+                var table = cmRadioLeases(text, site.router, [d], site.CCTV);
+                if (table.code === "LEASES" || table.code === "EMPTY_TABLE")
+                    state = table.rows[0].lease === "NONE" ? "ABSENT" : "PRESENT";
+            }
+        }
+        record("timeout-binding", {router:site.router, state:state});
+    }
     var finished = false;
     function advance(now, saved) {
         cmRequire(!busy && phase !== "done", "IOT_SPENT");
@@ -413,8 +492,14 @@ function cmClosedIot(a, r) {
     }
     return {
         poll:function (now) { return advance(now, false); },
+        waitMs:function () { return phase === "response" ? delay : 200; },
         finish:function () {
             cmRequire(!finished, "IOT_SPENT");
+            if (pending) {
+                finished = true;
+                timeoutBinding();
+                return true;
+            }
             finished = phase === "done" || advance(Date.now(), true);
             return finished;
         }

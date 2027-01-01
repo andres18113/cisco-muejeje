@@ -145,6 +145,40 @@ def interrupted_iot(plan: dict, records: dict[str, dict]) -> dict:
     raise ValueError("Unexpected radio tail")
 
 
+def _valid_sample(sample, index):
+    counts = ("index", "distance", "polls", "simMs", "wallMs")
+    if not isinstance(sample, dict) or set(sample) != {
+        *counts,
+        "carrier",
+        "associated",
+        "address",
+        "receiver",
+        "visible",
+    }:
+        return False
+    if not all(_natural(sample[key]) for key in counts):
+        return False
+    return (
+        sample["index"] == index
+        and sample["polls"] > 0
+        and (sample["simMs"] >= 90000 or sample["wallMs"] >= 120000)
+        and type(sample["receiver"]) is bool
+        and sample["visible"] in ("YES", "NO", "UNKNOWN")
+        and (
+            (
+                sample["carrier"] is False
+                and sample["associated"] is None
+                and sample["address"] == "UNKNOWN"
+            )
+            or (
+                sample["carrier"] is True
+                and type(sample["associated"]) is bool
+                and sample["address"] in ("POOL", "LINK_LOCAL", "NONE")
+            )
+        )
+    )
+
+
 def _walk(plan, require, check, end):
     aps, clients, routers = _assignment(plan)
     key = "iot-end"
@@ -174,7 +208,10 @@ def _walk(plan, require, check, end):
         last = value
         return value
 
+    waiting = None
+
     def replay():
+        nonlocal waiting
         nonlocal intent, aligned, stable, cuts, corroborated, key
         for ap, group in aps.items():
             steps = ["entry"] * len(group) + ["allow", "enable", "label"]
@@ -196,14 +233,26 @@ def _walk(plan, require, check, end):
                     )
                 )
             aligned += 1
-        for i, (name, ap) in enumerate(clients.items()):
+        order = list(clients)
+        for i in range(len(order)):
             intent += 1
             row = take(f"intent-{intent}", "RESPONSE_TIMEOUT")
+            # Legacy traces have no marker. Only a first intent can select
+            # rounds, and every station remains bound to its original AP.
+            if i == 0 and row.get("schedule") == "AP_ROUNDS":
+                del row["schedule"]
+                order.sort(
+                    key=lambda name: (aps[clients[name]].index(name), clients[name])
+                )
+            name = order[i]
+            ap = clients[name]
             expect(_same(row, dict(name=name, method="discovery", station=None)))
             request = take(f"request-{i}", "RESPONSE_TIMEOUT")
             start = timestamp(request["at"])
             expect(_same(request, dict(name=name, ap=ap, at=start)))
+            waiting = name
             response = take(f"response-{i}", "RESPONSE_TIMEOUT")
+            waiting = None
             first = timestamp(response["first"])
             second = timestamp(response["second"])
             expect(500 <= second - first and second - start < 90000)
@@ -276,7 +325,23 @@ def _walk(plan, require, check, end):
             corroborated=corroborated,
             verified=False,
         )
+        if "pending" in end:
+            expect(reason == "RESPONSE_TIMEOUT" and waiting is not None)
+            sample = end["pending"]
+            expect(_valid_sample(sample, stable))
+            result["pending"] = sample
         expect(_same(end, dict(result, seq=seq + 1)))
+        if "pending" in end:
+            router = next(r for r, names in routers.items() if waiting in names)
+            binding = require("iot-timeout-binding")
+            state = binding["state"]
+            expect(state in ("BLOCKED", "PRESENT", "ABSENT", "UNKNOWN"))
+            if state != "BLOCKED":
+                query = require("iot-timeout-query")
+                expect(_same(query, dict(router=router, seq=seq + 2)))
+            final = seq + (2 if state == "BLOCKED" else 3)
+            expect(_same(binding, dict(router=router, state=state, seq=final)))
+            result["binding"] = state
         check(code == "CORROBORATED", key, "iot_partial")
         return result
     except (KeyError, TypeError, ValueError):

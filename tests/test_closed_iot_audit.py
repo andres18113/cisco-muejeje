@@ -130,3 +130,30 @@ def test_partial_cannot_promote(journals):
         forged["iot-end"]["reason"] = "UNKNOWN_REASON"
         result, errors = replay(plan, forged)
         assert errors and result["code"] == "INVALID"
+
+
+def test_timeout_evidence(journals):
+    """A stalled response cannot use another site's query or promote a binding."""
+    plan, logs = journals
+    trace = logs[4]
+    result, errors = replay(plan, trace)
+    assert errors == [("iot_partial", "iot-end")]
+    assert result["binding"] == "PRESENT"
+    assert result["pending"]["index"] == 0
+    assert result["stable"] == result["corroborated"] == 0
+    for key, field, value in (
+        ("iot-timeout-query", "router", "Router0"),
+        ("iot-timeout-binding", "state", "MATCH"),
+        ("iot-timeout-binding", "seq", -1),
+        ("iot-end", "reason", "WRONG_AP"),
+    ):
+        changed = deepcopy(trace)
+        changed[key][field] = value
+        assert replay(plan, changed)[0]["code"] == "INVALID"
+    for field, value in (("index", False), ("visible", "fake"), ("receiver", 1)):
+        changed = deepcopy(trace)
+        changed["iot-end"]["pending"][field] = value
+        assert replay(plan, changed)[0]["code"] == "INVALID"
+    changed = deepcopy(logs[0])
+    del changed["iot-intent-147"]["schedule"]
+    assert replay(plan, changed)[0]["code"] == "INVALID"

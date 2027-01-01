@@ -1532,3 +1532,16 @@ turns. No mutation batching. Measure synthetic call counts, stall and
 pressure faults, then independently review before a fresh authorized
 export. Compare native memory and the full 95-client outcome in the
 original session. Retain the same drain and saved/unsaved closure rules.
+
+In the next trial separate AP selection from accumulated load. Visit one
+station per AP per round in sorted AP order, still serially. This brings
+the first client of the ninth AP forward from request 39 to request 9.
+The first discovery intent identifies the schedule. Keep membership,
+per-router row order, factory SSID, logical and physical positions and
+the single zero-displacement call unchanged. Older journals retain their
+original replay order. Check the target network list only on a stalled
+response, with a ceiling of 17. Keep only categorical state and elapsed
+times. After a pending timeout, permit one diagnostic DHCP table read on
+that site's router instead of the three normal queries, only after save
+and terminal clearance. Record the intent and result separately. Neither
+a row nor its absence converts a timed-out request into a success.

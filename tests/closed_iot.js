@@ -150,13 +150,17 @@ function setup(integrated) {
     vm.runInNewContext(source,env);
     const engine=env.cmClosedIot(f.agent,f.agent.run);
     f.poll=(delta=501)=>{f.sim+=delta;f.wall+=100;const r=f.agent.run;
-        if(r.step==="finish")return engine.finish();
+        if(r.done)return engine.poll(f.wall);
+        if(r.step==="finish")return r.done=engine.finish();
         if(!engine.poll(f.wall))return false;
         Object.assign(r,{step:"finish",target:"project",fileAttempt:true,filename:"project",
             inspection:{clearForTraffic:()=>!f.blocked}});
         return false;};
+    f.waitMs=()=>engine.waitMs();
     f.until=predicate=>{for(let i=0;i<1000&&!predicate();i++){if(f.poll())break;} assert(predicate());};
-    f.finish=()=>{f.until(()=>log["iot-end"]);return log["iot-end"];};
+    f.finish=()=>{
+        for(let i=0;i<1000;i++)if(f.poll())return log["iot-end"];
+        assert.fail("unfinished");};
     return f;
 }
 const auto=integrated=>{const f=setup(integrated);f.after=(tag,n)=>{if(tag==="request")f.join(n);};return f;};
@@ -165,6 +169,8 @@ if(process.argv.includes("--journals")) {
     const duplicate=auto(), late=pending(), preset=auto();
     delete unavailable.devicesByName[aps[0]].proc.setAllowAccess;
     wrong.after=(tag,n)=>{if(tag==="request")wrong.devicesByName[n].current=mac(700);};
+    // A server-side binding can exist before the station receives an ACK.
+    deadline.damage=()=>head+row("172.16.30.22",deadline.devicesByName[deadline.moves[0]].mac);
     mismatch.damage=t=>t.replace("Automatic","Manual");
     duplicate.damage=t=>t.replace(/0200\.0000\.007a/,"0200.0000.0079");
     late.join(late.moves[0]);late.record=k=>{if(k==="iot-response-0")late.wall+=120000;};
@@ -182,8 +188,10 @@ assert.equal(end.verified,false);
 assert.equal(end.corroborated,95);
 assert.equal(f.tables.length,3);
 assert.equal(f.moves.length,95);
+assert.deepEqual(f.moves.slice(0,17).map(target),aps);
+assert.equal(f.moves[8],"LARGE-BRANCH-CAMPUS-FLOOR-3-ZONE-C-MOTION-01");
 assert.equal(f.calls.length,95*2+3*17);
-assert(f.cost.custody<=10 && f.cost.ipc<=450000,"IOT_READ_COST "+JSON.stringify(f.cost));
+assert(f.cost.custody<=10 && f.cost.ipc<=345000,"IOT_READ_COST "+JSON.stringify(f.cost));
 assert(!/privateLabel|0200\.|172\./.test(JSON.stringify(f.log)));
 assert.throws(()=>f.poll(),/IOT_SPENT/);
 
@@ -225,9 +233,44 @@ function pending() {
     f.until(()=>f.moves.length===1);
     return f;
 }
+// No DHCP at the ninth AP. Record RF and address separately, once.
+f=auto();f.until(()=>f.moves.length===9);
+const stalled=f.devicesByName[f.moves[8]];
+stalled.ip="169.254.9.1";
+stalled.proc.getCurrentNetworkCount=()=>1;
+stalled.proc.getCurrentNetworkAt=()=>({macAddress:stalled.current});
+f.poll(1000);f.poll(1000);assert(f.waitMs()>200);
+f.poll(90000);
+const stalledEnd=f.log["iot-end"];
+assert.equal(stalledEnd.reason,"RESPONSE_TIMEOUT");
+assert.equal(stalledEnd.pending.index,8);
+assert.equal(stalledEnd.pending.visible,"YES");
+assert.equal(stalledEnd.pending.receiver,true);
+assert.equal(stalledEnd.pending.associated,true);
+assert.equal(stalledEnd.pending.address,"LINK_LOCAL");
+assert.equal(f.moves.length,9);assert.equal(f.tables.length,0);
+f.damage=t=>t.replace("Automatic","Manual");
+f.finish();assert.deepEqual(f.tables,["Router4"]);
+assert.equal(f.log["iot-timeout-binding"].state,"UNKNOWN");
+assert.equal(f.log["iot-end"].verified,false);
+assert(!/privateLabel|0200\.|169\.254/.test(JSON.stringify(f.log)));
+f=pending();f.damage=()=>head+row("172.16.30.24",mac(800));f.poll(90000);f.finish();
+assert.equal(f.log["iot-timeout-binding"].state,"ABSENT");
+f=setup(true);
+for(let i=0;i<340 && !f.agent.finished;i++)f.poll(3000);
+assert(f.agent.finished && f.log.result && f.log["iot-end"].pending);
+assert.equal(f.log["iot-timeout-binding"].state,"UNKNOWN");assert.equal(f.tables.length,1);
+f=pending();f.blocked=true;
+const hidden=f.devicesByName[f.moves[0]];
+hidden.proc.getCurrentNetworkCount=()=>18;
+hidden.proc.getCurrentNetworkAt=()=>assert.fail("unbounded list");
+f.poll(90000);f.finish();
+assert.equal(f.log["iot-end"].pending.visible,"UNKNOWN");
+assert.equal(f.log["iot-timeout-binding"].state,"BLOCKED");assert(!f.tables.length);
 f=pending();
 const cost=f.cost.ipc;
 for(let i=0;i<20;i++)f.poll(200);
+assert.equal(f.waitMs(),1600);
 assert(f.cost.ipc-cost<1500);assert.equal(f.moves.length,1);
 f.join(f.moves[0]);f.poll(1);
 f.devicesByName[aps.at(-1)].rx.push(f.moves[0]);
