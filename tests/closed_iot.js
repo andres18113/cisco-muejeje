@@ -193,7 +193,7 @@ assert.deepEqual(f.moves.slice(0,17).map(target),aps);
 assert.equal(f.moves[8],"LARGE-BRANCH-CAMPUS-FLOOR-3-ZONE-C-MOTION-01");
 assert.equal(f.calls.length,95*2+3*17);
 assert.equal(f.log["iot-intent-1"].activation,"ROTATE_8");
-assert.equal(f.log["iot-intent-1"].diagnostics,1);
+assert.equal(f.log["iot-intent-1"].diagnostics,2);
 const surfaces=Object.values(f.log).filter(v=>v.surface);
 assert.equal(surfaces.length,17);
 assert.deepEqual(surfaces[0].surface,{device:0,wire:0,radio:1,host:false,svis:null});
@@ -259,6 +259,13 @@ for(const d of Object.values(f.devicesByName)){
     d.getPhysicalObject=()=>({getType:()=>6,getParent:()=>closet});
     d.proc.getStandardChannel=()=>0;
 }
+const control=f.devicesByName[f.moves[5]];
+control.proc.getCurrentNetworkCount=()=>0;
+control.proc.getRadioBand=()=>3;
+control.proc.getNetworkType=()=>0;
+stalled.proc.getRadioBand=()=>{throw Error("unavailable");};
+stalled.proc.getNetworkType=()=>256;
+f.devicesByName[aps[8]].proc.getRadioBand=()=>1;
 stalled.ip="169.254.9.1";
 stalled.proc.getCurrentNetworkCount=()=>1;
 stalled.proc.getCurrentNetworkAt=()=>({macAddress:stalled.current});
@@ -269,6 +276,21 @@ assert.equal(stalledEnd.reason,"RESPONSE_TIMEOUT");
 assert.equal(stalledEnd.pending.index,8);
 assert.deepEqual(stalledEnd.pending.location,{same:true,known:17,shared:17,apChannel:0,clientChannel:0});
 assert.equal(stalledEnd.pending.visible,"YES");
+assert.deepEqual(stalledEnd.pending.radio,{apBand:1,apType:null,clientBand:null,clientType:null});
+const controls=stalledEnd.pending.controls;
+assert.deepEqual(controls.map(c=>c.index),[5,7]);
+assert.deepEqual(controls.map(c=>c.name),[f.moves[5],f.moves[7]]);
+assert.equal(controls[0].visible,"NO");
+assert.equal(controls[1].visible,"UNKNOWN");
+assert.equal(controls[0].radio.clientBand,3);
+assert.equal(controls[0].radio.clientType,0);
+for(const c of controls) {
+    assert.equal(c.ap,target(c.name));
+    assert(c.associated && c.receiver && c.sameAddress && c.location.same);
+    assert(c.sameClientCloset && c.sameApCloset);
+}
+assert.equal(f.moves.length,9);
+assert(!JSON.stringify(controls).includes("f0012345"));
 assert.deepEqual(stalledEnd.pending.scan,{count:1,aps:[9]});
 for(const [ids,expected] of [[[],{count:0,aps:[]}],[[1,0,99],{count:3,aps:[1,2]}],[[1,1],null]]) {
     const q=pending(),p=q.devicesByName[q.moves[0]].proc;
@@ -306,6 +328,26 @@ function prefix(damage, journal) {
     assert.equal(q.log["iot-end"].stable,8);
     assert.equal(q.log["iot-end"].code,"PARTIAL");
     return journal?q.log:q.log["iot-timeout-binding"];
+}
+// Optional observations must not hide the primary timeout. A foreign
+// device, unlike a missing radio observation, is a fatal identity fault.
+for(const foreign of [false,true]) {
+    const q=auto();
+    q.until(()=>q.moves.length===9);
+    const control=q.devicesByName[q.moves[5]];
+    if(foreign) {
+        control.getModel=()=>"foreign";
+        assert.throws(()=>q.poll(90000),/IOT_DEVICE_CHANGED/);
+        assert(!q.log["iot-end"]);
+    } else {
+        control.ip="not-an-ip";
+        q.poll(90000);
+        const end=q.log["iot-end"];
+        assert.equal(end.reason,"RESPONSE_TIMEOUT");
+        assert.deepEqual(end.pending.controls[0],{index:5,unavailable:true,name:q.moves[5],ap:target(q.moves[5])});
+        assert(end.pending.controls[1].associated);
+    }
+    assert.equal(q.moves.length,9);
 }
 const good=prefix(rows=>head+rows.join("")+row("172.16.10.22",mac(700)));
 assert.equal(good.state,"ABSENT");

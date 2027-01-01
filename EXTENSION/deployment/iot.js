@@ -257,7 +257,7 @@ function cmClosedIot(a, r) {
     }
     function begin(d, method) {
         var row = {name:d.name, method:method, station:method === "entry" ? d.clients[d.entries].name : null};
-        if (!intent) { row.activation = "ROTATE_8"; row.diagnostics = 1; }
+        if (!intent) { row.activation = "ROTATE_8"; row.diagnostics = 2; }
         if (method === "discovery" && !index) row.schedule = "AP_ROUNDS";
         record("intent-" + (++intent), row);
         stable();
@@ -392,35 +392,78 @@ function cmClosedIot(a, r) {
         } catch (unavailable) {}
         return null;
     }
-    function channel(proc) {
+    // Optional Cisco WirelessCommon getters. Preserve zero and distinguish
+    // an unreadable value from a matching pair. Never persist a native object.
+    function radioValue(read) {
         try {
-            var value = proc.getStandardChannel();
+            var value = read();
             if (typeof value === "number" && value % 1 === 0 && value >= 0 && value <= 255) return value;
         } catch (unavailable) {}
         return null;
     }
-    function location(d, x) {
-        var station = closet(x.device), known = 0, shared = 0, target = null, apChannel = null;
-        aps.forEach(function (ap) {
-            var item = filter(ap), key = closet(item.device);
-            if (key) known++;
-            if (key && key === station) shared++;
-            if (d.ap === ap) { target = key; apChannel = channel(item.proc); }
-        });
-        return {same:station && target ? station === target : null, known:known,
-            shared:station ? shared : null, apChannel:apChannel, clientChannel:channel(x.proc)};
+    function settings(proc) {
+        return {
+            channel:radioValue(function () { return proc.getStandardChannel(); }),
+            band:radioValue(function () { return proc.getRadioBand(); }),
+            type:radioValue(function () { return proc.getNetworkType(); })
+        };
+    }
+    function sameCloset(left, right) {
+        return left && right ? left === right : null;
     }
     function timeout(d, x, state) {
+        var simMs = last - start, wallMs = Date.now() - wall;
         stable();
-        var seen = receivers(ipc.network(), false);
-        var dx = d.x - d.ap.x, dy = d.y - d.ap.y;
-        var list = networkList(x.proc);
-        var visible = list && list.aps.indexOf(aps.indexOf(d.ap) + 1) >= 0;
-        pending = {index:index, carrier:x.up, associated:state ? state.active : null,
-            address:state ? state.kind : "UNKNOWN", receiver:!!seen[d.name],
-            location:location(d, x), scan:list, visible:list ? (visible ? "YES" : "NO") : "UNKNOWN",
-            distance:Math.round(Math.sqrt(dx*dx + dy*dy)),
-            polls:polls, simMs:last - start, wallMs:Date.now() - wall};
+        var seen = receivers(ipc.network(), false), known = 0;
+        var rooms = aps.map(function (ap) {
+            var item = filter(ap), key = closet(item.device);
+            if (key) known++;
+            return {key:key, settings:settings(item.proc)};
+        });
+        var primary = closet(x.device), target = rooms[aps.indexOf(d.ap)].key;
+        function sample(n, node, current, room) {
+            var client = clients[n], pos = aps.indexOf(client.ap);
+            var list = networkList(node.proc), visible = list && list.aps.indexOf(pos + 1) >= 0;
+            var server = rooms[pos].settings, station = settings(node.proc);
+            var dx = client.x - client.ap.x, dy = client.y - client.ap.y;
+            var shared = rooms.filter(function (entry) { return entry.key === room; }).length;
+            return {index:n, carrier:node.up, associated:current ? current.active : null,
+                address:current ? current.kind : "UNKNOWN", receiver:!!seen[client.name],
+                location:{same:sameCloset(room, rooms[pos].key), known:known,
+                    shared:room ? shared : null, apChannel:server.channel, clientChannel:station.channel},
+                radio:{apBand:server.band, apType:server.type, clientBand:station.band, clientType:station.type},
+                scan:list, visible:list ? (visible ? "YES" : "NO") : "UNKNOWN",
+                distance:Math.round(Math.sqrt(dx*dx + dy*dy))};
+        }
+        function control(n) {
+            var client = clients[n], row;
+            cmRequire(n < index && !!client.ip, "IOT_ORDER");
+            guard(false);
+            try {
+                var node = endpoint(client, true), room = closet(node.device);
+                var current = node.up && address(client, node);
+                row = sample(n, node, current, room);
+                row.sameAddress = !!current && current.ip === client.ip;
+                row.sameClientCloset = sameCloset(primary, room);
+                row.sameApCloset = sameCloset(target, rooms[aps.indexOf(client.ap)].key);
+            } catch (e) {
+                // Only a radio check failure may withhold this comparison.
+                // Ownership and identity exceptions must propagate.
+                if (!held || held !== e) throw e;
+                row = {index:n, unavailable:true};
+            }
+            guard(false);
+            row.name = client.name;
+            row.ap = client.ap.name;
+            return row;
+        }
+        pending = sample(index, x, state, primary);
+        pending.polls = polls;
+        pending.simMs = simMs;
+        pending.wallMs = wallMs;
+        // Same station model, then the neighbor on Switch9. Both have
+        // two-sample responses in the pinned AP round before request nine.
+        pending.controls = index === 8 ? [control(5), control(7)] : [];
         return end("RESPONSE_TIMEOUT");
     }
     function response() {

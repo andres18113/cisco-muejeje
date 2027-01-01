@@ -236,32 +236,49 @@ def _prefix(binding, names):
     return dict(eligible=checked, matches=matches)
 
 
-def _valid_sample(sample, index, target, diagnostics):
-    counts = ("index", "distance", "polls", "simMs", "wallMs")
-    keys = {
-        *counts,
-        "carrier",
-        "associated",
-        "address",
-        "receiver",
-        "visible",
-    }
+def _radio(row):
+    return (
+        isinstance(row, dict)
+        and set(row) == {"apBand", "apType", "clientBand", "clientType"}
+        and all(x is None or (_natural(x) and x <= 255) for x in row.values())
+    )
+
+
+def _valid_sample(sample, index, target, diagnostics, control=False):
+    counts = (
+        ("index", "distance")
+        if control
+        else ("index", "distance", "polls", "simMs", "wallMs")
+    )
+    keys = {*counts, "carrier", "associated", "address", "receiver", "visible"}
     if diagnostics:
         keys.add("location")
     if target is not None:
         keys.add("scan")
+    if diagnostics == 2:
+        keys.add("radio")
+        if control:
+            keys.update(
+                ("name", "ap", "sameAddress", "sameClientCloset", "sameApCloset")
+            )
+        else:
+            keys.add("controls")
     if not isinstance(sample, dict) or set(sample) != keys:
         return False
     if diagnostics and not _location(sample["location"]):
+        return False
+    if diagnostics == 2 and not _radio(sample["radio"]):
         return False
     if target is not None and not _valid_scan(sample, target):
         return False
     if not all(_natural(sample[key]) for key in counts):
         return False
+    if not control and (
+        sample["polls"] < 1 or (sample["simMs"] < 90000 and sample["wallMs"] < 120000)
+    ):
+        return False
     return (
         sample["index"] == index
-        and sample["polls"] > 0
-        and (sample["simMs"] >= 90000 or sample["wallMs"] >= 120000)
         and type(sample["receiver"]) is bool
         and sample["visible"] in ("YES", "NO", "UNKNOWN")
         and (
@@ -277,6 +294,44 @@ def _valid_sample(sample, index, target, diagnostics):
             )
         )
     )
+
+
+def _controls(sample, prior, clients, aps):
+    """Bind the comparison to the two completed requests in the original round."""
+    rows = sample["controls"]
+    indexes = (5, 7) if len(prior) == 8 else ()
+    if not isinstance(rows, list) or len(rows) != len(indexes):
+        return False
+    for row, index in zip(rows, indexes, strict=True):
+        name = prior[index]
+        ap = clients[name]
+        if _same(row, dict(index=index, name=name, ap=ap, unavailable=True)):
+            continue
+        if not _valid_sample(row, index, list(aps).index(ap) + 1, 2, control=True):
+            return False
+        location = row["location"]
+        primary = sample["location"]
+        both_known = location["shared"] is not None and primary["shared"] is not None
+        if (
+            row["name"] != name
+            or row["ap"] != ap
+            or location["known"] != primary["known"]
+            or (row["sameClientCloset"] is not None) != both_known
+            or (
+                row["sameClientCloset"] is True
+                and location["shared"] != primary["shared"]
+            )
+            or (primary["known"] == 17 and row["sameApCloset"] is None)
+            or (primary["known"] < 2 and row["sameApCloset"] is not None)
+            or type(row["sameAddress"]) is not bool
+            or (row["sameAddress"] and row["address"] != "POOL")
+            or any(
+                row[k] is not None and type(row[k]) is not bool
+                for k in ("sameClientCloset", "sameApCloset")
+            )
+        ):
+            return False
+    return True
 
 
 def _walk(plan, require, check, end):
@@ -309,7 +364,8 @@ def _walk(plan, require, check, end):
         return value
 
     waiting = None
-    rotated = diagnostics = False
+    rotated = False
+    diagnostics = 0
     prior = []
 
     def replay():
@@ -321,8 +377,8 @@ def _walk(plan, require, check, end):
         if rotated:
             del first["activation"]
             if "diagnostics" in first:
-                expect(_same(first.pop("diagnostics"), 1))
-                diagnostics = True
+                diagnostics = first.pop("diagnostics")
+                expect(_natural(diagnostics) and diagnostics in (1, 2))
             setup = setup[8:] + setup[:8]
         for ap in setup:
             group = aps[ap]
@@ -447,6 +503,8 @@ def _walk(plan, require, check, end):
             sample = end["pending"]
             target = list(aps).index(clients[waiting]) + 1 if rotated else None
             expect(_valid_sample(sample, stable, target, diagnostics))
+            if diagnostics == 2:
+                expect(_controls(sample, prior, clients, aps))
             result["pending"] = sample
         expect(_same(end, dict(result, seq=seq + 1)))
         if "pending" in end:

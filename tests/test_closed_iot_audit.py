@@ -210,3 +210,36 @@ def test_timeout_corroboration(journals):
     damaged = deepcopy(logs[-1])
     next(row for row in damaged.values() if "surface" in row)["surface"]["wire"] = 4
     assert replay(plan, damaged)[0]["code"] == "INVALID"
+
+
+def test_timeout_radio_controls(journals):
+    """Only the two pinned earlier responses can serve as controls."""
+    plan, logs = journals
+    original = logs[-1]
+    sample = original["iot-end"]["pending"]
+    assert [c["index"] for c in sample["controls"]] == [5, 7]
+    for key, value in (
+        ("index", 7),
+        ("name", "wrong station"),
+        ("ap", "wrong AP"),
+        ("sameAddress", 1),
+        ("sameClientCloset", "yes"),
+        ("sameClientCloset", True),
+        ("sameApCloset", 0),
+        ("radio", {**sample["radio"], "clientType": True}),
+        ("radio", {**sample["radio"], "apBand": 256}),
+        ("address", "LINK_LOCAL"),
+        ("scan", {"count": 1, "aps": [6]}),
+    ):
+        trace = deepcopy(original)
+        trace["iot-end"]["pending"]["controls"][0][key] = value
+        assert replay(plan, trace)[0]["code"] == "INVALID"
+    for controls in ([], sample["controls"][::-1], None):
+        trace = deepcopy(original)
+        trace["iot-end"]["pending"]["controls"] = controls
+        assert replay(plan, trace)[0]["code"] == "INVALID"
+    legacy = deepcopy(original)
+    legacy["iot-intent-1"]["diagnostics"] = 1
+    for field in ("controls", "radio"):
+        del legacy["iot-end"]["pending"][field]
+    assert replay(plan, legacy)[0]["code"] == "PARTIAL"
