@@ -71,7 +71,7 @@ function fixture(script = fs.readFileSync(process.argv[2], "ascii"), epoch=12345
         return JSON.parse(files.get(path("failure.json")) || files.get(path("result.json")));
     }
     files.set(path("watch-" + Math.floor(now / 10000) + ".txt"), a.session);
-    return {a, ws, net, ipc, files, app, doc, dirs, base, saves, run, path, host, step,
+    return {sandbox, a, ws, net, ipc, files, app, doc, dirs, base, saves, run, path, host, step,
         plan: sandbox.CM_PLAN, build: sandbox.CM_BUILD, trial: sandbox.CM_TRIAL,
         opens: () => opens, setName: x => { name = x; }};
 }

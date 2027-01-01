@@ -110,8 +110,23 @@ function cmClosedTick(a) {
             a.run = cmClosedBegin(a, cmRead(a.files, path));
         }
         if (a.run && !a.finished) {
-            cmClosedLease(a, a.run);
-            wait = cmClosedAdvance(a, a.run);
+            var run = a.run, start = Date.now(), position = run.position;
+            cmClosedLease(a, run);
+            // A warning slows dispatch. Avoid 821 half-second waits for saved
+            // readbacks. Each row still takes the ordinary lease and context path.
+            var group = run.memoryWarning && typeof cmClosedIot === "function" &&
+                CM_PLAN.profile === "full" && run.role === "deploy" && run.step === "observe" &&
+                run.fileAttempt === true && run.filename && run.filename === run.target;
+            wait = cmClosedAdvance(a, run);
+            for (var rows = 1; group && rows < 8; ++rows) {
+                if (a.run !== run || a.finished || run.step !== "observe" ||
+                        run.position !== position + 1 || run.position >= CM_PLAN.actions.length) break;
+                cmClosedLease(a, run);
+                var elapsed = Date.now() - start;
+                if (elapsed < 0 || elapsed >= 40) break;
+                position = run.position;
+                wait = cmClosedAdvance(a, run);
+            }
             // Keep the supervisor's short save acknowledgement window responsive.
             if (a.run.memoryWarning && !(a.run.step === "save" && wait === 100))
                 wait = Math.max(wait, 500);
