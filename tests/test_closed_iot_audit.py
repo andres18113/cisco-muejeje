@@ -157,3 +157,34 @@ def test_timeout_evidence(journals):
     changed = deepcopy(logs[0])
     del changed["iot-intent-147"]["schedule"]
     assert replay(plan, changed)[0]["code"] == "INVALID"
+
+
+def test_activation_and_scan(journals):
+    """Rotate setup only and retain redacted, internally consistent scan facts."""
+    plan, logs = journals
+    trace = deepcopy(logs[4])
+    assert trace["iot-intent-1"]["activation"] == "ROTATE_8"
+    sample = trace["iot-end"]["pending"]
+    sample.update(visible="NO", scan=dict(count=2, aps=[2, 9]))
+    assert replay(plan, trace)[0]["code"] == "PARTIAL"
+    for count, ids in [
+        (0, [2]),
+        (2, [1]),
+        (2, [2, 2]),
+        (2, [9, 2]),
+        (1, [18]),
+        (True, []),
+        (18, []),
+        (1, [False]),
+        (1, ["mac"]),
+    ]:
+        sample["scan"] = dict(count=count, aps=ids)
+        assert replay(plan, trace)[0]["code"] == "INVALID"
+    for field in ("scan", "activation"):
+        changed = deepcopy(logs[4])
+        del (
+            changed["iot-intent-1"]
+            if field == "activation"
+            else changed["iot-end"]["pending"]
+        )[field]
+        assert replay(plan, changed)[0]["code"] == "INVALID"

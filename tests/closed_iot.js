@@ -191,6 +191,19 @@ assert.equal(f.moves.length,95);
 assert.deepEqual(f.moves.slice(0,17).map(target),aps);
 assert.equal(f.moves[8],"LARGE-BRANCH-CAMPUS-FLOOR-3-ZONE-C-MOTION-01");
 assert.equal(f.calls.length,95*2+3*17);
+assert.equal(f.log["iot-intent-1"].activation,"ROTATE_8");
+assert.deepEqual(f.calls.filter(c=>c[0]==="label").map(c=>c[1]),aps.slice(8).concat(aps.slice(0,8)));
+const pacing=setup();
+pacing.poll();pacing.poll();
+assert.equal(pacing.waitMs(),20);
+const firstAp=pacing.devicesByName[aps[8]];
+firstAp.port.isPortUp=()=>false;
+pacing.poll();
+assert.equal(pacing.waitMs(),200);
+assert.equal(pacing.calls.length,1);
+firstAp.port.isPortUp=ok;
+pacing.until(()=>pacing.calls.at(-1)[0]==="allow");
+assert.equal(pacing.waitMs(),200);
 assert(f.cost.custody<=10 && f.cost.ipc<=345000,"IOT_READ_COST "+JSON.stringify(f.cost));
 assert(!/privateLabel|0200\.|172\./.test(JSON.stringify(f.log)));
 assert.throws(()=>f.poll(),/IOT_SPENT/);
@@ -208,7 +221,7 @@ for (const [fault,reason] of [
 }
 f=setup();f.record=()=>{f.owner=false;};
 assert.throws(()=>f.finish(),/OWNER_CHANGED/);assert.equal(f.calls.length,0);
-f=setup();f.record=()=>{f.devicesByName[aps[0]].allowed.push(mac(600));};
+f=setup();f.record=()=>{f.devicesByName[aps[8]].allowed.push(mac(600));};
 assert.equal(f.finish().reason,"FILTER_MISMATCH");assert.equal(f.calls.length,0);
 f=setup();f.agent.run.role="reopen";assert.throws(()=>f.poll(),/OWNER_CHANGED/);
 f=setup();f.devicesByName[clients[0]].port.getObjectUuid=f.devicesByName[clients[1]].port.getObjectUuid;
@@ -226,7 +239,7 @@ for(const stage of ["entry","allow","enable","label","request"]) {
     const count=f.calls.length;
     assert.throws(()=>f.poll(),/SPENT/);assert.equal(f.calls.length,count);
 }
-f=setup();f.devicesByName[aps[0]].proc.addToMacFilterAddrList=()=>true;
+f=setup();f.devicesByName[aps[8]].proc.addToMacFilterAddrList=()=>true;
 assert.throws(()=>f.finish(),/EFFECT_UNCERTAIN/);
 function pending() {
     const f=setup();
@@ -245,6 +258,16 @@ const stalledEnd=f.log["iot-end"];
 assert.equal(stalledEnd.reason,"RESPONSE_TIMEOUT");
 assert.equal(stalledEnd.pending.index,8);
 assert.equal(stalledEnd.pending.visible,"YES");
+assert.deepEqual(stalledEnd.pending.scan,{count:1,aps:[9]});
+for(const [ids,expected] of [[[],{count:0,aps:[]}],[[1,0,99],{count:3,aps:[1,2]}],[[1,1],null]]) {
+    const q=pending(),p=q.devicesByName[q.moves[0]].proc;
+    p.getCurrentNetworkCount=()=>ids.length;
+    p.getCurrentNetworkAt=i=>({macAddress:ids[i]===99?mac(900):q.devicesByName[aps[ids[i]]].mac});
+    q.poll(90000);
+    assert.deepEqual(q.log["iot-end"].pending.scan,expected);
+    assert.equal(q.log["iot-end"].pending.visible,!expected?"UNKNOWN":ids.includes(0)?"YES":"NO");
+    assert.equal(q.moves.length,1);
+}
 assert.equal(stalledEnd.pending.receiver,true);
 assert.equal(stalledEnd.pending.associated,true);
 assert.equal(stalledEnd.pending.address,"LINK_LOCAL");

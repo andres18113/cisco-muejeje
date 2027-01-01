@@ -145,16 +145,38 @@ def interrupted_iot(plan: dict, records: dict[str, dict]) -> dict:
     raise ValueError("Unexpected radio tail")
 
 
-def _valid_sample(sample, index):
+def _valid_scan(sample, target):
+    scan = sample["scan"]
+    if scan is None:
+        return sample["visible"] == "UNKNOWN"
+    if not isinstance(scan, dict) or set(scan) != {"count", "aps"}:
+        return False
+    count, ids = scan["count"], scan["aps"]
+    return (
+        _natural(count)
+        and isinstance(ids, list)
+        and len(ids) <= count <= 17
+        and all(_natural(i) and 1 <= i <= 17 for i in ids)
+        and ids == sorted(set(ids))
+        and sample["visible"] == ("YES" if target in ids else "NO")
+    )
+
+
+def _valid_sample(sample, index, target):
     counts = ("index", "distance", "polls", "simMs", "wallMs")
-    if not isinstance(sample, dict) or set(sample) != {
+    keys = {
         *counts,
         "carrier",
         "associated",
         "address",
         "receiver",
         "visible",
-    }:
+    }
+    if target is not None:
+        keys.add("scan")
+    if not isinstance(sample, dict) or set(sample) != keys:
+        return False
+    if target is not None and not _valid_scan(sample, target):
         return False
     if not all(_natural(sample[key]) for key in counts):
         return False
@@ -209,15 +231,23 @@ def _walk(plan, require, check, end):
         return value
 
     waiting = None
+    rotated = False
 
     def replay():
-        nonlocal waiting
+        nonlocal waiting, rotated
         nonlocal intent, aligned, stable, cuts, corroborated, key
-        for ap, group in aps.items():
+        first = take("intent-1")
+        rotated = first.get("activation") == "ROTATE_8"
+        setup = list(aps)
+        if rotated:
+            del first["activation"]
+            setup = setup[8:] + setup[:8]
+        for ap in setup:
+            group = aps[ap]
             steps = ["entry"] * len(group) + ["allow", "enable", "label"]
             while steps:
                 intent += 1
-                row = take(f"intent-{intent}")
+                row = first if intent == 1 else take(f"intent-{intent}")
                 # An empty disabled filter can already be in allow mode.
                 if steps[0] == "allow" and row.get("method") == "enable":
                     steps.pop(0)
@@ -239,6 +269,8 @@ def _walk(plan, require, check, end):
             row = take(f"intent-{intent}", "RESPONSE_TIMEOUT")
             # Legacy traces have no marker. Only a first intent can select
             # rounds, and every station remains bound to its original AP.
+            if rotated and i == 0:
+                expect(row.get("schedule") == "AP_ROUNDS")
             if i == 0 and row.get("schedule") == "AP_ROUNDS":
                 del row["schedule"]
                 order.sort(
@@ -328,7 +360,8 @@ def _walk(plan, require, check, end):
         if "pending" in end:
             expect(reason == "RESPONSE_TIMEOUT" and waiting is not None)
             sample = end["pending"]
-            expect(_valid_sample(sample, stable))
+            target = list(aps).index(clients[waiting]) + 1 if rotated else None
+            expect(_valid_sample(sample, stable, target))
             result["pending"] = sample
         expect(_same(end, dict(result, seq=seq + 1)))
         if "pending" in end:

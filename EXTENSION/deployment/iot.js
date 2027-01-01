@@ -53,6 +53,9 @@ function cmIotMap(plan) {
 
 function cmClosedIot(a, r) {
     var map = cmIotMap(CM_PLAN), aps = map.aps, clients = map.stations, physical = r.physical;
+    // The ninth AP previously failed in both station schedules. Rotate
+    // setup only. All station and diagnostic ordinals stay lexical.
+    var setupOrder = aps.slice(8).concat(aps.slice(0, 8));
     var label, auth, pins = {}, leases = {}, index = 0, apIndex = 0, host = 0, phase = "probe";
     var limit = Math.min(Date.now() + 5400000, r.deadline - 1800000), settling, afterSave = false;
     var pending = null, delay = 200, lastState = "", polls = 0;
@@ -254,6 +257,7 @@ function cmClosedIot(a, r) {
     }
     function begin(d, method) {
         var row = {name:d.name, method:method, station:method === "entry" ? d.clients[d.entries].name : null};
+        if (!intent) row.activation = "ROTATE_8";
         if (method === "discovery" && !index) row.schedule = "AP_ROUNDS";
         record("intent-" + (++intent), row);
         stable();
@@ -265,7 +269,7 @@ function cmClosedIot(a, r) {
         }
     }
     function align() {
-        var d = aps[apIndex], station = d.clients[d.entries];
+        var d = setupOrder[apIndex], station = d.clients[d.entries];
         var method = station ? "entry" : !d.allow ? "allow" : !d.enabled ? "enable" : "label";
         begin(d, method);
         var target = station && endpoint(station);
@@ -293,9 +297,9 @@ function cmClosedIot(a, r) {
             apIndex++;
         }
         guard(false);
-        filter(d, true);
+        var up = filter(d, true).up;
         issued = false;
-        settling = {ap:d, wall:Date.now(), sim:time()};
+        settling = {ap:d, fast:!!station && up, wall:Date.now(), sim:time()};
         record("ap-" + intent, {name:d.name, method:method, entries:d.entries, aligned:!!d.aligned});
         if (apIndex === aps.length) phase = "request";
         return false;
@@ -329,25 +333,30 @@ function cmClosedIot(a, r) {
     }
     // A scan list is diagnostic only. Neither a visible BSSID nor a
     // configured filter is evidence of a live receiver.
-    function visible(proc, ap) {
+    function networkList(proc) {
         try {
-            var count = proc.getCurrentNetworkCount(), found = false;
-            if (typeof count !== "number" || count % 1 !== 0 || count < 0 || count > aps.length) return "UNKNOWN";
+            var count = proc.getCurrentNetworkCount(), seen = {}, ordinals = [];
+            if (typeof count !== "number" || count % 1 !== 0 || count < 0 || count > aps.length) return null;
             for (var i = 0; i < count; i++) {
                 var mac = cmRadioMac(proc.getCurrentNetworkAt(i).macAddress);
-                if (!mac || mac === "000000000000") return "UNKNOWN";
-                if (mac === ap.mac) found = true;
+                if (!mac || mac === "000000000000" || seen[mac]) return null;
+                seen[mac] = true;
             }
-            return proc.getCurrentNetworkCount() !== count ? "UNKNOWN" : found ? "YES" : "NO";
-        } catch (unavailable) { return "UNKNOWN"; }
+            if (proc.getCurrentNetworkCount() !== count) return null;
+            aps.forEach(function (ap, j) { if (seen[ap.mac]) ordinals.push(j + 1); });
+            return {count:count, aps:ordinals};
+        } catch (unavailable) { return null; }
     }
     function timeout(d, x, state) {
         stable();
         var seen = receivers(ipc.network(), false);
         var dx = d.x - d.ap.x, dy = d.y - d.ap.y;
+        var list = networkList(x.proc);
+        var visible = list && list.aps.indexOf(aps.indexOf(d.ap) + 1) >= 0;
         pending = {index:index, carrier:x.up, associated:state ? state.active : null,
             address:state ? state.kind : "UNKNOWN", receiver:!!seen[d.name],
-            visible:visible(x.proc, d.ap), distance:Math.round(Math.sqrt(dx*dx + dy*dy)),
+            scan:list, visible:list ? (visible ? "YES" : "NO") : "UNKNOWN",
+            distance:Math.round(Math.sqrt(dx*dx + dy*dy)),
             polls:polls, simMs:last - start, wallMs:Date.now() - wall};
         return end("RESPONSE_TIMEOUT");
     }
@@ -467,7 +476,10 @@ function cmClosedIot(a, r) {
             if (Date.now() >= limit) return end("PHASE_TIMEOUT");
             if (settling) {
                 check(Date.now() - settling.wall < 120000 && time() - settling.sim < 90000, "RADIO_DOWN");
-                if (!filter(settling.ap, true).up) return false;
+                if (!filter(settling.ap, true).up) {
+                    settling.fast = false;
+                    return false;
+                }
                 settling = null;
             }
             if (phase === "probe") {
@@ -492,7 +504,10 @@ function cmClosedIot(a, r) {
     }
     return {
         poll:function (now) { return advance(now, false); },
-        waitMs:function () { return phase === "response" ? delay : 200; },
+        waitMs:function () {
+            if (phase === "response") return delay;
+            return settling && settling.fast ? 20 : 200;
+        },
         finish:function () {
             cmRequire(!finished, "IOT_SPENT");
             if (pending) {
